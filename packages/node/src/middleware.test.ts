@@ -136,3 +136,109 @@ describe('the Hono middleware', () => {
     expect(ingest.events()).toEqual([]);
   });
 });
+
+describe('request sessions', () => {
+  type Aggregate = Record<string, unknown>;
+  const sessionItems = () =>
+    ingest.received.flatMap((entry) =>
+      entry.items
+        .filter((item) => item.header['type'] === 'sessions')
+        .map(
+          (item) =>
+            JSON.parse(item.payload.toString('utf8')) as {
+              aggregates: Aggregate[];
+              attrs: Record<string, unknown>;
+            },
+        ),
+    );
+  const totals = () =>
+    sessionItems()
+      .flatMap((item) => item.aggregates)
+      .reduce<Record<string, number>>((sum, bucket) => {
+        for (const key of ['exited', 'errored', 'crashed', 'abnormal']) {
+          sum[key] = (sum[key] ?? 0) + Number(bucket[key]);
+        }
+        return sum;
+      }, {});
+
+  function expressApp() {
+    const out = express();
+    out.use(Probara.probaraRequestHandler());
+    out.get('/ok', (_request, response) => {
+      response.send('ok');
+    });
+    out.get('/handled', (_request, response) => {
+      Probara.setUser({ id: 'u-9' });
+      Probara.captureException(new Error('caught and answered'));
+      response.send('ok');
+    });
+    out.get('/crash', () => {
+      throw new Error('escaped');
+    });
+    out.use(Probara.probaraErrorHandler());
+    return out;
+  }
+
+  async function hit(paths: string[]) {
+    await withServer(expressApp(), async (origin) => {
+      for (const path of paths) await (await fetch(`${origin}${path}`)).text();
+    });
+  }
+
+  it('counts each Express request in a per-minute aggregate: exited, errored, crashed', async () => {
+    Probara.init({
+      dsn: ingest.dsn,
+      release: 'api@1.0.0',
+      environment: 'production',
+      onUncaughtException: 'keep-alive',
+    });
+    await hit(['/ok', '/ok', '/handled', '/crash']);
+    await Probara.flush(2000);
+    const [item, ...rest] = sessionItems();
+    expect(rest).toEqual([]);
+    expect(item?.attrs).toEqual({ release: 'api@1.0.0', environment: 'production' });
+    expect(totals()).toEqual({ exited: 2, errored: 1, crashed: 1, abnormal: 0 });
+    for (const bucket of item?.aggregates ?? []) {
+      expect(String(bucket['started'])).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\.000Z$/);
+    }
+    expect(item?.aggregates.find((bucket) => bucket['did'] === 'u-9')).toMatchObject({
+      errored: 1,
+    });
+  });
+
+  it('counts a Hono request whose error escaped as crashed, and sends what is left on close', async () => {
+    Probara.init({ dsn: ingest.dsn, release: 'api@1.0.0', onUncaughtException: 'keep-alive' });
+    const app = new Hono();
+    app.use(Probara.probaraHono());
+    app.get('/fine', (c) => c.text('fine'));
+    app.get('/boom', () => {
+      throw new Error('hono broke');
+    });
+    app.onError((_error, c) => c.text('handled', 500));
+    await app.request('http://api.test/fine');
+    await app.request('http://api.test/boom');
+    await Probara.close(2000);
+    expect(totals()).toEqual({ exited: 1, errored: 0, crashed: 1, abnormal: 0 });
+    expect(sessionItems()[0]?.attrs).toMatchObject({ release: 'api@1.0.0' });
+  });
+
+  it('sends no sessions when autoSessionTracking is false', async () => {
+    Probara.init({
+      dsn: ingest.dsn,
+      release: 'api@1.0.0',
+      autoSessionTracking: false,
+      onUncaughtException: 'keep-alive',
+    });
+    await hit(['/ok', '/crash']);
+    await Probara.flush(2000);
+    expect(sessionItems()).toEqual([]);
+    expect(ingest.events()).toHaveLength(1);
+  });
+
+  it('sends no sessions without a release', async () => {
+    await hit(['/ok', '/crash']);
+    await Probara.flush(2000);
+    expect(sessionItems()).toEqual([]);
+    expect(ingest.events()).toHaveLength(1);
+  });
+});

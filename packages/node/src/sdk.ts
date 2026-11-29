@@ -29,6 +29,11 @@ import {
 } from './process.js';
 import { createModuleNames } from './module.js';
 import { createModules } from './modules.js';
+import {
+  createRequestSessions,
+  SESSION_FLUSH_INTERVAL_MS,
+  type RequestSessions,
+} from './sessions.js';
 import { createSourceContext } from './source.js';
 import { createNodeTransport, type TransportFactory } from './transport.js';
 import { VERSION } from './version.js';
@@ -72,6 +77,11 @@ export interface NodeOptions {
   attachStacktrace?: boolean;
   /** Sends the counts of events the SDK dropped, and why: on unless false. */
   sendClientReports?: boolean;
+  /**
+   * Counts each request run through the Express or Hono middleware as a release health session,
+   * sent every minute and on `flush` and `close`: on unless false. Never sent without a release.
+   */
+  autoSessionTracking?: boolean;
   /** Only errors thrown from these files are sent, when given. */
   allowUrls?: readonly Pattern[];
   /** Errors thrown from these files are never sent. */
@@ -109,6 +119,7 @@ export interface NodeOptions {
 
 interface Active {
   client: Client;
+  sessions: RequestSessions | undefined;
   sendDefaultPii: boolean;
   attachStacktrace: boolean;
   stop(): void;
@@ -126,6 +137,11 @@ function env(name: string): string | undefined {
 /** The client of the running SDK, for the middleware. */
 export function currentClient(): Client | undefined {
   return active?.client;
+}
+
+/** The request sessions of the running SDK, for the middleware; none when they are off. */
+export function requestSessions(): RequestSessions | undefined {
+  return active?.sessions;
 }
 
 export function sendsDefaultPii(): boolean {
@@ -177,6 +193,7 @@ export function init(options: NodeOptions): void {
   const transport =
     options.transport?.(transportOptions) ?? createNodeTransport(transportOptions, nativeFetch);
   const environment = options.environment ?? env('PROBARA_ENVIRONMENT') ?? env('NODE_ENV');
+  let sessions: RequestSessions | undefined;
   const client = createClient({
     dsn: options.dsn,
     platform: 'node',
@@ -184,6 +201,9 @@ export function init(options: NodeOptions): void {
     send: (body) => transport.send(body),
     enrich: (event) => addModules(nameModules(addSource(withProcess(event, serverName)))),
     isolation,
+    onCaptured: (event) => {
+      sessions?.captured(event);
+    },
     maxEventsPerMinute: options.maxEventsPerMinute ?? DEFAULT_MAX_EVENTS_PER_MINUTE,
     ...(release === undefined ? {} : { release }),
     ...(log === undefined ? {} : { log }),
@@ -211,6 +231,7 @@ export function init(options: NodeOptions): void {
     ...(options.initialScope === undefined ? {} : { initialScope: options.initialScope }),
   });
   if (client === null) return;
+  if (options.autoSessionTracking !== false) sessions = createRequestSessions(client);
 
   const restoreFetch = instrumentFetch(
     () => (active?.client === client ? client : undefined),
@@ -245,13 +266,22 @@ export function init(options: NodeOptions): void {
     client.sendClientReport();
   }, CLIENT_REPORT_INTERVAL_MS);
   reportTimer.unref();
+  const sessionTimer =
+    sessions === undefined
+      ? undefined
+      : setInterval(() => {
+          sessions.flush();
+        }, SESSION_FLUSH_INTERVAL_MS);
+  sessionTimer?.unref();
 
   active = {
     client,
+    sessions,
     sendDefaultPii: options.sendDefaultPii === true,
     attachStacktrace: options.attachStacktrace === true,
     stop() {
       clearInterval(reportTimer);
+      clearInterval(sessionTimer);
       restoreFetch();
       uninstall();
     },
@@ -289,7 +319,9 @@ async function flushClient(client: Client, timeoutMs: number): Promise<boolean> 
  */
 export async function flush(timeoutMs = DEFAULT_CLOSE_TIMEOUT_MS): Promise<boolean> {
   const current = active;
-  return current === undefined ? true : flushClient(current.client, timeoutMs);
+  if (current === undefined) return true;
+  current.sessions?.flush();
+  return flushClient(current.client, timeoutMs);
 }
 
 /** Stops monitoring and puts `fetch` and the process back, after sending what was captured. */
@@ -297,6 +329,7 @@ export async function close(timeoutMs = DEFAULT_CLOSE_TIMEOUT_MS): Promise<boole
   const current = active;
   if (current === undefined) return true;
   stop();
+  current.sessions?.flush();
   current.client.sendClientReport();
   void current.client.retryQueued();
   const flushed = await flushClient(current.client, timeoutMs);

@@ -11,6 +11,7 @@ export {
   addBreadcrumb,
   captureEvent,
   captureException,
+  captureFeedback,
   captureMessage,
   close,
   flush,
@@ -28,7 +29,7 @@ export {
   setUser,
   withScope,
 } from './sdk.js';
-export type { NodeOptions } from './sdk.js';
+export type { NodeFeedback, NodeOptions } from './sdk.js';
 export type { Transport, TransportFactory, TransportOptions } from './transport.js';
 export { NEVER_CAPTURED_STATUSES } from './fetch.js';
 export type { HttpErrorRules } from './fetch.js';

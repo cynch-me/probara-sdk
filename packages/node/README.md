@@ -82,6 +82,9 @@ await Probara.withScope(async (scope) => {
 Inside a request handled by the middleware, or a `withScope` callback, `setUser`, `setTag` and
 the breadcrumbs added stay with that request, across its `await`s; concurrent requests never see
 each other's. `setUser` keeps only `id`, `username` and `segment` unless `sendDefaultPii` is on.
+`captureFeedback({ message, name, email, associatedEventId })` sends user feedback, linked to the
+error event `associatedEventId` when given, with the user (`id` and `username` only) and tags of
+the scope; it never counts against your error events.
 `setExtras`, `setLevel` and `setFingerprint` set the current scope, `lastEventId()` returns the
 id of the last event captured, `getCurrentScope()` the scope the next events get and
 `getIsolationScope()` the scope of the request the middleware runs.

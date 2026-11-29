@@ -13,6 +13,7 @@ import {
   type Breadcrumb,
   type Client,
   type EventHint,
+  type FeedbackInput,
   type Level,
   type Pattern,
   type ProbaraEvent,
@@ -355,6 +356,31 @@ export function captureMessage(message: string, level?: Level): string {
     message,
     level,
     current.attachStacktrace ? { syntheticException: new Error(message) } : {},
+  );
+}
+
+/** What `captureFeedback` sends: the message, and who gave it and what it answers when known. */
+export type NodeFeedback = Pick<
+  FeedbackInput,
+  'message' | 'name' | 'email' | 'associatedEventId' | 'url' | 'tags'
+>;
+
+/**
+ * Sends user feedback with the scope's tags and opaque user; never counted as an error event.
+ * Returns its id, empty for an empty message or while the SDK is off.
+ */
+export function captureFeedback(feedback: NodeFeedback): string {
+  const { message, name, email, associatedEventId, url, tags } = feedback;
+  return (
+    active?.client.captureFeedback({
+      message,
+      source: 'api',
+      ...(name === undefined ? {} : { name }),
+      ...(email === undefined ? {} : { email }),
+      ...(associatedEventId === undefined ? {} : { associatedEventId }),
+      ...(url === undefined ? {} : { url }),
+      ...(tags === undefined ? {} : { tags }),
+    }) ?? ''
   );
 }
 

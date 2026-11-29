@@ -6,6 +6,7 @@ import {
   resolveTextSetting,
   resolveConfig,
   resolveUrlTemplateSetting,
+  reportIntoCreatedRun,
   reuseRuns,
   runUlidOf,
   type ConfigResolution,
@@ -1171,6 +1172,43 @@ describe('resolveConfig', () => {
       ].map((resolution) => JSON.stringify({ ...resolution, config: undefined }));
       for (const message of messages) expect(message).not.toContain(TOKEN);
     });
+  });
+});
+
+describe('reportIntoCreatedRun', () => {
+  it('reports into the created run and closes it, without warning about its settings', () => {
+    const options = reportIntoCreatedRun(
+      { run: { name: 'Nightly', tags: ['e2e'] }, projects: ['WEB'] },
+      RUN_ULID,
+    );
+    const resolution = resolveConfig(
+      options,
+      { ...credentials, PROBARA_RUN_DESCRIPTION: 'Mine' },
+      { now },
+    );
+    expect(resolution).toMatchObject({
+      ok: true,
+      config: {
+        run: { ulid: RUN_ULID },
+        closeRun: true,
+        projects: [{ projectId: 'WEB', run: { name: 'Nightly' } }],
+      },
+      warnings: [],
+    });
+  });
+
+  it('keeps closeRun when it is set', () => {
+    const resolution = resolveConfig(
+      reportIntoCreatedRun({ closeRun: false }, RUN_ULID),
+      credentials,
+      { now },
+    );
+    expect(resolution.ok && resolution.config.closeRun).toBe(false);
+  });
+
+  it('leaves a reused run open as before', () => {
+    const resolution = resolveConfig({ run: { ulid: RUN_ULID } }, credentials, { now });
+    expect(resolution.ok && resolution.config.closeRun).toBe(false);
   });
 });
 

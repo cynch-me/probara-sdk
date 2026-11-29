@@ -1,6 +1,7 @@
 /** Creates a run on its own: the first step of a CI job whose shards share one run. */
 import { createIdempotencyKey, ProbaraApiError, ProbaraNetworkError } from './client.js';
 import {
+  reportIntoCreatedRun,
   resolveConfig,
   type ProbaraOptions,
   type ProbaraRunOptions,
@@ -92,6 +93,42 @@ export async function createRun(options: CreateRunOptions = {}): Promise<CreateR
       `Could not create the Probara run: ${message}`,
     );
     return { status: 'failed', error: { message } };
+  }
+}
+
+/** What {@link openRunEarly} found: the options to report with, and the run they report into. */
+export interface EarlyRun<T> {
+  options: T;
+  /** The run the report goes into, already open; `undefined` when none could be opened. */
+  runUlid?: string;
+}
+
+/**
+ * Opens the run of a report before its tests start, for an adapter whose tests need it (the test
+ * context): the run the options reuse (`run.ulid`, `PROBARA_RUN_ULID`, `run.ulids`), else one
+ * created now with {@link createRun}, which the returned options report into and close like a run
+ * the report creates ({@link reportIntoCreatedRun}). Reporting that is off, misconfigured or fails
+ * to create the run gives the options back unchanged and no run: the report then goes as without
+ * it. Never rejects.
+ */
+export async function openRunEarly<T extends ProbaraOptions & RuntimeOptions>(
+  options: T,
+): Promise<EarlyRun<T>> {
+  try {
+    const env = options.env ?? process.env;
+    const resolution = resolveConfig(
+      options,
+      env,
+      options.now === undefined ? {} : { now: options.now },
+    );
+    if (!resolution.ok) return { options };
+    const { run } = resolution.config;
+    if ('ulid' in run) return { options, runUlid: run.ulid };
+    const summary = await createRun(options);
+    if (summary.run === undefined) return { options };
+    return { options: reportIntoCreatedRun(options, summary.run.ulid), runUlid: summary.run.ulid };
+  } catch {
+    return { options };
   }
 }
 

@@ -77,6 +77,7 @@ describe('the browser entry of core', () => {
       'metadata.ts',
       'output-capture.ts',
       'snap-transport.ts',
+      'test-context.ts',
       'text.ts',
     ]);
   });
@@ -161,6 +162,8 @@ describe('the ./browser subpath of the package', () => {
       'SNAP_MASK_ATTRIBUTE',
       'SNAP_MASK_COLOR',
       'SNAP_NAME',
+      'TEST_CONTEXT_GLOBAL',
+      'TEST_CONTEXT_HEADER',
       'appendOutput',
       'applyMetadataMessage',
       'attemptKey',
@@ -178,6 +181,7 @@ describe('the ./browser subpath of the package', () => {
       'readMetadataMessages',
       'snapPageUrl',
       'snapStabilizingCss',
+      'testContextHeader',
     ]);
   });
 });

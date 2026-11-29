@@ -55,7 +55,11 @@ async function refusalOf(response: Response): Promise<string> {
 export async function sendWithRetries(
   target: RetryTarget,
   url: string,
-  init: { method: string; headers: Record<string, string>; body: NonNullable<RequestInit['body']> },
+  init: {
+    method: string;
+    headers: Record<string, string>;
+    body?: NonNullable<RequestInit['body']>;
+  },
   what: string,
 ): Promise<SendOutcome> {
   const attempts = target.maxRetries + 1;
@@ -68,7 +72,7 @@ export async function sendWithRetries(
       const response = await target.fetch(url, {
         method: init.method,
         headers: { ...init.headers, Authorization: `Bearer ${target.apiToken}` },
-        body: init.body,
+        ...(init.body === undefined ? {} : { body: init.body }),
         signal: AbortSignal.timeout(target.timeoutMs),
       });
       if (response.ok) return { ok: true, response };

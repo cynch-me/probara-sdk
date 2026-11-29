@@ -6,6 +6,7 @@ import { closeRunCommand, createRunCommand } from './commands/run.js';
 import { finalizeSnapCommand, uploadSnapCommand, waitSnapCommand } from './commands/snap.js';
 import { injectSourceMapsCommand, uploadSourceMapsCommand } from './commands/sourcemaps.js';
 import { newDeployCommand } from './commands/release-deploys.js';
+import { releaseGateCommand } from './commands/release-gate.js';
 import { setCommitsCommand } from './commands/releases.js';
 import { syncGherkin } from './commands/sync-gherkin.js';
 import { createVisCommand } from './commands/vis-create.js';
@@ -71,6 +72,7 @@ const COMMANDS: readonly CommandName[] = [
   'sourcemaps upload',
   'releases set-commits',
   'releases deploys new',
+  'releases gate',
 ];
 const GROUPS: Readonly<Record<string, readonly CommandName[]>> = {
   import: ['import junit', 'import results', 'import cucumber'],
@@ -79,7 +81,7 @@ const GROUPS: Readonly<Record<string, readonly CommandName[]>> = {
   snap: ['snap upload', 'snap finalize', 'snap wait'],
   vis: ['vis list', 'vis get', 'vis create', 'vis update', 'vis delete', 'vis record'],
   sourcemaps: ['sourcemaps inject', 'sourcemaps upload'],
-  releases: ['releases set-commits', 'releases deploys new'],
+  releases: ['releases set-commits', 'releases deploys new', 'releases gate'],
 };
 /** The groups inside a group, such as `vis recording-links`: `[name, summary, commands]`. */
 const SUBGROUPS: Readonly<
@@ -132,6 +134,7 @@ const HANDLERS: Readonly<Record<CommandName, CommandHandler>> = {
   'sourcemaps upload': uploadSourceMapsCommand,
   'releases set-commits': setCommitsCommand,
   'releases deploys new': newDeployCommand,
+  'releases gate': releaseGateCommand,
 };
 
 async function runCommand(

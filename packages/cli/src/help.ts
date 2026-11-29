@@ -303,6 +303,19 @@ export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
     ],
     environment: [TOKEN_VARIABLE, ENABLED_VARIABLE],
   },
+  'releases gate': {
+    usage: 'probara releases gate <version> [options]',
+    summary: 'Check a release against the gate of its project',
+    details: [
+      'The gate is set in the error monitoring settings of the project: thresholds on crash-free users and sessions, new issues, unresolved high-priority issues and the pass rate of the test runs linked to the release. Each criterion is printed with its status (pass, fail, not_enough_data or not_configured) and the reason.',
+      'It exits 1 when a criterion fails, so a deploy job can stop there; a criterion without enough data or without a threshold never fails. Probara refusing the evaluation, or not being reached, exits 2.',
+    ],
+    example: [
+      'probara releases gate shop@1.4.2',
+      'probara releases gate shop@1.4.2 -e production --period 24h',
+    ],
+    environment: [TOKEN_VARIABLE, ENABLED_VARIABLE],
+  },
 };
 
 const WIDTH = 100;

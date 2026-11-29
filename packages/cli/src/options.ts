@@ -40,7 +40,8 @@ export type CommandName =
   | 'sourcemaps inject'
   | 'sourcemaps upload'
   | 'releases set-commits'
-  | 'releases deploys new';
+  | 'releases deploys new'
+  | 'releases gate';
 
 /**
  * `list` options repeat and split their values at commas; `repeatable` ones repeat and keep each
@@ -151,6 +152,8 @@ const SOURCEMAP_COMMANDS: readonly CommandName[] = ['sourcemaps inject', 'source
 const RELEASE_COMMANDS: readonly CommandName[] = ['sourcemaps upload', 'releases set-commits'];
 /** The command that records a deploy of a release: its version is a positional. */
 const DEPLOY: readonly CommandName[] = ['releases deploys new'];
+/** The command that evaluates the gate of a release: its version is a positional. */
+const GATE: readonly CommandName[] = ['releases gate'];
 /** The commands that call Probara: the connection options. */
 const CONNECTED_COMMANDS: readonly CommandName[] = [
   ...EVERY_COMMAND,
@@ -158,6 +161,7 @@ const CONNECTED_COMMANDS: readonly CommandName[] = [
   ...VIS_COMMANDS,
   ...RELEASE_COMMANDS,
   ...DEPLOY,
+  ...GATE,
 ];
 /** Every command: the output options. */
 const ALL_COMMANDS: readonly CommandName[] = [...CONNECTED_COMMANDS, 'sourcemaps inject'];
@@ -184,8 +188,9 @@ export const OPTIONS: readonly OptionSpec[] = [
       'sourcemaps upload': 'Code of the project the source maps belong to',
       'releases set-commits': 'Code of the project the release belongs to',
       'releases deploys new': 'Code of the project the release belongs to',
+      'releases gate': 'Code of the project the release belongs to',
     },
-    commands: [...EVERY_COMMAND, ...SNAP_COMMANDS, ...RELEASE_COMMANDS, ...DEPLOY],
+    commands: [...EVERY_COMMAND, ...SNAP_COMMANDS, ...RELEASE_COMMANDS, ...DEPLOY, ...GATE],
   },
   {
     name: 'projects',
@@ -864,7 +869,20 @@ export const OPTIONS: readonly OptionSpec[] = [
     value: '<name>',
     description:
       'Environment the release was deployed to, as the error monitoring SDK sends it (its environment option), 1 to 64 characters; required',
-    commands: DEPLOY,
+    commandDescriptions: {
+      'releases gate':
+        'Evaluate the crash-free rates of the release in this environment only, as the error monitoring SDK sends it; every environment without it',
+    },
+    commands: [...DEPLOY, ...GATE],
+  },
+  {
+    name: 'period',
+    type: 'string',
+    value: '<period>',
+    default: '14d',
+    description:
+      'Period the crash-free rates of the release are evaluated over: 24h, 7d, 14d, 30d or 90d',
+    commands: GATE,
   },
   {
     name: 'name',
@@ -954,6 +972,8 @@ export const OPTIONS: readonly OptionSpec[] = [
       'releases set-commits':
         'Print the recorded commits and the resolved issues as JSON on stdout',
       'releases deploys new': 'Print the recorded deploy and the resolved issues as JSON on stdout',
+      'releases gate':
+        'Print the evaluation of the gate, each criterion with its reason, as JSON on stdout',
     },
     commands: ALL_COMMANDS,
   },

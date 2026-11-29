@@ -37,6 +37,7 @@ describe('help blocks of the docs', () => {
         'releases',
         'releases set-commits',
         'releases deploys new',
+        'releases gate',
         'run create',
         'snap',
         'snap finalize',

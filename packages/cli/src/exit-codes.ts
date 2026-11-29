@@ -8,6 +8,8 @@ export const EXIT_OK = 0;
  * run unless `--run-ulid` is given, and a failed create may have created a run.
  */
 export const EXIT_REPORTING_FAILED = 1;
+/** The release fails its gate: at least one criterion failed (`releases gate` only). */
+export const EXIT_GATE_FAILED = 1;
 /** A usage, configuration or input error: nothing was sent, fix the command. */
 export const EXIT_USAGE = 2;
 /**
@@ -327,5 +329,23 @@ export const EXIT_CODES: readonly ExitCode[] = [
     commands: ['releases deploys new'],
     meaning:
       'Usage or configuration error (unknown option, no version, no --environment, a --started or --finished that is not a time, --started after --finished, not configured). Nothing was sent.',
+  },
+  {
+    code: EXIT_OK,
+    commands: ['releases gate'],
+    meaning:
+      'The release passes its gate: no criterion failed (a criterion without enough data or without a threshold never fails); or disabled by PROBARA_ENABLED=false: nothing was evaluated.',
+  },
+  {
+    code: EXIT_GATE_FAILED,
+    commands: ['releases gate'],
+    meaning:
+      'The release fails its gate: at least one criterion failed; the output says which and why.',
+  },
+  {
+    code: EXIT_USAGE,
+    commands: ['releases gate'],
+    meaning:
+      'Usage, configuration or network error (unknown option, no version, an unknown --period, not configured), or Probara refused the evaluation (such as 404 for an unknown release) or could not be reached after the retries. No gate was evaluated.',
   },
 ];

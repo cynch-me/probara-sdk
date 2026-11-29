@@ -31,6 +31,7 @@
 | [`probara sourcemaps upload`](#probara-sourcemaps-upload)                   | Upload the source maps of a release for error monitoring   |
 | [`probara releases set-commits`](#probara-releases-set-commits)             | Tell Probara which commits a release contains              |
 | [`probara releases deploys new`](#probara-releases-deploys-new)             | Record a deploy of a release, resolving issues there       |
+| [`probara releases gate`](#probara-releases-gate)                           | Check a release against the gate of its project            |
 
 The help below is the real output of each `--help`: the docs tests check it byte for byte.
 
@@ -68,6 +69,7 @@ Commands:
   sourcemaps upload <dirs...>     Upload the source maps with a debug ID for a release
   releases set-commits            Tell Probara which commits a release contains
   releases deploys <version> new  Record a deploy of a release to an environment
+  releases gate <version>         Check a release against the gate of its project
   vis recording-links <command>   Manage recording links: URLs anyone records their screen with, as
                                   a Vis
 
@@ -180,6 +182,7 @@ Usage: probara releases <command> [options]
 Commands:
   set-commits            Tell Probara which commits a release contains
   deploys <version> new  Record a deploy of a release to an environment
+  gate <version>         Check a release against the gate of its project
 
 Run "probara releases <command> --help" for its options.
 ```
@@ -2617,6 +2620,74 @@ Exit codes:
      invalid value), or could not be reached after the retries.
   2  Usage or configuration error (unknown option, no version, no --environment, a --started or
      --finished that is not a time, --started after --finished, not configured). Nothing was sent.
+```
+
+## Release gates
+
+A gate checks a release against the thresholds the project sets in its error monitoring settings:
+crash-free users and sessions, new issues, unresolved high-priority issues and the pass rate of the
+test runs linked to the release. Run `probara releases gate <version>` in the job that promotes a
+release, such as `probara releases gate shop@1.4.2 -e production`, before the deploy step: it prints
+each criterion with its status and reason, and exits 1 when one fails, which stops the job. A
+criterion without a threshold (`not_configured`) or without enough data (`not_enough_data`) never
+fails the gate. Probara refusing the evaluation, or not being reached, exits 2. It needs a personal
+API token: an app token cannot read the gate.
+
+## `probara releases gate`
+
+<!-- help: releases gate -->
+
+```text
+Usage: probara releases gate <version> [options]
+
+Check a release against the gate of its project.
+
+The gate is set in the error monitoring settings of the project: thresholds on crash-free users and
+sessions, new issues, unresolved high-priority issues and the pass rate of the test runs linked to
+the release. Each criterion is printed with its status (pass, fail, not_enough_data or
+not_configured) and the reason.
+
+It exits 1 when a criterion fails, so a deploy job can stop there; a criterion without enough data
+or without a threshold never fails. Probara refusing the evaluation, or not being reached, exits 2.
+
+Example:
+  probara releases gate shop@1.4.2
+  probara releases gate shop@1.4.2 -e production --period 24h
+
+Options:
+  --project <code>          Code of the project the release belongs to
+                            env: PROBARA_PROJECT
+  --base-url <url>          Probara URL
+                            env: PROBARA_BASE_URL
+                            default: https://app.probara.net
+  -e, --environment <name>  Evaluate the crash-free rates of the release in this environment only,
+                            as the error monitoring SDK sends it; every environment without it
+  --period <period>         Period the crash-free rates of the release are evaluated over: 24h, 7d,
+                            14d, 30d or 90d
+                            default: 14d
+  --timeout <ms>            Timeout of one HTTP attempt, in milliseconds
+                            default: 30000
+  --max-retries <n>         Retries of a failed request, 0 to 10
+                            default: 4
+  --json                    Print the evaluation of the gate, each criterion with its reason, as
+                            JSON on stdout
+  --debug                   Log every request
+                            env: PROBARA_DEBUG
+                            default: false
+  -h, --help                Show this help
+
+Environment:
+  PROBARA_API_TOKEN  The API token (required). There is no flag for it: a command line leaks.
+  PROBARA_ENABLED    false turns reporting off: nothing is sent, and the exit code is 0 unless the
+                     command line is wrong (exit 2).
+
+Exit codes:
+  0  The release passes its gate: no criterion failed (a criterion without enough data or without a
+     threshold never fails); or disabled by PROBARA_ENABLED=false: nothing was evaluated.
+  1  The release fails its gate: at least one criterion failed; the output says which and why.
+  2  Usage, configuration or network error (unknown option, no version, an unknown --period, not
+     configured), or Probara refused the evaluation (such as 404 for an unknown release) or could
+     not be reached after the retries. No gate was evaluated.
 ```
 
 ## See also

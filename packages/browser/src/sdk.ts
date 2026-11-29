@@ -6,6 +6,7 @@
  */
 import {
   createClient,
+  createSessionTracker,
   injectedRelease,
   parseDsn,
   Scope,
@@ -17,6 +18,7 @@ import {
   type ProbaraEvent,
   type ScopeData,
   type SdkInfo,
+  type SessionTracker,
   type User,
 } from '@probara/error-core';
 import {
@@ -79,6 +81,11 @@ export interface BrowserOptions {
   attachStacktrace?: boolean;
   /** Sends the counts of events the SDK dropped, and why: on unless false. */
   sendClientReports?: boolean;
+  /**
+   * Sends a release health session for each page load and history navigation, updated by its first
+   * error and when it crashes: on unless false. Never sent without a release.
+   */
+  autoSessionTracking?: boolean;
   /**
    * Captures errors thrown in `setTimeout`, `setInterval`, `requestAnimationFrame` and event
    * listener callbacks with their own stack: on unless false.
@@ -238,6 +245,7 @@ export function init(options: BrowserOptions): void {
   const sender = custom ?? transport;
   if (sender === undefined) return;
   let capture: SharedCapture | undefined;
+  let sessions: SessionTracker | undefined;
   const client = createClient({
     dsn: options.dsn,
     platform: 'browser',
@@ -245,6 +253,9 @@ export function init(options: BrowserOptions): void {
     send: (body) => sender.send(body),
     scrub: redactString,
     enrich: (event) => withPage(event, contexts),
+    onCaptured: (event) => {
+      sessions?.captured(event);
+    },
     store: createOfflineStore(),
     isOnline: () => navigator.onLine,
     ...(log === undefined ? {} : { log }),
@@ -290,6 +301,18 @@ export function init(options: BrowserOptions): void {
     transport?.close();
     return;
   }
+  if (options.autoSessionTracking !== false) {
+    sessions = createSessionTracker({
+      send: (session) => {
+        client.captureSession(session);
+      },
+      now: () => Date.now(),
+      did: () => {
+        const user = client.scope.getUser();
+        return user?.id ?? user?.username;
+      },
+    });
+  }
   const ignoredUrls = [dsn.endpoint.slice(0, dsn.endpoint.indexOf('?'))];
   if (options.tunnel !== undefined) ignoredUrls.push(options.tunnel);
   const consoleLevels = options.captureConsole?.levels;
@@ -314,8 +337,10 @@ export function init(options: BrowserOptions): void {
   };
   const onRecord = (record: CaptureRecord): void => {
     const crumb = breadcrumbOf(record, previousUrl);
-    if (record.stream === 'events' && record.entry.type === 'navigation')
+    if (record.stream === 'events' && record.entry.type === 'navigation') {
+      if (record.entry.url !== previousUrl) sessions?.start();
       previousUrl = record.entry.url;
+    }
     if (crumb !== null) client.addBreadcrumb(crumb);
     onConsole(record);
     const rules = options.httpErrors;
@@ -405,6 +430,7 @@ export function init(options: BrowserOptions): void {
           client,
           options.reportingObserver.types ?? ['crash', 'deprecation', 'intervention'],
         );
+  sessions?.start();
   void client.retryQueued();
 
   active = {

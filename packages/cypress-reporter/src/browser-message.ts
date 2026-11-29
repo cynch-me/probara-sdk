@@ -112,6 +112,12 @@ export type ProbaraPayload =
       file: string;
       /** `Cypress.currentTest.titlePath`: the describes and the title, outermost first. */
       titlePath: string[];
+    }
+  | {
+      /** The test context of the test about to run (`@probara/cypress-reporter/test-context`). */
+      kind: 'test-context';
+      file: string;
+      titlePath: string[];
     };
 
 /** The answer of the plugin to `select`: whether the test that asked is in the run's selection. */
@@ -137,8 +143,9 @@ export function payloadOf(value: unknown): ProbaraPayload | undefined {
     case 'attachment':
       return isBrowserAttachment(payload) ? payload : undefined;
     case 'select':
+    case 'test-context':
       return typeof payload.file === 'string' && isStringList(payload.titlePath)
-        ? { kind: 'select', file: payload.file, titlePath: payload.titlePath }
+        ? { kind: payload.kind, file: payload.file, titlePath: payload.titlePath }
         : undefined;
     default:
       return undefined;

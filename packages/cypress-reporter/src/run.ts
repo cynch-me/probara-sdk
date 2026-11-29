@@ -13,6 +13,8 @@ import {
   closeRunCommand,
   createAdapterSession,
   createReporter,
+  openRunEarly,
+  resolveConfig,
   sessionOptions,
   snapsOf,
   type AdapterSession,
@@ -129,6 +131,10 @@ interface RunState {
   snaps: Map<string, SnapScreenshotInput[]>;
   /** How many results each test of the spec that is ending handed over so far. */
   attempts: Map<string, number>;
+  /** Whether a result was handed to the reporter: its run can no longer be swapped. */
+  reported: boolean;
+  /** The run of the test context, once asked for. */
+  testContext: Promise<string | undefined> | undefined;
 }
 
 let state: RunState | undefined;
@@ -171,6 +177,8 @@ export function openRun(setup: Setup, interactive: boolean): RunState | undefine
     parallel: false,
     snaps: new Map(),
     attempts: new Map(),
+    reported: false,
+    testContext: undefined,
   };
   return state;
 }
@@ -234,7 +242,7 @@ export function endSpec(spec: string, video: string | null, failures: number): v
     const input = takeSnaps(current, test, handed, browser);
     const result = withVideo(input, current.setup.attachVideos ? video : null);
     current.adapter.count(result, test);
-    current.reporter.addResult(result);
+    addResult(current, result);
   }
   writeJson(current.dir, stateFile(spec), {
     video,
@@ -311,7 +319,7 @@ function reportSpecFailure(run: RunState, spec: string, failures: number): void 
     notes: `Cypress could not run this spec: ${String(failures)} failure(s), no test ran`,
   };
   run.adapter.count(input, JSON.stringify([spec, SPEC_FAILED_TO_RUN]));
-  run.reporter.addResult(input);
+  addResult(run, input);
 }
 
 /**
@@ -477,6 +485,44 @@ function logRun(summary: ReportSummary | undefined, run: RunState): void {
       `The run ${displayId} of ${project.projectId} stays open: close it in Probara, or with ${closeRunCommand(project.projectId, ulid)}`,
     );
   }
+}
+
+function addResult(run: RunState, input: TestResultInput): void {
+  run.reported = true;
+  run.reporter.addResult(input);
+}
+
+/**
+ * The run of the test context (`@probara/cypress-reporter/test-context`): the run the results go
+ * into, opened now when the run would create it, which the reporter then reports into and closes.
+ * Asked once, by the first test. `undefined` without a run, in `cypress open` (whose session
+ * runs stay its own), or once a result was handed over to a run that does not exist yet.
+ */
+export function testContextRun(): Promise<string | undefined> {
+  const current = state;
+  if (current === undefined) return Promise.resolve(undefined);
+  current.testContext ??= openTestContextRun(current);
+  return current.testContext;
+}
+
+/** The run the options reuse (`run.ulid`, `PROBARA_RUN_ULID`), which needs no opening. */
+function reusedRun(run: RunState): string | undefined {
+  const { core } = run.setup;
+  const resolution = resolveConfig(core, core.env ?? process.env);
+  return resolution.ok && 'ulid' in resolution.config.run ? resolution.config.run.ulid : undefined;
+}
+
+async function openTestContextRun(run: RunState): Promise<string | undefined> {
+  if (run.interactive) return undefined;
+  if (run.reported) return reusedRun(run);
+  const { options, runUlid } = await openRunEarly(run.setup.core);
+  if (runUlid !== undefined && options !== run.setup.core) run.reporter = createReporter(options);
+  return runUlid;
+}
+
+/** `after:spec` waits for the run of the test context, so no result goes to a reporter it replaces. */
+export async function testContextSettled(): Promise<void> {
+  await state?.testContext;
 }
 
 /** Removes the directory of a finished run: what is left of it belongs to nobody. */

@@ -81,11 +81,31 @@ describe('the built support entry', () => {
       sideEffects: string[];
     };
     expect(manifest.exports['./support']?.default).toBe('./dist/support.js');
-    // A bundler keeps this one file for its effects: without it, Cypress drops the support file.
-    expect(manifest.sideEffects).toEqual(['./dist/support.js']);
+    // A bundler keeps these files for their effects: without it, Cypress drops the support file.
+    expect(manifest.sideEffects).toEqual(['./dist/support.js', './dist/test-context.js']);
     expect(readdirSync(DIST).sort()).toEqual(
       expect.arrayContaining(['support-api.d.ts', 'support.d.ts', 'support.js']),
     );
+  });
+});
+
+describe('the built test context entry', () => {
+  const graph = graphOf(join(DIST, 'test-context.js'));
+
+  it('loads no Node built-in, and reaches only the browser side of this package', () => {
+    const nodeImports = graph.flatMap((file) =>
+      [...readFileSync(file, 'utf8').matchAll(/require\(['"](node:[^'"]+)['"]\)/g)].map(
+        (match) => match[1],
+      ),
+    );
+    expect(nodeImports).toEqual([]);
+    expect(ownModulesOf(graph)).toEqual([
+      'browser-message.js',
+      'support-api.js',
+      'support-snap.js',
+      'support.js',
+      'test-context.js',
+    ]);
   });
 });
 

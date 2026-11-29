@@ -36,6 +36,8 @@ import {
   openRun,
   setBrowser,
   setParallel,
+  testContextRun,
+  testContextSettled,
 } from './run.js';
 import { VERSION } from './version.js';
 
@@ -166,9 +168,13 @@ export function probaraNodeEvents(
     });
 
     // `cypress open` passes no results (it fires this only with `experimentalInteractiveRunEvents`).
-    on('after:spec', (given_: { relative: string }, results: CypressSpecResults | undefined) => {
-      endSpec(given_.relative, videoOf(results), results?.stats?.failures ?? 0);
-    });
+    on(
+      'after:spec',
+      async (given_: { relative: string }, results: CypressSpecResults | undefined) => {
+        await testContextSettled();
+        endSpec(given_.relative, videoOf(results), results?.stats?.failures ?? 0);
+      },
+    );
 
     // Awaited by Cypress before it ends the run: everything the reporter handed over is sent, and
     // the run this created is closed, whatever the exit code of the tests was. A plugin that owns
@@ -195,6 +201,7 @@ export function probaraNodeEvents(
           addAttachment(message, config.projectRoot);
           return null;
         }
+        if (message.kind === 'test-context') return answerTestContext(setup, message);
         // The run selection: the plugin decides, with the identity the reporter itself uses.
         return selectTest(message);
       },
@@ -206,6 +213,45 @@ export function probaraNodeEvents(
     // The plugin must never break the run: the reporter reports on its own, and says why.
     return config;
   }
+}
+
+/** How long a test waits for the run of the test context, well within Cypress's `taskTimeout`. */
+const TEST_CONTEXT_WAIT_MS = 10_000;
+
+/** What the browser sets on the page and sends with each request while the test runs. */
+export interface TestContextAnswer {
+  runUlid: string;
+  automationKey: string;
+}
+
+/**
+ * The answer to `test-context`: the run the results go into, and the key the reporter sends the
+ * test with (its own identity, as for the run selection), or `null` without a run, or when it is
+ * not open within {@link TEST_CONTEXT_WAIT_MS} (the next test asks again).
+ */
+async function answerTestContext(
+  setup: Setup,
+  { file, titlePath }: { file: string; titlePath: string[] },
+): Promise<TestContextAnswer | null> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => {
+      resolve(undefined);
+    }, TEST_CONTEXT_WAIT_MS);
+  });
+  const runUlid = await Promise.race([testContextRun(), timeout]);
+  clearTimeout(timer);
+  if (runUlid === undefined) return null;
+  const automationKey = automationKeyOf(
+    file,
+    { suiteTitles: [], title: titlePath.join(' ').trim() },
+    {
+      projectCodes: setup.projectCodes,
+      keyIncludesFile: setup.keyIncludesFile,
+      rootDir: setup.core.rootDir ?? process.cwd(),
+    },
+  );
+  return automationKey === undefined ? null : { runUlid, automationKey };
 }
 
 /** The video of a spec, or `null` when it has none. */

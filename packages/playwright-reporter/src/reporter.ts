@@ -1,10 +1,13 @@
 /** The Playwright reporter: translates Playwright's events into `@probara/core` results. */
 import type { FullConfig, Reporter, TestCase, TestResult } from '@playwright/test/reporter';
+import { resolve } from 'node:path';
 import {
   buildAutomationKey,
   createAdapterSession,
   createReporter,
   logAdapterError,
+  openRunEarly,
+  resolveConfig,
   uploadSnapScreenshots,
   type AdapterSession,
   type Logger,
@@ -16,6 +19,13 @@ import {
 import { resolveSetup, type ProbaraPlaywrightOptions } from './options.js';
 import { CASE_ANNOTATION } from './metadata.js';
 import { readSnapScreenshots } from './snap.js';
+import {
+  createTestContextFile,
+  removeTestContextFile,
+  TEST_CONTEXT_FILE_ENV,
+  testContextRequested,
+  writeTestContextRun,
+} from './test-context-run.js';
 import { annotationsOf, toAttempt, type TranslationContext } from './translate.js';
 import { VERSION } from './version.js';
 
@@ -122,6 +132,11 @@ export default class ProbaraPlaywrightReporter implements Reporter {
   private shard: { index: number; total: number } | undefined;
   /** The Snap screenshots of the last attempt of each test, by test, in the order they ended. */
   private readonly snaps = new Map<string, SnapScreenshotInput[]>();
+  /** The run of the test context being opened: results wait for it, in the order they ended. */
+  private opening: Promise<void> | undefined;
+  private readonly waiting: [TestCase, TestResult][] = [];
+  /** The file the run of the test context is handed to the workers in. */
+  private testContextFile: string | undefined;
 
   constructor(options: ProbaraPlaywrightOptions = {}) {
     this.options = options;
@@ -158,7 +173,11 @@ export default class ProbaraPlaywrightReporter implements Reporter {
         statusRules: setup.statusRules,
         projectCodes: setup.projectCodes,
       });
-      this.probara = createReporter(setup.core);
+      if (testContextRequested() && resolveConfig(setup.core, setup.core.env ?? process.env).ok) {
+        this.openTestContextRun(setup);
+      } else {
+        this.probara = createReporter(setup.core);
+      }
     } catch (error) {
       // A reporter must never break the test run: nothing is reported, and the log says why.
       this.probara = undefined;
@@ -168,6 +187,14 @@ export default class ProbaraPlaywrightReporter implements Reporter {
 
   /** Called once per attempt: every retry is a result of its own, in attempt order. */
   onTestEnd(test: TestCase, result: TestResult): void {
+    if (this.opening !== undefined) {
+      this.waiting.push([test, result]);
+      return;
+    }
+    this.reportAttempt(test, result);
+  }
+
+  private reportAttempt(test: TestCase, result: TestResult): void {
     try {
       // Sent, or written to the results file while reporting is off.
       if (this.probara?.acceptsResults !== true) return;
@@ -189,12 +216,60 @@ export default class ProbaraPlaywrightReporter implements Reporter {
 
   async onEnd(): Promise<void> {
     try {
+      await this.opening;
+      this.closeTestContext();
       this.logResults();
       const summary = await this.probara?.complete();
       await this.uploadSnaps(summary?.run?.ulid);
     } catch (error) {
       // `complete()` never rejects; this only guards the reporter's own code.
       this.logError(`Could not finish reporting: ${messageOf(error)}`);
+    }
+  }
+
+  /**
+   * Opens the run before the tests start, for the test context: a file in
+   * `PROBARA_TEST_CONTEXT_FILE`, set now so the workers Playwright forks next inherit it, receives
+   * the run once it is open (or nothing when it cannot be), and the results report into it. Results
+   * that end meanwhile wait, in order.
+   */
+  private openTestContextRun(setup: ReturnType<typeof resolveSetup>): void {
+    const file = createTestContextFile();
+    this.testContextFile = file;
+    process.env[TEST_CONTEXT_FILE_ENV] = file;
+    const rootDir = resolve(setup.core.rootDir ?? process.cwd());
+    this.opening = openRunEarly(setup.core)
+      .then(({ options, runUlid }) => {
+        writeTestContextRun(
+          file,
+          runUlid === undefined
+            ? undefined
+            : { runUlid, rootDir, projectCodes: [...setup.projectCodes] },
+        );
+        this.probara = createReporter(options);
+      })
+      .catch((error: unknown) => {
+        this.logError(
+          `Probara reporting is off: the reporter could not start: ${messageOf(error)}`,
+        );
+      })
+      .finally(() => {
+        this.opening = undefined;
+        for (const [test, result] of this.waiting.splice(0)) this.reportAttempt(test, result);
+      });
+  }
+
+  /** The workers are done: the file of the test context goes. */
+  private closeTestContext(): void {
+    const file = this.testContextFile;
+    if (file === undefined) return;
+    this.testContextFile = undefined;
+    if (process.env[TEST_CONTEXT_FILE_ENV] === file)
+      Reflect.deleteProperty(process.env, TEST_CONTEXT_FILE_ENV);
+    try {
+      removeTestContextFile(file);
+    } catch {
+      // A file left in the temp directory never breaks the run.
     }
   }
 

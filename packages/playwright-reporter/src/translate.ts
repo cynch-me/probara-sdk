@@ -9,6 +9,7 @@ import {
   type AttachmentInput,
   type ResultStatus,
   type TestError,
+  type TestIdentity,
   type TestResultInput,
 } from '@probara/core';
 import { CASE_ANNOTATION, isMetadataAttachment, readMetadata } from './metadata.js';
@@ -150,6 +151,32 @@ export interface Attempt {
 }
 
 /**
+ * The identity of a test from its Playwright title path (`['', project, file, ...describes, title]`,
+ * the path the JUnit reporter writes), and the case ids its titles name for `projectCodes`, which
+ * are removed from them. The reporter and the test context build the automation key from it.
+ */
+export function titlePathIdentity(
+  titlePath: readonly string[],
+  projectCodes: readonly string[],
+): { identity: TestIdentity; ids: string[] } {
+  const [, projectTitle, fileTitle, ...titles] = titlePath;
+  const project = nonBlank(projectTitle);
+  const file = nonBlank(fileTitle);
+  const titled = extractTitlePathCaseIds(
+    titles.join(JUNIT_SEPARATOR).split(JUNIT_SEPARATOR),
+    projectCodes,
+  );
+  return {
+    identity: {
+      ...(file === undefined ? {} : { file }),
+      titlePath: titled.titlePath,
+      ...(project === undefined ? {} : { parameters: { project } }),
+    },
+    ids: titled.ids,
+  };
+}
+
+/**
  * One attempt as a result, with the metadata of `probara.*`. The identity equals the one
  * `probara import junit` reads from the Playwright JUnit reporter, so switching between them keeps
  * every case linked: the file suite title (the file relative to Playwright's `rootDir`), the
@@ -163,14 +190,7 @@ export function toAttempt(
   result: TestResult,
   context: TranslationContext,
 ): Attempt {
-  // ['', project, file, ...describes, title], the path the JUnit reporter writes.
-  const [, projectTitle, fileTitle, ...titles] = test.titlePath();
-  const project = nonBlank(projectTitle);
-  const file = nonBlank(fileTitle);
-  const titled = extractTitlePathCaseIds(
-    titles.join(JUNIT_SEPARATOR).split(JUNIT_SEPARATOR),
-    context.projectCodes,
-  );
+  const titled = titlePathIdentity(test.titlePath(), context.projectCodes);
   const annotations = annotationsOf(test, result);
   const status = statusOf(test, result);
   const { metadata, problems } = readMetadata(result.attachments);
@@ -190,11 +210,7 @@ export function toAttempt(
   const attachments = attachmentsOf(result, context, claimed);
 
   const input: TestResultInput = {
-    identity: {
-      ...(file === undefined ? {} : { file }),
-      titlePath: titled.titlePath,
-      ...(project === undefined ? {} : { parameters: { project } }),
-    },
+    identity: titled.identity,
     status,
     ...metadataResultFields(metadata, { caseIds: ids, caseSteps }),
     durationMs: result.duration,

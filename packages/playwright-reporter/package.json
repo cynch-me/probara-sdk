@@ -9,6 +9,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./test-context": {
+      "types": "./dist/test-context.d.ts",
+      "default": "./dist/test-context.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -17,7 +21,9 @@
     "CHANGELOG.md",
     "LICENSE"
   ],
-  "sideEffects": false,
+  "sideEffects": [
+    "./dist/test-context.js"
+  ],
   "engines": {
     "node": ">=22.12"
   },

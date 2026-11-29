@@ -43,6 +43,9 @@ is in. Built on [`@probara/core`](https://github.com/cynch-me/probara-sdk/blob/m
   `probara.attach()` ([attachments](docs/attachments.md)).
 - **Visual testing** with `probaraSnap(page, name)`: screenshots compared between commits in
   Probara Snap ([Probara Snap](docs/snap.md)).
+- **Errors during test runs**: `test` from `@probara/playwright-reporter/test-context` tells the
+  app under test which test runs, so its errors show on that test's result
+  ([errors during test runs](#errors-during-test-runs)).
 - **Metadata** for the cases a report creates: title, suite, tags, system and custom fields,
   parameters, comments ([metadata](docs/metadata.md)).
 - **Runs** by name: environment, milestone, test plan, configurations, tags and the CI source
@@ -126,6 +129,32 @@ values of a data-driven test, so declare them with `probara.parameters()`, for e
 `probara.parameters({ site: 'de' })`, and keep the title the same for each set. Each set becomes a
 result of the case, matched to the parameter set the case declares. The project is a context value: shown
 on the result, it never creates a parameter of a new case.
+
+## Errors during test runs
+
+When the app under test reports its errors with `@probara/browser` or `@probara/node`, take
+`test` and `expect` from `@probara/playwright-reporter/test-context` instead of `@playwright/test`:
+
+```ts
+// tests/cart.spec.ts
+import { test } from '@probara/playwright-reporter/test-context';
+
+test('adds an item to the cart', async ({ page }) => {
+  await page.goto('/cart');
+  await page.getByRole('button', { name: 'Add to cart' }).click();
+});
+```
+
+For every test, each page of its browser context gets
+`globalThis.__PROBARA_TEST_CONTEXT__ = { runUlid, automationKey }` before its scripts run, and
+the requests of the context and of `request` carry the header
+`probara-test-context: run_ulid=<ULID>;automation_key=<percent-encoded key>`, next to your own
+`extraHTTPHeaders`. The run is the one the reporter reports into, and the key the one it sends the
+test with, so Probara shows the errors the app raised during the test on its result. To have the
+run before the first test starts, the reporter creates it when the tests begin (or uses
+`PROBARA_RUN_ULID`), and the workers find it through `PROBARA_TEST_CONTEXT_FILE`, which the
+reporter sets. Without the reporter, or without a token and a project, nothing is added and no test
+fails.
 
 ## Documentation
 

@@ -137,6 +137,69 @@ describe('the Hono middleware', () => {
   });
 });
 
+describe('the test context header of a Probara reporter', () => {
+  const ULID = '01JABCDEFGHJKMNPQRSTVWXYZ0';
+  const KEY = 'e2e/cart.spec.ts > Cart > pays; with 100% card';
+  const HEADER = `run_ulid=${ULID};automation_key=${encodeURIComponent(KEY)}`;
+
+  function expressApp() {
+    const out = express();
+    out.use(Probara.probaraRequestHandler());
+    out.get('/boom', () => {
+      throw new Error('express broke');
+    });
+    out.use(Probara.probaraErrorHandler());
+    return out;
+  }
+
+  function honoApp() {
+    const out = new Hono();
+    out.use(Probara.probaraHono());
+    out.get('/boom', () => {
+      throw new Error('hono broke');
+    });
+    out.onError((_error, c) => c.text('handled', 500));
+    return out;
+  }
+
+  const testContexts = () =>
+    ingest
+      .events()
+      .map((event) => [event.exception?.values.at(-1)?.value, event.contexts?.['probara_test']]);
+
+  it('attaches contexts.probara_test to the errors of an Express request carrying it', async () => {
+    await withServer(expressApp(), async (origin) => {
+      await fetch(`${origin}/boom`, { headers: { 'probara-test-context': HEADER } });
+    });
+    await Probara.flush(2000);
+    expect(testContexts()).toEqual([['express broke', { run_ulid: ULID, automation_key: KEY }]]);
+  });
+
+  it('attaches contexts.probara_test to the errors of a Hono request carrying it', async () => {
+    await honoApp().request('http://api.test/boom', {
+      headers: { 'probara-test-context': HEADER },
+    });
+    await Probara.flush(2000);
+    expect(testContexts()).toEqual([['hono broke', { run_ulid: ULID, automation_key: KEY }]]);
+  });
+
+  it('ignores a malformed header', async () => {
+    await withServer(expressApp(), async (origin) => {
+      await fetch(`${origin}/boom`, {
+        headers: { 'probara-test-context': 'run_ulid=nope;automation_key=x' },
+      });
+    });
+    await honoApp().request('http://api.test/boom', {
+      headers: { 'probara-test-context': `run_ulid=${ULID}` },
+    });
+    await Probara.flush(2000);
+    expect(testContexts()).toEqual([
+      ['express broke', undefined],
+      ['hono broke', undefined],
+    ]);
+  });
+});
+
 describe('request sessions', () => {
   type Aggregate = Record<string, unknown>;
   const sessionItems = () =>

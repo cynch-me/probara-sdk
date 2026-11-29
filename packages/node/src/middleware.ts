@@ -2,7 +2,7 @@
  * Request middleware for Express and Hono: each request runs in a scope of its own, carrying the
  * request (scrubbed), and the errors it throws are sent unless their status is below 500.
  */
-import type { Scope } from '@probara/error-core';
+import { parseTestContextHeader, TEST_CONTEXT_HEADER, type Scope } from '@probara/error-core';
 import { requestInfo } from './privacy.js';
 import { currentClient, requestSessions, sendsDefaultPii } from './sdk.js';
 
@@ -38,6 +38,12 @@ function expressUrl(request: ExpressRequestLike): string {
   return typeof host === 'string' ? `${request.protocol ?? 'http'}://${host}${path}` : path;
 }
 
+/** `contexts.probara_test` of the request's scope, from the header a Probara reporter adds. */
+function setTestContext(scope: Scope, header: unknown): void {
+  const context = parseTestContextHeader(header);
+  if (context !== undefined) scope.setContext('probara_test', { ...context });
+}
+
 /** The first Express middleware: runs the rest of the request in a scope of its own. */
 export function probaraRequestHandler(): (
   request: ExpressRequestLike,
@@ -61,6 +67,7 @@ export function probaraRequestHandler(): (
             sendsDefaultPii(),
           ),
         );
+        setTestContext(scope, request.headers[TEST_CONTEXT_HEADER]);
       } catch {
         // A request that cannot be read still runs.
       }
@@ -135,6 +142,7 @@ export function probaraHono(
         try {
           const { method, url, headers } = context.req.raw;
           scope.setRequest(requestInfo(method, url, headers, sendsDefaultPii()));
+          setTestContext(scope, headers.get(TEST_CONTEXT_HEADER));
         } catch {
           // A request that cannot be read still runs.
         }

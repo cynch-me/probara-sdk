@@ -59,6 +59,14 @@ app.onError((error, c) => c.text('Something went wrong', 500));
 Errors your routes throw are sent, unless they ask for a status below 500 (an `HTTPException(401)`
 is not); `app.onError` still answers the request.
 
+## Errors during test runs
+
+Under a Probara Playwright or Cypress reporter with its test context, the browser's requests carry
+the header `probara-test-context: run_ulid=<ULID>;automation_key=<percent-encoded key>`. The
+Express and Hono middleware read it, and every event captured within that request carries it as
+`contexts.probara_test` (`run_ulid`, `automation_key`), so Probara shows the error on that
+test's result in the run. A malformed header is ignored.
+
 ## Capture
 
 ```ts

@@ -8,8 +8,10 @@ export {
   REPLAY_LOOKBACK_MS,
   SDK_NAME,
   addBreadcrumb,
+  attachFeedbackTo,
   captureEvent,
   captureException,
+  captureFeedback,
   captureHttpError,
   captureMessage,
   close,
@@ -18,6 +20,7 @@ export {
   getIsolationScope,
   init,
   lastEventId,
+  openFeedback,
   setContext,
   setExtra,
   setExtras,
@@ -26,9 +29,12 @@ export {
   setTag,
   setTags,
   setUser,
+  showReportDialog,
   withScope,
 } from './sdk.js';
-export type { BrowserOptions, ReportType } from './sdk.js';
+export type { BrowserFeedback, BrowserOptions, ReportType } from './sdk.js';
+export type { FeedbackLocale } from './feedback-i18n.js';
+export type { FeedbackPosition } from './feedback-widget.js';
 export type { Transport, TransportFactory, TransportOptions } from './transport.js';
 export { VERSION } from './version.js';
 export type {

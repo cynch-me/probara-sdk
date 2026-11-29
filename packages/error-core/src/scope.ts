@@ -49,6 +49,10 @@ export class Scope {
     return this;
   }
 
+  getUser(): User | undefined {
+    return this.#user === undefined ? undefined : { ...this.#user };
+  }
+
   setTag(key: string, value: string | number | boolean): this {
     this.#tags[key] = String(value);
     return this;

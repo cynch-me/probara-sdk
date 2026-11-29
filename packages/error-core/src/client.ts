@@ -18,6 +18,7 @@ import {
 import { randomId } from './ids.js';
 import { DEFAULT_NORMALIZE_DEPTH, normalize, truncate } from './normalize.js';
 import { Scope, type ScopeData } from './scope.js';
+import { sessionPayload, type Session, type SessionAggregate } from './session.js';
 import { parseStackTrace } from './stack.js';
 import {
   createMemoryStore,
@@ -114,6 +115,8 @@ export interface ClientOptions {
   /** Adds what the platform knows (contexts, request) to each event. */
   enrich?: (event: ProbaraEvent) => ProbaraEvent;
   replay?: ReplayProvider;
+  /** Sees each event that passed the filters, sampling and `beforeSend`, before it is sent. */
+  onCaptured?: (event: ProbaraEvent) => void;
   /** Hands out the scope of the running task; without it, one scope holds for the whole page. */
   isolation?: ScopeIsolation;
   /** The most events sent a minute: `RATE_LIMIT_EVENTS` unless given. */
@@ -143,6 +146,10 @@ export interface Client {
   withIsolationScope<T>(callback: (scope: Scope) => T): T;
   /** The id of the last event captured. */
   lastEventId(): string | undefined;
+  /** Sends an update of a release health session; never without a release. */
+  captureSession(session: Session): void;
+  /** Sends request sessions counted per minute; never without a release, nor when empty. */
+  captureSessionAggregates(aggregates: readonly SessionAggregate[]): void;
   /** Sends the counts of dropped events as a client report, when there are any. */
   sendClientReport(): void;
   /** Sends the envelopes waiting for a retry now. */
@@ -401,6 +408,7 @@ export function createClient(options: ClientOptions): Client | null {
         event = changed;
       }
       previous = signature;
+      options.onCaptured?.(event);
       if (rateLimited(at)) {
         record('ratelimit_backoff', 'error');
         return eventId;
@@ -493,6 +501,13 @@ export function createClient(options: ClientOptions): Client | null {
       return runIn(forked, callback);
     },
     lastEventId: () => lastEventId,
+    captureSession(session) {
+      sendSessionItem('session', (attrs) => sessionPayload(session, attrs));
+    },
+    captureSessionAggregates(aggregates) {
+      if (aggregates.length === 0) return;
+      sendSessionItem('sessions', (attrs) => ({ aggregates, attrs }));
+    },
     sendClientReport() {
       if (options.sendClientReports === false || discarded.size === 0) return;
       const discardedEvents = takeDiscardedEvents();
@@ -510,6 +525,26 @@ export function createClient(options: ClientOptions): Client | null {
       while (pending.size > 0) await Promise.all([...pending]);
     },
   };
+
+  function sendSessionItem(
+    type: 'session' | 'sessions',
+    payload: (attrs: { release: string; environment?: string }) => Record<string, unknown>,
+  ): void {
+    const release = options.release;
+    if (release === undefined || release === '') {
+      log(`Dropped ${type}: no release`);
+      return;
+    }
+    const attrs = {
+      release,
+      ...(options.environment === undefined ? {} : { environment: options.environment }),
+    };
+    track(
+      transport.send(envelopeHeader(), [
+        { header: { type }, payload: JSON.stringify(payload(attrs)) },
+      ]),
+    );
+  }
 
   function runIn<T>(forked: Scope, callback: (scope: Scope) => T): T {
     const isolation = options.isolation;

@@ -1,6 +1,6 @@
 import { serializeEnvelope, type EnvelopeItem } from './envelope.js';
 
-export type DataCategory = 'error' | 'replay' | 'client_report';
+export type DataCategory = 'error' | 'replay' | 'session' | 'client_report';
 
 export type DiscardReason =
   | 'queue_overflow'
@@ -53,11 +53,19 @@ export const MAX_QUEUED_BYTES = 5 * 1024 * 1024;
 const CATEGORY_OF_ITEM: Record<string, DataCategory> = {
   event: 'error',
   replay: 'replay',
+  session: 'session',
+  sessions: 'session',
   client_report: 'client_report',
 };
 
 export function categoryOf(itemType: string): DataCategory {
   return CATEGORY_OF_ITEM[itemType] ?? 'error';
+}
+
+const CATEGORIES: readonly string[] = ['error', 'replay', 'session', 'client_report'];
+
+function isCategory(name: string): name is DataCategory {
+  return CATEGORIES.includes(name);
 }
 
 export type RateLimits = Partial<Record<DataCategory | 'all', number>>;
@@ -77,7 +85,7 @@ export function parseRateLimits(header: string, now: number): RateLimits {
     }
     for (const category of categories.split(';')) {
       const name = category.trim();
-      if (name === 'error' || name === 'replay' || name === 'client_report') extend(name, until);
+      if (isCategory(name)) extend(name, until);
     }
   }
   return limits;

@@ -39,9 +39,18 @@ export type { EnvelopeItem } from './envelope.js';
 export { MAX_EXCEPTION_CAUSES, exceptionValues } from './exception.js';
 export { DEFAULT_DENY_URLS, DEFAULT_IGNORE_ERRORS, matches } from './filters.js';
 export type { Pattern } from './filters.js';
-export { randomId } from './ids.js';
+export { randomId, randomUuid } from './ids.js';
 export { injectedRelease } from './release.js';
 export { Scope } from './scope.js';
+export { createSessionAggregator, createSessionTracker, sessionErrorOf } from './session.js';
+export type {
+  RequestOutcome,
+  Session,
+  SessionAggregate,
+  SessionAggregator,
+  SessionStatus,
+  SessionTracker,
+} from './session.js';
 export type { ScopeData } from './scope.js';
 export { MAX_STACK_FRAMES, isInApp, parseStackTrace } from './stack.js';
 export type {

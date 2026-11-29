@@ -290,6 +290,19 @@ export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
     ],
     environment: [TOKEN_VARIABLE, ENABLED_VARIABLE],
   },
+  'releases deploys new': {
+    usage: 'probara releases deploys <version> new [options]',
+    summary: 'Record a deploy of a release to an environment',
+    details: [
+      'The version is the release as the error monitoring SDK sends it (its release option), and --environment the environment it was deployed to. Run it in the job that deploys, once the deploy is done.',
+      'A deploy resolves the issues marked "Resolve on the next deploy" that were seen in its environment; the log names them. --started and --finished take an ISO 8601 time with its offset, such as 2026-11-28T10:00:00Z, or unix seconds.',
+    ],
+    example: [
+      'probara releases deploys shop@1.4.2 new -e production',
+      'probara releases deploys shop@1.4.2 new -e staging --url "$CI_JOB_URL"',
+    ],
+    environment: [TOKEN_VARIABLE, ENABLED_VARIABLE],
+  },
 };
 
 const WIDTH = 100;

@@ -310,4 +310,22 @@ export const EXIT_CODES: readonly ExitCode[] = [
     meaning:
       'Usage or configuration error (unknown option, no --release, not exactly one of --auto, --commit and --local, a --commit that does not parse, not a git repository, an origin remote that is not on GitHub, not configured). Nothing was sent.',
   },
+  {
+    code: EXIT_OK,
+    commands: ['releases deploys new'],
+    meaning:
+      'Done: Probara recorded the deploy; or a dry run; or disabled by PROBARA_ENABLED=false: nothing was sent.',
+  },
+  {
+    code: EXIT_REPORTING_FAILED,
+    commands: ['releases deploys new'],
+    meaning:
+      'Probara refused the deploy (the log says why, such as 404 for an unknown project or 422 for an invalid value), or could not be reached after the retries.',
+  },
+  {
+    code: EXIT_USAGE,
+    commands: ['releases deploys new'],
+    meaning:
+      'Usage or configuration error (unknown option, no version, no --environment, a --started or --finished that is not a time, --started after --finished, not configured). Nothing was sent.',
+  },
 ];

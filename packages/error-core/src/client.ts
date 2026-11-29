@@ -8,6 +8,13 @@ import { parseDsn, type Dsn } from './dsn.js';
 import type { EnvelopeItem } from './envelope.js';
 import { exceptionValues } from './exception.js';
 import {
+  feedbackContext,
+  feedbackPlatform,
+  opaqueUser,
+  type FeedbackInput,
+  type FeedbackPayload,
+} from './feedback.js';
+import {
   DEFAULT_DENY_URLS,
   DEFAULT_IGNORE_ERRORS,
   matches,
@@ -146,6 +153,12 @@ export interface Client {
   withIsolationScope<T>(callback: (scope: Scope) => T): T;
   /** The id of the last event captured. */
   lastEventId(): string | undefined;
+  /**
+   * Sends user feedback, with the scope's tags and opaque user, and the replay of the session in
+   * the same envelope when `withReplay` asks and one is held and allowed; returns its id, empty
+   * for an empty message.
+   */
+  captureFeedback(input: FeedbackInput): string;
   /** Sends an update of a release health session; never without a release. */
   captureSession(session: Session): void;
   /** Sends request sessions counted per minute; never without a release, nor when empty. */
@@ -361,6 +374,33 @@ export function createClient(options: ClientOptions): Client | null {
     ]);
   }
 
+  async function deliverFeedback(payload: FeedbackPayload, withReplay: boolean): Promise<void> {
+    if (transport.isLimited('feedback')) {
+      record('ratelimit_backoff', 'feedback');
+      return;
+    }
+    const items: EnvelopeItem[] = [];
+    const replay = options.replay;
+    if (
+      withReplay &&
+      replay !== undefined &&
+      !replay.alreadySent() &&
+      !transport.isLimited('replay')
+    ) {
+      replay.markSent();
+      const bytes = await replay.take(payload.event_id);
+      if (bytes !== null && bytes.length > 0) {
+        payload.contexts.feedback.replay_id = randomId();
+        items.push({
+          header: { type: 'replay', content_type: 'application/gzip' },
+          payload: bytes,
+        });
+      }
+    }
+    items.unshift({ header: { type: 'feedback' }, payload: JSON.stringify(payload) });
+    await transport.send(envelopeHeader(payload.event_id), items);
+  }
+
   function process(input: ProbaraEvent, hint: EventHint, scope: Scope): string {
     const eventId = input.event_id ?? randomId();
     lastEventId = eventId;
@@ -501,6 +541,30 @@ export function createClient(options: ClientOptions): Client | null {
       return runIn(forked, callback);
     },
     lastEventId: () => lastEventId,
+    captureFeedback(input) {
+      try {
+        const context = feedbackContext(input, scrub);
+        if (context === null) return '';
+        const eventId = randomId();
+        const scoped = scopeNow().applyTo(input.tags === undefined ? {} : { tags: input.tags });
+        const user = opaqueUser(scoped.user);
+        const payload: FeedbackPayload = {
+          event_id: eventId,
+          timestamp: now() / 1000,
+          platform: feedbackPlatform(options.platform),
+          ...(options.release === undefined ? {} : { release: options.release }),
+          ...(options.environment === undefined ? {} : { environment: options.environment }),
+          ...(user === undefined ? {} : { user }),
+          ...(scoped.tags === undefined ? {} : { tags: scoped.tags }),
+          contexts: { feedback: context },
+        };
+        track(deliverFeedback(payload, input.withReplay === true));
+        return eventId;
+      } catch {
+        record('internal_sdk_error', 'feedback');
+        return '';
+      }
+    },
     captureSession(session) {
       sendSessionItem('session', (attrs) => sessionPayload(session, attrs));
     },

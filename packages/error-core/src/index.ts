@@ -33,6 +33,12 @@ export type {
 } from './transport.js';
 export { DEFAULT_NORMALIZE_DEPTH, normalize } from './normalize.js';
 export { parseDsn } from './dsn.js';
+export {
+  MAX_FEEDBACK_EMAIL_LENGTH,
+  MAX_FEEDBACK_MESSAGE_LENGTH,
+  MAX_FEEDBACK_NAME_LENGTH,
+} from './feedback.js';
+export type { FeedbackInput, FeedbackPayload, FeedbackSource } from './feedback.js';
 export type { Dsn } from './dsn.js';
 export { serializeEnvelope, utf8 } from './envelope.js';
 export type { EnvelopeItem } from './envelope.js';

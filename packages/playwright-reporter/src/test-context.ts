@@ -7,13 +7,15 @@
  * ```
  *
  * Every page of a test's browser context gets `globalThis.__PROBARA_TEST_CONTEXT__ = { runUlid,
- * automationKey }` before its scripts run (`@probara/browser` reads it), and every request of the
- * context and of `request` carries the `probara-test-context` header (`@probara/node` reads it).
+ * automationKey }` before its scripts run (`@probara/browser` reads it). Every request of `request`,
+ * and every page navigation and request to the page's own origin, carries the
+ * `probara-test-context` header (`@probara/node` reads it). Requests to other origins go out
+ * unchanged, so they never need a CORS preflight; routing them turns off the browser HTTP cache.
  * The run is the one this reporter reports into, opened before the tests start; the key is the one
  * it reports the test with. Without the reporter, or without a run, nothing is added, and nothing
  * here ever fails a test.
  */
-import { test as base, expect, type TestInfo } from '@playwright/test';
+import { test as base, expect, type Route, type TestInfo } from '@playwright/test';
 import {
   buildAutomationKey,
   TEST_CONTEXT_GLOBAL,
@@ -76,23 +78,56 @@ function setGlobal({ name, value }: { name: string; value: TestContext }): void 
   (globalThis as Record<string, unknown>)[name] = value;
 }
 
+function sameOrigin(url: string, pageUrl: string): boolean {
+  try {
+    return new URL(url).origin === new URL(pageUrl).origin;
+  } catch {
+    return false;
+  }
+}
+
+function carriesHeader(route: Route): boolean {
+  const request = route.request();
+  if (request.isNavigationRequest()) return true;
+  try {
+    return sameOrigin(request.url(), request.frame().url());
+  } catch {
+    return false;
+  }
+}
+
 /** Playwright's `test`, telling the app under test which test runs. */
 export const test = base.extend({
-  extraHTTPHeaders: async ({ extraHTTPHeaders }, use, testInfo) => {
-    const context = await testContextOf(testInfo);
-    await use(
-      context === undefined
-        ? extraHTTPHeaders
-        : { ...extraHTTPHeaders, [TEST_CONTEXT_HEADER]: testContextHeader(context) },
+  request: async ({ playwright, extraHTTPHeaders }, use, testInfo) => {
+    const value = await testContextOf(testInfo);
+    const request = await playwright.request.newContext(
+      value === undefined
+        ? {}
+        : {
+            extraHTTPHeaders: {
+              ...extraHTTPHeaders,
+              [TEST_CONTEXT_HEADER]: testContextHeader(value),
+            },
+          },
     );
+    await use(request);
+    await request.dispose();
   },
   context: async ({ context }, use, testInfo) => {
     const value = await testContextOf(testInfo);
     if (value !== undefined) {
+      const header = testContextHeader(value);
       try {
         await context.addInitScript(setGlobal, { name: TEST_CONTEXT_GLOBAL, value });
+        await context.route('**/*', (route) =>
+          carriesHeader(route)
+            ? route.fallback({
+                headers: { ...route.request().headers(), [TEST_CONTEXT_HEADER]: header },
+              })
+            : route.fallback(),
+        );
       } catch {
-        // A context that refuses the script runs the test without it.
+        // A context that refuses the script or the route runs the test without them.
       }
     }
     await use(context);

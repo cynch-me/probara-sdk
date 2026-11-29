@@ -35,6 +35,7 @@ function chromiumInstalled(): boolean {
 }
 
 interface Hit {
+  method: string;
   path: string;
   header: string | undefined;
   kept: string | undefined;
@@ -51,6 +52,7 @@ async function startEcho(): Promise<{ url: string; hits: Hit[]; server: Server }
       const header = request.headers['probara-test-context'];
       const kept = request.headers['x-kept'];
       hits.push({
+        method: request.method ?? '',
         path: request.url ?? '',
         header: typeof header === 'string' ? header : undefined,
         kept: typeof kept === 'string' ? kept : undefined,
@@ -132,6 +134,11 @@ describe('the test context with the reporter configured', () => {
         runUlid: created?.ulid,
         automationKey: key,
       });
+      expect(posted?.header).toBe(headerOf(created?.ulid ?? '', key));
+      const cross = echo.hits.filter((hit) => hit.path === '/cross');
+      expect(cross.map((hit) => [hit.method, hit.header, hit.body])).toEqual([
+        ['POST', undefined, 'cross'],
+      ]);
     },
   );
 });

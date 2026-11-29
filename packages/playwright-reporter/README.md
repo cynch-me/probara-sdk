@@ -147,9 +147,11 @@ test('adds an item to the cart', async ({ page }) => {
 
 For every test, each page of its browser context gets
 `globalThis.__PROBARA_TEST_CONTEXT__ = { runUlid, automationKey }` before its scripts run, and
-the requests of the context and of `request` carry the header
-`probara-test-context: run_ulid=<ULID>;automation_key=<percent-encoded key>`, next to your own
-`extraHTTPHeaders`. The run is the one the reporter reports into, and the key the one it sends the
+the requests of `request`, and each page navigation and request to the page's own origin, carry
+the header `probara-test-context: run_ulid=<ULID>;automation_key=<percent-encoded key>`, next to
+your own `extraHTTPHeaders`. Requests to other origins, such as Probara's error ingest or a CDN,
+go out unchanged, so the header never causes a CORS preflight. The pages are routed to add the
+header, and Playwright turns off the browser HTTP cache while a route is set. The run is the one the reporter reports into, and the key the one it sends the
 test with, so Probara shows the errors the app raised during the test on its result. To have the
 run before the first test starts, the reporter creates it when the tests begin (or uses
 `PROBARA_RUN_ULID`), and the workers find it through `PROBARA_TEST_CONTEXT_FILE`, which the

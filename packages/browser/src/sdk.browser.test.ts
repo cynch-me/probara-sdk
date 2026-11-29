@@ -469,6 +469,30 @@ describe('@probara/browser', () => {
     ]);
   });
 
+  it('attaches the test a Probara reporter set on the page, read when each event is built', async () => {
+    const ulid = '01JABCDEFGHJKMNPQRSTVWXYZ0';
+    start({ autoSessionTracking: false });
+    captureMessage('before the test');
+    Object.assign(globalThis, {
+      __PROBARA_TEST_CONTEXT__: { runUlid: ulid, automationKey: 'cart.spec.ts > adds an item' },
+    });
+    try {
+      captureMessage('during the test');
+      Object.assign(globalThis, {
+        __PROBARA_TEST_CONTEXT__: { runUlid: 'nope', automationKey: 'x' },
+      });
+      captureMessage('with a malformed context');
+    } finally {
+      Reflect.deleteProperty(globalThis, '__PROBARA_TEST_CONTEXT__');
+    }
+    await flush();
+    expect(events().map((event) => [event.message, event.contexts?.['probara_test']])).toEqual([
+      ['before the test', undefined],
+      ['during the test', { run_ulid: ulid, automation_key: 'cart.spec.ts > adds an item' }],
+      ['with a malformed context', undefined],
+    ]);
+  });
+
   it('stays off without throwing for a DSN it cannot read', async () => {
     expect(() => {
       init({ dsn: 'not a dsn' });

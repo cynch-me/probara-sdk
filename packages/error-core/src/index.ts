@@ -48,6 +48,14 @@ export type { Pattern } from './filters.js';
 export { randomId, randomUuid } from './ids.js';
 export { injectedRelease } from './release.js';
 export { Scope } from './scope.js';
+export {
+  MAX_TEST_AUTOMATION_KEY_LENGTH,
+  TEST_CONTEXT_HEADER,
+  parseTestContext,
+  parseTestContextHeader,
+  withTestContext,
+} from './test-context.js';
+export type { TestContext } from './test-context.js';
 export { createSessionAggregator, createSessionTracker, sessionErrorOf } from './session.js';
 export type {
   RequestOutcome,

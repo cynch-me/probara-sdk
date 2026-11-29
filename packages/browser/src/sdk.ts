@@ -32,7 +32,7 @@ import {
   type UrlPattern,
 } from '@probara/vis-capture';
 import { CONSOLE_LEVELS, DEBUG_PREFIX, breadcrumbOf, isRequest } from './breadcrumbs.js';
-import { browserContexts, withPage } from './context.js';
+import { browserContexts, withPage, withTestRun } from './context.js';
 import { instrumentBrowserApis } from './instrument.js';
 import type { FeedbackLocale } from './feedback-i18n.js';
 import { loadFeedbackWidget } from './feedback-loader.js';
@@ -281,7 +281,7 @@ export function init(options: BrowserOptions): void {
     sdk: sdkOf(options.sdk),
     send: (body) => sender.send(body),
     scrub: redactString,
-    enrich: (event) => withPage(event, contexts),
+    enrich: (event) => withTestRun(withPage(event, contexts)),
     onCaptured: (event) => {
       sessions?.captured(event);
     },

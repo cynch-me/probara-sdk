@@ -211,6 +211,15 @@ With the replay on, the feedback carries the replay of the last minute in the sa
 the same rule as events: at most one replay per tab session. Feedback never counts against your
 error events; `X-Probara-Rate-Limits` stops it under the `feedback` category.
 
+## Errors during test runs
+
+When the page runs under a Probara Playwright or Cypress reporter with its test context
+(`@probara/playwright-reporter/test-context`, `@probara/cypress-reporter/test-context`), the
+reporter sets `globalThis.__PROBARA_TEST_CONTEXT__ = { runUlid, automationKey }` before the page
+loads. Every event built while it is set carries it as `contexts.probara_test` (`run_ulid`,
+`automation_key`), and Probara shows the error on that test's result in the run. A value that is
+not a run ULID and an automation key of at most 1024 characters is ignored. Nothing to configure.
+
 ## Source maps
 
 Run `probara sourcemaps inject` on the build output before you deploy it, and

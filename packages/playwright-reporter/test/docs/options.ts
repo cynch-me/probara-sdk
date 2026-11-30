@@ -18,7 +18,15 @@ export function realOptions(): OptionEntry[] {
   return optionsOf(PACKAGE_DIR, 'ProbaraPlaywrightOptions');
 }
 
-/** Every `PROBARA_*` variable the source of core and of the reporter reads. */
+/**
+ * Variables the reporter sets itself for its workers: they are not the user's to set.
+ * `PROBARA_TEST_CONTEXT_FILE` names the file the run of the test context is handed over in.
+ */
+const SET_BY_THE_REPORTER = new Set(['PROBARA_TEST_CONTEXT_FILE']);
+
+/** Every `PROBARA_*` variable the source of core and of the reporter reads, for the user to set. */
 export function variablesInSource(): string[] {
-  return variablesIn([join(PACKAGE_DIR, 'src'), join(PACKAGE_DIR, '..', 'core', 'src')]);
+  return variablesIn([join(PACKAGE_DIR, 'src'), join(PACKAGE_DIR, '..', 'core', 'src')]).filter(
+    (variable) => !SET_BY_THE_REPORTER.has(variable),
+  );
 }

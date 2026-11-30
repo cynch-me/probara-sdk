@@ -2,8 +2,9 @@
  * Request middleware for Express and Hono: each request runs in a scope of its own, carrying the
  * request (scrubbed), and the errors it throws are sent unless their status is below 500.
  */
+import { parseTestContextHeader, TEST_CONTEXT_HEADER, type Scope } from '@probara/error-core';
 import { requestInfo } from './privacy.js';
-import { currentClient, sendsDefaultPii } from './sdk.js';
+import { currentClient, requestSessions, sendsDefaultPii } from './sdk.js';
 
 /** The HTTP status an error asks for: `status`, `statusCode` or `status_code`. */
 function statusOf(error: unknown): number | undefined {
@@ -37,19 +38,26 @@ function expressUrl(request: ExpressRequestLike): string {
   return typeof host === 'string' ? `${request.protocol ?? 'http'}://${host}${path}` : path;
 }
 
+/** `contexts.probara_test` of the request's scope, from the header a Probara reporter adds. */
+function setTestContext(scope: Scope, header: unknown): void {
+  const context = parseTestContextHeader(header);
+  if (context !== undefined) scope.setContext('probara_test', { ...context });
+}
+
 /** The first Express middleware: runs the rest of the request in a scope of its own. */
 export function probaraRequestHandler(): (
   request: ExpressRequestLike,
   response: unknown,
   next: ExpressNext,
 ) => void {
-  return (request, _response, next) => {
+  return (request, response, next) => {
     const client = currentClient();
     if (client === undefined) {
       next();
       return;
     }
     client.withIsolationScope((scope) => {
+      trackRequest(scope, response);
       try {
         scope.setRequest(
           requestInfo(
@@ -59,12 +67,37 @@ export function probaraRequestHandler(): (
             sendsDefaultPii(),
           ),
         );
+        setTestContext(scope, request.headers[TEST_CONTEXT_HEADER]);
       } catch {
         // A request that cannot be read still runs.
       }
       next();
     });
   };
+}
+
+interface ResponseLike {
+  once(event: 'finish' | 'close', listener: () => void): unknown;
+}
+
+function isResponse(response: unknown): response is ResponseLike {
+  return (
+    typeof response === 'object' &&
+    response !== null &&
+    typeof (response as { once?: unknown }).once === 'function'
+  );
+}
+
+/** Counts the request as a session once its response finished or its connection closed. */
+function trackRequest(scope: Scope, response: unknown): void {
+  const sessions = requestSessions();
+  if (sessions === undefined || !isResponse(response)) return;
+  sessions.start(scope);
+  const end = (): void => {
+    sessions.end(scope);
+  };
+  response.once('finish', end);
+  response.once('close', end);
 }
 
 export interface ErrorHandlerOptions {
@@ -103,22 +136,29 @@ export function probaraHono(
       return;
     }
     await client.withIsolationScope(async (scope) => {
+      const sessions = requestSessions();
+      sessions?.start(scope);
       try {
-        const { method, url, headers } = context.req.raw;
-        scope.setRequest(requestInfo(method, url, headers, sendsDefaultPii()));
-      } catch {
-        // A request that cannot be read still runs.
-      }
-      try {
-        await next();
-      } catch (error) {
-        if (shouldHandle(error)) {
-          client.captureException(error, { mechanism: { type: 'hono', handled: false } });
+        try {
+          const { method, url, headers } = context.req.raw;
+          scope.setRequest(requestInfo(method, url, headers, sendsDefaultPii()));
+          setTestContext(scope, headers.get(TEST_CONTEXT_HEADER));
+        } catch {
+          // A request that cannot be read still runs.
         }
-        throw error;
-      }
-      if (context.error !== undefined && shouldHandle(context.error)) {
-        client.captureException(context.error, { mechanism: { type: 'hono', handled: false } });
+        try {
+          await next();
+        } catch (error) {
+          if (shouldHandle(error)) {
+            client.captureException(error, { mechanism: { type: 'hono', handled: false } });
+          }
+          throw error;
+        }
+        if (context.error !== undefined && shouldHandle(context.error)) {
+          client.captureException(context.error, { mechanism: { type: 'hono', handled: false } });
+        }
+      } finally {
+        sessions?.end(scope);
       }
     });
   };

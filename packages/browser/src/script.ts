@@ -2,9 +2,12 @@
  * The script-tag build of `@probara/browser`: the same API on the global `Probara`. When the loader
  * of the README ran before it, the calls it queued are made once this loads, `init` first, and the
  * uncaught errors and unhandled rejections it held are sent as unhandled. This build cannot split
- * its code, so the replay loads the engine's published replay script.
+ * its code, so the replay loads the engine's published replay script, and the feedback widget its
+ * own published script.
  */
 import * as Probara from './index.js';
+import { loadFeedbackScript } from './feedback-script.js';
+import { setFeedbackLoader } from './feedback-loader.js';
 import { setReplayLoader } from './replay-loader.js';
 import { loadReplayScript } from './replay-script.js';
 
@@ -17,7 +20,9 @@ const QUEUEABLE = new Set([
   'captureException',
   'captureMessage',
   'captureEvent',
+  'captureFeedback',
   'addBreadcrumb',
+  'addAttachment',
   'setUser',
   'setTag',
   'setTags',
@@ -66,6 +71,7 @@ function takeOver(): void {
 
 try {
   setReplayLoader(loadReplayScript);
+  setFeedbackLoader(loadFeedbackScript);
   takeOver();
 } catch {
   // Never break the page that loads it.

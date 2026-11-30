@@ -59,6 +59,14 @@ app.onError((error, c) => c.text('Something went wrong', 500));
 Errors your routes throw are sent, unless they ask for a status below 500 (an `HTTPException(401)`
 is not); `app.onError` still answers the request.
 
+## Errors during test runs
+
+Under a Probara Playwright or Cypress reporter with its test context, the browser's requests carry
+the header `probara-test-context: run_ulid=<ULID>;automation_key=<percent-encoded key>`. The
+Express and Hono middleware read it, and every event captured within that request carries it as
+`contexts.probara_test` (`run_ulid`, `automation_key`), so Probara shows the error on that
+test's result in the run. A malformed header is ignored.
+
 ## Capture
 
 ```ts
@@ -82,6 +90,13 @@ await Probara.withScope(async (scope) => {
 Inside a request handled by the middleware, or a `withScope` callback, `setUser`, `setTag` and
 the breadcrumbs added stay with that request, across its `await`s; concurrent requests never see
 each other's. `setUser` keeps only `id`, `username` and `segment` unless `sendDefaultPii` is on.
+`captureFeedback({ message, name, email, associatedEventId })` sends user feedback, linked to the
+error event `associatedEventId` when given, with the user (`id` and `username` only) and tags of
+the scope; it never counts against your error events.
+`addAttachment({ filename, data, contentType })` sends a file (a string or a `Uint8Array`) with
+every later event of the current scope, and `captureException(error, { attachments: [...] })` with
+that event only; a file over 2 MB, and the files past 5 MB for one event, are left out. Probara
+keeps them only when the project's **Store attachments** setting is on, and does not scrub them.
 `setExtras`, `setLevel` and `setFingerprint` set the current scope, `lastEventId()` returns the
 id of the last event captured, `getCurrentScope()` the scope the next events get and
 `getIsolationScope()` the scope of the request the middleware runs.
@@ -114,33 +129,34 @@ Probara.init({
 
 ## Options
 
-| Option               | What it does                                                                                           |
-| -------------------- | ------------------------------------------------------------------------------------------------------ |
-| `dsn`                | `https://<key>@<host>/`: where events go. Required.                                                    |
-| `release`            | The release of your app. `PROBARA_RELEASE`, then the one the bundler plugins inject, unless given.     |
-| `dist`               | The build of the release.                                                                              |
-| `enabled`            | `false` leaves the SDK off.                                                                            |
-| `debug`              | Logs what the SDK does with events to the console, prefixed `[probara]`.                               |
-| `tunnel`             | A URL that forwards envelopes to Probara; the envelope header carries the DSN.                         |
-| `transport`          | `({ url, headers }) => ({ send(body) })`: sends envelopes your way.                                    |
-| `sendDefaultPii`     | Sends the user's `email` and `ip_address`, and request cookies and client IP headers. Off unless true. |
-| `normalizeDepth`     | How deep extra, contexts, user and breadcrumb data are kept. 3 unless given.                           |
-| `maxValueLength`     | Truncates messages, exception values, breadcrumb messages and request URLs.                            |
-| `attachStacktrace`   | Adds the stack of the call to messages and to values that are not errors.                              |
-| `sendClientReports`  | Sends the counts of dropped events, by reason, every minute and on `close()`. On unless false.         |
-| `allowUrls`          | Only errors thrown from these files are sent.                                                          |
-| `denyUrls`           | Errors thrown from these files are never sent.                                                         |
-| `environment`        | `PROBARA_ENVIRONMENT`, then `NODE_ENV`, unless given.                                                  |
-| `serverName`         | The host name unless given.                                                                            |
-| `appRoot`            | The folder frame modules are named from. The working directory unless given.                           |
-| `sampleRate`         | The share of error events sent, from 0 to 1. All of them unless given.                                 |
-| `ignoreErrors`       | Messages never sent (strings match anywhere, or regular expressions).                                  |
-| `beforeSend`         | Changes an event before it is sent, or drops it by returning `null`.                                   |
-| `beforeBreadcrumb`   | Changes a breadcrumb before it is kept, or drops it by returning `null`.                               |
-| `maxBreadcrumbs`     | Breadcrumbs per event. 100 unless given.                                                               |
-| `maxEventsPerMinute` | The most events sent a minute. 60 unless given.                                                        |
-| `initialScope`       | The user, tags, contexts and extra every event starts with.                                            |
-| `httpErrors`         | `{ targets, statuses }`: failed outgoing requests sent as events.                                      |
+| Option                | What it does                                                                                           |
+| --------------------- | ------------------------------------------------------------------------------------------------------ |
+| `dsn`                 | `https://<key>@<host>/`: where events go. Required.                                                    |
+| `release`             | The release of your app. `PROBARA_RELEASE`, then the one the bundler plugins inject, unless given.     |
+| `dist`                | The build of the release.                                                                              |
+| `enabled`             | `false` leaves the SDK off.                                                                            |
+| `debug`               | Logs what the SDK does with events to the console, prefixed `[probara]`.                               |
+| `tunnel`              | A URL that forwards envelopes to Probara; the envelope header carries the DSN.                         |
+| `transport`           | `({ url, headers }) => ({ send(body) })`: sends envelopes your way.                                    |
+| `sendDefaultPii`      | Sends the user's `email` and `ip_address`, and request cookies and client IP headers. Off unless true. |
+| `normalizeDepth`      | How deep extra, contexts, user and breadcrumb data are kept. 3 unless given.                           |
+| `maxValueLength`      | Truncates messages, exception values, breadcrumb messages and request URLs.                            |
+| `attachStacktrace`    | Adds the stack of the call to messages and to values that are not errors.                              |
+| `sendClientReports`   | Sends the counts of dropped events, by reason, every minute and on `close()`. On unless false.         |
+| `autoSessionTracking` | Counts each request through the middleware as a release health session. On unless false.               |
+| `allowUrls`           | Only errors thrown from these files are sent.                                                          |
+| `denyUrls`            | Errors thrown from these files are never sent.                                                         |
+| `environment`         | `PROBARA_ENVIRONMENT`, then `NODE_ENV`, unless given.                                                  |
+| `serverName`          | The host name unless given.                                                                            |
+| `appRoot`             | The folder frame modules are named from. The working directory unless given.                           |
+| `sampleRate`          | The share of error events sent, from 0 to 1. All of them unless given.                                 |
+| `ignoreErrors`        | Messages never sent (strings match anywhere, or regular expressions).                                  |
+| `beforeSend`          | Changes an event before it is sent, or drops it by returning `null`.                                   |
+| `beforeBreadcrumb`    | Changes a breadcrumb before it is kept, or drops it by returning `null`.                               |
+| `maxBreadcrumbs`      | Breadcrumbs per event. 100 unless given.                                                               |
+| `maxEventsPerMinute`  | The most events sent a minute. 60 unless given.                                                        |
+| `initialScope`        | The user, tags, contexts and extra every event starts with.                                            |
+| `httpErrors`          | `{ targets, statuses }`: failed outgoing requests sent as events.                                      |
 
 An event identical to the one before it is dropped. When Probara answers `429`, the SDK waits as
 long as `Retry-After` says, silently, and it stops sending the categories an
@@ -150,6 +166,15 @@ exponential backoff and jitter, at most 5 times; a 4xx is never retried.
 
 Each event carries `modules`: the dependencies in `appRoot`'s `package.json` with their installed
 versions.
+
+## Release health
+
+With a `release` and the Express or Hono middleware, each request is a session: exited, errored
+when an error was captured while it ran, or crashed when an error escaped it. The SDK counts them
+per minute and per user (the `id`, else `username`, given to `setUser` in the request) and sends
+the counts every minute, on `flush()` and on `close()`. Without the middleware, without a
+release, or with `autoSessionTracking: false`, no session is sent. Sessions never count against
+your error events.
 
 ## Stack traces
 

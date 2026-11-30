@@ -242,10 +242,71 @@ describe('@probara/node', () => {
     expect(ingest.events().map((event) => event.message)).toEqual(['stuck']);
   });
 
+  it('sends the attachments added with addAttachment as envelope items after the event', async () => {
+    init();
+    Probara.addAttachment({
+      filename: 'request.json',
+      data: '{"id":7}',
+      contentType: 'application/json',
+    });
+    Probara.captureException(new Error('order failed'), {
+      attachments: [{ filename: 'trace.txt', data: 'step 1' }],
+    });
+    await Probara.flush(2000);
+    const [received] = ingest.received;
+    expect(
+      received?.items.map((item) => [
+        item.header['type'],
+        item.header['filename'],
+        item.payload.toString('utf8'),
+      ]),
+    ).toEqual([
+      ['event', undefined, expect.any(String)],
+      ['attachment', 'request.json', '{"id":7}'],
+      ['attachment', 'trace.txt', 'step 1'],
+    ]);
+  });
+
   it('stays off with a DSN it cannot read', async () => {
     Probara.init({ dsn: 'not a dsn' });
     expect(Probara.captureMessage('nothing')).toBe('');
     expect(await Probara.flush(100)).toBe(true);
     expect(ingest.received).toEqual([]);
+  });
+
+  it('sends user feedback as a feedback item for node, with the scope user and tags, never counted as an event', async () => {
+    init({ release: 'api@1.4.0', environment: 'production' });
+    Probara.setUser({ id: 'u-7', email: 'ada@example.com' });
+    Probara.setTag('tenant', 'acme');
+    const errorId = Probara.captureException(new Error('export failed'));
+    const id = Probara.captureFeedback({
+      message: 'The export never finished',
+      email: 'ada@example.com',
+      associatedEventId: errorId,
+    });
+    expect(await Probara.flush(2000)).toBe(true);
+    const received = ingest.received.find((entry) => entry.header['event_id'] === id);
+    expect(received?.items.map((item) => item.header['type'])).toEqual(['feedback']);
+    expect(JSON.parse(received?.items[0]?.payload.toString('utf8') ?? '{}')).toMatchObject({
+      event_id: id,
+      platform: 'node',
+      release: 'api@1.4.0',
+      environment: 'production',
+      user: { id: 'u-7' },
+      tags: { tenant: 'acme' },
+      contexts: {
+        feedback: {
+          message: 'The export never finished',
+          contact_email: 'ada@example.com',
+          associated_event_id: errorId,
+          source: 'api',
+        },
+      },
+    });
+    expect(ingest.events()).toHaveLength(1);
+  });
+
+  it('returns an empty id for feedback while the SDK is off', () => {
+    expect(Probara.captureFeedback({ message: 'Nobody listens' })).toBe('');
   });
 });

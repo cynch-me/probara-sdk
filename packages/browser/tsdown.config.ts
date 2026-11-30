@@ -9,7 +9,10 @@ import { defineConfig } from 'tsdown';
 // - `dist/probara.browser.min.js`: one self-contained minified file for a script tag, the engine
 //   and the error core bundled in, which sets the global `Probara` and makes the calls the
 //   README's loader queued. The replay entry stays out of it (an IIFE cannot split code): it loads
-//   the engine's published replay script instead (`replay-script.ts`).
+//   the engine's published replay script instead (`replay-script.ts`), and the feedback widget
+//   its own script (`feedback-script.ts`);
+// - `dist/probara.feedback.min.js`: the feedback widget for the script-tag build, which sets the
+//   global `ProbaraFeedback`; loaded only when the widget is shown.
 
 export default defineConfig([
   {
@@ -42,7 +45,21 @@ export default defineConfig([
     deps: {
       alwaysBundle: ['@probara/error-core', '@probara/vis-capture'],
       // Never bundled: the script-tag build replaces the lazy import with the published script.
-      neverBundle: ['@probara/vis-capture/replay'],
+      neverBundle: ['@probara/vis-capture/replay', /feedback-widget\.js$/],
     },
+  },
+  {
+    entry: { 'probara.feedback.min': 'src/feedback-widget.ts' },
+    format: 'iife',
+    globalName: 'ProbaraFeedback',
+    platform: 'browser',
+    target: 'es2022',
+    tsconfig: 'tsconfig.build.json',
+    dts: false,
+    minify: true,
+    sourcemap: true,
+    outDir: 'dist',
+    clean: false,
+    outputOptions: { entryFileNames: '[name].js' },
   },
 ]);

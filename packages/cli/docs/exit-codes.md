@@ -33,6 +33,9 @@ error was left out.
 - `sourcemaps upload`: every map with a debug ID was uploaded.
 - `releases set-commits`: Probara recorded the commits of the release, or no commit follows
   `--previous-commit` with `--local`.
+- `releases deploys new`: Probara recorded the deploy.
+- `releases gate`: the release passes its gate. A criterion without a threshold or without enough
+  data never fails it.
 - `snap wait`: the build is complete: every screenshot is compared. With `--fail-on-changes`, its
   changes, if any, are accepted too.
 - `sync gherkin`: Probara answered the sync. With `--dry-run`, the outcome was computed and nothing
@@ -62,6 +65,10 @@ error was left out.
 - `releases set-commits`: Probara refused the commits (422 for a repository that is not linked to
   the project or a commit GitHub does not have, 409 for a GitHub connection to reconnect, 503 while
   GitHub cannot be reached), or retries ran out.
+- `releases deploys new`: Probara refused the deploy (404 for an unknown project, 422 for an invalid
+  value), or retries ran out.
+- `releases gate`: the release fails its gate, at least one criterion failed. Here 1 is not a
+  reporting failure: Probara answered, and the output says which criterion failed and why.
 - `snap wait`: the build ended with an error or expired, or `--max-wait` passed first; no build
   matched; or Probara refused the request, or retries ran out. Waiting again is safe.
 - `sync gherkin`: Probara refused the sync (an error answer, such as 422 for a `@probara:` tag that
@@ -106,6 +113,12 @@ a run: the log says so and links the project's runs.
 - `releases set-commits` without `--release`, without exactly one of `--auto`, `--commit` and
   `--local`, with a `--commit` that is not `<owner/name>@<sha>`, or, for `--auto` and `--local`,
   outside a git repository or with an origin remote that is not on GitHub.
+- `releases deploys new` without a version or `--environment`, with a `--started` or `--finished`
+  that is not an ISO 8601 time with its offset or unix seconds, or with `--started` after
+  `--finished`.
+- `releases gate` without a version or with an unknown `--period`; or Probara refused the
+  evaluation (404 for an unknown release, 403 for an app token), or retries ran out. No gate was
+  evaluated, so a deploy job does not read it as a failed gate.
 - `snap wait` with a `--build` that is not a ULID, or with nothing that names the build: no
   `--build`, no nonce, and no nonce or commit the CI gives.
 - `import cucumber`: a file that is not a Cucumber JSON report, or a feature file it names that does

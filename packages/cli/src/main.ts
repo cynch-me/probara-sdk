@@ -5,6 +5,8 @@ import { importResults } from './commands/import-results.js';
 import { closeRunCommand, createRunCommand } from './commands/run.js';
 import { finalizeSnapCommand, uploadSnapCommand, waitSnapCommand } from './commands/snap.js';
 import { injectSourceMapsCommand, uploadSourceMapsCommand } from './commands/sourcemaps.js';
+import { newDeployCommand } from './commands/release-deploys.js';
+import { releaseGateCommand } from './commands/release-gate.js';
 import { setCommitsCommand } from './commands/releases.js';
 import { syncGherkin } from './commands/sync-gherkin.js';
 import { createVisCommand } from './commands/vis-create.js';
@@ -69,6 +71,8 @@ const COMMANDS: readonly CommandName[] = [
   'sourcemaps inject',
   'sourcemaps upload',
   'releases set-commits',
+  'releases deploys new',
+  'releases gate',
 ];
 const GROUPS: Readonly<Record<string, readonly CommandName[]>> = {
   import: ['import junit', 'import results', 'import cucumber'],
@@ -77,7 +81,7 @@ const GROUPS: Readonly<Record<string, readonly CommandName[]>> = {
   snap: ['snap upload', 'snap finalize', 'snap wait'],
   vis: ['vis list', 'vis get', 'vis create', 'vis update', 'vis delete', 'vis record'],
   sourcemaps: ['sourcemaps inject', 'sourcemaps upload'],
-  releases: ['releases set-commits'],
+  releases: ['releases set-commits', 'releases deploys new', 'releases gate'],
 };
 /** The groups inside a group, such as `vis recording-links`: `[name, summary, commands]`. */
 const SUBGROUPS: Readonly<
@@ -129,6 +133,8 @@ const HANDLERS: Readonly<Record<CommandName, CommandHandler>> = {
   'sourcemaps inject': injectSourceMapsCommand,
   'sourcemaps upload': uploadSourceMapsCommand,
   'releases set-commits': setCommitsCommand,
+  'releases deploys new': newDeployCommand,
+  'releases gate': releaseGateCommand,
 };
 
 async function runCommand(
@@ -190,6 +196,7 @@ function dispatchGroup(
     stdout.write(help());
     return Promise.resolve(EXIT_OK);
   }
+  if (name === 'releases' && word === 'deploys') return dispatchDeploys(rest, context);
   const subgroup = subgroups.find(([subgroupName]) => subgroupName === word);
   if (subgroup !== undefined) {
     return dispatchGroup(`${name} ${word}`, subgroup[2], [], rest, context);
@@ -199,6 +206,32 @@ function dispatchGroup(
     throw new UsageError(`Unknown command "${name} ${word}"`, `probara ${name}`);
   }
   return runCommand(command, rest as string[], context);
+}
+
+/**
+ * Runs `releases deploys <version> new`: the version comes before the action, and reaches the
+ * command as its first positional.
+ */
+function dispatchDeploys(
+  args: readonly (string | undefined)[],
+  context: CommandContext,
+): Promise<number> {
+  const command: CommandName = 'releases deploys new';
+  const helpCommand = `probara ${command}`;
+  const [version, action, ...rest] = args;
+  if (wantsHelp(args.filter((arg) => arg !== undefined)))
+    return runCommand(command, ['--help'], context);
+  if (version === undefined || version.startsWith('-')) {
+    throw new UsageError(
+      'Give the release version before the action: probara releases deploys <version> new',
+      helpCommand,
+    );
+  }
+  if (action !== 'new') {
+    const named = action === undefined ? version : `${version} ${action}`;
+    throw new UsageError(`Unknown command "releases deploys ${named}"`, helpCommand);
+  }
+  return runCommand(command, [version, ...(rest as string[])], context);
 }
 
 /**

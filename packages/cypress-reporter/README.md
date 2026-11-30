@@ -221,6 +221,27 @@ out ([configuration](docs/configuration.md#keyincludesfile)). Either way, a test
 its history when you switch from the JUnit import
 ([migrating from the JUnit import](docs/migrating-from-junit.md)).
 
+## Errors during test runs
+
+When the app under test reports its errors with `@probara/browser` or `@probara/node`, add the
+test context to the support file, next to the support entry:
+
+```js
+// cypress/support/e2e.js
+import '@probara/cypress-reporter/support';
+import '@probara/cypress-reporter/test-context';
+```
+
+Before each test of a `cypress run`, it asks the plugin for the run the results go into and the key
+the test is reported with. Every window the test loads then gets
+`globalThis.__PROBARA_TEST_CONTEXT__ = { runUlid, automationKey }` before its scripts run, and every
+request of the app carries the header
+`probara-test-context: run_ulid=<ULID>;automation_key=<percent-encoded key>` (added with
+`cy.intercept`), so Probara shows the errors the app raised during the test on its result. To have
+the run before the first test, the plugin creates it then (or uses `PROBARA_RUN_ULID`). It needs
+the plugin (`setupNodeEvents`); without it, without a token and a project, or in `cypress open`,
+nothing is added and no test fails.
+
 ## Documentation
 
 | Page                                                            | What it covers                                                                                  |

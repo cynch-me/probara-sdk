@@ -607,3 +607,61 @@ describe('probaraNodeEvents', () => {
     expect(fake.runs()).toEqual([]);
   });
 });
+
+describe('the test context', () => {
+  const ask = (events: FakePlugin, titlePath: string[]) =>
+    Promise.resolve(events.task('probara')?.({ kind: 'test-context', file: SPEC, titlePath }));
+
+  it('opens the run at the first test, answers its ULID and each key, and reports into it', async () => {
+    const events = plugin();
+    probaraNodeEvents(events.on, events.config);
+    await events.emit('before:run', { browser: { name: 'electron' } });
+    await events.emit('before:spec', { relative: SPEC });
+
+    const first = (await ask(events, ['Cart', 'SHOP-12 adds an item'])) as { runUlid: string };
+    const [created] = fake.runs();
+    expect(first).toEqual({
+      runUlid: created?.ulid,
+      automationKey: `${SPEC} > Cart adds an item`,
+    });
+    await expect(ask(events, ['Cart', 'pays'])).resolves.toEqual({
+      runUlid: created?.ulid,
+      automationKey: `${SPEC} > Cart pays`,
+    });
+    expect(fake.requestsTo('createRun')).toHaveLength(1);
+
+    handedOver(SPEC, [resultOf('Cart adds an item', 'passed')]);
+    await events.emit(
+      'after:spec',
+      { relative: SPEC },
+      { stats: { tests: 1, failures: 0 }, video: null },
+    );
+    await events.emit('after:run', { totalDuration: 1 });
+    expect(fake.runs().map((run) => [run.ulid, run.state])).toEqual([[first.runUlid, 'closed']]);
+    expect(entriesOf(fake)).toEqual({ [`${SPEC} > Cart adds an item | -`]: ['passed'] });
+  });
+
+  it('answers the run the options reuse, without creating one', async () => {
+    const runUlid = fake.seedRun({ cases: [] });
+    const events = plugin({ run: { ulid: runUlid } });
+    probaraNodeEvents(events.on, events.config);
+    await expect(ask(events, ['Cart', 'pays'])).resolves.toEqual({
+      runUlid,
+      automationKey: `${SPEC} > Cart pays`,
+    });
+    expect(fake.requestsTo('createRun')).toHaveLength(0);
+  });
+
+  it('answers null when nothing is reported, and in cypress open', async () => {
+    removeSession(DIR);
+    const off = plugin({ env: { PROBARA_PROJECT: 'SHOP', PROBARA_BASE_URL: fake.baseUrl } });
+    probaraNodeEvents(off.on, off.config);
+    await expect(ask(off, ['Cart', 'pays'])).resolves.toBeNull();
+
+    resetRun();
+    const open = plugin({}, { isInteractive: true });
+    probaraNodeEvents(open.on, open.config);
+    await expect(ask(open, ['Cart', 'pays'])).resolves.toBeNull();
+    expect(fake.requestsTo('createRun')).toHaveLength(0);
+  });
+});

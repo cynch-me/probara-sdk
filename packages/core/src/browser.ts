@@ -71,3 +71,9 @@ export {
   type SnapDescription,
   type SnapTool,
 } from './snap-transport.js';
+export {
+  TEST_CONTEXT_GLOBAL,
+  TEST_CONTEXT_HEADER,
+  testContextHeader,
+  type TestContext,
+} from './test-context.js';

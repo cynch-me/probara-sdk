@@ -120,7 +120,19 @@ export {
   type SnapCiInfo,
 } from './ci.js';
 export { closeRun, type CloseRunOptions, type CloseRunSummary } from './close-run.js';
-export { createRun, type CreateRunOptions, type CreateRunSummary } from './create-run.js';
+export {
+  createRun,
+  openRunEarly,
+  type CreateRunOptions,
+  type CreateRunSummary,
+  type EarlyRun,
+} from './create-run.js';
+export {
+  TEST_CONTEXT_GLOBAL,
+  TEST_CONTEXT_HEADER,
+  testContextHeader,
+  type TestContext,
+} from './test-context.js';
 export {
   createClient,
   createIdempotencyKey,
@@ -144,6 +156,7 @@ export {
   resolveConfig,
   resolveTextSetting,
   resolveUrlTemplateSetting,
+  reportIntoCreatedRun,
   reuseRuns,
   runUlidOf,
   type BooleanSettingResolution,

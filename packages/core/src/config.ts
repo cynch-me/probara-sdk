@@ -985,6 +985,7 @@ export function resolveConfig(
   const settings = new Settings(env);
   const { problems, warnings } = settings;
   const sessionRuns = (options as { [SESSION_RUNS]?: unknown })[SESSION_RUNS] === true;
+  const createdRun = (options as { [CREATED_RUN]?: unknown })[CREATED_RUN] === true;
 
   const enabled = settings.boolean(options.enabled, 'the enabled option', 'PROBARA_ENABLED');
   if (enabled?.value === false) {
@@ -1048,7 +1049,7 @@ export function resolveConfig(
   }
   const creating = extraCodes.filter((code) => !runUlids.value.has(code));
   // The runs of a session's earlier reports: a project without one yet is no shard of a shared run.
-  if (mainUlid !== undefined && creating.length > 0 && !sessionRuns) {
+  if (mainUlid !== undefined && creating.length > 0 && !sessionRuns && !createdRun) {
     const reusedBy = ulidSetting?.label ?? runUlids.label;
     warnings.push(
       `The run of ${projectId?.value ?? ''} is reused (${reusedBy}), but ${joinNames(creating)} ${creating.length === 1 ? 'has' : 'have'} no run in run.ulids: each reporter creates its own run there. For shards that share runs, create one per project (probara run create --project <code>) and pass them in run.ulids (PROBARA_RUN_ULIDS)`,
@@ -1084,7 +1085,7 @@ export function resolveConfig(
         (runOptions[field] !== undefined || settings.read(variable) !== undefined),
     ).map(([field]) => field);
     // A session's own run was created with them, by its first report.
-    if (ignored.length > 0 && !sessionRuns) {
+    if (ignored.length > 0 && !sessionRuns && !createdRun) {
       warnings.push(`Ignored ${joinNames(ignored)}: a reused run (run.ulid) keeps its own`);
     }
   }
@@ -1104,7 +1105,7 @@ export function resolveConfig(
   const closeRun =
     closeRunSetting?.value ??
     (projectId === undefined ? undefined : closeRuns.get(projectId.value)) ??
-    mainUlid === undefined;
+    (mainUlid === undefined || createdRun);
   const projects: ResolvedProject[] = extraCodes.map((code) => {
     const ulid = runUlids.value.get(code);
     return {
@@ -1206,6 +1207,22 @@ export function runUlidOf(
  * warnings about reusing some runs and creating others (advice for shards) do not apply.
  */
 const SESSION_RUNS = Symbol('probara.sessionRuns');
+
+/**
+ * Marks the options {@link reportIntoCreatedRun} gives: the run they reuse was created for this very
+ * report, so it is closed like a run the report creates, and its settings warn about nothing.
+ */
+const CREATED_RUN = Symbol('probara.createdRun');
+
+/**
+ * The options of a report into `ulid`, a run the adapter created from these very options before
+ * its tests started (`createRun`): the report reuses it, closes it at the end unless `closeRun`
+ * says otherwise, and warns neither that its settings are ignored nor that other projects create
+ * their own runs.
+ */
+export function reportIntoCreatedRun<T extends ProbaraOptions>(options: T, ulid: string): T {
+  return { ...options, run: { ...options.run, ulid }, [CREATED_RUN]: true };
+}
 
 /**
  * The options of a later report of a session whose earlier reports went into `runs` (run ULIDs by

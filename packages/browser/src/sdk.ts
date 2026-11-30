@@ -6,9 +6,11 @@
  */
 import {
   createClient,
+  createSessionTracker,
   injectedRelease,
   parseDsn,
   Scope,
+  type Attachment,
   type Breadcrumb,
   type Client,
   type EventHint,
@@ -17,6 +19,7 @@ import {
   type ProbaraEvent,
   type ScopeData,
   type SdkInfo,
+  type SessionTracker,
   type User,
 } from '@probara/error-core';
 import {
@@ -30,8 +33,11 @@ import {
   type UrlPattern,
 } from '@probara/vis-capture';
 import { CONSOLE_LEVELS, DEBUG_PREFIX, breadcrumbOf, isRequest } from './breadcrumbs.js';
-import { browserContexts, withPage } from './context.js';
+import { browserContexts, withPage, withTestRun } from './context.js';
 import { instrumentBrowserApis } from './instrument.js';
+import type { FeedbackLocale } from './feedback-i18n.js';
+import { loadFeedbackWidget } from './feedback-loader.js';
+import type { FeedbackPosition, FeedbackUi } from './feedback-widget.js';
 import { createOfflineStore } from './offline-store.js';
 import { loadReplayModule } from './replay-loader.js';
 import { replayLines } from './replay-payload.js';
@@ -80,6 +86,11 @@ export interface BrowserOptions {
   /** Sends the counts of events the SDK dropped, and why: on unless false. */
   sendClientReports?: boolean;
   /**
+   * Sends a release health session for each page load and history navigation, updated by its first
+   * error and when it crashes: on unless false. Never sent without a release.
+   */
+  autoSessionTracking?: boolean;
+  /**
    * Captures errors thrown in `setTimeout`, `setInterval`, `requestAnimationFrame` and event
    * listener callbacks with their own stack: on unless false.
    */
@@ -118,6 +129,17 @@ export interface BrowserOptions {
     statuses?: readonly (number | readonly [number, number])[];
   };
   /**
+   * The feedback widget: a launcher button, unless `autoInject` is false, that opens a form for a
+   * name, an email and a message, sent as user feedback. Off unless enabled; its code loads only
+   * when it is shown. `locale` is the browser language unless given.
+   */
+  feedback?: {
+    enabled: boolean;
+    autoInject?: boolean;
+    position?: FeedbackPosition;
+    locale?: FeedbackLocale;
+  };
+  /**
    * For a framework SDK built on this one, such as `@probara/angular`: the SDK name and version
    * events report, and its packages, listed before this one.
    */
@@ -131,8 +153,23 @@ function sdkOf(sdk: SdkInfo | undefined): SdkInfo {
   return { name: sdk.name, version: sdk.version, packages: [...(sdk.packages ?? []), own] };
 }
 
+/** What `captureFeedback` sends: the message, and who gave it and what it answers when known. */
+export interface BrowserFeedback {
+  message: string;
+  name?: string;
+  email?: string;
+  /** The id of the error event the feedback answers. */
+  associatedEventId?: string;
+  /** The page, redacted, unless given. */
+  url?: string;
+  tags?: Record<string, string>;
+}
+
 interface Active {
   client: Client;
+  feedback: { position: FeedbackPosition; locale?: FeedbackLocale };
+  launcher?: FeedbackUi;
+  form?: FeedbackUi;
   capture: SharedCapture | undefined;
   replayLoad: Promise<void>;
   attachStacktrace: boolean;
@@ -238,13 +275,17 @@ export function init(options: BrowserOptions): void {
   const sender = custom ?? transport;
   if (sender === undefined) return;
   let capture: SharedCapture | undefined;
+  let sessions: SessionTracker | undefined;
   const client = createClient({
     dsn: options.dsn,
     platform: 'browser',
     sdk: sdkOf(options.sdk),
     send: (body) => sender.send(body),
     scrub: redactString,
-    enrich: (event) => withPage(event, contexts),
+    enrich: (event) => withTestRun(withPage(event, contexts)),
+    onCaptured: (event) => {
+      sessions?.captured(event);
+    },
     store: createOfflineStore(),
     isOnline: () => navigator.onLine,
     ...(log === undefined ? {} : { log }),
@@ -290,6 +331,18 @@ export function init(options: BrowserOptions): void {
     transport?.close();
     return;
   }
+  if (options.autoSessionTracking !== false) {
+    sessions = createSessionTracker({
+      send: (session) => {
+        client.captureSession(session);
+      },
+      now: () => Date.now(),
+      did: () => {
+        const user = client.scope.getUser();
+        return user?.id ?? user?.username;
+      },
+    });
+  }
   const ignoredUrls = [dsn.endpoint.slice(0, dsn.endpoint.indexOf('?'))];
   if (options.tunnel !== undefined) ignoredUrls.push(options.tunnel);
   const consoleLevels = options.captureConsole?.levels;
@@ -314,8 +367,10 @@ export function init(options: BrowserOptions): void {
   };
   const onRecord = (record: CaptureRecord): void => {
     const crumb = breadcrumbOf(record, previousUrl);
-    if (record.stream === 'events' && record.entry.type === 'navigation')
+    if (record.stream === 'events' && record.entry.type === 'navigation') {
+      if (record.entry.url !== previousUrl) sessions?.start();
       previousUrl = record.entry.url;
+    }
     if (crumb !== null) client.addBreadcrumb(crumb);
     onConsole(record);
     const rules = options.httpErrors;
@@ -405,10 +460,15 @@ export function init(options: BrowserOptions): void {
           client,
           options.reportingObserver.types ?? ['crash', 'deprecation', 'intervention'],
         );
+  sessions?.start();
   void client.retryQueued();
 
-  active = {
+  const current: Active = {
     client,
+    feedback: {
+      position: options.feedback?.position ?? 'bottom-right',
+      ...(options.feedback?.locale === undefined ? {} : { locale: options.feedback.locale }),
+    },
     capture,
     replayLoad,
     attachStacktrace: options.attachStacktrace === true,
@@ -419,11 +479,123 @@ export function init(options: BrowserOptions): void {
       document.removeEventListener('visibilitychange', onVisibility);
       instrumentBrowserApis(undefined);
       stopReports();
+      current.launcher?.remove();
+      current.form?.remove();
       client.stopRetries();
       capture?.release();
       transport?.close();
     },
   };
+  active = current;
+  if (options.feedback?.enabled === true && options.feedback.autoInject !== false) {
+    void loadFeedbackWidget()
+      .then((widget) => {
+        if (active !== current) return;
+        current.launcher = widget.mountLauncher(document, {
+          ...current.feedback,
+          onOpen: () => {
+            openFeedback();
+          },
+        });
+      })
+      .catch(() => undefined);
+  }
+}
+
+function pageUrl(): string | undefined {
+  try {
+    return redactString(location.href);
+  } catch {
+    return undefined;
+  }
+}
+
+function sendFeedback(
+  current: Active,
+  feedback: BrowserFeedback,
+  source: 'api' | 'widget' | 'crash_report_dialog',
+): string {
+  const { message, name, email, associatedEventId, tags } = feedback;
+  const url = feedback.url ?? pageUrl();
+  return current.client.captureFeedback({
+    message,
+    source,
+    withReplay: true,
+    ...(name === undefined ? {} : { name }),
+    ...(email === undefined ? {} : { email }),
+    ...(associatedEventId === undefined ? {} : { associatedEventId }),
+    ...(url === undefined ? {} : { url }),
+    ...(tags === undefined ? {} : { tags }),
+  });
+}
+
+/**
+ * Sends user feedback with the page, the scope's tags and opaque user, and the replay of the
+ * session when the replay is on and none was uploaded in this tab session yet. Never counted as an
+ * error event. Returns its id, empty for an empty message or while the SDK is off.
+ */
+export function captureFeedback(feedback: BrowserFeedback): string {
+  const current = active;
+  return current === undefined ? '' : sendFeedback(current, feedback, 'api');
+}
+
+function showForm(kind: 'feedback' | 'crash', locale?: FeedbackLocale, eventId?: string): void {
+  const current = active;
+  if (current === undefined) return;
+  void loadFeedbackWidget()
+    .then((widget) => {
+      if (active !== current) return;
+      current.form?.remove();
+      const form = widget.openForm(document, {
+        kind,
+        position: current.feedback.position,
+        ...(locale === undefined ? {} : { locale }),
+        onSubmit: ({ message, name, email }) =>
+          sendFeedback(
+            current,
+            {
+              message,
+              ...(name.trim() === '' ? {} : { name }),
+              ...(email.trim() === '' ? {} : { email }),
+              ...(eventId === undefined ? {} : { associatedEventId: eventId }),
+            },
+            kind === 'crash' ? 'crash_report_dialog' : 'widget',
+          ),
+        onClose: () => {
+          if (current.form === form) delete current.form;
+        },
+      });
+      current.form = form;
+    })
+    .catch(() => undefined);
+}
+
+/** Opens the feedback form, whether or not the launcher is shown; nothing while the SDK is off. */
+export function openFeedback(): void {
+  showForm('feedback', active?.feedback.locale);
+}
+
+/** Opens the feedback form when `element` is clicked; returns what stops it. */
+export function attachFeedbackTo(element: Element): () => void {
+  const open = (): void => {
+    openFeedback();
+  };
+  element.addEventListener('click', open);
+  return () => {
+    element.removeEventListener('click', open);
+  };
+}
+
+/**
+ * The crash-report dialog: asks the visitor what happened after the error `eventId` (the last
+ * event captured unless given), and sends the answer as feedback linked to it.
+ */
+export function showReportDialog(
+  options: { eventId?: string; locale?: FeedbackLocale } = {},
+): void {
+  const eventId = options.eventId ?? lastEventId();
+  if (eventId === undefined || eventId === '') return;
+  showForm('crash', options.locale ?? active?.feedback.locale, eventId);
 }
 
 /** Sends what was captured so far, then stops monitoring and puts the page back. */
@@ -509,6 +681,11 @@ export function captureEvent(event: ProbaraEvent, hint?: EventHint): string {
 /** Sets the user of the next events, or clears it with `null`: only `id`, `username`, `segment`. */
 export function setUser(user: User | null): void {
   active?.client.scope.setUser(user);
+}
+
+/** Sends `attachment` with every later event of the current scope. */
+export function addAttachment(attachment: Attachment): void {
+  active?.client.scope.addAttachment(attachment);
 }
 
 export function setTag(key: string, value: string | number | boolean): void {

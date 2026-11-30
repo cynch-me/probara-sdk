@@ -1,5 +1,5 @@
 /** What the page tells about where an event happened: the browser, the OS, the device and the page. */
-import type { ProbaraEvent } from '@probara/error-core';
+import { withTestContext, type ProbaraEvent } from '@probara/error-core';
 import { parseUserAgent, redactString } from '@probara/vis-capture';
 
 /** The `browser`, `os` and `device` contexts of this page's browser. */
@@ -14,6 +14,17 @@ export function browserContexts(): Record<string, Record<string, unknown>> {
     // No user agent to read.
   }
   return contexts;
+}
+
+/**
+ * `event` with the test a Probara reporter set on the page (`globalThis.__PROBARA_TEST_CONTEXT__`)
+ * as `contexts.probara_test`, read when the event is built: a test runs after the SDK starts.
+ */
+export function withTestRun(event: ProbaraEvent): ProbaraEvent {
+  return withTestContext(
+    event,
+    (globalThis as { __PROBARA_TEST_CONTEXT__?: unknown }).__PROBARA_TEST_CONTEXT__,
+  );
 }
 
 /** `event` with the page's contexts and its request: the page URL, secrets redacted. */

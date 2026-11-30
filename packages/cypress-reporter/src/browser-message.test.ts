@@ -127,6 +127,20 @@ describe('what a cy.task("probara") may carry', () => {
     ).toEqual({ kind: 'select', file: 'cypress/e2e/cart.cy.js', titlePath: ['Cart', 'pays'] });
   });
 
+  it('is the question of the test context, with the spec and the title path', () => {
+    expect(
+      payloadOf({
+        kind: 'test-context',
+        file: 'cypress/e2e/cart.cy.js',
+        titlePath: ['Cart', 'pays'],
+      }),
+    ).toEqual({
+      kind: 'test-context',
+      file: 'cypress/e2e/cart.cy.js',
+      titlePath: ['Cart', 'pays'],
+    });
+  });
+
   it('is nothing else, which is dropped rather than reported', () => {
     for (const given of [
       undefined,
@@ -148,6 +162,7 @@ describe('what a cy.task("probara") may carry', () => {
       },
       { kind: 'select', file: 'a.cy.js', titlePath: 'Cart pays' },
       { kind: 'select', titlePath: [] },
+      { kind: 'test-context', file: 'a.cy.js', titlePath: [1] },
     ]) {
       expect(payloadOf(given)).toBeUndefined();
     }

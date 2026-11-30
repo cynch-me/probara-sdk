@@ -19,6 +19,10 @@
       "types": "./dist/support.d.ts",
       "default": "./dist/support.js"
     },
+    "./test-context": {
+      "types": "./dist/test-context.d.ts",
+      "default": "./dist/test-context.js"
+    },
     "./package.json": "./package.json"
   },
   "typesVersions": {
@@ -28,6 +32,9 @@
       ],
       "support": [
         "./dist/support.d.ts"
+      ],
+      "test-context": [
+        "./dist/test-context.d.ts"
       ]
     }
   },
@@ -38,7 +45,8 @@
     "LICENSE"
   ],
   "sideEffects": [
-    "./dist/support.js"
+    "./dist/support.js",
+    "./dist/test-context.js"
   ],
   "engines": {
     "node": ">=22.12"

@@ -1,6 +1,6 @@
 # Commands
 
-`probara` has twenty-four commands. Each one reads its options from flags and `PROBARA_*` variables
+`probara` has twenty-five commands. Each one reads its options from flags and `PROBARA_*` variables
 ([configuration](configuration.md)), logs on stderr and keeps stdout for machine output
 ([debugging](debugging.md)).
 
@@ -30,6 +30,8 @@
 | [`probara sourcemaps inject`](#probara-sourcemaps-inject)                   | Give built JavaScript files and their maps a debug ID      |
 | [`probara sourcemaps upload`](#probara-sourcemaps-upload)                   | Upload the source maps of a release for error monitoring   |
 | [`probara releases set-commits`](#probara-releases-set-commits)             | Tell Probara which commits a release contains              |
+| [`probara releases deploys new`](#probara-releases-deploys-new)             | Record a deploy of a release, resolving issues there       |
+| [`probara releases gate`](#probara-releases-gate)                           | Check a release against the gate of its project            |
 
 The help below is the real output of each `--help`: the docs tests check it byte for byte.
 
@@ -43,30 +45,33 @@ Usage: probara <command> [options]
 Report automated test results to Probara from any CI, manage Probara Vises, and upload the source maps and the release commits of error monitoring.
 
 Commands:
-  import junit <paths...>        Import JUnit XML files into one Probara run
-  import results <paths...>      Send results files: the results a reporter or an import could not
-                                 send
-  import cucumber <paths...>     Import Cucumber JSON reports as the results of their scenarios
-  run create                     Create a run for sharded CI and print its ULID
-  run close                      Close a run once every shard reported into it
-  sync gherkin <globs...>        Sync the Gherkin scenarios of .feature files with the synced cases
-                                 of a project
-  snap upload <dir>              Send every PNG under a directory as the screenshots of a Snap build
-  snap finalize                  Finalize the Snap build the machines of a Cypress run sent
-  snap wait                      Wait until Probara has compared a Snap build, and exit with its
-                                 outcome
-  vis list                       List the organization's Vises, newest first
-  vis get <id>                   Show one Vis
-  vis create <file>              Upload a recording or a screenshot as a new Vis
-  vis update <id>                Change the title, description, folder or visibility of a Vis
-  vis delete <id>                Delete a Vis and all its media
-  vis record --cdp <endpoint>    Record a page of a browser over the Chrome DevTools Protocol as a
-                                 replay Vis
-  sourcemaps inject <dirs...>    Give the built JavaScript files and their source maps a debug ID
-  sourcemaps upload <dirs...>    Upload the source maps with a debug ID for a release
-  releases set-commits           Tell Probara which commits a release contains
-  vis recording-links <command>  Manage recording links: URLs anyone records their screen with, as a
-                                 Vis
+  import junit <paths...>         Import JUnit XML files into one Probara run
+  import results <paths...>       Send results files: the results a reporter or an import could not
+                                  send
+  import cucumber <paths...>      Import Cucumber JSON reports as the results of their scenarios
+  run create                      Create a run for sharded CI and print its ULID
+  run close                       Close a run once every shard reported into it
+  sync gherkin <globs...>         Sync the Gherkin scenarios of .feature files with the synced cases
+                                  of a project
+  snap upload <dir>               Send every PNG under a directory as the screenshots of a Snap
+                                  build
+  snap finalize                   Finalize the Snap build the machines of a Cypress run sent
+  snap wait                       Wait until Probara has compared a Snap build, and exit with its
+                                  outcome
+  vis list                        List the organization's Vises, newest first
+  vis get <id>                    Show one Vis
+  vis create <file>               Upload a recording or a screenshot as a new Vis
+  vis update <id>                 Change the title, description, folder or visibility of a Vis
+  vis delete <id>                 Delete a Vis and all its media
+  vis record --cdp <endpoint>     Record a page of a browser over the Chrome DevTools Protocol as a
+                                  replay Vis
+  sourcemaps inject <dirs...>     Give the built JavaScript files and their source maps a debug ID
+  sourcemaps upload <dirs...>     Upload the source maps with a debug ID for a release
+  releases set-commits            Tell Probara which commits a release contains
+  releases deploys <version> new  Record a deploy of a release to an environment
+  releases gate <version>         Check a release against the gate of its project
+  vis recording-links <command>   Manage recording links: URLs anyone records their screen with, as
+                                  a Vis
 
 Options:
   -h, --help  Show the help (of a command, after its name)
@@ -175,7 +180,9 @@ Run "probara sourcemaps <command> --help" for its options.
 Usage: probara releases <command> [options]
 
 Commands:
-  set-commits  Tell Probara which commits a release contains
+  set-commits            Tell Probara which commits a release contains
+  deploys <version> new  Record a deploy of a release to an environment
+  gate <version>         Check a release against the gate of its project
 
 Run "probara releases <command> --help" for its options.
 ```
@@ -2537,6 +2544,151 @@ Exit codes:
 - Without a commit before `..`, Probara starts after the head of the previous release of that
   repository.
 - `--local` sends at most 100 commits: the newest, when more follow `--previous-commit`.
+
+## Release deploys
+
+A deploy says that a release now runs in an environment. It resolves the issues marked "Resolve on
+the next deploy" that were seen in that environment, and the log names them. Run
+`probara releases deploys <version> new` in the job that deploys, once the deploy is done, with the
+release and the environment the SDK sends:
+
+```bash
+probara releases deploys shop@1.4.2 new -e production --started 2026-11-28T10:00:00Z --dry-run
+```
+
+The dry run prints the body it would send. `--started` and `--finished` take an ISO 8601 time with
+its offset or unix seconds, such as `--finished "$(date +%s)"`. The token needs to report results:
+an app token works.
+
+## `probara releases deploys new`
+
+<!-- help: releases deploys new -->
+
+```text
+Usage: probara releases deploys <version> new [options]
+
+Record a deploy of a release to an environment.
+
+The version is the release as the error monitoring SDK sends it (its release option), and
+--environment the environment it was deployed to. Run it in the job that deploys, once the deploy is
+done.
+
+A deploy resolves the issues marked "Resolve on the next deploy" that were seen in its environment;
+the log names them. --started and --finished take an ISO 8601 time with its offset, such as
+2026-11-28T10:00:00Z, or unix seconds.
+
+Example:
+  probara releases deploys shop@1.4.2 new -e production
+  probara releases deploys shop@1.4.2 new -e staging --url "$CI_JOB_URL"
+
+Options:
+  --project <code>          Code of the project the release belongs to
+                            env: PROBARA_PROJECT
+  --base-url <url>          Probara URL
+                            env: PROBARA_BASE_URL
+                            default: https://app.probara.net
+  --dry-run                 Print the JSON body that would be sent, and send nothing (no token
+                            needed)
+  -e, --environment <name>  Environment the release was deployed to, as the error monitoring SDK
+                            sends it (its environment option), 1 to 64 characters; required
+  --name <name>             Name of the deploy, such as the name of the CI job, at most 200
+                            characters
+  --url <url>               Link of the deploy, such as its CI job, an http or https URL
+  --started <time>          When the deploy started: an ISO 8601 time with its offset, such as
+                            2026-11-28T10:00:00Z, or unix seconds
+  --finished <time>         When the deploy finished, not before --started: an ISO 8601 time with
+                            its offset, or unix seconds
+  --timeout <ms>            Timeout of one HTTP attempt, in milliseconds
+                            default: 30000
+  --max-retries <n>         Retries of a failed request, 0 to 10
+                            default: 4
+  --json                    Print the recorded deploy and the resolved issues as JSON on stdout
+  --debug                   Log every request
+                            env: PROBARA_DEBUG
+                            default: false
+  -h, --help                Show this help
+
+Environment:
+  PROBARA_API_TOKEN  The API token (required). There is no flag for it: a command line leaks.
+  PROBARA_ENABLED    false turns reporting off: nothing is sent, and the exit code is 0 unless the
+                     command line is wrong (exit 2).
+
+Exit codes:
+  0  Done: Probara recorded the deploy; or a dry run; or disabled by PROBARA_ENABLED=false: nothing
+     was sent.
+  1  Probara refused the deploy (the log says why, such as 404 for an unknown project or 422 for an
+     invalid value), or could not be reached after the retries.
+  2  Usage or configuration error (unknown option, no version, no --environment, a --started or
+     --finished that is not a time, --started after --finished, not configured). Nothing was sent.
+```
+
+## Release gates
+
+A gate checks a release against the thresholds the project sets in its error monitoring settings:
+crash-free users and sessions, new issues, unresolved high-priority issues and the pass rate of the
+test runs linked to the release. Run `probara releases gate <version>` in the job that promotes a
+release, such as `probara releases gate shop@1.4.2 -e production`, before the deploy step: it prints
+each criterion with its status and reason, and exits 1 when one fails, which stops the job. A
+criterion without a threshold (`not_configured`) or without enough data (`not_enough_data`) never
+fails the gate. Probara refusing the evaluation, or not being reached, exits 2. It needs a personal
+API token: an app token cannot read the gate.
+
+## `probara releases gate`
+
+<!-- help: releases gate -->
+
+```text
+Usage: probara releases gate <version> [options]
+
+Check a release against the gate of its project.
+
+The gate is set in the error monitoring settings of the project: thresholds on crash-free users and
+sessions, new issues, unresolved high-priority issues and the pass rate of the test runs linked to
+the release. Each criterion is printed with its status (pass, fail, not_enough_data or
+not_configured) and the reason.
+
+It exits 1 when a criterion fails, so a deploy job can stop there; a criterion without enough data
+or without a threshold never fails. Probara refusing the evaluation, or not being reached, exits 2.
+
+Example:
+  probara releases gate shop@1.4.2
+  probara releases gate shop@1.4.2 -e production --period 24h
+
+Options:
+  --project <code>          Code of the project the release belongs to
+                            env: PROBARA_PROJECT
+  --base-url <url>          Probara URL
+                            env: PROBARA_BASE_URL
+                            default: https://app.probara.net
+  -e, --environment <name>  Evaluate the crash-free rates of the release in this environment only,
+                            as the error monitoring SDK sends it; every environment without it
+  --period <period>         Period the crash-free rates of the release are evaluated over: 24h, 7d,
+                            14d, 30d or 90d
+                            default: 14d
+  --timeout <ms>            Timeout of one HTTP attempt, in milliseconds
+                            default: 30000
+  --max-retries <n>         Retries of a failed request, 0 to 10
+                            default: 4
+  --json                    Print the evaluation of the gate, each criterion with its reason, as
+                            JSON on stdout
+  --debug                   Log every request
+                            env: PROBARA_DEBUG
+                            default: false
+  -h, --help                Show this help
+
+Environment:
+  PROBARA_API_TOKEN  The API token (required). There is no flag for it: a command line leaks.
+  PROBARA_ENABLED    false turns reporting off: nothing is sent, and the exit code is 0 unless the
+                     command line is wrong (exit 2).
+
+Exit codes:
+  0  The release passes its gate: no criterion failed (a criterion without enough data or without a
+     threshold never fails); or disabled by PROBARA_ENABLED=false: nothing was evaluated.
+  1  The release fails its gate: at least one criterion failed; the output says which and why.
+  2  Usage, configuration or network error (unknown option, no version, an unknown --period, not
+     configured), or Probara refused the evaluation (such as 404 for an unknown release) or could
+     not be reached after the retries. No gate was evaluated.
+```
 
 ## See also
 

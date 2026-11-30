@@ -8,9 +8,11 @@ export {
   DEFAULT_CLOSE_TIMEOUT_MS,
   DEFAULT_MAX_EVENTS_PER_MINUTE,
   SDK_NAME,
+  addAttachment,
   addBreadcrumb,
   captureEvent,
   captureException,
+  captureFeedback,
   captureMessage,
   close,
   flush,
@@ -28,7 +30,7 @@ export {
   setUser,
   withScope,
 } from './sdk.js';
-export type { NodeOptions } from './sdk.js';
+export type { NodeFeedback, NodeOptions } from './sdk.js';
 export type { Transport, TransportFactory, TransportOptions } from './transport.js';
 export { NEVER_CAPTURED_STATUSES } from './fetch.js';
 export type { HttpErrorRules } from './fetch.js';
@@ -36,9 +38,11 @@ export { EXIT_FLUSH_TIMEOUT_MS } from './process.js';
 export type { UncaughtExceptionMode, UnhandledRejectionMode } from './process.js';
 export { probaraErrorHandler, probaraHono, probaraRequestHandler } from './middleware.js';
 export type { ErrorHandlerOptions } from './middleware.js';
+export { SESSION_FLUSH_INTERVAL_MS } from './sessions.js';
 export { CONTEXT_LINES, MAX_SOURCE_FILE_BYTES } from './source.js';
 export { VERSION } from './version.js';
 export type {
+  Attachment,
   Breadcrumb,
   EventHint,
   ExceptionValue,

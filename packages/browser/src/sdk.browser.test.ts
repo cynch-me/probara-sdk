@@ -15,6 +15,7 @@ import * as replayEntry from '@probara/vis-capture/replay';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   VERSION,
+  addAttachment,
   addBreadcrumb,
   captureException,
   captureHttpError,
@@ -116,7 +117,7 @@ async function gunzip(bytes: Uint8Array): Promise<string> {
 
 describe('@probara/browser', () => {
   it('sends a captured error to the DSN endpoint as text/plain, with the page, browser and session', async () => {
-    start();
+    start({ autoSessionTracking: false });
     const id = captureException(new TypeError('cart is undefined'));
     await flush();
     expect(sent).toHaveLength(1);
@@ -175,7 +176,7 @@ describe('@probara/browser', () => {
   });
 
   it('never sends console.error or console.warn as events, but as breadcrumbs of the next one', async () => {
-    start();
+    start({ autoSessionTracking: false });
     console.error('payment widget failed');
     console.warn('slow response');
     await flush();
@@ -240,6 +241,30 @@ describe('@probara/browser', () => {
     expect(event?.request).toEqual({ url: redactString(url), method: 'POST' });
     expect(event?.request?.url).not.toContain('abc123');
     expect(event?.contexts?.['response']).toEqual({ status_code: 502 });
+  });
+
+  it('sends the attachments of addAttachment and of captureException after the event, without keepalive past 60 KB', async () => {
+    start({ autoSessionTracking: false });
+    addAttachment({ filename: 'state.json', data: '{"step":3}', contentType: 'application/json' });
+    captureException(new Error('checkout failed'), {
+      attachments: [
+        { filename: 'screen.png', data: new Uint8Array(70_000), contentType: 'image/png' },
+      ],
+    });
+    await flush();
+    const [request] = sent;
+    expect(
+      request?.envelope.items.map((item) => [
+        item.header['type'],
+        item.header['filename'],
+        item.header['length'],
+      ]),
+    ).toEqual([
+      ['event', undefined, expect.any(Number)],
+      ['attachment', 'state.json', 10],
+      ['attachment', 'screen.png', 70_000],
+    ]);
+    expect(request?.init.keepalive).toBe(false);
   });
 
   it('adds clicks and navigations as breadcrumbs', async () => {
@@ -453,7 +478,7 @@ describe('@probara/browser', () => {
       },
     });
     try {
-      start();
+      start({ autoSessionTracking: false });
       window.dispatchEvent(new PageTransitionEvent('pagehide'));
       captureMessage('while leaving');
       await flush();
@@ -469,6 +494,30 @@ describe('@probara/browser', () => {
     ]);
   });
 
+  it('attaches the test a Probara reporter set on the page, read when each event is built', async () => {
+    const ulid = '01JABCDEFGHJKMNPQRSTVWXYZ0';
+    start({ autoSessionTracking: false });
+    captureMessage('before the test');
+    Object.assign(globalThis, {
+      __PROBARA_TEST_CONTEXT__: { runUlid: ulid, automationKey: 'cart.spec.ts > adds an item' },
+    });
+    try {
+      captureMessage('during the test');
+      Object.assign(globalThis, {
+        __PROBARA_TEST_CONTEXT__: { runUlid: 'nope', automationKey: 'x' },
+      });
+      captureMessage('with a malformed context');
+    } finally {
+      Reflect.deleteProperty(globalThis, '__PROBARA_TEST_CONTEXT__');
+    }
+    await flush();
+    expect(events().map((event) => [event.message, event.contexts?.['probara_test']])).toEqual([
+      ['before the test', undefined],
+      ['during the test', { run_ulid: ulid, automation_key: 'cart.spec.ts > adds an item' }],
+      ['with a malformed context', undefined],
+    ]);
+  });
+
   it('stays off without throwing for a DSN it cannot read', async () => {
     expect(() => {
       init({ dsn: 'not a dsn' });
@@ -476,5 +525,84 @@ describe('@probara/browser', () => {
     captureMessage('nowhere');
     await flush();
     expect(sent).toEqual([]);
+  });
+});
+
+describe('release health sessions', () => {
+  const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  const sessions = (): Json[] =>
+    sent.flatMap((s) =>
+      s.envelope.items
+        .filter((item) => item.header['type'] === 'session')
+        .map((item) => JSON.parse(new TextDecoder().decode(item.payload)) as Json),
+    );
+
+  it('sends one session per page load, counted once by init, with the user and release', async () => {
+    start({ initialScope: { user: { id: 'u-7' } } });
+    await flush();
+    const [session, ...rest] = sessions();
+    expect(rest).toEqual([]);
+    expect(session).toMatchObject({
+      init: true,
+      status: 'ok',
+      errors: 0,
+      did: 'u-7',
+      attrs: { release: 'shop@2.0.0', environment: 'staging' },
+    });
+    expect(String(session?.['sid'])).toMatch(UUID_V4);
+    expect(Date.parse(String(session?.['started']))).not.toBeNaN();
+  });
+
+  it('sends one errored update for the first handled error only', async () => {
+    start();
+    captureException(new Error('first'));
+    captureException(new Error('second'));
+    await flush();
+    expect(sessions().map((s) => [s['init'], s['status'], s['errors']])).toEqual([
+      [true, 'ok', 0],
+      [false, 'ok', 1],
+    ]);
+  });
+
+  it('sends a crashed update for an unhandled error', async () => {
+    start();
+    const error = new Error('uncaught');
+    window.dispatchEvent(
+      new ErrorEvent('error', { error, message: error.message, cancelable: true }),
+    );
+    await flush();
+    expect(sessions().map((s) => [s['init'], s['status'], s['errors']])).toEqual([
+      [true, 'ok', 0],
+      [false, 'crashed', 1],
+    ]);
+    expect(sessions()[1]?.['sid']).toBe(sessions()[0]?.['sid']);
+  });
+
+  it('starts a new session with a new sid on a history navigation', async () => {
+    start();
+    const before = location.href;
+    history.pushState({}, '', '#session-step-2');
+    await flush();
+    history.replaceState({}, '', before);
+    await flush();
+    const started = sessions().filter((s) => s['init'] === true);
+    expect(started.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(started.map((s) => s['sid'])).size).toBe(started.length);
+  });
+
+  it('sends no sessions when autoSessionTracking is false', async () => {
+    start({ autoSessionTracking: false });
+    captureException(new Error('still an event'));
+    await flush();
+    expect(sessions()).toEqual([]);
+    expect(events()).toHaveLength(1);
+  });
+
+  it('sends no sessions without a release', async () => {
+    init({ dsn: DSN });
+    captureException(new Error('no release'));
+    await flush();
+    expect(sessions()).toEqual([]);
+    expect(events()).toHaveLength(1);
   });
 });

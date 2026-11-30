@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { CreateRunResponse } from './api.js';
-import { createRun, type CreateRunOptions } from './create-run.js';
+import { resolveConfig } from './config.js';
+import { createRun, openRunEarly, type CreateRunOptions } from './create-run.js';
 import { IDEMPOTENCY_KEY_PATTERN } from './limits.js';
 import type { Logger } from './logger.js';
 
@@ -500,5 +501,51 @@ describe('createRun', () => {
     expect(JSON.stringify(summary)).not.toContain(TOKEN);
     expect(lines.length).toBeGreaterThan(0);
     for (const line of lines) expect(line).not.toContain(TOKEN);
+  });
+});
+
+describe('openRunEarly', () => {
+  const quiet: Logger = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
+
+  function serving(responses: Response[]) {
+    const urls: string[] = [];
+    const fetchImpl: typeof fetch = (input) => {
+      urls.push(input instanceof Request ? input.url : input.toString());
+      const next = responses.shift();
+      return next === undefined
+        ? Promise.reject(new Error('unexpected request'))
+        : Promise.resolve(next);
+    };
+    return { urls, fetchImpl };
+  }
+
+  it('creates the run now and reports into it, closing it like a run the report creates', async () => {
+    const { urls, fetchImpl } = serving([json(201, createdRun())]);
+    const options: CreateRunOptions = { env: ENV, fetch: fetchImpl, logger: quiet, now: () => NOW };
+    const early = await openRunEarly(options);
+    expect(early.runUlid).toBe(RUN);
+    expect(urls).toEqual([`${BASE_URL}/api/v1/projects/SHOP/runs`]);
+    expect(resolveConfig(early.options, ENV)).toMatchObject({
+      ok: true,
+      config: { run: { ulid: RUN }, closeRun: true },
+      warnings: [],
+    });
+  });
+
+  it('reuses the run the options name, without a request', async () => {
+    const { urls, fetchImpl } = serving([]);
+    const options = { env: { ...ENV, PROBARA_RUN_ULID: RUN }, fetch: fetchImpl, logger: quiet };
+    const early = await openRunEarly(options);
+    expect(early).toEqual({ options, runUlid: RUN });
+    expect(urls).toEqual([]);
+  });
+
+  it('opens no run when reporting is not configured, or the run cannot be created', async () => {
+    const off = { env: {}, logger: quiet };
+    expect(await openRunEarly(off)).toEqual({ options: off });
+
+    const { fetchImpl } = serving([apiError(403, 'forbidden')]);
+    const failing = { env: ENV, fetch: fetchImpl, logger: quiet, maxRetries: 0 };
+    expect(await openRunEarly(failing)).toEqual({ options: failing });
   });
 });

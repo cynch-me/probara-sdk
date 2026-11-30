@@ -15,7 +15,7 @@ export function utf8(text: string): Uint8Array {
 }
 
 export interface EnvelopeItem {
-  header: { type: string; content_type?: string };
+  header: { type: string; content_type?: string; filename?: string; attachment_type?: string };
   payload: string | Uint8Array;
 }
 

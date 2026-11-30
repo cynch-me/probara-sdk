@@ -5,8 +5,15 @@
  */
 import { withDebugImages } from './debug-ids.js';
 import { parseDsn, type Dsn } from './dsn.js';
-import type { EnvelopeItem } from './envelope.js';
+import { utf8, type EnvelopeItem } from './envelope.js';
 import { exceptionValues } from './exception.js';
+import {
+  feedbackContext,
+  feedbackPlatform,
+  opaqueUser,
+  type FeedbackInput,
+  type FeedbackPayload,
+} from './feedback.js';
 import {
   DEFAULT_DENY_URLS,
   DEFAULT_IGNORE_ERRORS,
@@ -18,6 +25,7 @@ import {
 import { randomId } from './ids.js';
 import { DEFAULT_NORMALIZE_DEPTH, normalize, truncate } from './normalize.js';
 import { Scope, type ScopeData } from './scope.js';
+import { sessionPayload, type Session, type SessionAggregate } from './session.js';
 import { parseStackTrace } from './stack.js';
 import {
   createMemoryStore,
@@ -31,6 +39,7 @@ import {
   type SendRequest,
 } from './transport.js';
 import type {
+  Attachment,
   Breadcrumb,
   EventHint,
   ExceptionValue,
@@ -40,6 +49,11 @@ import type {
   SdkInfo,
   User,
 } from './types.js';
+
+/** The largest attachment sent; a larger one is left out, as the server would drop it. */
+export const MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024;
+/** The most attachment bytes sent with one event; the attachments past it are left out. */
+export const MAX_EVENT_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 
 /** The server refuses a client report that totals more discarded events than this. */
 const CLIENT_REPORT_MAX_QUANTITY = 10_000;
@@ -114,6 +128,8 @@ export interface ClientOptions {
   /** Adds what the platform knows (contexts, request) to each event. */
   enrich?: (event: ProbaraEvent) => ProbaraEvent;
   replay?: ReplayProvider;
+  /** Sees each event that passed the filters, sampling and `beforeSend`, before it is sent. */
+  onCaptured?: (event: ProbaraEvent) => void;
   /** Hands out the scope of the running task; without it, one scope holds for the whole page. */
   isolation?: ScopeIsolation;
   /** The most events sent a minute: `RATE_LIMIT_EVENTS` unless given. */
@@ -143,6 +159,16 @@ export interface Client {
   withIsolationScope<T>(callback: (scope: Scope) => T): T;
   /** The id of the last event captured. */
   lastEventId(): string | undefined;
+  /**
+   * Sends user feedback, with the scope's tags and opaque user, and the replay of the session in
+   * the same envelope when `withReplay` asks and one is held and allowed; returns its id, empty
+   * for an empty message.
+   */
+  captureFeedback(input: FeedbackInput): string;
+  /** Sends an update of a release health session; never without a release. */
+  captureSession(session: Session): void;
+  /** Sends request sessions counted per minute; never without a release, nor when empty. */
+  captureSessionAggregates(aggregates: readonly SessionAggregate[]): void;
   /** Sends the counts of dropped events as a client report, when there are any. */
   sendClientReport(): void;
   /** Sends the envelopes waiting for a retry now. */
@@ -168,6 +194,28 @@ function signatureOf(event: ProbaraEvent): string {
       ]),
     ]),
   ]);
+}
+
+/** The envelope items of `attachments`, without those over the size caps. */
+function attachmentItems(attachments: readonly Attachment[]): EnvelopeItem[] {
+  const items: EnvelopeItem[] = [];
+  let total = 0;
+  for (const attachment of attachments) {
+    const payload = typeof attachment.data === 'string' ? utf8(attachment.data) : attachment.data;
+    if (payload.length > MAX_ATTACHMENT_BYTES) continue;
+    if (total + payload.length > MAX_EVENT_ATTACHMENT_BYTES) continue;
+    total += payload.length;
+    items.push({
+      header: {
+        type: 'attachment',
+        filename: attachment.filename,
+        ...(attachment.contentType === undefined ? {} : { content_type: attachment.contentType }),
+        attachment_type: 'event.attachment',
+      },
+      payload,
+    });
+  }
+  return items;
 }
 
 function replayRequested(body: unknown): string | null {
@@ -338,9 +386,14 @@ export function createClient(options: ClientOptions): Client | null {
     return out;
   }
 
-  async function deliver(event: ProbaraEvent, eventId: string): Promise<void> {
+  async function deliver(
+    event: ProbaraEvent,
+    eventId: string,
+    attachments: readonly Attachment[],
+  ): Promise<void> {
     const response = await transport.send(envelopeHeader(eventId), [
       { header: { type: 'event' }, payload: JSON.stringify(event) },
+      ...attachmentItems(attachments),
     ]);
     if (response === undefined || response.status < 200 || response.status >= 300) return;
     const requested = replayRequested(response.body);
@@ -352,6 +405,33 @@ export function createClient(options: ClientOptions): Client | null {
     await transport.send(envelopeHeader(requested), [
       { header: { type: 'replay', content_type: 'application/gzip' }, payload: bytes },
     ]);
+  }
+
+  async function deliverFeedback(payload: FeedbackPayload, withReplay: boolean): Promise<void> {
+    if (transport.isLimited('feedback')) {
+      record('ratelimit_backoff', 'feedback');
+      return;
+    }
+    const items: EnvelopeItem[] = [];
+    const replay = options.replay;
+    if (
+      withReplay &&
+      replay !== undefined &&
+      !replay.alreadySent() &&
+      !transport.isLimited('replay')
+    ) {
+      replay.markSent();
+      const bytes = await replay.take(payload.event_id);
+      if (bytes !== null && bytes.length > 0) {
+        payload.contexts.feedback.replay_id = randomId();
+        items.push({
+          header: { type: 'replay', content_type: 'application/gzip' },
+          payload: bytes,
+        });
+      }
+    }
+    items.unshift({ header: { type: 'feedback' }, payload: JSON.stringify(payload) });
+    await transport.send(envelopeHeader(payload.event_id), items);
   }
 
   function process(input: ProbaraEvent, hint: EventHint, scope: Scope): string {
@@ -401,11 +481,12 @@ export function createClient(options: ClientOptions): Client | null {
         event = changed;
       }
       previous = signature;
+      options.onCaptured?.(event);
       if (rateLimited(at)) {
         record('ratelimit_backoff', 'error');
         return eventId;
       }
-      track(deliver(event, eventId));
+      track(deliver(event, eventId, [...scope.getAttachments(), ...(hint.attachments ?? [])]));
     } catch {
       record('internal_sdk_error', 'error');
     }
@@ -493,6 +574,37 @@ export function createClient(options: ClientOptions): Client | null {
       return runIn(forked, callback);
     },
     lastEventId: () => lastEventId,
+    captureFeedback(input) {
+      try {
+        const context = feedbackContext(input, scrub);
+        if (context === null) return '';
+        const eventId = randomId();
+        const scoped = scopeNow().applyTo(input.tags === undefined ? {} : { tags: input.tags });
+        const user = opaqueUser(scoped.user);
+        const payload: FeedbackPayload = {
+          event_id: eventId,
+          timestamp: now() / 1000,
+          platform: feedbackPlatform(options.platform),
+          ...(options.release === undefined ? {} : { release: options.release }),
+          ...(options.environment === undefined ? {} : { environment: options.environment }),
+          ...(user === undefined ? {} : { user }),
+          ...(scoped.tags === undefined ? {} : { tags: scoped.tags }),
+          contexts: { feedback: context },
+        };
+        track(deliverFeedback(payload, input.withReplay === true));
+        return eventId;
+      } catch {
+        record('internal_sdk_error', 'feedback');
+        return '';
+      }
+    },
+    captureSession(session) {
+      sendSessionItem('session', (attrs) => sessionPayload(session, attrs));
+    },
+    captureSessionAggregates(aggregates) {
+      if (aggregates.length === 0) return;
+      sendSessionItem('sessions', (attrs) => ({ aggregates, attrs }));
+    },
     sendClientReport() {
       if (options.sendClientReports === false || discarded.size === 0) return;
       const discardedEvents = takeDiscardedEvents();
@@ -510,6 +622,26 @@ export function createClient(options: ClientOptions): Client | null {
       while (pending.size > 0) await Promise.all([...pending]);
     },
   };
+
+  function sendSessionItem(
+    type: 'session' | 'sessions',
+    payload: (attrs: { release: string; environment?: string }) => Record<string, unknown>,
+  ): void {
+    const release = options.release;
+    if (release === undefined || release === '') {
+      log(`Dropped ${type}: no release`);
+      return;
+    }
+    const attrs = {
+      release,
+      ...(options.environment === undefined ? {} : { environment: options.environment }),
+    };
+    track(
+      transport.send(envelopeHeader(), [
+        { header: { type }, payload: JSON.stringify(payload(attrs)) },
+      ]),
+    );
+  }
 
   function runIn<T>(forked: Scope, callback: (scope: Scope) => T): T {
     const isolation = options.isolation;

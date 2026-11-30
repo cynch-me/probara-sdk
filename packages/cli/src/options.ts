@@ -39,7 +39,9 @@ export type CommandName =
   | 'vis recording-links delete'
   | 'sourcemaps inject'
   | 'sourcemaps upload'
-  | 'releases set-commits';
+  | 'releases set-commits'
+  | 'releases deploys new'
+  | 'releases gate';
 
 /**
  * `list` options repeat and split their values at commas; `repeatable` ones repeat and keep each
@@ -148,12 +150,18 @@ const SNAP_COMMANDS: readonly CommandName[] = ['snap finalize', 'snap wait', 'sn
 const SOURCEMAP_COMMANDS: readonly CommandName[] = ['sourcemaps inject', 'sourcemaps upload'];
 /** The commands of the error monitoring that send to a project: they need a release. */
 const RELEASE_COMMANDS: readonly CommandName[] = ['sourcemaps upload', 'releases set-commits'];
+/** The command that records a deploy of a release: its version is a positional. */
+const DEPLOY: readonly CommandName[] = ['releases deploys new'];
+/** The command that evaluates the gate of a release: its version is a positional. */
+const GATE: readonly CommandName[] = ['releases gate'];
 /** The commands that call Probara: the connection options. */
 const CONNECTED_COMMANDS: readonly CommandName[] = [
   ...EVERY_COMMAND,
   ...SNAP_COMMANDS,
   ...VIS_COMMANDS,
   ...RELEASE_COMMANDS,
+  ...DEPLOY,
+  ...GATE,
 ];
 /** Every command: the output options. */
 const ALL_COMMANDS: readonly CommandName[] = [...CONNECTED_COMMANDS, 'sourcemaps inject'];
@@ -179,8 +187,10 @@ export const OPTIONS: readonly OptionSpec[] = [
     commandDescriptions: {
       'sourcemaps upload': 'Code of the project the source maps belong to',
       'releases set-commits': 'Code of the project the release belongs to',
+      'releases deploys new': 'Code of the project the release belongs to',
+      'releases gate': 'Code of the project the release belongs to',
     },
-    commands: [...EVERY_COMMAND, ...SNAP_COMMANDS, ...RELEASE_COMMANDS],
+    commands: [...EVERY_COMMAND, ...SNAP_COMMANDS, ...RELEASE_COMMANDS, ...DEPLOY, ...GATE],
   },
   {
     name: 'projects',
@@ -561,8 +571,10 @@ export const OPTIONS: readonly OptionSpec[] = [
         'Print the debug ID, URL and file of each map that would be uploaded, and send nothing (no token needed)',
       'releases set-commits':
         'Print the JSON body that would be sent, and send nothing (no token needed)',
+      'releases deploys new':
+        'Print the JSON body that would be sent, and send nothing (no token needed)',
     },
-    commands: [...IMPORTS_AND_SYNC, ...SOURCEMAP_COMMANDS, 'releases set-commits'],
+    commands: [...IMPORTS_AND_SYNC, ...SOURCEMAP_COMMANDS, 'releases set-commits', ...DEPLOY],
   },
   {
     name: 'results-file',
@@ -851,6 +863,58 @@ export const OPTIONS: readonly OptionSpec[] = [
     commands: ['releases set-commits'],
   },
   {
+    name: 'environment',
+    short: 'e',
+    type: 'string',
+    value: '<name>',
+    description:
+      'Environment the release was deployed to, as the error monitoring SDK sends it (its environment option), 1 to 64 characters; required',
+    commandDescriptions: {
+      'releases gate':
+        'Evaluate the crash-free rates of the release in this environment only, as the error monitoring SDK sends it; every environment without it',
+    },
+    commands: [...DEPLOY, ...GATE],
+  },
+  {
+    name: 'period',
+    type: 'string',
+    value: '<period>',
+    default: '14d',
+    description:
+      'Period the crash-free rates of the release are evaluated over: 24h, 7d, 14d, 30d or 90d',
+    commands: GATE,
+  },
+  {
+    name: 'name',
+    type: 'string',
+    value: '<name>',
+    description: 'Name of the deploy, such as the name of the CI job, at most 200 characters',
+    commands: DEPLOY,
+  },
+  {
+    name: 'url',
+    type: 'string',
+    value: '<url>',
+    description: 'Link of the deploy, such as its CI job, an http or https URL',
+    commands: DEPLOY,
+  },
+  {
+    name: 'started',
+    type: 'string',
+    value: '<time>',
+    description:
+      'When the deploy started: an ISO 8601 time with its offset, such as 2026-11-28T10:00:00Z, or unix seconds',
+    commands: DEPLOY,
+  },
+  {
+    name: 'finished',
+    type: 'string',
+    value: '<time>',
+    description:
+      'When the deploy finished, not before --started: an ISO 8601 time with its offset, or unix seconds',
+    commands: DEPLOY,
+  },
+  {
     name: 'timeout',
     type: 'integer',
     value: '<ms>',
@@ -907,6 +971,9 @@ export const OPTIONS: readonly OptionSpec[] = [
       'sourcemaps upload': 'Print the uploaded and failed maps as JSON on stdout',
       'releases set-commits':
         'Print the recorded commits and the resolved issues as JSON on stdout',
+      'releases deploys new': 'Print the recorded deploy and the resolved issues as JSON on stdout',
+      'releases gate':
+        'Print the evaluation of the gate, each criterion with its reason, as JSON on stdout',
     },
     commands: ALL_COMMANDS,
   },

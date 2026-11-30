@@ -68,24 +68,29 @@ describe('the manifest of @probara/cypress-reporter', () => {
     expect([MANIFEST.main, MANIFEST.types]).toEqual(['./dist/index.js', './dist/index.d.ts']);
   });
 
-  it('exports the reporter, its plugin and its support file, with types for each', () => {
+  it('exports the reporter, its plugin, its support file and its test context, with types for each', () => {
     expect(MANIFEST.exports).toEqual({
       '.': { types: './dist/index.d.ts', default: './dist/index.js' },
       './setup': { types: './dist/setup.d.ts', default: './dist/setup.js' },
       './support': { types: './dist/support.d.ts', default: './dist/support.js' },
+      './test-context': { types: './dist/test-context.d.ts', default: './dist/test-context.js' },
       './package.json': './package.json',
     });
     // A TypeScript that resolves through `typesVersions` (node10, a `moduleResolution: node`).
     expect(MANIFEST.typesVersions).toEqual({
-      '*': { setup: ['./dist/setup.d.ts'], support: ['./dist/support.d.ts'] },
+      '*': {
+        setup: ['./dist/setup.d.ts'],
+        support: ['./dist/support.d.ts'],
+        'test-context': ['./dist/test-context.d.ts'],
+      },
     });
   });
 
-  it('keeps the support entry a side effect, so a bundler never drops it', () => {
+  it('keeps the support and test context entries side effects, so a bundler never drops them', () => {
     // A support file loads the package for its effects alone (`require('@probara/cypress-reporter/
     // support')`), which a bundler drops for a package whose files it may assume are pure: with
     // `sideEffects: false` Cypress's own preprocessor would leave the helpers out of the spec.
-    expect(MANIFEST.sideEffects).toEqual(['./dist/support.js']);
+    expect(MANIFEST.sideEffects).toEqual(['./dist/support.js', './dist/test-context.js']);
   });
 
   it('packs the build, the docs and the license, in a repository of this package', () => {

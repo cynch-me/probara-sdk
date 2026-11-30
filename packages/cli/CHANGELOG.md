@@ -1,5 +1,18 @@
 # @probara/cli
 
+## 0.11.0
+
+### Minor Changes
+
+- [#41](https://github.com/cynch-me/probara-sdk/pull/41) [`002031e`](https://github.com/cynch-me/probara-sdk/commit/002031e34fb3fcf483de287a3311a02403868af7) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - `probara releases deploys <version> new -e <environment>` records a deploy of a release, which resolves the issues marked "Resolve on the next deploy" that were seen in that environment and logs them. `--name`, `--url`, `--started` and `--finished` (an ISO 8601 time with its offset, or unix seconds) describe the deploy; with `--dry-run`, `--json` and retries on 408, 429 and 5xx.
+
+- [#41](https://github.com/cynch-me/probara-sdk/pull/41) [`6a88ff2`](https://github.com/cynch-me/probara-sdk/commit/6a88ff22a8fe9bfbc74d030456840bacb407d91c) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - `probara releases gate <version>` checks a release against the gate of its project: it prints each criterion (crash-free users and sessions, new issues, unresolved high-priority issues, the pass rate of the linked test runs) with its status and reason, and exits 0 when the release passes, 1 when a criterion fails and 2 when Probara refuses the evaluation or cannot be reached. `-e, --environment` and `--period` narrow the crash-free rates it evaluates; with `--json` and retries on 408, 429 and 5xx.
+
+### Patch Changes
+
+- Updated dependencies [[`4062e1e`](https://github.com/cynch-me/probara-sdk/commit/4062e1eaa45c09709ea0b526bcd00c794803fd4b)]:
+  - @probara/core@0.10.0
+
 ## 0.10.0
 
 ### Minor Changes

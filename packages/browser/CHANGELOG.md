@@ -1,5 +1,36 @@
 # @probara/browser
 
+## 0.2.0
+
+### Minor Changes
+
+- [#41](https://github.com/cynch-me/probara-sdk/pull/41) [`635c97e`](https://github.com/cynch-me/probara-sdk/commit/635c97e206033cf2334978850c1019bff0f0172e) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - Event attachments, as in Sentry's SDKs. `addAttachment({ filename, data, contentType })` and
+  `scope.addAttachment` send a file with every later event of the scope, and
+  `captureException(error, { attachments })` with that event only, as envelope `attachment` items.
+  A file over 2 MB, and the files past 5 MB for one event, are left out.
+
+- [#41](https://github.com/cynch-me/probara-sdk/pull/41) [`8e2938d`](https://github.com/cynch-me/probara-sdk/commit/8e2938d6629f98035fcc43ac596a741bad1d2106) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - Release health sessions, as in Sentry's SDKs, with the `autoSessionTracking` option (on unless
+  false). The browser SDK sends a `session` for each page load and history navigation, updated by
+  its first error and when an unhandled error crashes it. The Node SDK counts each request run
+  through the Express or Hono middleware as exited, errored or crashed, and sends the counts per
+  minute as `sessions` every minute, on `flush()` and on `close()`. Sessions are never sent
+  without a release, and `X-Probara-Rate-Limits` stops them under the `session` category.
+
+- [#41](https://github.com/cynch-me/probara-sdk/pull/41) [`82612ee`](https://github.com/cynch-me/probara-sdk/commit/82612ee42a4eade2d55a2b50ee9840d55aba8b61) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - Errors during test runs: the SDK attaches `globalThis.__PROBARA_TEST_CONTEXT__`
+  (`{ runUlid, automationKey }`, set by the test context of the Probara Playwright and Cypress
+  reporters) to every event built while it is set, as `contexts.probara_test`. A malformed value is
+  ignored.
+
+- [#41](https://github.com/cynch-me/probara-sdk/pull/41) [`a31892e`](https://github.com/cynch-me/probara-sdk/commit/a31892ede36f405b271a39754c6ed04305c42554) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - User feedback, as in Sentry's SDKs. `captureFeedback({ message, name, email, associatedEventId })`
+  sends a `feedback` envelope item, never counted as an error event, and stopped by
+  `X-Probara-Rate-Limits` under its own `feedback` category. In the browser, the opt-in
+  `feedback: { enabled: true }` option shows a Send feedback button that opens a form for a name,
+  an email and a message (`autoInject: false` with `attachFeedbackTo(element)` or `openFeedback()`
+  to open it from your page), and `showReportDialog({ eventId })` asks what happened after an error
+  and links the answer to it. The widget, in English and Spanish, loads only the first time it is
+  shown. With the replay on, feedback carries the replay of the last minute in the same envelope,
+  at most once per tab session.
+
 ## 0.1.0
 
 ### Minor Changes

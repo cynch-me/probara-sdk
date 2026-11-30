@@ -1,5 +1,22 @@
 # @probara/cypress-reporter
 
+## 0.5.0
+
+### Minor Changes
+
+- [#41](https://github.com/cynch-me/probara-sdk/pull/41) [`000fcc8`](https://github.com/cynch-me/probara-sdk/commit/000fcc84273a7b3d34852a905bb3aa0eb590d1b7) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - Errors during test runs: `import '@probara/cypress-reporter/test-context'` in the support file asks
+  the plugin, before each test of a `cypress run`, for the run the results go into and the key the
+  test is reported with, then sets `globalThis.__PROBARA_TEST_CONTEXT__ = { runUlid, automationKey }`
+  on every window the test loads and adds the `probara-test-context` header to every request of the
+  app, so `@probara/browser` and `@probara/node` link the app's errors to that test's result. The
+  plugin creates the run at the first test that asks. Without the plugin or its configuration,
+  nothing is added and no test fails.
+
+### Patch Changes
+
+- Updated dependencies [[`4062e1e`](https://github.com/cynch-me/probara-sdk/commit/4062e1eaa45c09709ea0b526bcd00c794803fd4b)]:
+  - @probara/core@0.10.0
+
 ## 0.4.0
 
 ### Minor Changes

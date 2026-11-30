@@ -106,9 +106,19 @@ export interface DebugImage {
   debug_id: string;
 }
 
-/** What came with an event: the value captured and how it was caught. */
+/** A file sent with an event, as an envelope `attachment` item. */
+export interface Attachment {
+  filename: string;
+  data: string | Uint8Array;
+  /** `application/octet-stream` on the server unless given. */
+  contentType?: string;
+}
+
+/** What came with an event: the value captured, how it was caught, and the files sent with it. */
 export interface EventHint {
   originalException?: unknown;
   mechanism?: Mechanism;
   syntheticException?: Error;
+  /** Files sent with this event only, after those of the scope. */
+  attachments?: Attachment[];
 }

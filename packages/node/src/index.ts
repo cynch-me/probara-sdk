@@ -8,6 +8,7 @@ export {
   DEFAULT_CLOSE_TIMEOUT_MS,
   DEFAULT_MAX_EVENTS_PER_MINUTE,
   SDK_NAME,
+  addAttachment,
   addBreadcrumb,
   captureEvent,
   captureException,
@@ -41,6 +42,7 @@ export { SESSION_FLUSH_INTERVAL_MS } from './sessions.js';
 export { CONTEXT_LINES, MAX_SOURCE_FILE_BYTES } from './source.js';
 export { VERSION } from './version.js';
 export type {
+  Attachment,
   Breadcrumb,
   EventHint,
   ExceptionValue,

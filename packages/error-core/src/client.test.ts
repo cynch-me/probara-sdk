@@ -424,3 +424,98 @@ describe('the error client', () => {
     ]);
   });
 });
+
+describe('attachments', () => {
+  const attachmentsOf = (sent: Sent) =>
+    sent.items
+      .filter((item) => item.header['type'] === 'attachment')
+      .map((item) => ({ header: item.header, text: new TextDecoder().decode(item.payload) }));
+
+  it('sends the attachments of the scope after the event, with every later event of that scope', async () => {
+    const { client, sent } = setUp();
+    client.scope.addAttachment({
+      filename: 'cart.json',
+      data: '{"items":2}',
+      contentType: 'application/json',
+    });
+    client.scope.addAttachment({ filename: 'shot.png', data: new Uint8Array([137, 80, 78, 71]) });
+    client.captureException(new Error('first'));
+    client.captureMessage('second');
+    await client.flush();
+    expect(sent).toHaveLength(2);
+    for (const envelope of sent) {
+      expect(envelope.items[0]?.header['type']).toBe('event');
+      expect(attachmentsOf(envelope)).toEqual([
+        {
+          header: {
+            type: 'attachment',
+            filename: 'cart.json',
+            content_type: 'application/json',
+            attachment_type: 'event.attachment',
+            length: 11,
+          },
+          text: '{"items":2}',
+        },
+        {
+          header: {
+            type: 'attachment',
+            filename: 'shot.png',
+            attachment_type: 'event.attachment',
+            length: 4,
+          },
+          text: new TextDecoder().decode(new Uint8Array([137, 80, 78, 71])),
+        },
+      ]);
+    }
+  });
+
+  it('sends the attachments given to captureException with that event only', async () => {
+    const { client, sent } = setUp();
+    client.captureException(new Error('with log'), {
+      attachments: [{ filename: 'debug.log', data: 'line one', contentType: 'text/plain' }],
+    });
+    client.captureException(new Error('without log'));
+    await client.flush();
+    expect(attachmentsOf(sent[0] as Sent).map((a) => [a.header['filename'], a.text])).toEqual([
+      ['debug.log', 'line one'],
+    ]);
+    expect(attachmentsOf(sent[1] as Sent)).toEqual([]);
+  });
+
+  it('keeps an attachment added in withScope to the events of that scope, and clearAttachments drops them', async () => {
+    const { client, sent } = setUp();
+    client.withScope((scope) => {
+      scope.addAttachment({ filename: 'inner.txt', data: 'inner' });
+      client.captureMessage('inside');
+    });
+    client.captureMessage('outside');
+    client.scope.addAttachment({ filename: 'outer.txt', data: 'outer' });
+    client.scope.clearAttachments();
+    client.captureMessage('cleared');
+    await client.flush();
+    expect(
+      sent.map((envelope) => attachmentsOf(envelope).map((a) => a.header['filename'])),
+    ).toEqual([['inner.txt'], [], []]);
+  });
+
+  it('leaves out an attachment over 2 MB and those past 5 MB in all, and still sends the event', async () => {
+    const { client, sent } = setUp();
+    const mb = 1024 * 1024;
+    client.captureException(new Error('big'), {
+      attachments: [
+        { filename: 'huge.bin', data: new Uint8Array(2 * mb + 1) },
+        { filename: 'a.bin', data: new Uint8Array(2 * mb) },
+        { filename: 'b.bin', data: new Uint8Array(2 * mb) },
+        { filename: 'c.bin', data: new Uint8Array(2 * mb) },
+        { filename: 'd.txt', data: 'small' },
+      ],
+    });
+    await client.flush();
+    expect(sent[0]?.items[0]?.header['type']).toBe('event');
+    expect(attachmentsOf(sent[0] as Sent).map((a) => a.header['filename'])).toEqual([
+      'a.bin',
+      'b.bin',
+      'd.txt',
+    ]);
+  });
+});

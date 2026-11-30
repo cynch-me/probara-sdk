@@ -242,6 +242,31 @@ describe('@probara/node', () => {
     expect(ingest.events().map((event) => event.message)).toEqual(['stuck']);
   });
 
+  it('sends the attachments added with addAttachment as envelope items after the event', async () => {
+    init();
+    Probara.addAttachment({
+      filename: 'request.json',
+      data: '{"id":7}',
+      contentType: 'application/json',
+    });
+    Probara.captureException(new Error('order failed'), {
+      attachments: [{ filename: 'trace.txt', data: 'step 1' }],
+    });
+    await Probara.flush(2000);
+    const [received] = ingest.received;
+    expect(
+      received?.items.map((item) => [
+        item.header['type'],
+        item.header['filename'],
+        item.payload.toString('utf8'),
+      ]),
+    ).toEqual([
+      ['event', undefined, expect.any(String)],
+      ['attachment', 'request.json', '{"id":7}'],
+      ['attachment', 'trace.txt', 'step 1'],
+    ]);
+  });
+
   it('stays off with a DSN it cannot read', async () => {
     Probara.init({ dsn: 'not a dsn' });
     expect(Probara.captureMessage('nothing')).toBe('');

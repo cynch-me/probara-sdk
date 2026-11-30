@@ -5,7 +5,7 @@
  */
 import { withDebugImages } from './debug-ids.js';
 import { parseDsn, type Dsn } from './dsn.js';
-import type { EnvelopeItem } from './envelope.js';
+import { utf8, type EnvelopeItem } from './envelope.js';
 import { exceptionValues } from './exception.js';
 import {
   feedbackContext,
@@ -39,6 +39,7 @@ import {
   type SendRequest,
 } from './transport.js';
 import type {
+  Attachment,
   Breadcrumb,
   EventHint,
   ExceptionValue,
@@ -48,6 +49,11 @@ import type {
   SdkInfo,
   User,
 } from './types.js';
+
+/** The largest attachment sent; a larger one is left out, as the server would drop it. */
+export const MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024;
+/** The most attachment bytes sent with one event; the attachments past it are left out. */
+export const MAX_EVENT_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 
 /** The server refuses a client report that totals more discarded events than this. */
 const CLIENT_REPORT_MAX_QUANTITY = 10_000;
@@ -188,6 +194,28 @@ function signatureOf(event: ProbaraEvent): string {
       ]),
     ]),
   ]);
+}
+
+/** The envelope items of `attachments`, without those over the size caps. */
+function attachmentItems(attachments: readonly Attachment[]): EnvelopeItem[] {
+  const items: EnvelopeItem[] = [];
+  let total = 0;
+  for (const attachment of attachments) {
+    const payload = typeof attachment.data === 'string' ? utf8(attachment.data) : attachment.data;
+    if (payload.length > MAX_ATTACHMENT_BYTES) continue;
+    if (total + payload.length > MAX_EVENT_ATTACHMENT_BYTES) continue;
+    total += payload.length;
+    items.push({
+      header: {
+        type: 'attachment',
+        filename: attachment.filename,
+        ...(attachment.contentType === undefined ? {} : { content_type: attachment.contentType }),
+        attachment_type: 'event.attachment',
+      },
+      payload,
+    });
+  }
+  return items;
 }
 
 function replayRequested(body: unknown): string | null {
@@ -358,9 +386,14 @@ export function createClient(options: ClientOptions): Client | null {
     return out;
   }
 
-  async function deliver(event: ProbaraEvent, eventId: string): Promise<void> {
+  async function deliver(
+    event: ProbaraEvent,
+    eventId: string,
+    attachments: readonly Attachment[],
+  ): Promise<void> {
     const response = await transport.send(envelopeHeader(eventId), [
       { header: { type: 'event' }, payload: JSON.stringify(event) },
+      ...attachmentItems(attachments),
     ]);
     if (response === undefined || response.status < 200 || response.status >= 300) return;
     const requested = replayRequested(response.body);
@@ -453,7 +486,7 @@ export function createClient(options: ClientOptions): Client | null {
         record('ratelimit_backoff', 'error');
         return eventId;
       }
-      track(deliver(event, eventId));
+      track(deliver(event, eventId, [...scope.getAttachments(), ...(hint.attachments ?? [])]));
     } catch {
       record('internal_sdk_error', 'error');
     }

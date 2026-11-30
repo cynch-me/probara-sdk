@@ -15,6 +15,7 @@ import * as replayEntry from '@probara/vis-capture/replay';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   VERSION,
+  addAttachment,
   addBreadcrumb,
   captureException,
   captureHttpError,
@@ -240,6 +241,30 @@ describe('@probara/browser', () => {
     expect(event?.request).toEqual({ url: redactString(url), method: 'POST' });
     expect(event?.request?.url).not.toContain('abc123');
     expect(event?.contexts?.['response']).toEqual({ status_code: 502 });
+  });
+
+  it('sends the attachments of addAttachment and of captureException after the event, without keepalive past 60 KB', async () => {
+    start({ autoSessionTracking: false });
+    addAttachment({ filename: 'state.json', data: '{"step":3}', contentType: 'application/json' });
+    captureException(new Error('checkout failed'), {
+      attachments: [
+        { filename: 'screen.png', data: new Uint8Array(70_000), contentType: 'image/png' },
+      ],
+    });
+    await flush();
+    const [request] = sent;
+    expect(
+      request?.envelope.items.map((item) => [
+        item.header['type'],
+        item.header['filename'],
+        item.header['length'],
+      ]),
+    ).toEqual([
+      ['event', undefined, expect.any(Number)],
+      ['attachment', 'state.json', 10],
+      ['attachment', 'screen.png', 70_000],
+    ]);
+    expect(request?.init.keepalive).toBe(false);
   });
 
   it('adds clicks and navigations as breadcrumbs', async () => {

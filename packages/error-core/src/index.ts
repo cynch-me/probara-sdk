@@ -5,6 +5,8 @@
 export {
   DEFAULT_MAX_BREADCRUMBS,
   DEFAULT_RETRY_AFTER_MS,
+  MAX_ATTACHMENT_BYTES,
+  MAX_EVENT_ATTACHMENT_BYTES,
   RATE_LIMIT_EVENTS,
   RATE_LIMIT_WINDOW_MS,
   createClient,
@@ -68,6 +70,7 @@ export type {
 export type { ScopeData } from './scope.js';
 export { MAX_STACK_FRAMES, isInApp, parseStackTrace } from './stack.js';
 export type {
+  Attachment,
   Breadcrumb,
   DebugImage,
   EventHint,

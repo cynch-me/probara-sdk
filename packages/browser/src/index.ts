@@ -7,6 +7,7 @@ export {
   NEVER_CAPTURED_STATUSES,
   REPLAY_LOOKBACK_MS,
   SDK_NAME,
+  addAttachment,
   addBreadcrumb,
   attachFeedbackTo,
   captureEvent,
@@ -38,6 +39,7 @@ export type { FeedbackPosition } from './feedback-widget.js';
 export type { Transport, TransportFactory, TransportOptions } from './transport.js';
 export { VERSION } from './version.js';
 export type {
+  Attachment,
   Breadcrumb,
   EventHint,
   ExceptionValue,

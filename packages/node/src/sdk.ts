@@ -10,6 +10,7 @@ import {
   injectedRelease,
   parseDsn,
   Scope,
+  type Attachment,
   type Breadcrumb,
   type Client,
   type EventHint,
@@ -392,6 +393,11 @@ export function captureEvent(event: ProbaraEvent, hint?: EventHint): string {
 /** Sets the user of the next events in this scope, or clears it with `null`. */
 export function setUser(user: User | null): void {
   active?.client.scope.setUser(user);
+}
+
+/** Sends `attachment` with every later event of the current scope. */
+export function addAttachment(attachment: Attachment): void {
+  active?.client.scope.addAttachment(attachment);
 }
 
 export function setTag(key: string, value: string | number | boolean): void {

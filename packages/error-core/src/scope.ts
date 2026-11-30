@@ -1,5 +1,5 @@
 /** What is added to every event captured: user, tags, contexts, extra, level, fingerprint, breadcrumbs. */
-import type { Breadcrumb, Level, ProbaraEvent, RequestInfo, User } from './types.js';
+import type { Attachment, Breadcrumb, Level, ProbaraEvent, RequestInfo, User } from './types.js';
 
 export interface ScopeData {
   user?: User;
@@ -31,6 +31,7 @@ export class Scope {
   #fingerprint: string[] | undefined;
   #breadcrumbs: Breadcrumb[] = [];
   #request: RequestInfo | undefined;
+  #attachments: Attachment[] = [];
 
   constructor(data: ScopeData = {}) {
     if (data.user !== undefined) this.setUser(data.user);
@@ -116,6 +117,21 @@ export class Scope {
     return this;
   }
 
+  /** Sends `attachment` with every later event captured with this scope. */
+  addAttachment(attachment: Attachment): this {
+    this.#attachments.push({ ...attachment });
+    return this;
+  }
+
+  clearAttachments(): this {
+    this.#attachments = [];
+    return this;
+  }
+
+  getAttachments(): Attachment[] {
+    return [...this.#attachments];
+  }
+
   clone(): Scope {
     const copy = new Scope({
       tags: this.#tags,
@@ -127,6 +143,7 @@ export class Scope {
       ...(this.#request === undefined ? {} : { request: this.#request }),
     });
     copy.#breadcrumbs = [...this.#breadcrumbs];
+    copy.#attachments = [...this.#attachments];
     return copy;
   }
 

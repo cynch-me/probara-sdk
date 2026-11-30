@@ -104,6 +104,25 @@ Probara.withScope((scope) => {
 
 `setUser` keeps only `id`, `username` and `segment`: an email or IP address given is dropped.
 
+Send files with an error, such as a screenshot or the state of a form:
+
+```ts
+Probara.addAttachment({
+  filename: 'cart.json',
+  data: JSON.stringify(cart),
+  contentType: 'application/json',
+});
+Probara.captureException(error, {
+  attachments: [{ filename: 'screen.png', data: pngBytes, contentType: 'image/png' }],
+});
+```
+
+`addAttachment` sends the file with every later event of the current scope (`scope.addAttachment`
+inside `withScope`, `scope.clearAttachments()` to stop); the `attachments` of `captureException`
+go with that event only. `data` is a string or a `Uint8Array`. A file over 2 MB, and the files past
+5 MB for one event, are left out. Probara keeps them only when the project's **Store attachments**
+setting is on, and does not scrub them: never attach secrets.
+
 ## Breadcrumbs
 
 Each event carries the last 100 breadcrumbs (`maxBreadcrumbs`):

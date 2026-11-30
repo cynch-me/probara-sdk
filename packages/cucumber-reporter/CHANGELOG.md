@@ -1,5 +1,12 @@
 # @probara/cucumber-reporter
 
+## 0.3.4
+
+### Patch Changes
+
+- Updated dependencies [[`4062e1e`](https://github.com/cynch-me/probara-sdk/commit/4062e1eaa45c09709ea0b526bcd00c794803fd4b)]:
+  - @probara/core@0.10.0
+
 ## 0.3.3
 
 ### Patch Changes

@@ -1,5 +1,14 @@
 # @probara/core
 
+## 0.10.0
+
+### Minor Changes
+
+- [#41](https://github.com/cynch-me/probara-sdk/pull/41) [`4062e1e`](https://github.com/cynch-me/probara-sdk/commit/4062e1eaa45c09709ea0b526bcd00c794803fd4b) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - The test context for the reporters: `openRunEarly(options)` opens the run of a report before its
+  tests start (the run the options reuse, else one created now that the report goes into and closes,
+  through `reportIntoCreatedRun`), and `testContextHeader`, `TEST_CONTEXT_HEADER` and
+  `TEST_CONTEXT_GLOBAL` (also in `@probara/core/browser`) tell the app under test which test runs.
+
 ## 0.9.0
 
 ### Minor Changes

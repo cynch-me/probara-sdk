@@ -37,19 +37,26 @@ async function runLoader(): Promise<HTMLScriptElement[]> {
 }
 
 describe('the script-tag build', () => {
-  it('sends the calls and errors queued by the loader once it loads, then answers on window.Probara', async () => {
+  it('sends the calls, attachments and errors queued by the loader once it loads, then answers on window.Probara', async () => {
     const appended = await runLoader();
     expect(appended.map((script) => script.src)).toEqual([
       'https://cdn.jsdelivr.net/npm/@probara/browser@0/dist/probara.browser.min.js',
     ]);
     const sent: ProbaraEvent[] = [];
     const queued = page.Probara;
+    const bodies: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation((_input, init) => {
+      bodies.push(new TextDecoder().decode(init?.body as Uint8Array));
+      return Promise.resolve(Response.json({ replay: 'skip' }));
+    });
+    queued?.['addAttachment']?.({ filename: 'state.json', data: '{"step":3}' });
     queued?.['captureMessage']?.('queued before init');
     queued?.['init']?.({
       dsn: 'https://pek_script@ingest.probara.test/',
+      autoSessionTracking: false,
       beforeSend: (event: ProbaraEvent) => {
         sent.push(event);
-        return null;
+        return event;
       },
     });
     const early = new Error('thrown before the script');
@@ -71,5 +78,9 @@ describe('the script-tag build', () => {
       type: 'onerror',
       handled: false,
     });
+    const attachments = bodies
+      .flatMap((body) => body.split('\n'))
+      .filter((line) => line.includes('"type":"attachment"'));
+    expect(attachments).toEqual(Array(3).fill(expect.stringContaining('"filename":"state.json"')));
   });
 });

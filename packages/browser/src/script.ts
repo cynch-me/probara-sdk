@@ -22,6 +22,7 @@ const QUEUEABLE = new Set([
   'captureEvent',
   'captureFeedback',
   'addBreadcrumb',
+  'addAttachment',
   'setUser',
   'setTag',
   'setTags',

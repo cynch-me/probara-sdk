@@ -27,7 +27,7 @@ them once it loads. Put it first in `<head>`, with your DSN:
     if (w.Probara) return;
     var q = [];
     var p = { _q: q };
-    'init captureException captureMessage captureEvent addBreadcrumb setUser setTag setTags setContext setExtra'
+    'init captureException captureMessage captureEvent addBreadcrumb addAttachment setUser setTag setTags setContext setExtra'
       .split(' ')
       .forEach(function (m) {
         p[m] = function () {

@@ -1,5 +1,12 @@
 # @probara/cli
 
+## 0.11.1
+
+### Patch Changes
+
+- Updated dependencies [[`acc7102`](https://github.com/cynch-me/probara-sdk/commit/acc710214547017b51549095c760eaef92f990c3)]:
+  - @probara/vis-capture@0.6.0
+
 ## 0.11.0
 
 ### Minor Changes

@@ -1,5 +1,13 @@
 # @probara/browser
 
+## 0.3.2
+
+### Patch Changes
+
+- [#47](https://github.com/cynch-me/probara-sdk/pull/47) [`1d38120`](https://github.com/cynch-me/probara-sdk/commit/1d38120efb4f751999ea6d89778253ace002bf93) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - An Angular app on zone.js no longer freezes with the replay on. The replay recorder watched the page's DOM changes through zone.js's `MutationObserver`, so a replay started inside Angular's zone ran change detection after every DOM change, and a template that touches the DOM while it is checked never let the page rest. The recorder now uses the browser's own `MutationObserver`, as rrweb does, and `provideProbara` starts `@probara/browser` outside Angular's zone, so its listeners, timers and replay never run change detection. The replay link also no longer makes Chrome log `Refused to get unsafe header "probara-replay-event"` for each XHR to a cross-origin target whose response does not expose that header: it reads only the headers the response exposes.
+- Updated dependencies [[`1d38120`](https://github.com/cynch-me/probara-sdk/commit/1d38120efb4f751999ea6d89778253ace002bf93)]:
+  - @probara/vis-capture@0.6.1
+
 ## 0.3.1
 
 ### Patch Changes

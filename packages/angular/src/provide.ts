@@ -1,10 +1,12 @@
 /**
- * `provideProbara(options)`: starts `@probara/browser` when the app starts, sends what Angular's
- * ErrorHandler gets, tags events with their route, and hands `probaraHttpInterceptor` its rules.
+ * `provideProbara(options)`: starts `@probara/browser` when the app starts, outside Angular's zone so
+ * its listeners, timers and replay never run change detection, sends what Angular's ErrorHandler
+ * gets, tags events with their route, and hands `probaraHttpInterceptor` its rules.
  */
 import {
   DestroyRef,
   ErrorHandler,
+  NgZone,
   inject,
   makeEnvironmentProviders,
   provideAppInitializer,
@@ -40,7 +42,7 @@ export function provideProbara(options: ProbaraAngularOptions): EnvironmentProvi
     },
     { provide: PROBARA_HTTP_ERRORS, useValue: httpErrors ?? null },
     provideAppInitializer(() => {
-      init({
+      const options = {
         ...browserOptions,
         ...(replay === undefined
           ? {}
@@ -55,6 +57,9 @@ export function provideProbara(options: ProbaraAngularOptions): EnvironmentProvi
           version: VERSION,
           packages: [{ name: 'npm:@probara/angular', version: VERSION }],
         },
+      };
+      inject(NgZone).runOutsideAngular(() => {
+        init(options);
       });
       if (inject(ROUTES, { optional: true }) === null) return;
       watchRouter(inject(Router), inject(DestroyRef));

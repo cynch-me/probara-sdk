@@ -41,7 +41,9 @@ bootstrapApplication(AppComponent, {
 
 `provideProbara` starts `@probara/browser` when the app starts (it takes every
 [`@probara/browser` option](../browser/README.md#options)), and replaces Angular's `ErrorHandler`
-with `ProbaraErrorHandler`. Call either `provideProbara` or `init`, not both.
+with `ProbaraErrorHandler`. Call either `provideProbara` or `init`, not both. With zone.js, it starts
+`@probara/browser` outside Angular's zone, so its listeners, timers and replay never run change
+detection; your `beforeSend` runs outside the zone too.
 
 ## What is sent
 

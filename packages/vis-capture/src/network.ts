@@ -205,7 +205,7 @@ export function propagateHeader(options: HeaderPropagationOptions): () => void {
   const target = options.target ?? globalThis;
   const name = options.header.toLowerCase();
   const ignoreUrls = options.ignoreUrls ?? [];
-  const responseHeader = options.responseHeader;
+  const responseHeader = options.responseHeader?.toLowerCase();
   const restores: (() => void)[] = [];
   const xhrStates = new WeakMap<XMLHttpRequest, { url: string; set: boolean }>();
 
@@ -302,7 +302,11 @@ export function propagateHeader(options: HeaderPropagationOptions): () => void {
             if (responseHeader !== undefined) {
               this.addEventListener('loadend', function (this: XMLHttpRequest) {
                 try {
-                  answered(this.getResponseHeader(responseHeader), state.url);
+                  // getResponseHeader logs every header a cross-origin response does not expose.
+                  answered(
+                    parseHeaderLines(this.getAllResponseHeaders())[responseHeader] ?? null,
+                    state.url,
+                  );
                 } catch {
                   // Never throw into the page.
                 }

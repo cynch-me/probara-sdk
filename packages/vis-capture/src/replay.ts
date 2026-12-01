@@ -185,6 +185,18 @@ function freshHealth(): ReplayHealth {
   };
 }
 
+/**
+ * The browser's own MutationObserver, never the one zone.js patches, as rrweb does: a zone that
+ * started the replay would otherwise run on every DOM change, and Angular answers each one with
+ * change detection, which a template that touches the DOM turns into a loop.
+ */
+function nativeMutationObserver(): typeof MutationObserver {
+  const zone = (globalThis as { Zone?: { __symbol__?: (name: string) => string } }).Zone;
+  const key = zone?.__symbol__?.('MutationObserver');
+  const native = key === undefined ? undefined : (globalThis as Record<string, unknown>)[key];
+  return typeof native === 'function' ? (native as typeof MutationObserver) : MutationObserver;
+}
+
 /** The weight of DOM mutation records: the nodes they add or remove, one at least each. */
 function weightOf(mutations: readonly MutationRecord[]): number {
   let weight = 0;
@@ -382,7 +394,8 @@ export function createReplayRecorder(options: ReplayRecorderOptions): ReplayReco
   function begin(): void {
     meter?.reset(performance.now());
     try {
-      timer = new MutationObserver((mutations) => {
+      const Observer = nativeMutationObserver();
+      timer = new Observer((mutations) => {
         mutationStart = performance.now();
         meter?.changed(mutationStart, weightOf(mutations));
         queueMicrotask(() => {

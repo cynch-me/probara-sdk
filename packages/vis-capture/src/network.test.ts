@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { describeError, matchesUrl, propagateHeader, replaceProperty } from './network.js';
 
 describe('matchesUrl', () => {
@@ -69,8 +69,19 @@ describe('propagateHeader', () => {
       addEventListener(type: string, listener: () => void) {
         if (type === 'loadend') this.listeners.push(listener);
       }
+      /** What a cross-origin response exposes: `/hidden` URLs do not expose the replay header. */
+      getAllResponseHeaders() {
+        const linked = this.url.includes('/hidden') ? '' : `probara-replay-event: ${LINKED}\r\n`;
+        return `content-type: text/plain\r\n${linked}`;
+      }
+      /** As Chromium does, logs every read of a header the response does not expose. */
       getResponseHeader(name: string) {
-        return name === 'probara-replay-event' ? LINKED : null;
+        const value = this.getAllResponseHeaders()
+          .split('\r\n')
+          .find((line) => line.toLowerCase().startsWith(`${name.toLowerCase()}:`));
+        if (value !== undefined) return value.slice(value.indexOf(':') + 1).trim();
+        console.error(`Refused to get unsafe header "${name}"`);
+        return null;
       }
       send() {
         sent.push({ url: this.url, headers: { ...this.headers } });
@@ -164,6 +175,28 @@ describe('propagateHeader', () => {
       [LINKED, 'https://api.test/fetch'],
       [LINKED, 'https://api.test/xhr'],
     ]);
+  });
+
+  it('reads an XHR response header only when the response exposes it, so the browser logs no refused read', async () => {
+    const page = fakePage();
+    const refused = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const answers: [string, string][] = [];
+    const stop = propagateHeader({
+      header: 'probara-replay-id',
+      value: () => 'tab-1',
+      targets: ['https://api.test/'],
+      responseHeader: 'Probara-Replay-Event',
+      onResponseHeader: (answer, url) => answers.push([answer, url]),
+      target: page.target,
+    });
+    page.xhr('https://api.test/exposed');
+    page.xhr('https://api.test/hidden');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    stop();
+    const logged = [...refused.mock.calls];
+    refused.mockRestore();
+    expect(answers).toEqual([[LINKED, 'https://api.test/exposed']]);
+    expect(logged).toEqual([]);
   });
 
   it('puts fetch and XHR back when stopped', () => {

@@ -1,4 +1,4 @@
-import type { CaptureReplayEvent, CaptureSnapshot } from '@probara/vis-capture';
+import type { CaptureRecord, CaptureReplayEvent, CaptureSnapshot } from '@probara/vis-capture';
 
 const CUSTOM_EVENT = 5;
 
@@ -14,18 +14,32 @@ export interface ReplayStreamLine extends CaptureReplayEvent {
   data: { tag: ReplayStreamTag; payload: StreamEntry };
 }
 
-export function replayLines(snapshot: CaptureSnapshot): (CaptureReplayEvent | ReplayStreamLine)[] {
+export type ReplayLine = CaptureReplayEvent | ReplayStreamLine;
+
+const TAG_OF: Record<CaptureRecord['stream'], ReplayStreamTag> = {
+  console: 'probara.console',
+  network: 'probara.network',
+  events: 'probara.events',
+};
+
+/** The replay events and the stream records, as tagged custom events, merged by timestamp. */
+export function segmentLines(
+  events: readonly CaptureReplayEvent[],
+  records: readonly CaptureRecord[],
+): ReplayLine[] {
+  const tagged = records.map((record): ReplayStreamLine => ({
+    type: CUSTOM_EVENT,
+    timestamp: record.entry.ts,
+    data: { tag: TAG_OF[record.stream], payload: record.entry },
+  }));
+  return [...events, ...tagged].sort((a, b) => a.timestamp - b.timestamp);
+}
+
+export function replayLines(snapshot: CaptureSnapshot): ReplayLine[] {
   if (snapshot.events.length === 0) return [];
-  const tagged = (tag: ReplayStreamTag, entries: readonly StreamEntry[]): ReplayStreamLine[] =>
-    entries.map((entry) => ({
-      type: CUSTOM_EVENT,
-      timestamp: entry.ts,
-      data: { tag, payload: entry },
-    }));
-  return [
-    ...snapshot.events,
-    ...tagged('probara.console', snapshot.console),
-    ...tagged('probara.network', snapshot.network),
-    ...tagged('probara.events', snapshot.userEvents),
-  ].sort((a, b) => a.timestamp - b.timestamp);
+  return segmentLines(snapshot.events, [
+    ...snapshot.console.map((entry): CaptureRecord => ({ stream: 'console', entry })),
+    ...snapshot.network.map((entry): CaptureRecord => ({ stream: 'network', entry })),
+    ...snapshot.userEvents.map((entry): CaptureRecord => ({ stream: 'events', entry })),
+  ]);
 }

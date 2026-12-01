@@ -1,8 +1,8 @@
 /**
  * The browser SDK in a real Chromium page, through its public API: what reaches the ingest for
  * errors the page throws or captures, the breadcrumbs of what led to them, the privacy defaults,
- * and the replay uploaded once per session when the server asks for it, read from the one capture
- * the page shares with Probara Vis.
+ * and the replay uploaded continuously once the server asks for it, read from the one capture the
+ * page shares with Probara Vis.
  */
 import {
   ERROR_CAPTURE_LIMITS,
@@ -12,7 +12,7 @@ import {
   type SharedCapture,
 } from '@probara/vis-capture';
 import * as replayEntry from '@probara/vis-capture/replay';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   VERSION,
   addAttachment,
@@ -74,7 +74,8 @@ const payloadOf = (sent: Sent): ProbaraEvent =>
 
 const originalFetch = globalThis.fetch;
 let sent: Sent[] = [];
-let answer: (envelope: Envelope) => { replay: 'requested' | 'pending' | 'skip' } = () => ({
+type Answer = 'requested' | 'pending' | 'skip' | 'linked' | 'continue' | 'stop';
+let answer: (envelope: Envelope) => { replay: Answer } | { status: number } = () => ({
   replay: 'skip',
 });
 let appRequests: { url: string; headers: Headers }[] = [];
@@ -92,7 +93,12 @@ beforeEach(() => {
       const envelope = decode(requestInit.body as Uint8Array);
       sent.push({ url, init: requestInit, envelope });
       const id = envelope.header['event_id'];
-      return Promise.resolve(Response.json({ id, ...answer(envelope) }));
+      const answered = answer(envelope);
+      return Promise.resolve(
+        'status' in answered
+          ? new Response('{}', { status: answered.status })
+          : Response.json({ id, ...answered }),
+      );
     }
     appRequests.push({
       url,
@@ -111,6 +117,7 @@ afterEach(async () => {
   Reflect.deleteProperty(globalThis, SHARED_CAPTURE_KEY);
   globalThis.fetch = originalFetch;
   sessionStorage.clear();
+  vi.useRealTimers();
 });
 
 function start(options: Partial<BrowserOptions> = {}): void {
@@ -344,21 +351,33 @@ describe('@probara/browser', () => {
     expect(json).not.toContain('hunter2');
   });
 
-  it('uploads one gzip replay per session, only for events the server asks one for', async () => {
-    answer = () => ({ replay: 'requested' });
+  it('uploads segment 0 of one continuous replay for the first event the server asks one for, and links the next events to it', async () => {
+    answer = (envelope) =>
+      envelope.items[0]?.header['type'] === 'replay'
+        ? { replay: 'continue' }
+        : { replay: 'requested' };
     start({ replay: { enabled: true } });
     await flush();
+    const replayId = storedSession()['replayId'];
     const first = captureException(new Error('first'));
     await flush();
     captureException(new Error('second'));
     await flush();
     const replays = sent.filter((s) => s.envelope.items[0]?.header['type'] === 'replay');
     expect(replays).toHaveLength(1);
-    expect(replays[0]?.envelope.header['event_id']).toBe(first);
+    expect(replays[0]?.envelope.header).toMatchObject({ event_id: first, replay_id: replayId });
+    const item = replays[0]?.envelope.items[0]?.header;
+    expect(item).toMatchObject({ type: 'replay', content_type: 'application/gzip', segment_id: 0 });
+    expect(item?.['timestamp_start']).toBeLessThanOrEqual(item?.['timestamp_end'] as number);
     const lines = (await gunzip(replays[0]?.envelope.items[0]?.payload ?? new Uint8Array()))
       .trim()
       .split('\n');
     expect((JSON.parse(lines[0] ?? '{}') as Json)['type']).toBe(4);
+    expect(events().map((event) => event.contexts?.['replay'])).toEqual([
+      { replay_id: replayId },
+      { replay_id: replayId },
+    ]);
+    expect(replayId).toBe(storedSession()['id']);
   });
 
   it('uploads the console, requests and user events with the replay, as tagged custom events without bodies', async () => {
@@ -619,10 +638,13 @@ describe('release health sessions', () => {
   });
 });
 
+function storedSession(): Json {
+  return JSON.parse(sessionStorage.getItem('probara.session') ?? '{}') as Json;
+}
+
 describe('the replay of a server error the page caused', () => {
   const SERVER_EVENT = '0123456789abcdef0123456789abcdef';
-  const tabId = (): string =>
-    (JSON.parse(sessionStorage.getItem('probara.session') ?? '{}') as { id?: string }).id ?? '';
+  const tabId = (): string => (storedSession()['id'] as string | undefined) ?? '';
   const replayIds = (): (string | null)[] =>
     appRequests.map((request) => request.headers.get('probara-replay-id'));
   const settle = async (): Promise<void> => {
@@ -656,11 +678,11 @@ describe('the replay of a server error the page caused', () => {
     expect(replayIds()).toEqual([tabId(), null, null]);
   });
 
-  it('offers the replay for the server event a response names, and uploads it once when requested', async () => {
+  it('offers the replay for the server event a response names, and uploads it continuously once requested', async () => {
     answer = (envelope) =>
       envelope.items[0]?.header['type'] === 'replay_offer'
         ? { replay: 'requested' }
-        : { replay: 'skip' };
+        : { replay: 'continue' };
     appResponseHeaders = () => ({ 'probara-replay-event': SERVER_EVENT });
     start({ replay: { enabled: true }, httpErrors: { targets: [/\/api\//] } });
     await flush();
@@ -682,8 +704,9 @@ describe('the replay of a server error the page caused', () => {
       event_id: SERVER_EVENT,
       replay_id: tabId(),
     });
+    expect(replays[0]?.envelope.items[0]?.header['segment_id']).toBe(0);
     expect(events()).toEqual([]);
-    expect(replayIds()).toEqual([tabId(), null]);
+    expect(replayIds()).toEqual([tabId(), tabId()]);
   });
 
   it('keeps the replay unused when the server skips the offer', async () => {
@@ -707,5 +730,174 @@ describe('the replay of a server error the page caused', () => {
     await settle();
     expect(events().map((event) => event.contexts?.['response'])).toEqual([{ status_code: 503 }]);
     expect(ofType('replay_offer')).toEqual([]);
+  });
+});
+
+describe('the continuous replay', () => {
+  const SEGMENT_MS = 5000;
+  const segments = () => sent.filter((s) => s.envelope.items[0]?.header['type'] === 'replay');
+  const segmentIds = () => segments().map((s) => s.envelope.items[0]?.header['segment_id']);
+  const linesOf = async (envelope: Envelope | undefined): Promise<Json[]> =>
+    (await gunzip(envelope?.items[0]?.payload ?? new Uint8Array()))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as Json);
+  const change = async (text: string): Promise<void> => {
+    document.body.append(Object.assign(document.createElement('p'), { textContent: text }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  };
+  const tick = async (): Promise<void> => {
+    vi.advanceTimersByTime(SEGMENT_MS);
+    await flush();
+  };
+
+  async function startContinuous(options: Partial<BrowserOptions> = {}): Promise<string> {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'], shouldAdvanceTime: true });
+    answer = (envelope) =>
+      envelope.items[0]?.header['type'] === 'replay'
+        ? { replay: 'continue' }
+        : { replay: 'requested' };
+    start({ replay: { enabled: true }, ...options });
+    await flush();
+    const eventId = captureException(new Error('first'));
+    await flush();
+    return eventId;
+  }
+
+  it('uploads every 5 seconds what was recorded since the last segment, with the console, requests and user events, skipping empty ones', async () => {
+    await startContinuous();
+    const replayId = storedSession()['replayId'];
+    await change('after segment 0');
+    console.warn('still low');
+    document.body.click();
+    await tick();
+    expect(segmentIds()).toEqual([0, 1]);
+    const [, second] = segments();
+    expect(second?.envelope.header).toMatchObject({ replay_id: replayId });
+    expect(second?.envelope.header['event_id']).toBeUndefined();
+    const lines = await linesOf(second?.envelope);
+    expect(lines.map((line) => line['type'])).not.toContain(4);
+    expect(lines.map((line) => line['type'])).toContain(3);
+    const tags = lines.map((line) => (line['data'] as Json | undefined)?.['tag']);
+    expect(tags).toContain('probara.console');
+    expect(tags).toContain('probara.events');
+    const stamps = lines.map((line) => line['timestamp'] as number);
+    expect(stamps).toEqual([...stamps].sort((a, b) => a - b));
+    const item = second?.envelope.items[0]?.header;
+    expect([item?.['timestamp_start'], item?.['timestamp_end']]).toEqual([
+      stamps[0],
+      stamps.at(-1),
+    ]);
+    await tick();
+    expect(segmentIds()).toEqual([0, 1]);
+    await change('later');
+    await tick();
+    expect(segmentIds()).toEqual([0, 1, 2]);
+    expect(storedSession()['replayId']).toBe(replayId);
+  });
+
+  it('continues the same replay after a reload, from a new full snapshot with the next segment id', async () => {
+    await startContinuous();
+    const replayId = storedSession()['replayId'];
+    await close();
+    start({ replay: { enabled: true } });
+    await flush();
+    await change('reloaded');
+    await tick();
+    expect(segmentIds()).toEqual([0, 1]);
+    const reloaded = segments()[1];
+    expect(reloaded?.envelope.header).toMatchObject({ replay_id: replayId });
+    const lines = await linesOf(reloaded?.envelope);
+    expect(lines.slice(0, 2).map((line) => line['type'])).toEqual([4, 2]);
+  });
+
+  it('starts the next segment from a new full snapshot after one could not be sent', async () => {
+    await startContinuous();
+    answer = (envelope) =>
+      envelope.items[0]?.header['type'] === 'replay' ? { status: 503 } : { replay: 'linked' };
+    await change('lost');
+    await tick();
+    answer = () => ({ replay: 'continue' });
+    await change('after the failure');
+    await tick();
+    expect(segmentIds()).toEqual([0, 1, 2]);
+    const lines = await linesOf(segments()[2]?.envelope);
+    expect(lines.slice(0, 2).map((line) => line['type'])).toEqual([4, 2]);
+  });
+
+  it('ends when the server answers stop: a new replay id, back to the rolling buffer', async () => {
+    await startContinuous();
+    const replayId = storedSession()['replayId'];
+    answer = (envelope) =>
+      envelope.items[0]?.header['type'] === 'replay' ? { replay: 'stop' } : { replay: 'skip' };
+    await change('stopped');
+    await tick();
+    const next = storedSession()['replayId'];
+    expect(next).toMatch(/^[0-9a-f]{32}$/);
+    expect(next).not.toBe(replayId);
+    expect(storedSession()['id']).toBe(replayId);
+    await change('in the buffer');
+    await tick();
+    expect(segmentIds()).toEqual([0, 1]);
+    captureException(new Error('after the stop'));
+    await flush();
+    expect(events().at(-1)?.contexts?.['replay']).toEqual({ replay_id: next });
+    expect(events().at(-1)?.contexts?.['session']).toEqual({ id: replayId });
+  });
+
+  it('ends after 15 minutes without user activity, and after 60 minutes', async () => {
+    await startContinuous();
+    const replayId = storedSession()['replayId'];
+    vi.setSystemTime(Date.now() + 15 * 60_000 + 1000);
+    await change('idle');
+    await tick();
+    expect(segmentIds()).toEqual([0]);
+    expect(storedSession()['replayId']).not.toBe(replayId);
+
+    sent = [];
+    captureException(new Error('again'));
+    await flush();
+    const second = storedSession()['replayId'];
+    for (let minute = 0; minute < 61; minute += 5) {
+      vi.setSystemTime(Date.now() + 5 * 60_000);
+      document.body.click();
+      await change(`minute ${String(minute)}`);
+      await tick();
+    }
+    expect(storedSession()['replayId']).not.toBe(second);
+    const ids = segmentIds();
+    expect(ids[0]).toBe(0);
+    expect(ids.length).toBeLessThan(15);
+  });
+
+  it('sends no replay offer while uploading continuously', async () => {
+    appResponseHeaders = () => ({ 'probara-replay-event': '0123456789abcdef0123456789abcdef' });
+    await startContinuous({ httpErrors: { targets: [/\/api\//] } });
+    await fetch('/api/status/500');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await flush();
+    expect(sent.filter((s) => s.envelope.items[0]?.header['type'] === 'replay_offer')).toEqual([]);
+    expect(appRequests.map((request) => request.headers.get('probara-replay-id'))).toEqual([
+      storedSession()['replayId'],
+    ]);
+  });
+
+  it('sends what was recorded since the last segment when the page is hidden', async () => {
+    await startContinuous();
+    const beacons: Blob[] = [];
+    const original = navigator.sendBeacon.bind(navigator);
+    navigator.sendBeacon = (_url, data) => (beacons.push(data as Blob), true);
+    try {
+      await change('before leaving');
+      window.dispatchEvent(new PageTransitionEvent('pagehide'));
+      await flush();
+    } finally {
+      navigator.sendBeacon = original;
+    }
+    const envelopes = await Promise.all(
+      beacons.map(async (blob) => decode(new Uint8Array(await blob.arrayBuffer()))),
+    );
+    const segment = envelopes.find((envelope) => envelope.items[0]?.header['type'] === 'replay');
+    expect(segment?.items[0]?.header['segment_id']).toBe(1);
   });
 });

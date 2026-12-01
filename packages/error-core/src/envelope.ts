@@ -15,7 +15,15 @@ export function utf8(text: string): Uint8Array {
 }
 
 export interface EnvelopeItem {
-  header: { type: string; content_type?: string; filename?: string; attachment_type?: string };
+  header: {
+    type: string;
+    content_type?: string;
+    filename?: string;
+    attachment_type?: string;
+    segment_id?: number;
+    timestamp_start?: number;
+    timestamp_end?: number;
+  };
   payload: string | Uint8Array;
 }
 

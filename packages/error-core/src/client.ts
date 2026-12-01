@@ -1,7 +1,8 @@
 /**
  * The error client: captures errors and messages into events with the scope added, filters them on
  * the client as the SDK options say, and sends them as envelopes, silently: a failure never
- * reaches the app. When the server asks for a replay of an event, it uploads one, once per session.
+ * reaches the app. When the server asks for the replay of an event, the replay provider begins
+ * uploading it continuously, in segments.
  */
 import { withDebugImages } from './debug-ids.js';
 import { parseDsn, type Dsn } from './dsn.js';
@@ -82,14 +83,33 @@ export interface ScopeIsolation {
   run<T>(scope: Scope, callback: () => T): T;
 }
 
-/** The replay of the session, handed over when the server asks for one. */
+/** The replay of the tab, uploaded continuously once the server asks for it. */
 export interface ReplayProvider {
-  /** The gzip-compressed replay to upload for `eventId`; `null` when there is none. */
-  take(eventId: string): Promise<Uint8Array | null>;
-  /** A replay was already uploaded in this session. */
-  alreadySent(): boolean;
-  markSent(): void;
+  /** The id of the replay being recorded, which every event carries; `undefined` while none records. */
+  replayId(): string | undefined;
+  /** The replay is being uploaded in segments: no offer is sent and nothing new begins. */
+  continuous(): boolean;
+  /** The server asked for the replay of `eventId`: uploads it from now on, segment by segment. */
+  begin(eventId: string): void;
+  /** The gzip-compressed last minute, sent with user feedback; `null` when none is held. */
+  take(): Promise<Uint8Array | null>;
 }
+
+/** One piece of a continuous replay; times are milliseconds since the epoch. */
+export interface ReplaySegment {
+  replayId: string;
+  /** From 0, one more for each segment of the replay. */
+  segmentId: number;
+  /** Segment 0 only: the event the server asked the replay for. */
+  eventId?: string;
+  start: number;
+  end: number;
+  /** Gzip-compressed NDJSON of the replay's events. */
+  payload: Uint8Array;
+}
+
+/** `continue`: the server took the segment; `stop`: it ended the replay; `failed`: not sent. */
+export type ReplaySegmentOutcome = 'continue' | 'stop' | 'failed';
 
 export interface ClientOptions {
   dsn: string;
@@ -176,11 +196,19 @@ export interface Client {
    */
   captureFeedback(input: FeedbackInput): string;
   /**
-   * Offers the replay of the session for `eventId`, an event another SDK sent (a server's), and
-   * uploads it under `replayId` when the server asks for it. Nothing when the replay was already
-   * uploaded in this session, an offer is in flight, or replays are rate limited.
+   * Offers the replay `replayId` for `eventId`, an event another SDK sent (a server's), and begins
+   * uploading it continuously when the server asks for it. Nothing while the replay is uploaded
+   * continuously, an offer for `eventId` is in flight, or replays are rate limited.
    */
   offerReplay(eventId: string, replayId: string): void;
+  /**
+   * Sends a segment of a continuous replay; a failed one is kept for a retry only with `persist`.
+   * Nothing is sent while replays are rate limited.
+   */
+  sendReplaySegment(
+    segment: ReplaySegment,
+    options?: { persist?: boolean },
+  ): Promise<ReplaySegmentOutcome>;
   /** Sends an update of a release health session; never without a release. */
   captureSession(session: Session): void;
   /** Sends request sessions counted per minute; never without a release, nor when empty. */
@@ -238,6 +266,18 @@ function replayAnswer(body: unknown): unknown {
   return typeof body === 'object' && body !== null
     ? (body as { replay?: unknown }).replay
     : undefined;
+}
+
+function withReplayId(event: ProbaraEvent, replayId: string | undefined): ProbaraEvent {
+  if (replayId === undefined || event.contexts?.['replay']?.['replay_id'] !== undefined)
+    return event;
+  return {
+    ...event,
+    contexts: {
+      ...event.contexts,
+      replay: { ...event.contexts?.['replay'], replay_id: replayId },
+    },
+  };
 }
 
 function replayRequested(body: unknown): string | null {
@@ -420,16 +460,11 @@ export function createClient(options: ClientOptions): Client | null {
     if (response === undefined || response.status < 200 || response.status >= 300) return;
     const requested = replayRequested(response.body);
     const replay = options.replay;
-    if (requested === null || replay === undefined || replay.alreadySent()) return;
-    replay.markSent();
-    const bytes = await replay.take(requested);
-    if (bytes === null || bytes.length === 0) return;
-    await transport.send(envelopeHeader(requested), [
-      { header: { type: 'replay', content_type: 'application/gzip' }, payload: bytes },
-    ]);
+    if (requested === null || replay === undefined || replay.continuous()) return;
+    replay.begin(requested);
   }
 
-  let offering = false;
+  const offering = new Set<string>();
 
   function wait(ms: number): Promise<void> {
     const schedule = options.schedule ?? defaultSchedule;
@@ -441,7 +476,7 @@ export function createClient(options: ClientOptions): Client | null {
   async function offer(replay: ReplayProvider, eventId: string, replayId: string): Promise<void> {
     const header = { ...envelopeHeader(eventId), replay_id: replayId };
     for (let attempt = 0; ; attempt += 1) {
-      if (replay.alreadySent()) return;
+      if (replay.continuous()) return;
       if (transport.isLimited('replay')) {
         record('ratelimit_backoff', 'replay');
         return;
@@ -451,13 +486,7 @@ export function createClient(options: ClientOptions): Client | null {
       ]);
       const answer = replayAnswer(response?.body);
       if (answer === 'requested') {
-        if (replay.alreadySent()) return;
-        replay.markSent();
-        const bytes = await replay.take(eventId);
-        if (bytes === null || bytes.length === 0) return;
-        await transport.send({ ...header, sent_at: new Date(now()).toISOString() }, [
-          { header: { type: 'replay', content_type: 'application/gzip' }, payload: bytes },
-        ]);
+        if (!replay.continuous()) replay.begin(eventId);
         return;
       }
       const delay = REPLAY_OFFER_RETRY_DELAYS_MS[attempt];
@@ -473,14 +502,8 @@ export function createClient(options: ClientOptions): Client | null {
     }
     const items: EnvelopeItem[] = [];
     const replay = options.replay;
-    if (
-      withReplay &&
-      replay !== undefined &&
-      !replay.alreadySent() &&
-      !transport.isLimited('replay')
-    ) {
-      replay.markSent();
-      const bytes = await replay.take(payload.event_id);
+    if (withReplay && replay !== undefined && !transport.isLimited('replay')) {
+      const bytes = await replay.take();
       if (bytes !== null && bytes.length > 0) {
         payload.contexts.feedback.replay_id = randomId();
         items.push({
@@ -511,6 +534,7 @@ export function createClient(options: ClientOptions): Client | null {
       if (options.environment !== undefined) event.environment ??= options.environment;
       event = scope.applyTo(event);
       if (options.enrich !== undefined) event = options.enrich(event);
+      event = withReplayId(event, options.replay?.replayId());
       event = withDebugImages(event);
       event = scrubbed(normalized(event));
       if (filtered(event)) {
@@ -667,13 +691,18 @@ export function createClient(options: ClientOptions): Client | null {
     },
     offerReplay(eventId, replayId) {
       const replay = options.replay;
-      if (replay === undefined || offering || replay.alreadySent()) return;
-      offering = true;
+      if (replay === undefined || offering.has(eventId) || replay.continuous()) return;
+      offering.add(eventId);
       track(
         offer(replay, eventId, replayId).finally(() => {
-          offering = false;
+          offering.delete(eventId);
         }),
       );
+    },
+    sendReplaySegment(segment, sending = {}) {
+      const work = sendSegment(segment, sending.persist === true);
+      track(work);
+      return work;
     },
     captureSession(session) {
       sendSessionItem('session', (attrs) => sessionPayload(session, attrs));
@@ -718,6 +747,37 @@ export function createClient(options: ClientOptions): Client | null {
         { header: { type }, payload: JSON.stringify(payload(attrs)) },
       ]),
     );
+  }
+
+  async function sendSegment(
+    segment: ReplaySegment,
+    persist: boolean,
+  ): Promise<ReplaySegmentOutcome> {
+    if (transport.isLimited('replay')) {
+      record('ratelimit_backoff', 'replay');
+      return 'failed';
+    }
+    const response = await transport.send(
+      {
+        replay_id: segment.replayId,
+        ...envelopeHeader(segment.eventId),
+      },
+      [
+        {
+          header: {
+            type: 'replay',
+            content_type: 'application/gzip',
+            segment_id: segment.segmentId,
+            timestamp_start: segment.start,
+            timestamp_end: segment.end,
+          },
+          payload: segment.payload,
+        },
+      ],
+      { persist },
+    );
+    if (response === undefined || response.status < 200 || response.status >= 300) return 'failed';
+    return replayAnswer(response.body) === 'stop' ? 'stop' : 'continue';
   }
 
   function runIn<T>(forked: Scope, callback: (scope: Scope) => T): T {

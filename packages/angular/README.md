@@ -62,9 +62,10 @@ detection; your `beforeSend` runs outside the zone too.
   leaves it out if it reaches it too. 400, 401 and 404 are never sent. A response whose server
   already sent the error with `@probara/node` (it names it in `probara-replay-event`) is never
   sent again.
-- **Replays of server errors.** With `replay: { enabled: true }`, requests to `httpErrors.targets`
-  (or `replay.propagationTargets`) carry `probara-replay-id`, so the server error they cause shows
-  the replay of the page ([how it works](../browser/README.md#replay)).
+- **Replays.** With `replay: { enabled: true }`, once Probara asks for the replay of an error, the
+  tab keeps uploading its replay, and every later error of the tab links to it. Requests to
+  `httpErrors.targets` (or `replay.propagationTargets`) carry `probara-replay-id`, so the server
+  errors they cause show that replay too ([how it works](../browser/README.md#replay)).
 
 ## Use your own ErrorHandler
 

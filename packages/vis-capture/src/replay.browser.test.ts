@@ -579,6 +579,7 @@ describe('a busy page', () => {
     find(root, 'main').textContent = 'during the pause';
     await resumed(replay);
     expect(replay.paused).toBe(false);
+    expect(replay.health.pauses).toBe(1);
     find(root, 'main').textContent = 'after the pause';
     await sleep(50);
     const events = replay.events();
@@ -588,7 +589,6 @@ describe('a busy page', () => {
     const json = JSON.stringify(events);
     expect(json).toContain('after the pause');
     expect(json.slice(0, json.indexOf('probara/replay-paused'))).not.toContain('during the pause');
-    expect(replay.health.pauses).toBe(1);
   });
 
   it(

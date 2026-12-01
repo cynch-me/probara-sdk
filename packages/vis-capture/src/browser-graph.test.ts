@@ -144,6 +144,7 @@ describe('the module graph of @probara/vis-capture', () => {
       'normalizeMetadata',
       'parseUserAgent',
       'pickVideoFormat',
+      'propagateHeader',
       'redactBody',
       'redactHeaders',
       'redactString',

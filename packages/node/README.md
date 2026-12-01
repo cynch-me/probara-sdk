@@ -3,8 +3,8 @@
 Error monitoring for Node.js with [Probara](https://probara.net): uncaught exceptions, unhandled
 promise rejections and the errors your server captures are sent with their stack trace, the source
 lines around your own frames, the breadcrumbs of what led to them, and the runtime, OS and host
-they happened on. Each request handled through the Express or Hono middleware keeps a scope of its
-own.
+they happened on. Each request handled through the Express or Hono middleware or the Fastify
+plugin keeps a scope of its own.
 
 Requires Node.js 20 or later. Works with `import` and `require`.
 
@@ -59,11 +59,42 @@ app.onError((error, c) => c.text('Something went wrong', 500));
 Errors your routes throw are sent, unless they ask for a status below 500 (an `HTTPException(401)`
 is not); `app.onError` still answers the request.
 
+## Fastify
+
+```ts
+import Fastify from 'fastify';
+import * as Probara from '@probara/node';
+
+const app = Fastify();
+await app.register(Probara.probaraFastify); // before your routes; its hooks apply to the whole app
+```
+
+Each request keeps its own scope, also after its body is read. Errors without a status or with a
+5xx status are sent (a validation error, 400, is not); change which with
+`app.register(Probara.probaraFastify, { shouldHandleError })`. Fastify is not a dependency of
+`@probara/node`.
+
+## Replays of server errors
+
+When `@probara/browser` records a replay, the requests it makes to your API carry the header
+`probara-replay-id`. The Express and Hono middleware and the Fastify plugin read it, and every event
+captured within that request carries it as `contexts.replay.replay_id`. The first event of the
+request that is actually sent (after `ignoreErrors`, `sampleRate` and `beforeSend`) is named in
+the response header `probara-replay-event`, also added to `Access-Control-Expose-Headers`, so the
+browser uploads its replay for that event: the server error shows the replay of the page that
+caused it, as one event. Once the response headers are sent, including after Fastify's
+`reply.hijack()` when you write them yourself, nothing is added. A malformed header is ignored.
+
+When the page calls your API from another origin, your CORS configuration must allow the request
+header: `Access-Control-Allow-Headers: probara-replay-id`. Deploy the server with that header
+allowed before you turn the replay on in the browser, or its preflight requests fail.
+
 ## Errors during test runs
 
 Under a Probara Playwright or Cypress reporter with its test context, the browser's requests carry
 the header `probara-test-context: run_ulid=<ULID>;automation_key=<percent-encoded key>`. The
-Express and Hono middleware read it, and every event captured within that request carries it as
+Express and Hono middleware and the Fastify plugin read it, and every event captured within that
+request carries it as
 `contexts.probara_test` (`run_ulid`, `automation_key`), so Probara shows the error on that
 test's result in the run. A malformed header is ignored.
 
@@ -169,7 +200,8 @@ versions.
 
 ## Release health
 
-With a `release` and the Express or Hono middleware, each request is a session: exited, errored
+With a `release` and the Express or Hono middleware or the Fastify plugin, each request is a
+session: exited, errored
 when an error was captured while it ran, or crashed when an error escaped it. The SDK counts them
 per minute and per user (the `id`, else `username`, given to `setUser` in the request) and sends
 the counts every minute, on `flush()` and on `close()`. Without the middleware, without a

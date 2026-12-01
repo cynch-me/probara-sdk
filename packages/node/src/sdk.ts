@@ -36,6 +36,7 @@ import {
   SESSION_FLUSH_INTERVAL_MS,
   type RequestSessions,
 } from './sessions.js';
+import { replayEventSent } from './replay-link.js';
 import { createSourceContext } from './source.js';
 import { createNodeTransport, type TransportFactory } from './transport.js';
 import { VERSION } from './version.js';
@@ -206,6 +207,7 @@ export function init(options: NodeOptions): void {
     onCaptured: (event) => {
       sessions?.captured(event);
     },
+    onSent: replayEventSent,
     maxEventsPerMinute: options.maxEventsPerMinute ?? DEFAULT_MAX_EVENTS_PER_MINUTE,
     ...(release === undefined ? {} : { release }),
     ...(log === undefined ? {} : { log }),

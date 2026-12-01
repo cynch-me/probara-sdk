@@ -65,6 +65,11 @@ export const DEFAULT_MAX_BREADCRUMBS = 100;
 export const RATE_LIMIT_EVENTS = 10;
 export const RATE_LIMIT_WINDOW_MS = 60_000;
 
+/** How long the browser waits before asking again for a replay offer the server holds as pending. */
+export const REPLAY_OFFER_RETRY_DELAYS_MS: readonly number[] = Object.freeze([
+  1000, 2000, 4000, 8000,
+]);
+
 /** How long sending pauses after a `429` without a readable `Retry-After`. */
 export const DEFAULT_RETRY_AFTER_MS = 60_000;
 
@@ -130,6 +135,11 @@ export interface ClientOptions {
   replay?: ReplayProvider;
   /** Sees each event that passed the filters, sampling and `beforeSend`, before it is sent. */
   onCaptured?: (event: ProbaraEvent) => void;
+  /**
+   * Called with the id of each event handed to the transport, after the filters, sampling,
+   * `beforeSend` and the rate limits, and the isolation scope it was captured in.
+   */
+  onSent?: (eventId: string, isolationScope: Scope) => void;
   /** Hands out the scope of the running task; without it, one scope holds for the whole page. */
   isolation?: ScopeIsolation;
   /** The most events sent a minute: `RATE_LIMIT_EVENTS` unless given. */
@@ -165,6 +175,12 @@ export interface Client {
    * for an empty message.
    */
   captureFeedback(input: FeedbackInput): string;
+  /**
+   * Offers the replay of the session for `eventId`, an event another SDK sent (a server's), and
+   * uploads it under `replayId` when the server asks for it. Nothing when the replay was already
+   * uploaded in this session, an offer is in flight, or replays are rate limited.
+   */
+  offerReplay(eventId: string, replayId: string): void;
   /** Sends an update of a release health session; never without a release. */
   captureSession(session: Session): void;
   /** Sends request sessions counted per minute; never without a release, nor when empty. */
@@ -216,6 +232,12 @@ function attachmentItems(attachments: readonly Attachment[]): EnvelopeItem[] {
     });
   }
   return items;
+}
+
+function replayAnswer(body: unknown): unknown {
+  return typeof body === 'object' && body !== null
+    ? (body as { replay?: unknown }).replay
+    : undefined;
 }
 
 function replayRequested(body: unknown): string | null {
@@ -407,6 +429,43 @@ export function createClient(options: ClientOptions): Client | null {
     ]);
   }
 
+  let offering = false;
+
+  function wait(ms: number): Promise<void> {
+    const schedule = options.schedule ?? defaultSchedule;
+    return new Promise((resolve) => {
+      schedule(resolve, ms);
+    });
+  }
+
+  async function offer(replay: ReplayProvider, eventId: string, replayId: string): Promise<void> {
+    const header = { ...envelopeHeader(eventId), replay_id: replayId };
+    for (let attempt = 0; ; attempt += 1) {
+      if (replay.alreadySent()) return;
+      if (transport.isLimited('replay')) {
+        record('ratelimit_backoff', 'replay');
+        return;
+      }
+      const response = await transport.send({ ...header, sent_at: new Date(now()).toISOString() }, [
+        { header: { type: 'replay_offer' }, payload: '{}' },
+      ]);
+      const answer = replayAnswer(response?.body);
+      if (answer === 'requested') {
+        if (replay.alreadySent()) return;
+        replay.markSent();
+        const bytes = await replay.take(eventId);
+        if (bytes === null || bytes.length === 0) return;
+        await transport.send({ ...header, sent_at: new Date(now()).toISOString() }, [
+          { header: { type: 'replay', content_type: 'application/gzip' }, payload: bytes },
+        ]);
+        return;
+      }
+      const delay = REPLAY_OFFER_RETRY_DELAYS_MS[attempt];
+      if (answer !== 'pending' || delay === undefined) return;
+      await wait(delay);
+    }
+  }
+
   async function deliverFeedback(payload: FeedbackPayload, withReplay: boolean): Promise<void> {
     if (transport.isLimited('feedback')) {
       record('ratelimit_backoff', 'feedback');
@@ -489,6 +548,14 @@ export function createClient(options: ClientOptions): Client | null {
       track(deliver(event, eventId, [...scope.getAttachments(), ...(hint.attachments ?? [])]));
     } catch {
       record('internal_sdk_error', 'error');
+      return eventId;
+    }
+    if (options.onSent !== undefined && !transport.isLimited('error')) {
+      try {
+        options.onSent(eventId, isolationOf.get(scope) ?? scope);
+      } catch {
+        log('onSent threw');
+      }
     }
     return eventId;
   }
@@ -597,6 +664,16 @@ export function createClient(options: ClientOptions): Client | null {
         record('internal_sdk_error', 'feedback');
         return '';
       }
+    },
+    offerReplay(eventId, replayId) {
+      const replay = options.replay;
+      if (replay === undefined || offering || replay.alreadySent()) return;
+      offering = true;
+      track(
+        offer(replay, eventId, replayId).finally(() => {
+          offering = false;
+        }),
+      );
     },
     captureSession(session) {
       sendSessionItem('session', (attrs) => sessionPayload(session, attrs));

@@ -519,3 +519,163 @@ describe('attachments', () => {
     ]);
   });
 });
+
+describe('replays linked to a server event', () => {
+  const REPLAY_ID = 'abcdefabcdefabcdefabcdefabcdef12';
+  const SERVER_EVENT = '0123456789abcdef0123456789abcdef';
+
+  function linked(
+    answers: ('requested' | 'pending' | 'skip')[],
+    options: { limits?: string } = {},
+  ) {
+    let used = false;
+    const delays: number[] = [];
+    const timers: (() => void)[] = [];
+    const taken: string[] = [];
+    const setup = setUp(
+      {
+        schedule: (callback, ms) => {
+          delays.push(ms);
+          timers.push(callback);
+          return () => undefined;
+        },
+        replay: {
+          take: (eventId) => {
+            taken.push(eventId);
+            return Promise.resolve(new Uint8Array([0x1f, 0x8b, 0x0a, 0x00]));
+          },
+          alreadySent: () => used,
+          markSent: () => {
+            used = true;
+          },
+        },
+      },
+      (body) => {
+        const type = decode(body).items[0]?.header['type'];
+        if (type !== 'replay_offer') return { status: 200, rateLimits: options.limits ?? null };
+        return { status: 200, body: { id: SERVER_EVENT, replay: answers.shift() ?? 'skip' } };
+      },
+    );
+    const tick = async () => {
+      for (let round = 0; round < 20; round += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        timers.shift()?.();
+      }
+      await setup.client.flush();
+    };
+    const offers = () =>
+      setup.sent.filter((envelope) => envelope.items[0]?.header['type'] === 'replay_offer');
+    const replays = () =>
+      setup.sent.filter((envelope) => envelope.items[0]?.header['type'] === 'replay');
+    return { ...setup, delays, taken, tick, offers, replays, used: () => used };
+  }
+
+  it('offers the replay for the server event and uploads it when the server asks for it', async () => {
+    const { client, tick, offers, replays, taken, used } = linked(['requested']);
+    client.offerReplay(SERVER_EVENT, REPLAY_ID);
+    await tick();
+    const [offer] = offers();
+    expect(offer?.header).toMatchObject({
+      event_id: SERVER_EVENT,
+      replay_id: REPLAY_ID,
+      sdk: { name: 'probara.javascript.test', version: '1.2.3' },
+    });
+    expect(typeof offer?.header['sent_at']).toBe('string');
+    expect(offer?.items).toHaveLength(1);
+    expect(offer?.items[0]?.header['type']).toBe('replay_offer');
+    expect(new TextDecoder().decode(offer?.items[0]?.payload)).toBe('{}');
+    expect(taken).toEqual([SERVER_EVENT]);
+    const [replay] = replays();
+    expect(replay?.header).toMatchObject({ event_id: SERVER_EVENT, replay_id: REPLAY_ID });
+    expect(replay?.items[0]?.header).toMatchObject({
+      type: 'replay',
+      content_type: 'application/gzip',
+    });
+    expect(used()).toBe(true);
+  });
+
+  it('asks again after 1, 2, 4 and 8 seconds while the server event is pending, then stops', async () => {
+    const { client, tick, offers, replays, delays, used } = linked([
+      'pending',
+      'pending',
+      'pending',
+      'pending',
+      'pending',
+      'requested',
+    ]);
+    client.offerReplay(SERVER_EVENT, REPLAY_ID);
+    await tick();
+    expect(offers()).toHaveLength(5);
+    expect(delays).toEqual([1000, 2000, 4000, 8000]);
+    expect(replays()).toEqual([]);
+    expect(used()).toBe(false);
+  });
+
+  it('uploads the replay once a pending server event is requested', async () => {
+    const { client, tick, offers, replays } = linked(['pending', 'requested']);
+    client.offerReplay(SERVER_EVENT, REPLAY_ID);
+    await tick();
+    expect(offers()).toHaveLength(2);
+    expect(replays()).toHaveLength(1);
+  });
+
+  it('stops on skip and keeps the replay unused', async () => {
+    const { client, tick, offers, replays, used } = linked(['skip']);
+    client.offerReplay(SERVER_EVENT, REPLAY_ID);
+    await tick();
+    expect(offers()).toHaveLength(1);
+    expect(replays()).toEqual([]);
+    expect(used()).toBe(false);
+  });
+
+  it('sends no offer while one is in flight, nor once the replay was used', async () => {
+    const { client, tick, offers } = linked(['pending', 'requested']);
+    client.offerReplay(SERVER_EVENT, REPLAY_ID);
+    client.offerReplay('f'.repeat(32), REPLAY_ID);
+    await tick();
+    expect(offers().map((offer) => offer.header['event_id'])).toEqual([SERVER_EVENT, SERVER_EVENT]);
+    client.offerReplay('e'.repeat(32), REPLAY_ID);
+    await tick();
+    expect(offers()).toHaveLength(2);
+  });
+
+  it('sends no offer while replays are rate limited', async () => {
+    const { client, tick, offers } = linked(['requested'], { limits: '60:replay' });
+    client.captureMessage('limits replays');
+    await tick();
+    client.offerReplay(SERVER_EVENT, REPLAY_ID);
+    await tick();
+    expect(offers()).toEqual([]);
+  });
+
+  it('names each event handed to the transport, with the isolation scope it was captured in', async () => {
+    const seen: [string, Scope][] = [];
+    const { client } = setUp({
+      onSent: (eventId, scope) => {
+        seen.push([eventId, scope]);
+      },
+      beforeSend: (event) => (event.message === 'dropped' ? null : event),
+    });
+    let request: Scope | undefined;
+    let id = '';
+    client.withIsolationScope((scope) => {
+      request = scope;
+      client.withScope(() => {
+        id = client.captureMessage('sent');
+      });
+      client.captureMessage('dropped');
+    });
+    await client.flush();
+    expect(seen).toEqual([[id, request]]);
+  });
+
+  it('names no event that sampling or the rate limit dropped', () => {
+    const seen: string[] = [];
+    const sampled = setUp({ sampleRate: 0, onSent: (id) => seen.push(id) });
+    sampled.client.captureMessage('sampled out');
+    const limited = setUp({ maxEventsPerMinute: 1, onSent: (id) => seen.push(id) });
+    const first = limited.client.captureMessage('first');
+    limited.client.captureMessage('over the limit');
+    expect(seen).toEqual([first]);
+  });
+});

@@ -1,5 +1,6 @@
 import type { AddressInfo } from 'node:net';
 import express from 'express';
+import Fastify, { type FastifyInstance } from 'fastify';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -303,5 +304,276 @@ describe('request sessions', () => {
     await Probara.flush(2000);
     expect(sessionItems()).toEqual([]);
     expect(ingest.events()).toHaveLength(1);
+  });
+});
+
+describe('the replay of the browser that made the request', () => {
+  const REPLAY_ID = '0123456789abcdef0123456789abcdef';
+
+  function expressApp() {
+    const out = express();
+    out.use((_request, response, next) => {
+      response.setHeader('access-control-expose-headers', 'x-request-id');
+      next();
+    });
+    out.use(Probara.probaraRequestHandler());
+    out.get('/boom', () => {
+      throw new Error('express broke');
+    });
+    out.get('/twice', (_request, response) => {
+      Probara.captureException(new Error('first'));
+      Probara.captureException(new Error('second'));
+      response.send('ok');
+    });
+    out.get('/late', (_request, response) => {
+      response.send('sent');
+      Probara.captureException(new Error('after the headers'));
+    });
+    out.use(Probara.probaraErrorHandler());
+    return out;
+  }
+
+  const replayContexts = () =>
+    ingest
+      .events()
+      .map((event) => [event.exception?.values.at(-1)?.value, event.contexts?.['replay']]);
+
+  it('Express: stores the replay id on the event and answers with the id of the event sent', async () => {
+    let response: Response | undefined;
+    await withServer(expressApp(), async (origin) => {
+      response = await fetch(`${origin}/boom`, { headers: { 'probara-replay-id': REPLAY_ID } });
+    });
+    await Probara.flush(2000);
+    const [event] = ingest.events();
+    expect(event?.contexts?.['replay']).toEqual({ replay_id: REPLAY_ID });
+    expect(response?.status).toBe(500);
+    expect(response?.headers.get('probara-replay-event')).toBe(event?.event_id);
+    expect(response?.headers.get('access-control-expose-headers')).toBe(
+      'x-request-id, probara-replay-event',
+    );
+  });
+
+  it('Express: names only the first event sent, and none once the headers left', async () => {
+    const answers: (string | null)[] = [];
+    await withServer(expressApp(), async (origin) => {
+      for (const path of ['/twice', '/late']) {
+        const response = await fetch(`${origin}${path}`, {
+          headers: { 'probara-replay-id': REPLAY_ID },
+        });
+        answers.push(response.headers.get('probara-replay-event'));
+        await response.text();
+      }
+    });
+    await Probara.flush(2000);
+    const [first] = ingest.events();
+    expect(first?.exception?.values.at(-1)?.value).toBe('first');
+    expect(answers).toEqual([first?.event_id, null]);
+    expect(replayContexts()).toEqual([
+      ['first', { replay_id: REPLAY_ID }],
+      ['second', { replay_id: REPLAY_ID }],
+      ['after the headers', { replay_id: REPLAY_ID }],
+    ]);
+  });
+
+  it('Express: no answer without a valid replay id, nor for an event beforeSend dropped', async () => {
+    const answers: (string | null)[] = [];
+    const hit = async (path: string, headers: Record<string, string>) => {
+      await withServer(expressApp(), async (origin) => {
+        const response = await fetch(`${origin}${path}`, { headers });
+        answers.push(response.headers.get('probara-replay-event'));
+      });
+    };
+    await hit('/boom', {});
+    await hit('/twice', { 'probara-replay-id': REPLAY_ID.toUpperCase() });
+    await Probara.flush(2000);
+    Probara.init({ dsn: ingest.dsn, onUncaughtException: 'keep-alive', beforeSend: () => null });
+    await hit('/boom', { 'probara-replay-id': REPLAY_ID });
+    await Probara.flush(2000);
+    expect(answers).toEqual([null, null, null]);
+    expect(replayContexts()).toEqual([
+      ['express broke', undefined],
+      ['first', undefined],
+      ['second', undefined],
+    ]);
+  });
+
+  it('Hono: stores the replay id on the event and answers with the id of the event sent', async () => {
+    const app = new Hono();
+    app.use(Probara.probaraHono());
+    app.get('/boom', () => {
+      throw new Error('hono broke');
+    });
+    app.get('/fine', (c) => c.text('fine'));
+    app.onError((_error, c) => c.text('handled', 500));
+    const response = await app.request('http://api.test/boom', {
+      headers: { 'probara-replay-id': REPLAY_ID },
+    });
+    const fine = await app.request('http://api.test/fine', {
+      headers: { 'probara-replay-id': REPLAY_ID },
+    });
+    const without = await app.request('http://api.test/boom');
+    await Probara.flush(2000);
+    const [event] = ingest.events();
+    expect(event?.contexts?.['replay']).toEqual({ replay_id: REPLAY_ID });
+    expect(response.status).toBe(500);
+    expect(response.headers.get('probara-replay-event')).toBe(event?.event_id);
+    expect(response.headers.get('access-control-expose-headers')).toBe('probara-replay-event');
+    expect(fine.headers.get('probara-replay-event')).toBeNull();
+    expect(without.headers.get('probara-replay-event')).toBeNull();
+  });
+});
+
+describe('the Fastify plugin', () => {
+  const REPLAY_ID = 'fedcba9876543210fedcba9876543210';
+
+  async function withFastify(
+    setUp: (app: FastifyInstance) => void,
+    run: (origin: string) => Promise<void>,
+  ) {
+    const app = Fastify();
+    await app.register(Probara.probaraFastify);
+    setUp(app);
+    const origin = await app.listen({ port: 0, host: '127.0.0.1' });
+    try {
+      await run(origin);
+    } finally {
+      await app.close();
+    }
+  }
+
+  function arrivingLater(text: string): ReadableStream<Uint8Array> {
+    return new ReadableStream({
+      async start(controller) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        controller.enqueue(new TextEncoder().encode(text));
+        controller.close();
+      },
+    });
+  }
+
+  function routes(app: FastifyInstance) {
+    app.post('/orders', async (request) => {
+      const { id } = request.body as { id: string };
+      Probara.setTag('order', id);
+      await new Promise((resolve) => setTimeout(resolve, id === 'slow' ? 30 : 1));
+      throw new Error(`order ${id} broke`);
+    });
+    app.get('/missing', () => {
+      throw Object.assign(new Error('not here'), { statusCode: 404 });
+    });
+    app.get('/ok', () => 'ok');
+    app.get('/raw', (_request, reply) => {
+      reply.hijack();
+      Probara.captureException(new Error('raw broke'));
+      reply.raw.writeHead(200, { 'content-type': 'text/plain' });
+      reply.raw.end('raw');
+    });
+  }
+
+  it('runs each request in its own scope across body parsing, and sends errors without a status or with a 5xx one', async () => {
+    const statuses: number[] = [];
+    await withFastify(routes, async (origin) => {
+      const responses = await Promise.all(
+        ['slow', 'fast'].map((id) =>
+          fetch(`${origin}/orders?access_token=t0k`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', authorization: 'Bearer abc' },
+            body: arrivingLater(JSON.stringify({ id })),
+            duplex: 'half',
+          }),
+        ),
+      );
+      statuses.push(...responses.map((response) => response.status));
+      statuses.push((await fetch(`${origin}/missing`)).status);
+    });
+    await Probara.flush(2000);
+    expect(statuses).toEqual([500, 500, 404]);
+    const events = ingest.events();
+    expect(
+      events.map((event) => [event.exception?.values.at(-1)?.value, event.tags?.['order']]).sort(),
+    ).toEqual([
+      ['order fast broke', 'fast'],
+      ['order slow broke', 'slow'],
+    ]);
+    expect(events[0]?.exception?.values.at(-1)?.mechanism).toEqual({
+      type: 'fastify',
+      handled: false,
+    });
+    expect(events[0]?.request?.method).toBe('POST');
+    expect(events[0]?.request?.url).toMatch(/\/orders\?access_token=%5BFiltered%5D$/);
+    expect(events[0]?.request?.headers?.['authorization']).toBeUndefined();
+  });
+
+  it('stores the replay id on the event and answers with the id of the event sent, hijacked replies included', async () => {
+    const answers: (string | null)[] = [];
+    const exposed: (string | null)[] = [];
+    await withFastify(
+      (app) => {
+        app.addHook('onRequest', (_request, reply, done) => {
+          void reply.header('access-control-expose-headers', 'x-request-id');
+          done();
+        });
+        routes(app);
+      },
+      async (origin) => {
+        for (const [path, init] of [
+          [
+            '/orders',
+            {
+              method: 'POST',
+              headers: { 'content-type': 'application/json', 'probara-replay-id': REPLAY_ID },
+              body: JSON.stringify({ id: 'linked' }),
+            },
+          ],
+          ['/raw', { headers: { 'probara-replay-id': REPLAY_ID } }],
+          ['/ok', { headers: { 'probara-replay-id': REPLAY_ID } }],
+        ] as const) {
+          const response = await fetch(`${origin}${path}`, init);
+          answers.push(response.headers.get('probara-replay-event'));
+          exposed.push(response.headers.get('access-control-expose-headers'));
+          await response.text();
+        }
+      },
+    );
+    await Probara.flush(2000);
+    const events = ingest.events();
+    expect(events.map((event) => event.contexts?.['replay'])).toEqual([
+      { replay_id: REPLAY_ID },
+      { replay_id: REPLAY_ID },
+    ]);
+    expect(answers).toEqual([events[0]?.event_id, events[1]?.event_id, null]);
+    expect(exposed).toEqual([
+      'x-request-id, probara-replay-event',
+      'probara-replay-event',
+      'x-request-id',
+    ]);
+  });
+
+  it('counts each request as a session, as the Express middleware does', async () => {
+    Probara.init({ dsn: ingest.dsn, release: 'api@1.0.0', onUncaughtException: 'keep-alive' });
+    await withFastify(routes, async (origin) => {
+      await (await fetch(`${origin}/ok`)).text();
+      await (
+        await fetch(`${origin}/orders`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ id: 'crash' }),
+        })
+      ).text();
+    });
+    await Probara.flush(2000);
+    const totals = ingest.received
+      .flatMap((entry) => entry.items.filter((item) => item.header['type'] === 'sessions'))
+      .flatMap(
+        (item) =>
+          (JSON.parse(item.payload.toString('utf8')) as { aggregates: Record<string, number>[] })
+            .aggregates,
+      )
+      .reduce<Record<string, number>>((sum, bucket) => {
+        for (const key of ['exited', 'errored', 'crashed'])
+          sum[key] = (sum[key] ?? 0) + (bucket[key] ?? 0);
+        return sum;
+      }, {});
+    expect(totals).toEqual({ exited: 1, errored: 0, crashed: 1 });
   });
 });

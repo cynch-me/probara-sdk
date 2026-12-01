@@ -31,7 +31,8 @@ export interface ProbaraAngularOptions extends Omit<BrowserOptions, 'httpErrors'
 }
 
 export function provideProbara(options: ProbaraAngularOptions): EnvironmentProviders {
-  const { logErrors, httpErrors, ...browserOptions } = options;
+  const { logErrors, httpErrors, replay, ...browserOptions } = options;
+  const propagationTargets = replay?.propagationTargets ?? httpErrors?.targets;
   return makeEnvironmentProviders([
     {
       provide: ErrorHandler,
@@ -41,6 +42,14 @@ export function provideProbara(options: ProbaraAngularOptions): EnvironmentProvi
     provideAppInitializer(() => {
       init({
         ...browserOptions,
+        ...(replay === undefined
+          ? {}
+          : {
+              replay: {
+                ...replay,
+                ...(propagationTargets === undefined ? {} : { propagationTargets }),
+              },
+            }),
         sdk: {
           name: SDK_NAME,
           version: VERSION,

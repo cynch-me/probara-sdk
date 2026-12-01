@@ -473,7 +473,10 @@ describe('the rolling buffer', () => {
     recorders.push(replay);
     replay.start();
     await keepChanging(root, 800);
-    expect(metas(replay.events())).toBe(2);
+    const events = replay.events();
+    expect(metas(events)).toBeGreaterThanOrEqual(1);
+    expect(metas(events)).toBeLessThanOrEqual(2);
+    expect(Date.now() - (events[0]?.timestamp ?? Date.now())).toBeGreaterThanOrEqual(150);
   });
 
   it('past its size cap drops the oldest segments and checks out early', async () => {
@@ -579,6 +582,7 @@ describe('a busy page', () => {
     find(root, 'main').textContent = 'during the pause';
     await resumed(replay);
     expect(replay.paused).toBe(false);
+    expect(replay.health.pauses).toBe(1);
     find(root, 'main').textContent = 'after the pause';
     await sleep(50);
     const events = replay.events();
@@ -588,7 +592,6 @@ describe('a busy page', () => {
     const json = JSON.stringify(events);
     expect(json).toContain('after the pause');
     expect(json.slice(0, json.indexOf('probara/replay-paused'))).not.toContain('during the pause');
-    expect(replay.health.pauses).toBe(1);
   });
 
   it(

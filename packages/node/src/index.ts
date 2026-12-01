@@ -36,7 +36,13 @@ export { NEVER_CAPTURED_STATUSES } from './fetch.js';
 export type { HttpErrorRules } from './fetch.js';
 export { EXIT_FLUSH_TIMEOUT_MS } from './process.js';
 export type { UncaughtExceptionMode, UnhandledRejectionMode } from './process.js';
-export { probaraErrorHandler, probaraHono, probaraRequestHandler } from './middleware.js';
+export {
+  probaraErrorHandler,
+  probaraFastify,
+  probaraHono,
+  probaraRequestHandler,
+} from './middleware.js';
+export { REPLAY_EVENT_HEADER, REPLAY_ID_HEADER } from '@probara/error-core';
 export type { ErrorHandlerOptions } from './middleware.js';
 export { SESSION_FLUSH_INTERVAL_MS } from './sessions.js';
 export { CONTEXT_LINES, MAX_SOURCE_FILE_BYTES } from './source.js';

@@ -74,11 +74,17 @@ const payloadOf = (sent: Sent): ProbaraEvent =>
 
 const originalFetch = globalThis.fetch;
 let sent: Sent[] = [];
-let answer: (envelope: Envelope) => { replay: 'requested' | 'skip' } = () => ({ replay: 'skip' });
+let answer: (envelope: Envelope) => { replay: 'requested' | 'pending' | 'skip' } = () => ({
+  replay: 'skip',
+});
+let appRequests: { url: string; headers: Headers }[] = [];
+let appResponseHeaders: (url: string) => Record<string, string> = () => ({});
 const others: SharedCapture[] = [];
 
 beforeEach(() => {
   sent = [];
+  appRequests = [];
+  appResponseHeaders = () => ({});
   answer = () => ({ replay: 'skip' });
   globalThis.fetch = (input: RequestInfo | URL, requestInit: RequestInit = {}) => {
     const url = input instanceof Request ? input.url : String(input);
@@ -88,8 +94,14 @@ beforeEach(() => {
       const id = envelope.header['event_id'];
       return Promise.resolve(Response.json({ id, ...answer(envelope) }));
     }
+    appRequests.push({
+      url,
+      headers: new Headers(requestInit.headers ?? (input instanceof Request ? input.headers : {})),
+    });
     const status = /\/status\/(\d+)$/.exec(url)?.[1];
-    return Promise.resolve(new Response('{}', { status: Number(status ?? 200) }));
+    return Promise.resolve(
+      new Response('{}', { status: Number(status ?? 200), headers: appResponseHeaders(url) }),
+    );
   };
 });
 
@@ -604,5 +616,96 @@ describe('release health sessions', () => {
     await flush();
     expect(sessions()).toEqual([]);
     expect(events()).toHaveLength(1);
+  });
+});
+
+describe('the replay of a server error the page caused', () => {
+  const SERVER_EVENT = '0123456789abcdef0123456789abcdef';
+  const tabId = (): string =>
+    (JSON.parse(sessionStorage.getItem('probara.session') ?? '{}') as { id?: string }).id ?? '';
+  const replayIds = (): (string | null)[] =>
+    appRequests.map((request) => request.headers.get('probara-replay-id'));
+  const settle = async (): Promise<void> => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await flush();
+  };
+  const ofType = (type: string) => sent.filter((s) => s.envelope.items[0]?.header['type'] === type);
+
+  it('sends the tab replay id to the httpErrors targets while the replay records, never overwriting one', async () => {
+    start({ replay: { enabled: true }, httpErrors: { targets: [/\/api\//] } });
+    await flush();
+    await fetch('/api/orders');
+    await fetch('/assets/app.js');
+    await fetch('/api/own', { headers: { 'probara-replay-id': 'mine' } });
+    expect(replayIds()).toEqual([tabId(), null, 'mine']);
+    expect(tabId()).toMatch(/^[0-9a-f]{32}$/);
+  });
+
+  it('sends it to propagationTargets when given, and to nothing with the replay off', async () => {
+    start({
+      replay: { enabled: true, propagationTargets: ['https://backend.test/'] },
+      httpErrors: { targets: [/\/api\//] },
+    });
+    await flush();
+    await fetch('https://backend.test/orders');
+    await fetch('/api/orders');
+    await close();
+    start({ httpErrors: { targets: [/\/api\//] } });
+    await flush();
+    await fetch('/api/orders');
+    expect(replayIds()).toEqual([tabId(), null, null]);
+  });
+
+  it('offers the replay for the server event a response names, and uploads it once when requested', async () => {
+    answer = (envelope) =>
+      envelope.items[0]?.header['type'] === 'replay_offer'
+        ? { replay: 'requested' }
+        : { replay: 'skip' };
+    appResponseHeaders = () => ({ 'probara-replay-event': SERVER_EVENT });
+    start({ replay: { enabled: true }, httpErrors: { targets: [/\/api\//] } });
+    await flush();
+    document.body.append(Object.assign(document.createElement('p'), { textContent: 'cart' }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await fetch('/api/status/500');
+    await settle();
+    await fetch('/api/again');
+    await settle();
+    const offers = ofType('replay_offer');
+    expect(offers).toHaveLength(1);
+    expect(offers[0]?.envelope.header).toMatchObject({
+      event_id: SERVER_EVENT,
+      replay_id: tabId(),
+    });
+    const replays = ofType('replay');
+    expect(replays).toHaveLength(1);
+    expect(replays[0]?.envelope.header).toMatchObject({
+      event_id: SERVER_EVENT,
+      replay_id: tabId(),
+    });
+    expect(events()).toEqual([]);
+    expect(replayIds()).toEqual([tabId(), null]);
+  });
+
+  it('keeps the replay unused when the server skips the offer', async () => {
+    appResponseHeaders = () => ({ 'probara-replay-event': SERVER_EVENT });
+    start({ replay: { enabled: true }, httpErrors: { targets: [/\/api\//] } });
+    await flush();
+    await fetch('/api/first');
+    await settle();
+    await fetch('/api/second');
+    await settle();
+    expect(ofType('replay_offer')).toHaveLength(2);
+    expect(ofType('replay')).toEqual([]);
+    expect(replayIds()).toEqual([tabId(), tabId()]);
+  });
+
+  it('still sends a failed target response without a valid probara-replay-event', async () => {
+    appResponseHeaders = () => ({ 'probara-replay-event': 'not-an-event-id' });
+    start({ replay: { enabled: true }, httpErrors: { targets: [/\/api\//] } });
+    await flush();
+    await fetch('/api/status/503');
+    await settle();
+    expect(events().map((event) => event.contexts?.['response'])).toEqual([{ status_code: 503 }]);
+    expect(ofType('replay_offer')).toEqual([]);
   });
 });

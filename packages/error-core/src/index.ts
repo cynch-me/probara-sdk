@@ -9,6 +9,7 @@ export {
   MAX_EVENT_ATTACHMENT_BYTES,
   RATE_LIMIT_EVENTS,
   RATE_LIMIT_WINDOW_MS,
+  REPLAY_OFFER_RETRY_DELAYS_MS,
   createClient,
 } from './client.js';
 export type { Client, ClientOptions, ReplayProvider, ScopeIsolation } from './client.js';
@@ -58,6 +59,7 @@ export {
   withTestContext,
 } from './test-context.js';
 export type { TestContext } from './test-context.js';
+export { REPLAY_EVENT_HEADER, REPLAY_ID_HEADER, parseReplayLinkId } from './replay-link.js';
 export { createSessionAggregator, createSessionTracker, sessionErrorOf } from './session.js';
 export type {
   RequestOutcome,

@@ -1,6 +1,7 @@
 /**
  * The HttpClient interceptor: failed responses of the URLs `httpErrors` names are sent as events,
- * and the ErrorHandler then leaves them out. Every request is already a breadcrumb: the browser SDK
+ * and the ErrorHandler then leaves them out. A response naming the event its server already sent
+ * (`probara-replay-event`) is never sent again. Every request is already a breadcrumb: the browser SDK
  * records the fetch or XHR request underneath, so the interceptor adds none.
  */
 import {
@@ -10,7 +11,7 @@ import {
   type HttpRequest,
 } from '@angular/common/http';
 import { InjectionToken, inject } from '@angular/core';
-import { captureHttpError } from '@probara/browser';
+import { REPLAY_EVENT_HEADER, captureHttpError, parseReplayLinkId } from '@probara/browser';
 import { tap, type Observable } from 'rxjs';
 import { markReported } from './errors.js';
 
@@ -51,7 +52,12 @@ export function probaraHttpInterceptor(
   return next(request).pipe(
     tap({
       error: (error: unknown) => {
-        if (rules === null || !(error instanceof HttpErrorResponse)) return;
+        if (!(error instanceof HttpErrorResponse)) return;
+        if (parseReplayLinkId(error.headers.get(REPLAY_EVENT_HEADER)) !== undefined) {
+          markReported(error);
+          return;
+        }
+        if (rules === null) return;
         const url = error.url ?? request.urlWithParams;
         if (!statusMatches(error.status, rules.statuses ?? [[500, 599]])) return;
         if (!isTarget(url, rules.targets)) return;

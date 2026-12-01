@@ -1,9 +1,24 @@
 /**
- * Request middleware for Express and Hono: each request runs in a scope of its own, carrying the
- * request (scrubbed), and the errors it throws are sent unless their status is below 500.
+ * Request middleware for Express, Hono and Fastify: each request runs in a scope of its own,
+ * carrying the request (scrubbed) and the replay id of the browser that made it, and the errors it
+ * throws are sent unless their status is below 500. The response names the first event sent.
  */
-import { parseTestContextHeader, TEST_CONTEXT_HEADER, type Scope } from '@probara/error-core';
+import { AsyncResource } from 'node:async_hooks';
+import {
+  parseTestContextHeader,
+  REPLAY_EVENT_HEADER as REPLAY_EVENT_HEADER_NAME,
+  REPLAY_ID_HEADER,
+  TEST_CONTEXT_HEADER,
+  type Scope,
+} from '@probara/error-core';
 import { requestInfo } from './privacy.js';
+import {
+  EXPOSE_HEADERS,
+  answerHeaders,
+  answerResponse,
+  exposedHeaders,
+  linkReplay,
+} from './replay-link.js';
 import { currentClient, requestSessions, sendsDefaultPii } from './sdk.js';
 
 /** The HTTP status an error asks for: `status`, `statusCode` or `status_code`. */
@@ -68,6 +83,9 @@ export function probaraRequestHandler(): (
           ),
         );
         setTestContext(scope, request.headers[TEST_CONTEXT_HEADER]);
+        linkReplay(scope, request.headers[REPLAY_ID_HEADER], (eventId) => {
+          answerResponse(response, eventId);
+        });
       } catch {
         // A request that cannot be read still runs.
       }
@@ -121,7 +139,17 @@ export function probaraErrorHandler(
 
 interface HonoContextLike {
   req: { raw: Request };
+  res: Response;
   error?: Error | undefined;
+}
+
+function answerHono(context: HonoContextLike, eventId: string): void {
+  try {
+    answerHeaders(context.res.headers, eventId);
+  } catch {
+    context.res = new Response(context.res.body, context.res);
+    answerHeaders(context.res.headers, eventId);
+  }
 }
 
 /** The Hono middleware: `app.use(probaraHono())` first; `app.onError` still answers. */
@@ -138,11 +166,15 @@ export function probaraHono(
     await client.withIsolationScope(async (scope) => {
       const sessions = requestSessions();
       sessions?.start(scope);
+      let linkedEvent: string | undefined;
       try {
         try {
           const { method, url, headers } = context.req.raw;
           scope.setRequest(requestInfo(method, url, headers, sendsDefaultPii()));
           setTestContext(scope, headers.get(TEST_CONTEXT_HEADER));
+          linkReplay(scope, headers.get(REPLAY_ID_HEADER), (eventId) => {
+            linkedEvent = eventId;
+          });
         } catch {
           // A request that cannot be read still runs.
         }
@@ -157,9 +189,125 @@ export function probaraHono(
         if (context.error !== undefined && shouldHandle(context.error)) {
           client.captureException(context.error, { mechanism: { type: 'hono', handled: false } });
         }
+        if (linkedEvent !== undefined) answerHono(context, linkedEvent);
       } finally {
         sessions?.end(scope);
       }
     });
   };
 }
+
+interface FastifyRequestLike {
+  method: string;
+  url: string;
+  protocol?: string;
+  headers: Record<string, string | string[] | undefined>;
+}
+
+interface FastifyReplyLike {
+  readonly raw: unknown;
+  /** True once the reply was sent or hijacked. */
+  readonly sent: boolean;
+  header(name: string, value: string): unknown;
+  getHeader(name: string): unknown;
+}
+
+type HookDone = (error?: Error) => void;
+
+interface FastifyInstanceLike {
+  addHook(
+    name: 'onRequest' | 'preValidation',
+    hook: (request: FastifyRequestLike, reply: FastifyReplyLike, done: HookDone) => void,
+  ): unknown;
+  addHook(
+    name: 'onError',
+    hook: (
+      request: FastifyRequestLike,
+      reply: FastifyReplyLike,
+      error: Error,
+      done: () => void,
+    ) => void,
+  ): unknown;
+}
+
+interface FastifyRequestState {
+  /** Re-enters the request's scope where Fastify lost it, as after reading the body. */
+  resource: AsyncResource;
+}
+
+const fastifyRequests = new WeakMap<object, FastifyRequestState>();
+
+function fastifyUrl(request: FastifyRequestLike): string {
+  const host = request.headers['host'];
+  return typeof host === 'string'
+    ? `${request.protocol ?? 'http'}://${host}${request.url}`
+    : request.url;
+}
+
+function answerFastify(reply: FastifyReplyLike, eventId: string): void {
+  if (reply.sent) {
+    answerResponse(reply.raw, eventId);
+    return;
+  }
+  if ((reply.raw as { headersSent?: unknown }).headersSent === true) return;
+  reply.header(REPLAY_EVENT_HEADER_NAME, eventId);
+  reply.header(EXPOSE_HEADERS, exposedHeaders(reply.getHeader(EXPOSE_HEADERS)));
+}
+
+function fastifyPlugin(
+  instance: FastifyInstanceLike,
+  options: ErrorHandlerOptions | undefined,
+  done: (error?: Error) => void,
+): void {
+  const shouldHandle = options?.shouldHandleError ?? isServerError;
+  instance.addHook('onRequest', (request, reply, next) => {
+    const client = currentClient();
+    if (client === undefined) {
+      next();
+      return;
+    }
+    client.withIsolationScope((scope) => {
+      fastifyRequests.set(request, { resource: new AsyncResource('probara.request') });
+      trackRequest(scope, reply.raw);
+      try {
+        scope.setRequest(
+          requestInfo(request.method, fastifyUrl(request), request.headers, sendsDefaultPii()),
+        );
+        setTestContext(scope, request.headers[TEST_CONTEXT_HEADER]);
+        linkReplay(scope, request.headers[REPLAY_ID_HEADER], (eventId) => {
+          answerFastify(reply, eventId);
+        });
+      } catch {
+        // A request that cannot be read still runs.
+      }
+      next();
+    });
+  });
+  instance.addHook('preValidation', (request, _reply, next) => {
+    const state = fastifyRequests.get(request);
+    if (state === undefined) next();
+    else state.resource.runInAsyncScope(next);
+  });
+  instance.addHook('onError', (request, _reply, error, next) => {
+    const client = currentClient();
+    if (client !== undefined && shouldHandle(error)) {
+      const capture = (): void => {
+        client.captureException(error, { mechanism: { type: 'fastify', handled: false } });
+      };
+      const state = fastifyRequests.get(request);
+      if (state === undefined) capture();
+      else state.resource.runInAsyncScope(capture);
+    }
+    next();
+  });
+  done();
+}
+
+/**
+ * The Fastify plugin: `await app.register(probaraFastify)` before the routes. Its hooks apply to
+ * the whole app; options are those of `probaraErrorHandler`.
+ */
+export const probaraFastify = Object.assign(fastifyPlugin, {
+  [Symbol.for('skip-override')]: true,
+  [Symbol.for('fastify.display-name')]: 'probara',
+});

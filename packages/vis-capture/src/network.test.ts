@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeError, matchesUrl, replaceProperty } from './network.js';
+import { describeError, matchesUrl, propagateHeader, replaceProperty } from './network.js';
 
 describe('matchesUrl', () => {
   it('matches a string as a prefix and a RegExp anywhere, a global one included each time', () => {
@@ -48,5 +48,137 @@ describe('describeError', () => {
         },
       }),
     ).toBe('Error');
+  });
+});
+
+describe('propagateHeader', () => {
+  const LINKED = 'e'.repeat(32);
+
+  function fakePage() {
+    const sent: { url: string; headers: Record<string, string> }[] = [];
+    class FakeXhr {
+      url = '';
+      headers: Record<string, string> = {};
+      listeners: (() => void)[] = [];
+      open(_method: string, url: string) {
+        this.url = url;
+      }
+      setRequestHeader(name: string, value: string) {
+        this.headers[name.toLowerCase()] = value;
+      }
+      addEventListener(type: string, listener: () => void) {
+        if (type === 'loadend') this.listeners.push(listener);
+      }
+      getResponseHeader(name: string) {
+        return name === 'probara-replay-event' ? LINKED : null;
+      }
+      send() {
+        sent.push({ url: this.url, headers: { ...this.headers } });
+        queueMicrotask(() => {
+          for (const listener of this.listeners) listener.call(this);
+        });
+      }
+    }
+    const originalFetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      const request =
+        input instanceof Request
+          ? new Request(input, init)
+          : new Request(new URL(String(input), 'https://app.test/page'), init);
+      sent.push({ url: request.url, headers: Object.fromEntries(request.headers) });
+      return Promise.resolve(new Response('', { headers: { 'probara-replay-event': LINKED } }));
+    };
+    const target = {
+      fetch: originalFetch,
+      XMLHttpRequest: FakeXhr as unknown as typeof XMLHttpRequest,
+      location: { href: 'https://app.test/page' } as Location,
+    };
+    const xhr = (url: string, headers: Record<string, string> = {}) => {
+      const request = new target.XMLHttpRequest();
+      request.open('GET', url);
+      for (const [name, value] of Object.entries(headers)) request.setRequestHeader(name, value);
+      request.send();
+    };
+    return { sent, target, originalFetch, FakeXhr, xhr };
+  }
+
+  it('adds the header to fetch and XHR requests to the targets only, never overwriting one the page set', async () => {
+    const page = fakePage();
+    let value: string | undefined = 'tab-1';
+    const stop = propagateHeader({
+      header: 'probara-replay-id',
+      value: () => value,
+      targets: ['https://api.test/', /\/relative\//],
+      ignoreUrls: ['https://api.test/ingest'],
+      target: page.target,
+    });
+    await page.target.fetch('https://api.test/orders', { headers: { accept: 'application/json' } });
+    await page.target.fetch(new Request('https://api.test/req', { headers: { 'x-a': '1' } }));
+    await page.target.fetch('/relative/path');
+    await page.target.fetch('https://other.test/orders');
+    await page.target.fetch('https://api.test/ingest?key=k');
+    await page.target.fetch('https://api.test/own', { headers: { 'Probara-Replay-Id': 'mine' } });
+    page.xhr('https://api.test/xhr');
+    page.xhr('https://api.test/xhr-own', { 'probara-replay-id': 'mine' });
+    page.xhr('https://other.test/xhr');
+    value = undefined;
+    await page.target.fetch('https://api.test/off');
+    page.xhr('https://api.test/xhr-off');
+    stop();
+    expect(page.sent.map((request) => [request.url, request.headers['probara-replay-id']])).toEqual(
+      [
+        ['https://api.test/orders', 'tab-1'],
+        ['https://api.test/req', 'tab-1'],
+        ['https://app.test/relative/path', 'tab-1'],
+        ['https://other.test/orders', undefined],
+        ['https://api.test/ingest?key=k', undefined],
+        ['https://api.test/own', 'mine'],
+        ['https://api.test/xhr', 'tab-1'],
+        ['https://api.test/xhr-own', 'mine'],
+        ['https://other.test/xhr', undefined],
+        ['https://api.test/off', undefined],
+        ['https://api.test/xhr-off', undefined],
+      ],
+    );
+    expect(page.sent[0]?.headers['accept']).toBe('application/json');
+    expect(page.sent[1]?.headers['x-a']).toBe('1');
+  });
+
+  it('hands over the response header of the requests it added the header to', async () => {
+    const page = fakePage();
+    const answers: [string, string][] = [];
+    const stop = propagateHeader({
+      header: 'probara-replay-id',
+      value: () => 'tab-1',
+      targets: ['https://api.test/'],
+      responseHeader: 'probara-replay-event',
+      onResponseHeader: (answer, url) => answers.push([answer, url]),
+      target: page.target,
+    });
+    await page.target.fetch('https://api.test/fetch');
+    await page.target.fetch('https://other.test/fetch');
+    page.xhr('https://api.test/xhr');
+    page.xhr('https://other.test/xhr');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    stop();
+    expect(answers).toEqual([
+      [LINKED, 'https://api.test/fetch'],
+      [LINKED, 'https://api.test/xhr'],
+    ]);
+  });
+
+  it('puts fetch and XHR back when stopped', () => {
+    const page = fakePage();
+    const proto = page.FakeXhr.prototype as unknown as Record<string, unknown>;
+    const methods = ['open', 'setRequestHeader', 'send'].map((name) => proto[name]);
+    const stop = propagateHeader({
+      header: 'probara-replay-id',
+      value: () => 'tab-1',
+      targets: ['https://api.test/'],
+      target: page.target,
+    });
+    expect(page.target.fetch).not.toBe(page.originalFetch);
+    stop();
+    expect(page.target.fetch).toBe(page.originalFetch);
+    expect(['open', 'setRequestHeader', 'send'].map((name) => proto[name])).toEqual(methods);
   });
 });

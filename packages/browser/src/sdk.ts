@@ -9,6 +9,9 @@ import {
   createSessionTracker,
   injectedRelease,
   parseDsn,
+  parseReplayLinkId,
+  REPLAY_EVENT_HEADER,
+  REPLAY_ID_HEADER,
   Scope,
   type Attachment,
   type Breadcrumb,
@@ -26,6 +29,7 @@ import {
   attachSharedCapture,
   gzipNdjson,
   matchesUrl,
+  propagateHeader,
   redactString,
   type CaptureRecord,
   type ConsoleLevel,
@@ -116,9 +120,12 @@ export interface BrowserOptions {
   initialScope?: ScopeData;
   /**
    * Records a rolling replay of the page, and uploads its last minute for an event when the server
-   * asks for it, once per tab session. Off unless enabled.
+   * asks for it, once per tab session. Off unless enabled. While it records and was not uploaded,
+   * requests to `propagationTargets` (the `httpErrors` targets unless given) carry the
+   * `probara-replay-id` header, so a server error they cause, sent by `@probara/node`, can show
+   * this replay; a cross-origin server must allow that header.
    */
-  replay?: { enabled: boolean };
+  replay?: { enabled: boolean; propagationTargets?: readonly UrlPattern[] };
   /**
    * Sends failed requests to these URLs as events. HTTP 5xx are only breadcrumbs unless their URL
    * is one of `targets`; `statuses` are the statuses or ranges sent, 500–599 unless given; 400,
@@ -376,6 +383,7 @@ export function init(options: BrowserOptions): void {
     const rules = options.httpErrors;
     if (rules === undefined || !isRequest(record)) return;
     const { status, url: requestUrl, method } = record.entry;
+    if (parseReplayLinkId(record.entry.responseHeaders[REPLAY_EVENT_HEADER]) !== undefined) return;
     if (status === null || !statusMatches(status, rules.statuses ?? [[500, 599]])) return;
     if (!matchesUrl(requestUrl, rules.targets)) return;
     captureHttpError({ url: requestUrl, method, status });
@@ -389,14 +397,34 @@ export function init(options: BrowserOptions): void {
   }
 
   let replayLoad: Promise<void> = Promise.resolve();
+  let recording = false;
   if (options.replay?.enabled === true && capture !== undefined && canCompress()) {
     const target = capture;
     replayLoad = loadReplayModule()
       .then((module) => {
         target.startReplay(module);
+        recording = true;
       })
       .catch(() => undefined);
   }
+  const propagationTargets =
+    options.replay?.propagationTargets ?? options.httpErrors?.targets ?? [];
+  const stopPropagation =
+    options.replay?.enabled === true && propagationTargets.length > 0
+      ? propagateHeader({
+          header: REPLAY_ID_HEADER,
+          value: () => (recording && !session.replaySent() ? session.id : undefined),
+          targets: propagationTargets,
+          ignoreUrls: ignoredUrls,
+          responseHeader: REPLAY_EVENT_HEADER,
+          onResponseHeader: (value) => {
+            const eventId = parseReplayLinkId(value);
+            if (eventId !== undefined && active?.client === client) {
+              client.offerReplay(eventId, session.id);
+            }
+          },
+        })
+      : () => undefined;
 
   const onError = (event: Event): void => {
     if (!(event instanceof ErrorEvent) || typeof event.message !== 'string') return;
@@ -479,6 +507,7 @@ export function init(options: BrowserOptions): void {
       document.removeEventListener('visibilitychange', onVisibility);
       instrumentBrowserApis(undefined);
       stopReports();
+      stopPropagation();
       current.launcher?.remove();
       current.form?.remove();
       client.stopRetries();

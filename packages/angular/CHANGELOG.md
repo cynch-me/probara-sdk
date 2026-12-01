@@ -1,5 +1,13 @@
 # @probara/angular
 
+## 0.3.1
+
+### Patch Changes
+
+- [#45](https://github.com/cynch-me/probara-sdk/pull/45) [`acc7102`](https://github.com/cynch-me/probara-sdk/commit/acc710214547017b51549095c760eaef92f990c3) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - Publishes `propagateHeader` in `@probara/vis-capture`. `@probara/browser` 0.3.0 imports it, but `@probara/vis-capture` was not released with the server error replay link, so `@probara/browser` and `@probara/angular` 0.3.0 failed to build against the published 0.5.0 (`No matching export in "@probara/vis-capture" for import "propagateHeader"`). `@probara/browser`, `@probara/angular` and `@probara/vis` are released on the new `@probara/vis-capture`, so an app with both Vis and error monitoring still loads one capture engine.
+- Updated dependencies [[`acc7102`](https://github.com/cynch-me/probara-sdk/commit/acc710214547017b51549095c760eaef92f990c3)]:
+  - @probara/browser@0.3.1
+
 ## 0.3.0
 
 ### Minor Changes

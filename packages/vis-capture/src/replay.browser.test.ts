@@ -812,3 +812,53 @@ describe('a checkout on demand', () => {
     expect(replay.health.checkouts).toBe(1);
   });
 });
+
+describe('incremental reads', () => {
+  it('hands over the events recorded after a sequence, each once, from the first full snapshot', async () => {
+    const root = mount('<main></main>');
+    const replay = createReplayRecorder({ mode: 'rolling' });
+    recorders.push(replay);
+    expect(replay.sequence).toBe(0);
+    replay.start();
+    const first = replay.eventsSince(0);
+    expect(first.gap).toBe(false);
+    expect(first.events.slice(0, 2).map((event) => event.type)).toEqual([
+      EventType.Meta,
+      EventType.FullSnapshot,
+    ]);
+    expect(first.sequence).toBe(replay.sequence);
+    expect(first.events).toEqual(replay.events());
+    root.append(Object.assign(document.createElement('p'), { textContent: 'added' }));
+    await sleep(50);
+    const next = replay.eventsSince(first.sequence);
+    expect(next.gap).toBe(false);
+    expect(next.events.length).toBeGreaterThan(0);
+    expect(next.events).toEqual(replay.events().slice(first.events.length));
+    expect(next.sequence).toBe(first.sequence + next.events.length);
+    expect(replay.eventsSince(next.sequence)).toEqual({
+      events: [],
+      sequence: next.sequence,
+      gap: false,
+    });
+  });
+
+  it('says what was dropped after a sequence, and hands over from the new full snapshot', async () => {
+    const root = mount('<main><p class="later">secret</p></main>');
+    const blur = createBlurController();
+    blurs.push(blur);
+    const replay = createReplayRecorder({ mode: 'rolling', blur });
+    recorders.push(replay);
+    replay.start();
+    const before = replay.eventsSince(0);
+    root.append(document.createElement('p'));
+    await sleep(50);
+    blur.blur('.later');
+    await sleep(50);
+    const after = replay.eventsSince(before.sequence);
+    expect(after.gap).toBe(true);
+    expect(after.events[0]?.type).toBe(EventType.Meta);
+    expect(after.events[1]?.type).toBe(EventType.FullSnapshot);
+    expect(after.events).toEqual(replay.events());
+    expect(after.sequence).toBe(replay.sequence);
+  });
+});

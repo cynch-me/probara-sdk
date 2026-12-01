@@ -114,6 +114,20 @@ export interface CaptureReplayRecorder {
   events(): CaptureReplayEvent[];
   /** Changes how far back the replay reaches; a recorder without it keeps its lookback. */
   setLookback?(lookbackMs: number): void;
+  /** The sequence number of the last event recorded; absent from a recorder that cannot read incrementally. */
+  readonly sequence?: number;
+  /** The events recorded after `sequence` (`ReplayRecorder.eventsSince`). */
+  eventsSince?(sequence: number): CaptureReplaySince;
+}
+
+/**
+ * The replay recorded after a sequence number: `gap` says some of it was dropped, or is not handed
+ * to this SDK, so what follows starts with a full snapshot; `sequence` is where to read from next.
+ */
+export interface CaptureReplaySince {
+  events: CaptureReplayEvent[];
+  sequence: number;
+  gap: boolean;
 }
 
 /** The replay entry, `@probara/vis-capture/replay`, as far as the shared capture uses it. */
@@ -160,6 +174,8 @@ export interface CaptureSnapshot {
   userEvents: readonly StreamEntries['events'][];
   /** Epoch milliseconds of the copy. */
   at: number;
+  /** The replay sequence number the copy ends at, to read on from with `replaySince`. */
+  sequence?: number;
 }
 
 export interface SharedCapture {
@@ -181,6 +197,14 @@ export interface SharedCapture {
    * whole.
    */
   restart(): void;
+  /**
+   * The replay recorded after `sequence` (0 for everything held), for an SDK that uploads it piece
+   * by piece; `null` without a replay recorder that reads incrementally, or once released. Absent
+   * from a capture an older copy of this package registered.
+   */
+  replaySince?(sequence: number): CaptureReplaySince | null;
+  /** Makes the replay take a full snapshot now, unless it is paused. Absent from an older capture. */
+  checkout?(): void;
   /** Calls `listener` with each entry captured from now on; returns the unsubscribe function. */
   subscribe(listener: CaptureListener): () => void;
   /** Detaches this SDK; the last one to release stops the capture and puts the page back. */
@@ -401,12 +425,27 @@ function createSharedCapture(onStopped: () => void): SharedCaptureRegistry {
     ];
     const recent = (entry: { ts: number }): boolean =>
       entry.ts >= from && !participant.before.has(entry);
+    const sequence = replay.recorder.sequence;
     return {
       events,
       console: session.entries('console').filter(recent),
       network: session.entries('network').filter(recent),
       userEvents: session.entries('events').filter(recent),
       at,
+      ...(sequence === undefined ? {} : { sequence }),
+    };
+  }
+
+  function replaySince(participant: Participant, after: number): CaptureReplaySince | null {
+    const recorder = replay?.recorder;
+    if (recorder?.eventsSince === undefined) return null;
+    const read = recorder.eventsSince(after);
+    const since = Math.max(participant.since, blurredSince);
+    const events = read.events.filter((event) => event.timestamp >= since);
+    return {
+      events,
+      sequence: read.sequence,
+      gap: read.gap || events.length < read.events.length,
     };
   }
 
@@ -440,6 +479,12 @@ function createSharedCapture(onStopped: () => void): SharedCaptureRegistry {
       },
       snapshot(read) {
         return released ? null : snapshot(participant, read?.lookbackMs);
+      },
+      replaySince(sequence) {
+        return released ? null : replaySince(participant, sequence);
+      },
+      checkout() {
+        if (!released) replay?.recorder.checkout();
       },
       restart() {
         if (released) return;

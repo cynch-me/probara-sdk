@@ -180,6 +180,166 @@ interface Outcome {
 type Method = (...args: never[]) => unknown;
 type XhrState = { method: string; url: string; headers: Record<string, string> };
 
+/** What `propagateHeader` adds to requests, and reads from their responses. */
+export interface HeaderPropagationOptions {
+  /** The request header added. */
+  header: string;
+  /** Its value for a request starting now; nothing is added while `undefined`. */
+  value: () => string | undefined;
+  /** The URLs it is added to. */
+  targets: readonly UrlPattern[];
+  /** URLs it is never added to, even when one of `targets` matches them. */
+  ignoreUrls?: readonly UrlPattern[];
+  /** The response header read from the requests the header was added to. */
+  responseHeader?: string;
+  onResponseHeader?: (value: string, url: string) => void;
+  target?: Pick<NetworkCaptureTarget, 'fetch' | 'XMLHttpRequest' | 'location'>;
+}
+
+/**
+ * Adds a header to the `fetch` and `XMLHttpRequest` requests to `targets`, never replacing one
+ * the page set, and hands over a header of their responses. Separate from the network capture, so
+ * nothing is added unless an SDK asks; returns what puts `fetch` and `XMLHttpRequest` back.
+ */
+export function propagateHeader(options: HeaderPropagationOptions): () => void {
+  const target = options.target ?? globalThis;
+  const name = options.header.toLowerCase();
+  const ignoreUrls = options.ignoreUrls ?? [];
+  const responseHeader = options.responseHeader;
+  const restores: (() => void)[] = [];
+  const xhrStates = new WeakMap<XMLHttpRequest, { url: string; set: boolean }>();
+
+  function absolute(url: string): string {
+    try {
+      return new URL(url, target.location.href).href;
+    } catch {
+      return url;
+    }
+  }
+
+  function valueFor(url: string): string | undefined {
+    if (!matchesUrl(url, options.targets) || matchesUrl(url, ignoreUrls)) return undefined;
+    return options.value();
+  }
+
+  function answered(value: string | null, url: string): void {
+    if (value === null) return;
+    try {
+      options.onResponseHeader?.(value, url);
+    } catch {
+      // Never throw into the page.
+    }
+  }
+
+  function wrapFetch(original: typeof fetch): typeof fetch {
+    return function fetch(this: unknown, ...args: Parameters<typeof globalThis.fetch>) {
+      let added: string | undefined;
+      try {
+        const input: unknown = args[0];
+        const init = args[1];
+        const request = tagOf(input) === 'Request' ? (input as Request) : undefined;
+        const url = absolute(request?.url ?? String(input));
+        const value = valueFor(url);
+        if (value !== undefined) {
+          const headers = new Headers(init?.headers ?? request?.headers);
+          if (!headers.has(name)) {
+            headers.set(name, value);
+            args[1] = { ...init, headers };
+            added = url;
+          }
+        }
+      } catch {
+        added = undefined;
+      }
+      const result = original.apply(this, args);
+      if (added === undefined || responseHeader === undefined) return result;
+      const url = added;
+      return result.then((response) => {
+        try {
+          answered(response.headers.get(responseHeader), url);
+        } catch {
+          // Never throw into the page.
+        }
+        return response;
+      });
+    };
+  }
+
+  function patchXhr(proto: XMLHttpRequest): void {
+    const methods = proto as unknown as Record<string, Method>;
+    const open = methods['open'] as Method;
+    const setRequestHeader = methods['setRequestHeader'] as Method;
+    const send = methods['send'] as Method;
+    restores.push(
+      replaceProperty(proto, 'open', function (this: XMLHttpRequest, ...args: unknown[]) {
+        try {
+          xhrStates.set(this, { url: absolute(String(args[1])), set: false });
+        } catch {
+          // Never throw into the page.
+        }
+        return open.apply(this, args as never[]);
+      }),
+      replaceProperty(
+        proto,
+        'setRequestHeader',
+        function (this: XMLHttpRequest, ...args: unknown[]) {
+          try {
+            const state = xhrStates.get(this);
+            if (state !== undefined && String(args[0]).toLowerCase() === name) state.set = true;
+          } catch {
+            // Never throw into the page.
+          }
+          return setRequestHeader.apply(this, args as never[]);
+        },
+      ),
+      replaceProperty(proto, 'send', function (this: XMLHttpRequest, ...args: unknown[]) {
+        try {
+          const state = xhrStates.get(this);
+          const value = state === undefined || state.set ? undefined : valueFor(state.url);
+          if (state !== undefined && value !== undefined) {
+            setRequestHeader.apply(this, [options.header, value] as never[]);
+            state.set = true;
+            if (responseHeader !== undefined) {
+              this.addEventListener('loadend', function (this: XMLHttpRequest) {
+                try {
+                  answered(this.getResponseHeader(responseHeader), state.url);
+                } catch {
+                  // Never throw into the page.
+                }
+              });
+            }
+          }
+        } catch {
+          // Never throw into the page.
+        }
+        return send.apply(this, args as never[]);
+      }),
+    );
+  }
+
+  try {
+    if (typeof target.fetch === 'function') {
+      restores.push(replaceProperty(target, 'fetch', wrapFetch(target.fetch)));
+    }
+  } catch {
+    // A frozen fetch: nothing is added to its requests.
+  }
+  try {
+    if (typeof target.XMLHttpRequest === 'function') patchXhr(target.XMLHttpRequest.prototype);
+  } catch {
+    // A frozen XMLHttpRequest: nothing is added to its requests.
+  }
+  return () => {
+    for (const restore of restores.splice(0).reverse()) {
+      try {
+        restore();
+      } catch {
+        // Never throw into the page.
+      }
+    }
+  };
+}
+
 export function createNetworkCapture(
   session: RecordingSession,
   options: NetworkCaptureOptions = {},

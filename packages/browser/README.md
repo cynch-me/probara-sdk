@@ -170,7 +170,7 @@ Each event carries the last 100 breadcrumbs (`maxBreadcrumbs`):
 | `beforeBreadcrumb`    | Changes a breadcrumb before it is kept, or drops it by returning `null`.                                                    |
 | `maxBreadcrumbs`      | Breadcrumbs per event. 100 unless given.                                                                                    |
 | `initialScope`        | The user, tags, contexts and extra every event starts with.                                                                 |
-| `replay`              | `{ enabled: true }` records a rolling replay of the page and uploads its last minute when asked.                            |
+| `replay`              | `{ enabled: true, propagationTargets }`: a rolling replay, its last minute uploaded when asked ([replay](#replay)).         |
 | `feedback`            | `{ enabled: true, autoInject, position, locale }`: the feedback widget ([user feedback](#user-feedback)). Off unless given. |
 | `httpErrors`          | `{ targets, statuses }`: failed requests sent as events.                                                                    |
 
@@ -256,6 +256,26 @@ privacy markers of other session replay tools are blocked. On a page where Proba
 records its instant replay, the SDK reads that one: nothing is recorded twice. The replay carries
 the console, the network requests (without their bodies) and the user events of the same minute,
 redacted as Probara Vis redacts them, so they play in step with the page.
+
+Errors your server sends with `@probara/node` can show this replay too. While the replay records
+and was not uploaded in this tab session yet, `fetch` and `XMLHttpRequest` requests to
+`replay.propagationTargets` (`httpErrors.targets` unless given; strings match the start of the URL)
+carry the header `probara-replay-id`; it is never sent to Probara, and a header of that name your
+code sets is kept. When the server answers with `probara-replay-event`, the event it sent, the
+SDK uploads its replay for that event, and `httpErrors` does not send that failed response again:
+it stays one event.
+
+```js
+Probara.init({
+  dsn,
+  replay: { enabled: true, propagationTargets: ['https://api.shop.example/'] },
+});
+```
+
+A target on another origin must allow the header (`Access-Control-Allow-Headers: probara-replay-id`)
+and expose the answer (`@probara/node` adds `Access-Control-Expose-Headers: probara-replay-event`).
+Deploy the server first: until it allows the header, the browser's preflight for those requests
+fails.
 
 On its own, the SDK keeps only what an event needs: the replay of the last minute plus the
 snapshot it starts from, the last 100 console lines and requests, and no request or response

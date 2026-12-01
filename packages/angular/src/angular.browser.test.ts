@@ -202,4 +202,52 @@ describe('@probara/angular', () => {
       'angular',
     ]);
   });
+
+  it('leaves out an HttpClient failure whose server already sent the event, naming it in probara-replay-event', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const injector = await start({ httpErrors: { targets: ['https://api.shop.test/'] } });
+    const http = injector.get(HttpClient);
+    const backend = injector.get(HttpTestingController);
+    const failures: unknown[] = [];
+    const pending = firstValueFrom(http.get('https://api.shop.test/orders')).catch(
+      (error: unknown) => failures.push(error),
+    );
+    backend.expectOne('https://api.shop.test/orders').flush('down', {
+      status: 500,
+      statusText: 'Failed',
+      headers: { 'probara-replay-event': '0123456789abcdef0123456789abcdef' },
+    });
+    await pending;
+    for (const failure of failures) injector.get(ErrorHandler).handleError(failure);
+    await flush();
+    expect(failures).toHaveLength(1);
+    expect(sent).toEqual([]);
+  });
+
+  it('sends the replay id to the httpErrors targets by default', async () => {
+    const originalFetch = globalThis.fetch;
+    const replayIds: [string, string | null][] = [];
+    globalThis.fetch = (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = input instanceof Request ? input.url : String(input);
+      replayIds.push([url, new Headers(init.headers).get('probara-replay-id')]);
+      return Promise.resolve(new Response('{}'));
+    };
+    try {
+      await start({
+        replay: { enabled: true },
+        httpErrors: { targets: ['https://api.shop.test/'] },
+      });
+      await flush();
+      await fetch('https://api.shop.test/orders');
+      await fetch('https://cdn.shop.test/app.js');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+    const tabId = (JSON.parse(sessionStorage.getItem('probara.session') ?? '{}') as { id?: string })
+      .id;
+    expect(replayIds.filter(([url]) => !url.includes('ingest.probara.test'))).toEqual([
+      ['https://api.shop.test/orders', tabId],
+      ['https://cdn.shop.test/app.js', null],
+    ]);
+  });
 });

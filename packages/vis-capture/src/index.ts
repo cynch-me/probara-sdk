@@ -72,8 +72,9 @@ export type {
 export { gzipNdjson, toNdjson } from './ndjson.js';
 export { startPageCaptures } from './page-captures.js';
 export type { PageCaptureOptions } from './page-captures.js';
-export { createNetworkCapture, matchesUrl } from './network.js';
+export { createNetworkCapture, matchesUrl, propagateHeader } from './network.js';
 export type {
+  HeaderPropagationOptions,
   NetworkCapture,
   NetworkCaptureOptions,
   NetworkCaptureTarget,

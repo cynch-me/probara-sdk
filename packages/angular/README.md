@@ -57,7 +57,12 @@ with `ProbaraErrorHandler`. Call either `provideProbara` or `init`, not both.
 - **HttpClient failures.** With `probaraHttpInterceptor`, a failed response whose URL starts with
   one of `httpErrors.targets` (or matches a regular expression) and whose status is in
   `httpErrors.statuses` (500–599 unless given) is sent as an event, once: `ProbaraErrorHandler`
-  leaves it out if it reaches it too. 400, 401 and 404 are never sent.
+  leaves it out if it reaches it too. 400, 401 and 404 are never sent. A response whose server
+  already sent the error with `@probara/node` (it names it in `probara-replay-event`) is never
+  sent again.
+- **Replays of server errors.** With `replay: { enabled: true }`, requests to `httpErrors.targets`
+  (or `replay.propagationTargets`) carry `probara-replay-id`, so the server error they cause shows
+  the replay of the page ([how it works](../browser/README.md#replay)).
 
 ## Use your own ErrorHandler
 

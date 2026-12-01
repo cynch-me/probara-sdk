@@ -697,12 +697,14 @@ describe('a busy page, with snapshots in view', () => {
     });
     recorders.push(replay);
     replay.start();
-    // Checkouts of the heavy page, each over the budget, driven by one small change at a time.
+    // Checkouts of the heavy page, each over the budget, driven by one small change at a time:
+    // each change comes after a whole segment, so it checks out, and a window holds only a few of
+    // them, whose own cost stays far below the budget even on a slow machine.
     const root = mount('<main></main>');
     const end = performance.now() + 10_000;
     for (let i = 0; replay.health.checkouts <= 2 && performance.now() < end; i += 1) {
       find(root, 'main').textContent = `change ${String(i)}`;
-      await sleep(100);
+      await sleep(300);
     }
     list.remove();
     expect(replay.health.checkouts).toBeGreaterThan(2);

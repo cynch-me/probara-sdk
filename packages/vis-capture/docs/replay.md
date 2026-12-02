@@ -40,6 +40,18 @@ that holds more than half of `maxSize`, more changes than snapshot, starts a new
 replay holds between half of `maxSize` and all of it. `events()` stays readable after `stop()`;
 `start()` again begins a new recording with an empty buffer.
 
+To upload a replay piece by piece, read only what is new: every event recorded gets the next
+`sequence` number, and `eventsSince(sequence)` returns the events held after it (parsing only
+those), the `sequence` to read from next, and `gap` when some of them were dropped (by `maxSize`
+or a change of what is blurred), in which case what it returns starts with a full snapshot.
+`checkout()` takes a full snapshot now, so a reader that lost a piece can start over from it.
+
+```ts
+let read = replay.eventsSince(0);
+// ... upload read.events, then later:
+read = replay.eventsSince(read.sequence);
+```
+
 To store the events, write them as NDJSON and gzip them, as the diagnostics are.
 
 ## Linked stylesheets

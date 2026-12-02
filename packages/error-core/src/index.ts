@@ -12,7 +12,14 @@ export {
   REPLAY_OFFER_RETRY_DELAYS_MS,
   createClient,
 } from './client.js';
-export type { Client, ClientOptions, ReplayProvider, ScopeIsolation } from './client.js';
+export type {
+  Client,
+  ClientOptions,
+  ReplayProvider,
+  ReplaySegment,
+  ReplaySegmentOutcome,
+  ScopeIsolation,
+} from './client.js';
 export {
   DEFAULT_RATE_LIMIT_MS,
   MAX_IN_FLIGHT_ENVELOPES,

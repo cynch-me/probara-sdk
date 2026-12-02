@@ -170,7 +170,7 @@ Each event carries the last 100 breadcrumbs (`maxBreadcrumbs`):
 | `beforeBreadcrumb`    | Changes a breadcrumb before it is kept, or drops it by returning `null`.                                                    |
 | `maxBreadcrumbs`      | Breadcrumbs per event. 100 unless given.                                                                                    |
 | `initialScope`        | The user, tags, contexts and extra every event starts with.                                                                 |
-| `replay`              | `{ enabled: true, propagationTargets }`: a rolling replay, its last minute uploaded when asked ([replay](#replay)).         |
+| `replay`              | `{ enabled: true, propagationTargets }`: a rolling replay, uploaded continuously once asked ([replay](#replay)).            |
 | `feedback`            | `{ enabled: true, autoInject, position, locale }`: the feedback widget ([user feedback](#user-feedback)). Off unless given. |
 | `httpErrors`          | `{ targets, statuses }`: failed requests sent as events.                                                                    |
 
@@ -226,9 +226,9 @@ happened after an error (the last event captured unless `eventId` is given) and 
 that error. The widget speaks English or Spanish, from the browser language unless `locale` says,
 uses the system font in its own shadow root, and its code loads only the first time it is shown.
 
-With the replay on, the feedback carries the replay of the last minute in the same envelope, under
-the same rule as events: at most one replay per tab session. Feedback never counts against your
-error events; `X-Probara-Rate-Limits` stops it under the `feedback` category.
+With the replay on, every feedback carries the replay of the last minute in the same envelope.
+Feedback never counts against your error events; `X-Probara-Rate-Limits` stops it under the
+`feedback` category.
 
 ## Errors during test runs
 
@@ -249,21 +249,29 @@ frames are in, so no URL has to match.
 
 ## Replay
 
-With `replay: { enabled: true }`, the SDK keeps a rolling replay of the page in memory, and uploads
-the last minute or so only when Probara asks for it, for the first events of a new issue, and at
-most once per tab session. Every input is masked, password fields are never recorded, and the
-privacy markers of other session replay tools are blocked. On a page where Probara Vis already
-records its instant replay, the SDK reads that one: nothing is recorded twice. The replay carries
-the console, the network requests (without their bodies) and the user events of the same minute,
-redacted as Probara Vis redacts them, so they play in step with the page.
+With `replay: { enabled: true }`, the SDK keeps a rolling replay of the last minute of the page in
+memory, and uploads nothing until Probara asks for the replay of an error. Then it uploads that
+minute and keeps recording: every 5 seconds it uploads what happened since, also when the page is
+hidden, and after a reload of the tab the same replay goes on. Every later error of the tab, from
+the browser or from your server, links to that replay, and the player opens it at the moment of
+each one. The replay ends after an hour, after 15 minutes without anything the user does on the
+page, or when Probara stops it (when your plan's replay room or storage runs out); the next error
+Probara asks a replay for starts a new one. Every event the SDK sends while the replay records
+carries its id as `contexts.replay.replay_id`.
 
-Errors your server sends with `@probara/node` can show this replay too. While the replay records
-and was not uploaded in this tab session yet, `fetch` and `XMLHttpRequest` requests to
-`replay.propagationTargets` (`httpErrors.targets` unless given; strings match the start of the URL)
-carry the header `probara-replay-id`; it is never sent to Probara, and a header of that name your
-code sets is kept. When the server answers with `probara-replay-event`, the event it sent, the
-SDK uploads its replay for that event, and `httpErrors` does not send that failed response again:
-it stays one event.
+Every input is masked, password fields are never recorded, and the privacy markers of other
+session replay tools are blocked. On a page where Probara Vis already records its instant replay,
+the SDK reads that one: nothing is recorded twice. The replay carries the console, the network
+requests (without their bodies) and the user events, redacted as Probara Vis redacts them, so they
+play in step with the page.
+
+Errors your server sends with `@probara/node` can show this replay too. While the replay records,
+`fetch` and `XMLHttpRequest` requests to `replay.propagationTargets` (`httpErrors.targets` unless
+given; strings match the start of the URL) carry the header `probara-replay-id`; it is never sent
+to Probara, and a header of that name your code sets is kept. When the server answers with
+`probara-replay-event`, the event it sent, the SDK offers its replay for that event, unless it is
+already uploading one, and `httpErrors` does not send that failed response again: it stays one
+event.
 
 ```js
 Probara.init({

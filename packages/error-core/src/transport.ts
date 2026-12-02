@@ -149,9 +149,11 @@ export interface TransportOptions {
 }
 
 export interface Transport {
+  /** `persist: false` drops an envelope that failed, instead of keeping it for a retry. */
   send(
     header: Record<string, unknown>,
     items: readonly EnvelopeItem[],
+    options?: { persist?: boolean },
   ): Promise<TransportResponse | undefined>;
   drain(): Promise<void>;
   isLimited(category: DataCategory): boolean;
@@ -279,7 +281,8 @@ export function createTransport(options: TransportOptions): Transport {
       cancelDrain?.();
       cancelDrain = undefined;
     },
-    async send(header, items) {
+    async send(header, items, sending = {}) {
+      const persist = sending.persist !== false;
       const kept: EnvelopeItem[] = [];
       for (const item of items) {
         const category = categoryOf(item.header.type);
@@ -301,14 +304,16 @@ export function createTransport(options: TransportOptions): Transport {
         attempts: 0,
       };
       if (options.isOnline?.() === false) {
-        await keep(entry, true, true);
+        if (persist) await keep(entry, true, true);
+        else recordAll('network_error', categories);
         return undefined;
       }
       inFlight += 1;
       try {
         const outcome = await attempt(entry);
         if (outcome.kind === 'sent') return outcome.response;
-        await keep(entry, outcome.network, true);
+        if (persist) await keep(entry, outcome.network, true);
+        else recordAll(outcome.network ? 'network_error' : 'send_error', categories);
         return undefined;
       } finally {
         inFlight -= 1;

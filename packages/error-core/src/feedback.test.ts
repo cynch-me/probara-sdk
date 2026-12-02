@@ -89,18 +89,16 @@ function setUp(options: Partial<ClientOptions> = {}, respond?: (sent: Sent) => T
   };
 }
 
-function replayOf(bytes: Uint8Array | null): ReplayProvider & { taken: string[] } {
-  let sentOnce = false;
-  const taken: string[] = [];
+function replayOf(bytes: Uint8Array | null): ReplayProvider & { taken: () => number } {
+  let taken = 0;
   return {
-    taken,
-    take: (id) => {
-      taken.push(id);
+    taken: () => taken,
+    replayId: () => 'abcdefabcdefabcdefabcdefabcdef12',
+    continuous: () => false,
+    begin: () => undefined,
+    take: () => {
+      taken += 1;
       return Promise.resolve(bytes);
-    },
-    alreadySent: () => sentOnce,
-    markSent: () => {
-      sentOnce = true;
     },
   };
 }
@@ -223,26 +221,30 @@ describe('user feedback', () => {
     expect(parseRateLimits('30:feedback;replay', 0)).toEqual({ feedback: 30_000, replay: 30_000 });
   });
 
-  it('uploads the replay in the same envelope, linked by replay_id, once per session', async () => {
+  it('uploads the last minute of the replay in the same envelope of every feedback, linked by its own replay_id', async () => {
     const replay = replayOf(new Uint8Array([31, 139, 8]));
     const { client, sent, feedback } = setUp({ replay });
     const id = client.captureFeedback({ message: 'Broken', withReplay: true });
-    client.captureFeedback({ message: 'Again', withReplay: true });
+    const again = client.captureFeedback({ message: 'Again', withReplay: true });
     await client.flush();
-    const first = sent.find((envelope) => envelope.header['event_id'] === id);
-    const second = sent.find((envelope) => envelope.header['event_id'] !== id);
-    expect(first?.items.map((item) => item.header)).toEqual([
-      { type: 'feedback', length: expect.any(Number) as number },
-      { type: 'replay', content_type: 'application/gzip', length: 3 },
-    ]);
-    const byMessage = (message: string) =>
-      feedback().find((item) => item.contexts.feedback['message'] === message);
-    const replayId = byMessage('Broken')?.contexts.feedback['replay_id'];
-    expect(replayId).toMatch(/^[0-9a-f]{32}$/);
-    expect(replayId).not.toBe(id);
-    expect(replay.taken).toEqual([id]);
-    expect(second?.items.map((item) => item.header['type'])).toEqual(['feedback']);
-    expect(byMessage('Again')?.contexts.feedback['replay_id']).toBeUndefined();
+    for (const eventId of [id, again]) {
+      expect(
+        sent
+          .find((envelope) => envelope.header['event_id'] === eventId)
+          ?.items.map((item) => item.header),
+      ).toEqual([
+        { type: 'feedback', length: expect.any(Number) as number },
+        { type: 'replay', content_type: 'application/gzip', length: 3 },
+      ]);
+    }
+    const replayIdOf = (message: string) =>
+      feedback().find((item) => item.contexts.feedback['message'] === message)?.contexts.feedback[
+        'replay_id'
+      ];
+    const ids = [replayIdOf('Broken'), replayIdOf('Again')];
+    for (const replayId of ids) expect(replayId).toMatch(/^[0-9a-f]{32}$/);
+    expect(new Set([...ids, id, again, 'abcdefabcdefabcdefabcdefabcdef12']).size).toBe(5);
+    expect(replay.taken()).toBe(2);
   });
 
   it('sends no replay without one held, without withReplay, or while replays are rate limited', async () => {
@@ -256,7 +258,7 @@ describe('user feedback', () => {
     const plain = setUp({ replay: notAsked });
     plain.client.captureFeedback({ message: 'no replay' });
     await plain.client.flush();
-    expect(notAsked.taken).toEqual([]);
+    expect(notAsked.taken()).toBe(0);
 
     const limited = replayOf(new Uint8Array([1]));
     const { client, feedback } = setUp({ replay: limited }, () => ({
@@ -268,8 +270,7 @@ describe('user feedback', () => {
     await client.flush();
     client.captureFeedback({ message: 'limited', withReplay: true });
     await client.flush();
-    expect(limited.taken).toEqual([]);
-    expect(limited.alreadySent()).toBe(false);
+    expect(limited.taken()).toBe(0);
     expect(feedback()[0]?.contexts.feedback['replay_id']).toBeUndefined();
   });
 });

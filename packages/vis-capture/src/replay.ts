@@ -154,6 +154,25 @@ export interface ReplayRecorder {
    * the new lookback no longer needs it.
    */
   setLookback(lookbackMs: number): void;
+  /**
+   * The sequence number of the last event recorded since the recorder was created, 0 before any:
+   * every event recorded gets the next one, and `start()` does not reset it.
+   */
+  readonly sequence: number;
+  /**
+   * The events held that were recorded after `sequence`, oldest first, parsing only those. `gap`
+   * says some of them were dropped (by the rolling bound, or a change of what is blurred): what
+   * is handed over then starts with a full snapshot. The returned `sequence` is the one to read
+   * from next.
+   */
+  eventsSince(sequence: number): ReplayEventsSince;
+}
+
+/** The events recorded after a sequence number (`ReplayRecorder.eventsSince`). */
+export interface ReplayEventsSince {
+  events: ReplayEvent[];
+  sequence: number;
+  gap: boolean;
 }
 
 /** An event held as its JSON text, with what is read without parsing it. */
@@ -161,6 +180,7 @@ interface Held {
   type: EventType;
   timestamp: number;
   json: string;
+  sequence: number;
 }
 
 /** A rolling replay's unit: what follows one full snapshot, and what it weighs. */
@@ -233,6 +253,7 @@ export function createReplayRecorder(options: ReplayRecorderOptions): ReplayReco
   let pausesInARow = 0;
   let resumedAt = 0;
   let meter: BusyMeter | undefined;
+  let sequence = 0;
 
   /** How many DOM mutation records an event holds. */
   function mutationsOf(event: ReplayEvent): number {
@@ -277,7 +298,7 @@ export function createReplayRecorder(options: ReplayRecorderOptions): ReplayReco
         health.largestBatch = { records, size: json.length, ms: rrwebMs };
       }
     }
-    hold({ type: event.type, timestamp: event.timestamp, json });
+    hold({ type: event.type, timestamp: event.timestamp, json, sequence: 0 });
     if (mode === 'rolling') bound();
     const spent = rrwebMs + (performance.now() - reached);
     health.mainThreadMs += spent;
@@ -287,6 +308,8 @@ export function createReplayRecorder(options: ReplayRecorderOptions): ReplayReco
   }
 
   function hold(held: Held): void {
+    sequence += 1;
+    held.sequence = sequence;
     const segment = segments[segments.length - 1] ?? emptySegment();
     segment.events.push(held);
     segment.size += held.json.length;
@@ -350,7 +373,12 @@ export function createReplayRecorder(options: ReplayRecorderOptions): ReplayReco
       data: { tag: REPLAY_PAUSED_TAG, payload },
       timestamp: now,
     };
-    hold({ type: marker.type, timestamp: marker.timestamp, json: JSON.stringify(marker) });
+    hold({
+      type: marker.type,
+      timestamp: marker.timestamp,
+      json: JSON.stringify(marker),
+      sequence: 0,
+    });
     // rrweb is inside its own callback here: it is stopped once that returns. The timer goes on
     // weighing the page's changes, to resume once they fit the budget.
     const stopping = stopRecording;
@@ -504,6 +532,20 @@ export function createReplayRecorder(options: ReplayRecorderOptions): ReplayReco
     },
     setLookback(next) {
       lookbackMs = next;
+    },
+    get sequence() {
+      return sequence;
+    },
+    eventsSince(after) {
+      const held = segments.flatMap((segment) => segment.events);
+      const oldest = held[0]?.sequence ?? sequence + 1;
+      return {
+        events: held
+          .filter((event) => event.sequence > after)
+          .map((event) => JSON.parse(event.json) as ReplayEvent),
+        sequence,
+        gap: after < Math.min(oldest - 1, sequence),
+      };
     },
     events() {
       return segments.flatMap((segment) =>

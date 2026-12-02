@@ -82,7 +82,8 @@ captured within that request carries it as `contexts.replay.replay_id`. The firs
 request that is actually sent (after `ignoreErrors`, `sampleRate` and `beforeSend`) is named in
 the response header `probara-replay-event`, also added to `Access-Control-Expose-Headers`, so the
 browser uploads its replay for that event: the server error shows the replay of the page that
-caused it, as one event. Once the response headers are sent, including after Fastify's
+caused it, as one event. Every server error of the same browser tab links to the same replay
+while the browser keeps uploading it, and opens at the moment it happened. Once the response headers are sent, including after Fastify's
 `reply.hijack()` when you write them yourself, nothing is added. A malformed header is ignored.
 
 When the page calls your API from another origin, your CORS configuration must allow the request

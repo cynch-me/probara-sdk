@@ -332,3 +332,43 @@ function collect(handle: SharedCapture, act: () => void): CaptureRecord[] {
   unsubscribe();
   return seen;
 }
+
+describe('incremental replay reads', () => {
+  const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+  it('hands over the replay recorded after a snapshot once, and checks out on demand', async () => {
+    const capture = attach({ replay: countedReplay().module });
+    const held = capture.snapshot();
+    expect(held?.sequence).toBeGreaterThan(0);
+    const line = document.createElement('p');
+    line.textContent = 'after the snapshot';
+    document.body.append(line);
+    await sleep(50);
+    line.remove();
+    await sleep(50);
+    const since = capture.replaySince?.(held?.sequence ?? 0);
+    expect(since?.gap).toBe(false);
+    expect(since?.events.length).toBeGreaterThan(0);
+    expect(since?.events.map((event) => event.type)).not.toContain(4);
+    expect(capture.replaySince?.(since?.sequence ?? 0)).toEqual({
+      events: [],
+      sequence: since?.sequence,
+      gap: false,
+    });
+    capture.checkout?.();
+    const checkedOut = capture.replaySince?.(since?.sequence ?? 0);
+    expect(checkedOut?.events.slice(0, 2).map((event) => event.type)).toEqual([4, 2]);
+  });
+
+  it('reads nothing incrementally without a recorder that can, nor once released', () => {
+    const old = attach({ replay: replayCheckedOutAt([Date.now()]) });
+    expect(old.snapshot()?.sequence).toBeUndefined();
+    expect(old.replaySince?.(0)).toBeNull();
+    old.release();
+    Reflect.deleteProperty(globalThis, SHARED_CAPTURE_KEY);
+    const capture = attach({ replay: countedReplay().module });
+    expect(capture.replaySince?.(0)?.events.length).toBeGreaterThan(0);
+    capture.release();
+    expect(capture.replaySince?.(0)).toBeNull();
+  });
+});

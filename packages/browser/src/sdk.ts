@@ -45,6 +45,12 @@ import type { FeedbackPosition, FeedbackUi } from './feedback-widget.js';
 import { createOfflineStore } from './offline-store.js';
 import { loadReplayModule } from './replay-loader.js';
 import { replayLines } from './replay-payload.js';
+import {
+  REPLAY_LOOKBACK_MS,
+  REPLAY_SEGMENT_INTERVAL_MS,
+  createReplayUploader,
+  type ReplayUploader,
+} from './replay-uploader.js';
 import { tabSession } from './session.js';
 import {
   createBrowserTransport,
@@ -53,8 +59,12 @@ import {
 } from './transport.js';
 import { VERSION } from './version.js';
 
-/** How far back the replay uploaded with an event reaches, at least. */
-export const REPLAY_LOOKBACK_MS = 60_000;
+export {
+  REPLAY_IDLE_MS,
+  REPLAY_LOOKBACK_MS,
+  REPLAY_MAX_DURATION_MS,
+  REPLAY_SEGMENT_INTERVAL_MS,
+} from './replay-uploader.js';
 
 /** HTTP statuses never sent as events, whatever `httpErrors` says. */
 export const NEVER_CAPTURED_STATUSES: readonly number[] = Object.freeze([400, 401, 404]);
@@ -119,11 +129,14 @@ export interface BrowserOptions {
   maxBreadcrumbs?: number;
   initialScope?: ScopeData;
   /**
-   * Records a rolling replay of the page, and uploads its last minute for an event when the server
-   * asks for it, once per tab session. Off unless enabled. While it records and was not uploaded,
-   * requests to `propagationTargets` (the `httpErrors` targets unless given) carry the
-   * `probara-replay-id` header, so a server error they cause, sent by `@probara/node`, can show
-   * this replay; a cross-origin server must allow that header.
+   * Records a rolling replay of the page. Off unless enabled. When the server asks for the replay of
+   * an event, uploads its last minute, then keeps uploading the tab's replay every few seconds, also
+   * after a reload, for up to an hour (`REPLAY_MAX_DURATION_MS`), until 15 minutes pass without
+   * user activity (`REPLAY_IDLE_MS`) or the server stops it; the next events of the tab link to
+   * it. While it records, every event carries `contexts.replay.replay_id`, and requests to
+   * `propagationTargets` (the `httpErrors` targets unless given) carry the `probara-replay-id`
+   * header, so a server error they cause, sent by `@probara/node`, shows this replay; a
+   * cross-origin server must allow that header.
    */
   replay?: { enabled: boolean; propagationTargets?: readonly UrlPattern[] };
   /**
@@ -174,6 +187,7 @@ export interface BrowserFeedback {
 
 interface Active {
   client: Client;
+  uploader: ReplayUploader | undefined;
   feedback: { position: FeedbackPosition; locale?: FeedbackLocale };
   launcher?: FeedbackUi;
   form?: FeedbackUi;
@@ -283,6 +297,14 @@ export function init(options: BrowserOptions): void {
   if (sender === undefined) return;
   let capture: SharedCapture | undefined;
   let sessions: SessionTracker | undefined;
+  let recording = false;
+  let replayStarting = false;
+  let uploader: ReplayUploader | undefined;
+  /** The replay id events and requests carry: a reload continuing a replay links before rrweb loads. */
+  const linkedReplayId = (): string | undefined =>
+    recording || (replayStarting && uploader?.continuous() === true)
+      ? session.replayId()
+      : undefined;
   const client = createClient({
     dsn: options.dsn,
     platform: 'browser',
@@ -322,13 +344,14 @@ export function init(options: BrowserOptions): void {
     ...(options.replay?.enabled === true
       ? {
           replay: {
+            replayId: linkedReplayId,
+            continuous: () => uploader?.continuous() === true,
+            begin: (eventId: string) => {
+              if (recording) uploader?.begin(eventId);
+            },
             take: async () => {
               const held = capture?.snapshot({ lookbackMs: REPLAY_LOOKBACK_MS }) ?? null;
               return held === null ? null : gzipNdjson(replayLines(held));
-            },
-            alreadySent: () => session.replaySent(),
-            markSent: () => {
-              session.markReplaySent();
             },
           },
         }
@@ -337,6 +360,15 @@ export function init(options: BrowserOptions): void {
   if (client === null) {
     transport?.close();
     return;
+  }
+  if (options.replay?.enabled === true) {
+    uploader = createReplayUploader({
+      session,
+      capture: () => capture,
+      send: (segment, persist) => client.sendReplaySegment(segment, { persist }),
+      now: () => Date.now(),
+    });
+    uploader.resume();
   }
   if (options.autoSessionTracking !== false) {
     sessions = createSessionTracker({
@@ -379,6 +411,7 @@ export function init(options: BrowserOptions): void {
       previousUrl = record.entry.url;
     }
     if (crumb !== null) client.addBreadcrumb(crumb);
+    uploader?.record(record);
     onConsole(record);
     const rules = options.httpErrors;
     if (rules === undefined || !isRequest(record)) return;
@@ -397,9 +430,9 @@ export function init(options: BrowserOptions): void {
   }
 
   let replayLoad: Promise<void> = Promise.resolve();
-  let recording = false;
   if (options.replay?.enabled === true && capture !== undefined && canCompress()) {
     const target = capture;
+    replayStarting = true;
     replayLoad = loadReplayModule()
       .then((module) => {
         target.startReplay(module);
@@ -413,14 +446,14 @@ export function init(options: BrowserOptions): void {
     options.replay?.enabled === true && propagationTargets.length > 0
       ? propagateHeader({
           header: REPLAY_ID_HEADER,
-          value: () => (recording && !session.replaySent() ? session.id : undefined),
+          value: linkedReplayId,
           targets: propagationTargets,
           ignoreUrls: ignoredUrls,
           responseHeader: REPLAY_EVENT_HEADER,
           onResponseHeader: (value) => {
             const eventId = parseReplayLinkId(value);
             if (eventId !== undefined && active?.client === client) {
-              client.offerReplay(eventId, session.id);
+              client.offerReplay(eventId, session.replayId());
             }
           },
         })
@@ -468,12 +501,25 @@ export function init(options: BrowserOptions): void {
     void client.retryQueued();
   };
   const onVisibility = (): void => {
-    if (document.visibilityState === 'hidden') client.sendClientReport();
+    if (document.visibilityState !== 'hidden') return;
+    client.sendClientReport();
+    uploader?.upload(true);
   };
+  const onPageHide = (): void => {
+    uploader?.upload(true);
+  };
+  const segments = uploader;
+  const segmentTimer =
+    segments === undefined
+      ? undefined
+      : setInterval(() => {
+          segments.upload(false);
+        }, REPLAY_SEGMENT_INTERVAL_MS);
   window.addEventListener('error', onError);
   window.addEventListener('unhandledrejection', onRejection);
   window.addEventListener('online', onOnline);
   document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('pagehide', onPageHide);
   instrumentBrowserApis(
     options.browserApiErrors === false
       ? undefined
@@ -493,6 +539,7 @@ export function init(options: BrowserOptions): void {
 
   const current: Active = {
     client,
+    uploader,
     feedback: {
       position: options.feedback?.position ?? 'bottom-right',
       ...(options.feedback?.locale === undefined ? {} : { locale: options.feedback.locale }),
@@ -505,6 +552,8 @@ export function init(options: BrowserOptions): void {
       window.removeEventListener('unhandledrejection', onRejection);
       window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onPageHide);
+      if (segmentTimer !== undefined) clearInterval(segmentTimer);
       instrumentBrowserApis(undefined);
       stopReports();
       stopPropagation();
@@ -559,9 +608,9 @@ function sendFeedback(
 }
 
 /**
- * Sends user feedback with the page, the scope's tags and opaque user, and the replay of the
- * session when the replay is on and none was uploaded in this tab session yet. Never counted as an
- * error event. Returns its id, empty for an empty message or while the SDK is off.
+ * Sends user feedback with the page, the scope's tags and opaque user, and the last minute of the
+ * replay when the replay is on. Never counted as an error event. Returns its id, empty for an empty
+ * message or while the SDK is off.
  */
 export function captureFeedback(feedback: BrowserFeedback): string {
   const current = active;
@@ -642,6 +691,8 @@ export async function flush(): Promise<void> {
   const current = active;
   if (current === undefined) return;
   await current.replayLoad;
+  await current.client.flush();
+  await current.uploader?.idle();
   await current.client.flush();
 }
 

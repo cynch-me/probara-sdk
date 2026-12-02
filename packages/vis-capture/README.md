@@ -152,6 +152,11 @@ const held = capture.snapshot({ lookbackMs: 60_000 });
   ending with its health, and the console, network and user events) and capturing goes on. With
   `lookbackMs`, the replay starts at the newest full snapshot that still covers that much.
   `restart()` starts one SDK's view over from a new full snapshot, leaving the others whole.
+- **Incremental reads.** `replaySince(sequence)` hands over only the replay recorded after
+  `sequence` (the `sequence` a snapshot or the previous read ended at), parsing nothing else, for
+  an SDK that uploads the replay piece by piece; `gap` says some of it was dropped, and what
+  follows then starts with a full snapshot. `checkout()` takes a full snapshot now. A capture an
+  older copy of this package registered has neither.
 - **Every SDK's privacy settings apply.** The sanitizers, ignored URLs, ignored elements and blur
   selectors of every attached SDK apply to everything captured, on top of the built-in redaction.
   The replay blurs the privacy markers of other session replay tools (`PRIVACY_SELECTORS`) and the

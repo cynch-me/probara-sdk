@@ -140,6 +140,7 @@ export type {
   CaptureReplayEvent,
   CaptureReplayModule,
   CaptureReplayRecorder,
+  CaptureReplaySince,
   CaptureRetention,
   CaptureSnapshot,
   SharedCapture,

@@ -58,6 +58,8 @@ function pausedReplay(pausedAt: number): ReplayModule {
     checkout: () => undefined,
     events: () => [...events],
     setLookback: () => undefined,
+    sequence: events.length,
+    eventsSince: () => ({ events: [...events], sequence: events.length, gap: false }),
   };
   return {
     REPLAY_BUDGET,

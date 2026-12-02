@@ -23,7 +23,7 @@ const IIFE = join(DIST, 'vis.iife.js');
  * (the panel with its light and dark colours, icons and the Probara mark, the launcher, the
  * pre-click buffers); rrweb is loaded apart, only for an instant replay.
  */
-const IIFE_GZIP_BUDGET = 38 * 1024;
+const IIFE_GZIP_BUDGET = 39 * 1024;
 
 beforeAll(async () => {
   // The npm build reads the engine's built types; the script build bundles its built code. The

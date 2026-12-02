@@ -298,7 +298,13 @@ export function init(options: BrowserOptions): void {
   let capture: SharedCapture | undefined;
   let sessions: SessionTracker | undefined;
   let recording = false;
+  let replayStarting = false;
   let uploader: ReplayUploader | undefined;
+  /** The replay id events and requests carry: a reload continuing a replay links before rrweb loads. */
+  const linkedReplayId = (): string | undefined =>
+    recording || (replayStarting && uploader?.continuous() === true)
+      ? session.replayId()
+      : undefined;
   const client = createClient({
     dsn: options.dsn,
     platform: 'browser',
@@ -338,7 +344,7 @@ export function init(options: BrowserOptions): void {
     ...(options.replay?.enabled === true
       ? {
           replay: {
-            replayId: () => (recording ? session.replayId() : undefined),
+            replayId: linkedReplayId,
             continuous: () => uploader?.continuous() === true,
             begin: (eventId: string) => {
               if (recording) uploader?.begin(eventId);
@@ -426,6 +432,7 @@ export function init(options: BrowserOptions): void {
   let replayLoad: Promise<void> = Promise.resolve();
   if (options.replay?.enabled === true && capture !== undefined && canCompress()) {
     const target = capture;
+    replayStarting = true;
     replayLoad = loadReplayModule()
       .then((module) => {
         target.startReplay(module);
@@ -439,7 +446,7 @@ export function init(options: BrowserOptions): void {
     options.replay?.enabled === true && propagationTargets.length > 0
       ? propagateHeader({
           header: REPLAY_ID_HEADER,
-          value: () => (recording ? session.replayId() : undefined),
+          value: linkedReplayId,
           targets: propagationTargets,
           ignoreUrls: ignoredUrls,
           responseHeader: REPLAY_EVENT_HEADER,

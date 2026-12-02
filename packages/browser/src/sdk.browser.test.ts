@@ -811,6 +811,16 @@ describe('the continuous replay', () => {
     expect(lines.slice(0, 2).map((line) => line['type'])).toEqual([4, 2]);
   });
 
+  it('links the errors of a reloaded page to the replay it continues, before the recorder loads', async () => {
+    await startContinuous();
+    const replayId = storedSession()['replayId'];
+    await close();
+    start({ replay: { enabled: true } });
+    captureException(new Error('while the app starts'));
+    await flush();
+    expect(events().at(-1)?.contexts?.['replay']).toEqual({ replay_id: replayId });
+  });
+
   it('starts the next segment from a new full snapshot after one could not be sent', async () => {
     await startContinuous();
     answer = (envelope) =>

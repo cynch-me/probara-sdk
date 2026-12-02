@@ -31,6 +31,9 @@ export const REPLAY_IDLE_MS = 15 * 60_000;
 /** The most NDJSON characters one segment carries; more are split into several segments. */
 export const REPLAY_SEGMENT_MAX_CHARS = 4 * 1024 * 1024;
 
+/** How many times segment 0 is sent before the replay is given up: without it, no later one is kept. */
+const MAX_OPENING_ATTEMPTS = 3;
+
 /** The stream records kept for the next segment at most; the oldest go first. */
 const MAX_PENDING_RECORDS = 2000;
 
@@ -102,6 +105,8 @@ export function createReplayUploader(options: ReplayUploaderOptions): ReplayUplo
   let needsSnapshot = true;
   let pending: CaptureRecord[] = [];
   let queue: Promise<void> = Promise.resolve();
+  /** The event segment 0 is for, until the server stored it. */
+  let opening: { eventId: string; attempts: number } | undefined;
 
   function enqueue(work: () => Promise<void>): void {
     queue = queue.then(work).catch(() => undefined);
@@ -109,6 +114,7 @@ export function createReplayUploader(options: ReplayUploaderOptions): ReplayUplo
 
   function end(): void {
     session.end();
+    opening = undefined;
     sequence = 0;
     needsSnapshot = true;
     pending = [];
@@ -146,18 +152,24 @@ export function createReplayUploader(options: ReplayUploaderOptions): ReplayUplo
       }
       if (outcome === 'failed') {
         needsSnapshot = true;
+        if (segmentId === 0 && opening !== undefined && opening.attempts >= MAX_OPENING_ATTEMPTS) {
+          end();
+        }
         return;
       }
+      if (segmentId === 0) opening = undefined;
     }
   }
 
-  async function first(eventId: string): Promise<void> {
+  /** Sends segment 0, from the rolling buffer, again until the server stored it. */
+  async function first(eventId: string, attempts: number): Promise<void> {
     const capture = options.capture();
     const held = capture?.snapshot({ lookbackMs: REPLAY_LOOKBACK_MS }) ?? null;
-    if (session.continuous() !== undefined || held === null) return;
+    if (held === null) return;
     const lines = replayLines(held);
     if (lines.length === 0) return;
-    session.begin(now());
+    session.begin(session.continuous()?.startedAt ?? now());
+    opening = { eventId, attempts };
     pending = [];
     sequence = held.sequence ?? 0;
     needsSnapshot = false;
@@ -184,6 +196,10 @@ export function createReplayUploader(options: ReplayUploaderOptions): ReplayUplo
       end();
       return;
     }
+    if (opening !== undefined) {
+      await first(opening.eventId, opening.attempts + 1);
+      return;
+    }
     const capture = options.capture();
     if (capture === undefined) return;
     const events = since(capture);
@@ -202,7 +218,7 @@ export function createReplayUploader(options: ReplayUploaderOptions): ReplayUplo
   return {
     begin(eventId) {
       if (session.continuous() !== undefined) return;
-      enqueue(() => first(eventId));
+      enqueue(() => (session.continuous() === undefined ? first(eventId, 1) : Promise.resolve()));
     },
     continuous: () => session.continuous() !== undefined,
     resume() {

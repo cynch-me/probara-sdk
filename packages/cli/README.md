@@ -55,9 +55,10 @@ It understands the JUnit dialects of these tools, and detects each one per file:
 
 - Node.js 22.12 or later, on the machine that runs the import (a Python, Java or Go job needs Node
   too).
-- A Probara app token, created from the **JUnit XML** card in **Integrations**
+- A Probara app token, created from the **Probara CLI** card in **Integrations**
   ([get a token](docs/configuration.md#get-a-token)), and the code of the project to report into
-  (such as `SHOP`). Reporting from CI needs a paid plan. The `vis` commands need a personal API
+  (such as `SHOP`). Reporting from CI needs a paid plan. Check the **Test reporting** scope to
+  report, and **Error monitoring** for `sourcemaps upload` and the `releases` commands that write. The `vis` commands need a personal API
   token instead, and no project ([Probara Vis](docs/commands.md#probara-vis)).
 
 ## Install
@@ -89,8 +90,8 @@ the CLI finds it through the workspace link, so keep the checkout where it is.
 
 ## Quick start (60 seconds)
 
-1. Create an app token from the **JUnit XML** card in **Integrations**
-   ([get a token](docs/configuration.md#get-a-token)), and keep it in the environment. The CLI has
+1. Create an app token with the **Test reporting** scope from the **Probara CLI** card in
+   **Integrations** ([get a token](docs/configuration.md#get-a-token)), and keep it in the environment. The CLI has
    no `--token` flag, so the token never shows up in a process list or a CI log:
 
    ```bash

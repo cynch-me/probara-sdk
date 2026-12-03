@@ -13,7 +13,7 @@ Buildkite runs steps on your agents, so the token comes from the agent side. Eit
   manager there.
 
 Buildkite redacts the values of its secrets from the build log. The token is an app token from the
-**JUnit XML** card in **Integrations** ([get a token](../configuration.md#get-a-token)).
+**Probara CLI** card in **Integrations** ([get a token](../configuration.md#get-a-token)).
 
 ## 2. Add the steps
 

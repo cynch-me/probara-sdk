@@ -2294,7 +2294,11 @@ probara sourcemaps upload dist --release shop@1.4.2 --url-prefix "~/assets" --dr
 ```
 
 The dry run lists each map it would send, with its debug ID and URL; without `--dry-run`, the
-upload needs `PROBARA_API_TOKEN` and the project (`--project` or `PROBARA_PROJECT`).
+upload needs `PROBARA_API_TOKEN` and the project (`--project` or `PROBARA_PROJECT`). Use an app
+token with the **Error monitoring** scope, created from the **Probara CLI** card in
+**Integrations** ([get a token](configuration.md#get-a-token)); the same token records
+[release commits](#release-commits) and [release deploys](#release-deploys). A personal API token
+works too when its user may write error releases (owners, admins and members).
 
 ### Bundler plugins
 
@@ -2468,7 +2472,8 @@ The dry run prints the body it would send. In a checkout of the repository, `--a
 repository from the origin remote and the commit from `HEAD` instead. The repository must be linked
 to the project through the Probara GitHub App: Probara fetches the commits since the previous release
 from GitHub. Without the app, `--local` sends the commits of the local git log itself; the CI
-checkout must then hold them (`fetch-depth: 0` in GitHub Actions).
+checkout must then hold them (`fetch-depth: 0` in GitHub Actions). The token needs the
+**Error monitoring** scope, as for [source maps](#source-maps).
 
 ## `probara releases set-commits`
 
@@ -2560,8 +2565,8 @@ probara releases deploys shop@1.4.2 new -e production --started 2026-11-28T10:00
 ```
 
 The dry run prints the body it would send. `--started` and `--finished` take an ISO 8601 time with
-its offset or unix seconds, such as `--finished "$(date +%s)"`. The token needs to report results:
-an app token works.
+its offset or unix seconds, such as `--finished "$(date +%s)"`. The token needs the **Error monitoring**
+scope: an app token from the **Probara CLI** card with that scope works.
 
 ## `probara releases deploys new`
 

@@ -2343,6 +2343,8 @@ Then inject, upload and delete the maps before the deploy, for instance as a scr
 
 The release must be the one `@probara/angular` sends: pass the same `shop@<version>` as its
 `release` option. Inject before anything else rewrites the files, and deploy the injected files.
+`ng build` already writes a debug ID into each file and its map: inject keeps it and adds the
+snippet that hands it to `@probara/angular`, so it reports every file as injected.
 
 ## `probara sourcemaps inject`
 
@@ -2355,11 +2357,12 @@ Give the built JavaScript files and their source maps a debug ID.
 
 Run it on the build output, after the build and before the files are deployed and uploaded. Every
 .js, .mjs and .cjs file under each directory whose source map is the one its sourceMappingURL
-comment names, or <file>.map beside it, gets a debug ID derived from its contents: a snippet that
-hands it to the Probara error monitoring SDK at runtime, a //# debugId= comment, and "debug_id" in
-the map, whose mappings shift with the snippet. Files without a map are left alone.
+comment names, or <file>.map beside it, gets a debug ID: the one its bundler already wrote, as ng
+build does, or else one derived from its contents. It gets a snippet that hands the debug ID to the
+Probara error monitoring SDK at runtime, the //# debugId= comment, and "debug_id" in the map, whose
+mappings shift with the snippet. Files without a map are left alone.
 
-Running it again changes nothing: a file with a //# debugId= comment is skipped, and the same file
+Running it again changes nothing: a file that already has the snippet is skipped, and the same file
 always gets the same debug ID. Deploy the injected files: the snippet is what links an error to its
 map.
 

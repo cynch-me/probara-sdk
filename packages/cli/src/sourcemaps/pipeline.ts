@@ -4,7 +4,14 @@
  */
 import { readFile, writeFile } from 'node:fs/promises';
 import type { BuiltFile } from './built-file.js';
-import { debugIdOf, inject, injectedDebugIdOf, type SourceMapJson } from './inject.js';
+import {
+  debugIdOf,
+  inject,
+  injectedDebugIdOf,
+  mapDebugIdOf,
+  registersDebugId,
+  type SourceMapJson,
+} from './inject.js';
 import { uploadSourceMap, type UploadTarget } from './upload.js';
 
 /** Maps uploaded at the same time. */
@@ -36,7 +43,10 @@ export function reasonOf(error: unknown): string {
       : String(error);
 }
 
-/** Injects a debug ID (and `release`, when given) into `file` and its map, unless it has one. */
+/**
+ * Injects a debug ID (and `release`, when given) into `file` and its map, unless it registers one
+ * already. A debug ID its bundler wrote is the one registered.
+ */
 export async function injectBuiltFile(
   file: BuiltFile,
   { dryRun, release }: { dryRun: boolean; release?: string | undefined },
@@ -44,9 +54,11 @@ export async function injectBuiltFile(
   const entry = { file: file.shown, map: file.mapShown };
   const code = await readFile(file.path, 'utf8');
   const existing = injectedDebugIdOf(code);
-  if (existing !== undefined) return { ...entry, debugId: existing, outcome: 'already-injected' };
+  if (existing !== undefined && registersDebugId(code, existing)) {
+    return { ...entry, debugId: existing, outcome: 'already-injected' };
+  }
   const mapText = await readFile(file.mapPath, 'utf8');
-  const debugId = debugIdOf(code, mapText);
+  const debugId = existing ?? debugIdOf(code, mapText);
   let injected;
   try {
     injected = inject(code, parseMap(mapText), debugId, release);
@@ -99,7 +111,7 @@ export async function mapsToUpload(
     const bytes = await readFile(file.mapPath);
     let debugId: unknown;
     try {
-      debugId = parseMap(new TextDecoder().decode(bytes)).debug_id;
+      debugId = mapDebugIdOf(parseMap(new TextDecoder().decode(bytes)));
     } catch (error) {
       unreadable.push({
         file: file.shown,

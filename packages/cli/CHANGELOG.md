@@ -1,5 +1,16 @@
 # @probara/cli
 
+## 0.11.4
+
+### Patch Changes
+
+- [#51](https://github.com/cynch-me/probara-sdk/pull/51) [`8c17ea6`](https://github.com/cynch-me/probara-sdk/commit/8c17ea613d7d83b0f3828a32e87571a46e090d65) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - `probara sourcemaps inject` keeps the debug ID a bundler already wrote (ECMA-426, as `ng build` from
+  `@angular/build` 22 does) and adds the snippet that hands it to the Probara error monitoring SDK, instead
+  of skipping the file. `probara sourcemaps upload` reads the debug ID from `debugId` in a map as well as
+  `debug_id`.
+
+- [#51](https://github.com/cynch-me/probara-sdk/pull/51) [`ddf13f9`](https://github.com/cynch-me/probara-sdk/commit/ddf13f9903af7206b64286412b1caeeeac10ece4) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - The Vis commands no longer say an app token can only report results: they say an app token cannot use them.
+
 ## 0.11.3
 
 ### Patch Changes

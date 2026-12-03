@@ -1,5 +1,14 @@
 # @probara/vite-plugin
 
+## 0.1.2
+
+### Patch Changes
+
+- [#51](https://github.com/cynch-me/probara-sdk/pull/51) [`8c17ea6`](https://github.com/cynch-me/probara-sdk/commit/8c17ea613d7d83b0f3828a32e87571a46e090d65) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - `probara sourcemaps inject` keeps the debug ID a bundler already wrote (ECMA-426, as `ng build` from
+  `@angular/build` 22 does) and adds the snippet that hands it to the Probara error monitoring SDK, instead
+  of skipping the file. `probara sourcemaps upload` reads the debug ID from `debugId` in a map as well as
+  `debug_id`.
+
 ## 0.1.1
 
 ### Patch Changes

@@ -112,6 +112,17 @@ function writeBundle(dir: string, name: string, prefix = '') {
   writeFileSync(join(workspace, dir, name + '.map'), JSON.stringify(map));
 }
 
+/** A bundle whose bundler already wrote an ECMA-426 debug ID: a `//# debugId=` comment and `debugId`. */
+function writeBundleWithDebugId(dir: string, name: string, debugId: string) {
+  const { js, map } = bundle(name, '');
+  mkdirSync(join(workspace, dir), { recursive: true });
+  writeFileSync(
+    join(workspace, dir, name),
+    js.replace('//# sourceMappingURL=', `//# debugId=${debugId}\n//# sourceMappingURL=`),
+  );
+  writeFileSync(join(workspace, dir, name + '.map'), JSON.stringify({ ...map, debugId }));
+}
+
 const read = (...parts: string[]) => readFileSync(join(workspace, ...parts), 'utf8');
 const readMap = (...parts: string[]) =>
   JSON.parse(read(...parts)) as SourceMapPayload & { debug_id?: string };
@@ -231,6 +242,62 @@ describe('probara sourcemaps inject', () => {
       ],
     });
     expect(again.stderr).toContain('[probara] Injected 1 file; 1 already had a debug ID');
+  });
+
+  it('registers the debug ID a bundler already wrote, keeping its one comment, and a second run skips the file', async () => {
+    writeBundleWithDebugId('bundler/dist', 'main.js', 'c0ffee00-1234-4abc-8def-0123456789ab');
+    const before = execute(join(workspace, 'bundler/dist/main.js'));
+    const original = originOf(
+      new SourceMap(readMap('bundler/dist/main.js.map')).findEntry(
+        before.line - 1,
+        before.column - 1,
+      ),
+    );
+
+    const result = await runCli(['sourcemaps', 'inject', 'bundler/dist', '--json'], {
+      cwd: workspace,
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual({
+      status: 'injected',
+      files: [
+        {
+          file: 'bundler/dist/main.js',
+          map: 'bundler/dist/main.js.map',
+          debugId: 'c0ffee00-1234-4abc-8def-0123456789ab',
+          outcome: 'injected',
+        },
+      ],
+    });
+    const js = read('bundler/dist/main.js');
+    expect(js.match(/\/\/# debugId=/g)).toHaveLength(1);
+    expect(
+      js.endsWith(
+        '//# debugId=c0ffee00-1234-4abc-8def-0123456789ab\n//# sourceMappingURL=main.js.map\n',
+      ),
+    ).toBe(true);
+    const map = readMap('bundler/dist/main.js.map') as ReturnType<typeof readMap> & {
+      debugId?: string;
+    };
+    expect({ debug_id: map.debug_id, debugId: map.debugId }).toEqual({
+      debug_id: 'c0ffee00-1234-4abc-8def-0123456789ab',
+      debugId: 'c0ffee00-1234-4abc-8def-0123456789ab',
+    });
+    const after = execute(join(workspace, 'bundler/dist/main.js'));
+    expect(Object.values(after.probe.ids ?? {})).toEqual(['c0ffee00-1234-4abc-8def-0123456789ab']);
+    expect(originOf(new SourceMap(map).findEntry(after.line - 1, after.column - 1))).toEqual(
+      original,
+    );
+
+    const injectedOnce = { js, map: read('bundler/dist/main.js.map') };
+    const again = await runCli(['sourcemaps', 'inject', 'bundler/dist'], { cwd: workspace });
+
+    expect(again.exitCode).toBe(0);
+    expect({ js: read('bundler/dist/main.js'), map: read('bundler/dist/main.js.map') }).toEqual(
+      injectedOnce,
+    );
+    expect(again.stderr).toContain('[probara] Injected 0 files; 1 already had a debug ID');
   });
 
   it('finds the map a sourceMappingURL names, and leaves files without a map alone', async () => {
@@ -378,6 +445,23 @@ describe('probara sourcemaps upload', () => {
     ]);
     expect(result.stderr).toContain('[probara] Uploaded 2 source maps for release shop@1.4.2');
     expect(result.stderr).not.toContain(TOKEN);
+  });
+
+  it('puts a map under the ECMA-426 debugId its bundler wrote', async () => {
+    writeBundleWithDebugId('ecma/dist', 'main.js', 'c0ffee00-1234-4abc-8def-0123456789ab');
+    const { fetch, received } = fakeFetch(created);
+
+    const result = await runCli(['sourcemaps', 'upload', 'ecma/dist', '--release', 'shop@2.0.0'], {
+      cwd: workspace,
+      env: configuredEnv('https://probara.test'),
+      fetch,
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(received.map((request) => request.url.pathname)).toEqual([
+      '/api/v1/projects/PRB/error-monitoring/source-maps/c0ffee00-1234-4abc-8def-0123456789ab',
+    ]);
+    expect(result.stderr).toContain('[probara] Uploaded 1 source map for release shop@2.0.0');
   });
 
   it('retries a 5xx, and waits the Retry-After of a 429, before giving up', async () => {

@@ -1,6 +1,7 @@
 /**
  * Debug IDs for built JavaScript files and their source maps: a snippet that registers the file's
- * debug ID at runtime, a `//# debugId=` comment, and `debug_id` in the map. The snippet goes on an
+ * debug ID at runtime, a `//# debugId=` comment, and `debug_id` in the map. A debug ID the bundler
+ * already wrote (ECMA-426: the comment and `debugId` in the map) is the one registered. The snippet goes on an
  * existing line, after a hashbang and the directive prologue (`"use strict"` stays in force), so
  * only the generated columns of that one line shift in the map.
  */
@@ -18,6 +19,7 @@ const STATEMENT_START = /^[A-Za-z_$'"{!;@#\\]/;
 export interface SourceMapJson {
   mappings?: unknown;
   debug_id?: unknown;
+  debugId?: unknown;
   [key: string]: unknown;
 }
 
@@ -39,6 +41,19 @@ export function injectedDebugIdOf(code: string): string | undefined {
   return DEBUG_ID_COMMENT.exec(code)?.[1]?.toLowerCase();
 }
 
+/** The debug ID of `map`: `debug_id`, or the ECMA-426 `debugId` a bundler writes. */
+export function mapDebugIdOf(map: SourceMapJson): unknown {
+  return typeof map.debug_id === 'string' && map.debug_id !== '' ? map.debug_id : map.debugId;
+}
+
+const registration = (debugId: string) =>
+  `(g._probaraDebugIds=g._probaraDebugIds||{})[s]="${debugId}"`;
+
+/** Whether `code` carries the snippet that registers `debugId` at runtime. */
+export function registersDebugId(code: string, debugId: string): boolean {
+  return code.includes(registration(debugId));
+}
+
 /**
  * The snippet: records the stack of an error made in this file with its debug ID, and the release
  * the build was made for when there is one, never throws.
@@ -50,7 +65,7 @@ export function snippetOf(debugId: string, release?: string): string {
     ';!function(){try{var g="undefined"!=typeof globalThis?globalThis:"undefined"!=typeof self?self:' +
     '"undefined"!=typeof window?window:"undefined"!=typeof global?global:{},s=(new g.Error).stack;' +
     registersRelease +
-    `s&&((g._probaraDebugIds=g._probaraDebugIds||{})[s]="${debugId}")}catch(e){}}();`
+    `s&&(${registration(debugId)})}catch(e){}}();`
   );
 }
 
@@ -165,7 +180,8 @@ function withDebugIdComment(code: string, debugId: string): string {
 }
 
 /**
- * The injected `code` and `map` for `debugId`, registering `release` too when given.
+ * The injected `code` and `map` for `debugId`, registering `release` too when given. A
+ * `//# debugId=` comment `code` already has for `debugId` stays the only one.
  *
  * @throws Error when `map` has no `mappings` string (an index map with sections, say).
  */
@@ -183,8 +199,10 @@ export function inject(
   const line = before.split('\n').length - 1;
   const column = at - (before.lastIndexOf('\n') + 1);
   const snippet = snippetOf(debugId, release);
+  const withSnippet = `${before}${snippet}${code.slice(at)}`;
   return {
-    code: withDebugIdComment(`${before}${snippet}${code.slice(at)}`, debugId),
+    code:
+      injectedDebugIdOf(code) === debugId ? withSnippet : withDebugIdComment(withSnippet, debugId),
     map: {
       ...map,
       mappings: shiftColumns(map.mappings, line, column, snippet.length),

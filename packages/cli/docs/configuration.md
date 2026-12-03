@@ -5,7 +5,7 @@ once as CI variables, and pass flags for what changes from one command to the ne
 
 ## Quick path
 
-1. Create an app token from the **JUnit XML** card in **Integrations**
+1. Create an app token from the **Probara CLI** card in **Integrations**
    ([get a token](#get-a-token)), and store it as a CI secret named `PROBARA_API_TOKEN`. It is
    only read from the environment ([why](#why-there-is-no---token-flag)).
 2. Set `PROBARA_PROJECT` to the project code (such as `SHOP`), or pass `--project SHOP`. A project
@@ -16,19 +16,30 @@ once as CI variables, and pass flags for what changes from one command to the ne
 
 Report with an app token. It belongs to your organization, not to a person:
 
-1. As an admin or owner, open **Integrations** in Probara and pick the **JUnit XML** card, or the
-   **Cucumber** card for `sync gherkin` and `import cucumber`. Both work with every command; the
-   card names what the token's runs and cases show.
-2. Create a token, and name it after what uses it (such as the repository or the pipeline).
+1. As an admin or owner, open **Integrations** in Probara and pick the **Probara CLI** card, or the
+   **Cucumber** card for `sync gherkin` and `import cucumber`. The card names what the token's
+   runs and cases show.
+2. Create a token, and name it after what uses it (such as the repository or the pipeline). On the
+   **Probara CLI** card, check the scopes the pipeline needs, at least one:
+   - **Test reporting** for `import`, `run`, `sync gherkin` and `snap`.
+   - **Error monitoring** for `sourcemaps upload`, `releases set-commits` and
+     `releases deploys new`.
+
+   A Cucumber token always has **Test reporting** only.
+
 3. Copy the secret, which starts with `probara_app_`. It is shown once: store it as the CI secret
    `PROBARA_API_TOKEN` right away.
 
 What an app token is:
 
 - It uses no seat, and it keeps working when the person who created it leaves the organization.
-- Its runs and results show the app (JUnit XML) and the token's name, not a person.
-- It can only do what the CLI does: create automated runs, send reports (which can create cases
-  and suites), upload result attachments and close runs.
+- Its runs and results show the app (Probara CLI) and the token's name, not a person.
+- It can only make the calls of its scopes. **Test reporting**: create automated runs, send reports
+  (which can create cases and suites), upload result attachments, close runs, read a run's case
+  keys, sync feature files and upload Probara Snap builds. **Error monitoring**: upload source maps
+  and artifact bundles, and record the deploys and commits of a release. Any other call answers
+  `403 forbidden` ("an app token may only make the calls of its scopes").
+- Change its scopes from the token list of the same card; the secret stays the same.
 - Revoke it from the same card when it may have leaked, then create a new one.
 
 Reporting from CI needs a paid plan: on the free plan, Probara answers `403 forbidden`

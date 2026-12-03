@@ -20,7 +20,7 @@ const TOKEN_VARIABLE = [
 /** The Vis endpoints act as a person: an app token, bound to a reporting app, is refused there. */
 const VIS_TOKEN_VARIABLE = [
   'PROBARA_API_TOKEN',
-  'A personal API token (required): app tokens (probara_app_...) can only report results. There is no flag for it: a command line leaks.',
+  'A personal API token (required): app tokens (probara_app_...) cannot use these commands. There is no flag for it: a command line leaks.',
 ] as const;
 const ENABLED_OFF = 'false turns reporting off: nothing is sent';
 /**
@@ -259,8 +259,8 @@ export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
     usage: 'probara sourcemaps inject [options] <dirs...>',
     summary: 'Give the built JavaScript files and their source maps a debug ID',
     details: [
-      'Run it on the build output, after the build and before the files are deployed and uploaded. Every .js, .mjs and .cjs file under each directory whose source map is the one its sourceMappingURL comment names, or <file>.map beside it, gets a debug ID derived from its contents: a snippet that hands it to the Probara error monitoring SDK at runtime, a //# debugId= comment, and "debug_id" in the map, whose mappings shift with the snippet. Files without a map are left alone.',
-      'Running it again changes nothing: a file with a //# debugId= comment is skipped, and the same file always gets the same debug ID. Deploy the injected files: the snippet is what links an error to its map.',
+      'Run it on the build output, after the build and before the files are deployed and uploaded. Every .js, .mjs and .cjs file under each directory whose source map is the one its sourceMappingURL comment names, or <file>.map beside it, gets a debug ID: the one its bundler already wrote, as ng build does, or else one derived from its contents. It gets a snippet that hands the debug ID to the Probara error monitoring SDK at runtime, the //# debugId= comment, and "debug_id" in the map, whose mappings shift with the snippet. Files without a map are left alone.',
+      'Running it again changes nothing: a file that already has the snippet is skipped, and the same file always gets the same debug ID. Deploy the injected files: the snippet is what links an error to its map.',
     ],
     example: ['probara sourcemaps inject dist'],
     environment: [],

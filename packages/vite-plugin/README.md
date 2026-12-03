@@ -28,7 +28,9 @@ export default defineConfig({
 The plugin runs on `vite build` only.
 
 In CI, set `PROBARA_API_TOKEN`, `PROBARA_PROJECT` and `PROBARA_RELEASE`, and give the SDK the same
-release:
+release. The token is an app token with the **Error monitoring** scope, created from the
+**Probara CLI** card in **Integrations**
+([get a token](https://github.com/cynch-me/probara-sdk/blob/main/packages/cli/docs/configuration.md#get-a-token)):
 
 ```ts
 import * as Probara from '@probara/browser';

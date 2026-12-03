@@ -117,7 +117,7 @@ export function logRefusal(
     token.startsWith('probara_app_')
   ) {
     logger.error(
-      'PROBARA_API_TOKEN is an app token, which can only report results: the Vis commands need a personal API token',
+      'PROBARA_API_TOKEN is an app token, which cannot use the Vis commands: they need a personal API token',
     );
   }
 }

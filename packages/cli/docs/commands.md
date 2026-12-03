@@ -1385,8 +1385,8 @@ probara snap wait --build-name mobile --nonce nightly-7 --max-wait 600 --json
 A Vis is a capture of a bug: a video or a screenshot, with the console, network and user actions
 of the page when they were recorded. It belongs to the organization, not to a project, and is shown
 as `VIS-<n>`. The `vis` commands need a **personal API token** in `PROBARA_API_TOKEN`
-([API tokens](https://docs.probara.net/en/developers/authentication/)): an app token can only
-report results, and Probara answers `403 forbidden` to it here. They need Probara Vis on the plan
+([API tokens](https://docs.probara.net/en/developers/authentication/)): an app token cannot use
+these commands, and Probara answers `403 forbidden` to it here. They need Probara Vis on the plan
 of the organization (Pro and Enterprise); without it every command exits 1 with `403 forbidden`.
 Each command takes the ULID of a Vis or its display ID, such as `VIS-12`.
 
@@ -1435,8 +1435,8 @@ Options:
   -h, --help         Show this help
 
 Environment:
-  PROBARA_API_TOKEN  A personal API token (required): app tokens (probara_app_...) can only report
-                     results. There is no flag for it: a command line leaks.
+  PROBARA_API_TOKEN  A personal API token (required): app tokens (probara_app_...) cannot use these
+                     commands. There is no flag for it: a command line leaks.
   PROBARA_ENABLED    false turns reporting off: nothing is sent, and the exit code is 0 unless the
                      command line is wrong (exit 2).
 
@@ -1494,8 +1494,8 @@ Options:
   -h, --help         Show this help
 
 Environment:
-  PROBARA_API_TOKEN  A personal API token (required): app tokens (probara_app_...) can only report
-                     results. There is no flag for it: a command line leaks.
+  PROBARA_API_TOKEN  A personal API token (required): app tokens (probara_app_...) cannot use these
+                     commands. There is no flag for it: a command line leaks.
   PROBARA_ENABLED    false turns reporting off: nothing is sent, and the exit code is 0 unless the
                      command line is wrong (exit 2).
 
@@ -1572,8 +1572,8 @@ Options:
   -h, --help                      Show this help
 
 Environment:
-  PROBARA_API_TOKEN  A personal API token (required): app tokens (probara_app_...) can only report
-                     results. There is no flag for it: a command line leaks.
+  PROBARA_API_TOKEN  A personal API token (required): app tokens (probara_app_...) cannot use these
+                     commands. There is no flag for it: a command line leaks.
   PROBARA_ENABLED    false turns reporting off: nothing is sent, and the exit code is 0 unless the
                      command line is wrong (exit 2).
 
@@ -1689,8 +1689,8 @@ Options:
   -h, --help                Show this help
 
 Environment:
-  PROBARA_API_TOKEN  A personal API token (required): app tokens (probara_app_...) can only report
-                     results. There is no flag for it: a command line leaks.
+  PROBARA_API_TOKEN  A personal API token (required): app tokens (probara_app_...) cannot use these
+                     commands. There is no flag for it: a command line leaks.
   PROBARA_ENABLED    false turns reporting off: nothing is sent, and the exit code is 0 unless the
                      command line is wrong (exit 2).
 
@@ -1743,8 +1743,8 @@ Options:
   -h, --help         Show this help
 
 Environment:
-  PROBARA_API_TOKEN  A personal API token (required): app tokens (probara_app_...) can only report
-                     results. There is no flag for it: a command line leaks.
+  PROBARA_API_TOKEN  A personal API token (required): app tokens (probara_app_...) cannot use these
+                     commands. There is no flag for it: a command line leaks.
   PROBARA_ENABLED    false turns reporting off: nothing is sent, and the exit code is 0 unless the
                      command line is wrong (exit 2).
 
@@ -1828,8 +1828,8 @@ Options:
   -h, --help                Show this help
 
 Environment:
-  PROBARA_API_TOKEN  A personal API token (required): app tokens (probara_app_...) can only report
-                     results. There is no flag for it: a command line leaks.
+  PROBARA_API_TOKEN  A personal API token (required): app tokens (probara_app_...) cannot use these
+                     commands. There is no flag for it: a command line leaks.
   PROBARA_ENABLED    false turns reporting off: nothing is sent, and the exit code is 0 unless the
                      command line is wrong (exit 2).
 
@@ -1954,8 +1954,8 @@ Options:
   -h, --help         Show this help
 
 Environment:
-  PROBARA_API_TOKEN  A personal API token (required): app tokens (probara_app_...) can only report
-                     results. There is no flag for it: a command line leaks.
+  PROBARA_API_TOKEN  A personal API token (required): app tokens (probara_app_...) cannot use these
+                     commands. There is no flag for it: a command line leaks.
   PROBARA_ENABLED    false turns reporting off: nothing is sent, and the exit code is 0 unless the
                      command line is wrong (exit 2).
 
@@ -2014,8 +2014,8 @@ Options:
   -h, --help         Show this help
 
 Environment:
-  PROBARA_API_TOKEN  A personal API token (required): app tokens (probara_app_...) can only report
-                     results. There is no flag for it: a command line leaks.
+  PROBARA_API_TOKEN  A personal API token (required): app tokens (probara_app_...) cannot use these
+                     commands. There is no flag for it: a command line leaks.
   PROBARA_ENABLED    false turns reporting off: nothing is sent, and the exit code is 0 unless the
                      command line is wrong (exit 2).
 
@@ -2078,8 +2078,8 @@ Options:
   -h, --help          Show this help
 
 Environment:
-  PROBARA_API_TOKEN  A personal API token (required): app tokens (probara_app_...) can only report
-                     results. There is no flag for it: a command line leaks.
+  PROBARA_API_TOKEN  A personal API token (required): app tokens (probara_app_...) cannot use these
+                     commands. There is no flag for it: a command line leaks.
   PROBARA_ENABLED    false turns reporting off: nothing is sent, and the exit code is 0 unless the
                      command line is wrong (exit 2).
 
@@ -2144,8 +2144,8 @@ Options:
   -h, --help          Show this help
 
 Environment:
-  PROBARA_API_TOKEN  A personal API token (required): app tokens (probara_app_...) can only report
-                     results. There is no flag for it: a command line leaks.
+  PROBARA_API_TOKEN  A personal API token (required): app tokens (probara_app_...) cannot use these
+                     commands. There is no flag for it: a command line leaks.
   PROBARA_ENABLED    false turns reporting off: nothing is sent, and the exit code is 0 unless the
                      command line is wrong (exit 2).
 
@@ -2201,8 +2201,8 @@ Options:
   -h, --help         Show this help
 
 Environment:
-  PROBARA_API_TOKEN  A personal API token (required): app tokens (probara_app_...) can only report
-                     results. There is no flag for it: a command line leaks.
+  PROBARA_API_TOKEN  A personal API token (required): app tokens (probara_app_...) cannot use these
+                     commands. There is no flag for it: a command line leaks.
   PROBARA_ENABLED    false turns reporting off: nothing is sent, and the exit code is 0 unless the
                      command line is wrong (exit 2).
 
@@ -2260,8 +2260,8 @@ Options:
   -h, --help         Show this help
 
 Environment:
-  PROBARA_API_TOKEN  A personal API token (required): app tokens (probara_app_...) can only report
-                     results. There is no flag for it: a command line leaks.
+  PROBARA_API_TOKEN  A personal API token (required): app tokens (probara_app_...) cannot use these
+                     commands. There is no flag for it: a command line leaks.
   PROBARA_ENABLED    false turns reporting off: nothing is sent, and the exit code is 0 unless the
                      command line is wrong (exit 2).
 
@@ -2294,7 +2294,11 @@ probara sourcemaps upload dist --release shop@1.4.2 --url-prefix "~/assets" --dr
 ```
 
 The dry run lists each map it would send, with its debug ID and URL; without `--dry-run`, the
-upload needs `PROBARA_API_TOKEN` and the project (`--project` or `PROBARA_PROJECT`).
+upload needs `PROBARA_API_TOKEN` and the project (`--project` or `PROBARA_PROJECT`). Use an app
+token with the **Error monitoring** scope, created from the **Probara CLI** card in
+**Integrations** ([get a token](configuration.md#get-a-token)); the same token records
+[release commits](#release-commits) and [release deploys](#release-deploys). A personal API token
+works too when its user may write error releases (owners, admins and members).
 
 ### Bundler plugins
 
@@ -2343,6 +2347,8 @@ Then inject, upload and delete the maps before the deploy, for instance as a scr
 
 The release must be the one `@probara/angular` sends: pass the same `shop@<version>` as its
 `release` option. Inject before anything else rewrites the files, and deploy the injected files.
+`ng build` already writes a debug ID into each file and its map: inject keeps it and adds the
+snippet that hands it to `@probara/angular`, so it reports every file as injected.
 
 ## `probara sourcemaps inject`
 
@@ -2355,11 +2361,12 @@ Give the built JavaScript files and their source maps a debug ID.
 
 Run it on the build output, after the build and before the files are deployed and uploaded. Every
 .js, .mjs and .cjs file under each directory whose source map is the one its sourceMappingURL
-comment names, or <file>.map beside it, gets a debug ID derived from its contents: a snippet that
-hands it to the Probara error monitoring SDK at runtime, a //# debugId= comment, and "debug_id" in
-the map, whose mappings shift with the snippet. Files without a map are left alone.
+comment names, or <file>.map beside it, gets a debug ID: the one its bundler already wrote, as ng
+build does, or else one derived from its contents. It gets a snippet that hands the debug ID to the
+Probara error monitoring SDK at runtime, the //# debugId= comment, and "debug_id" in the map, whose
+mappings shift with the snippet. Files without a map are left alone.
 
-Running it again changes nothing: a file with a //# debugId= comment is skipped, and the same file
+Running it again changes nothing: a file that already has the snippet is skipped, and the same file
 always gets the same debug ID. Deploy the injected files: the snippet is what links an error to its
 map.
 
@@ -2465,7 +2472,8 @@ The dry run prints the body it would send. In a checkout of the repository, `--a
 repository from the origin remote and the commit from `HEAD` instead. The repository must be linked
 to the project through the Probara GitHub App: Probara fetches the commits since the previous release
 from GitHub. Without the app, `--local` sends the commits of the local git log itself; the CI
-checkout must then hold them (`fetch-depth: 0` in GitHub Actions).
+checkout must then hold them (`fetch-depth: 0` in GitHub Actions). The token needs the
+**Error monitoring** scope, as for [source maps](#source-maps).
 
 ## `probara releases set-commits`
 
@@ -2557,8 +2565,8 @@ probara releases deploys shop@1.4.2 new -e production --started 2026-11-28T10:00
 ```
 
 The dry run prints the body it would send. `--started` and `--finished` take an ISO 8601 time with
-its offset or unix seconds, such as `--finished "$(date +%s)"`. The token needs to report results:
-an app token works.
+its offset or unix seconds, such as `--finished "$(date +%s)"`. The token needs the **Error monitoring**
+scope: an app token from the **Probara CLI** card with that scope works.
 
 ## `probara releases deploys new`
 

@@ -20,7 +20,7 @@ const TOKEN_VARIABLE = [
 /** The Vis endpoints act as a person: an app token, bound to a reporting app, is refused there. */
 const VIS_TOKEN_VARIABLE = [
   'PROBARA_API_TOKEN',
-  'A personal API token (required): app tokens (probara_app_...) can only report results. There is no flag for it: a command line leaks.',
+  'A personal API token (required): app tokens (probara_app_...) cannot use these commands. There is no flag for it: a command line leaks.',
 ] as const;
 const ENABLED_OFF = 'false turns reporting off: nothing is sent';
 /**

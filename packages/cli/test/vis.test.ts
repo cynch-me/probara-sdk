@@ -181,7 +181,7 @@ describe('an app token', () => {
 
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain(
-      'PROBARA_API_TOKEN is an app token, which can only report results: the Vis commands need a personal API token',
+      'PROBARA_API_TOKEN is an app token, which cannot use the Vis commands: they need a personal API token',
     );
   });
 });

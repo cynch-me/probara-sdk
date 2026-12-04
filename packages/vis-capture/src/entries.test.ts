@@ -98,6 +98,16 @@ describe('the diagnostics format', () => {
     expect(isUserEventEntry({ t: 0, ts: 1, type: 'visibility', url: 'https://a.test/' })).toBe(
       true,
     );
+    expect(
+      isUserEventEntry({
+        t: 0,
+        ts: 1,
+        type: 'input',
+        url: 'https://a.test/',
+        target: { selector: '#bulk', label: 'Upload', id: 'bulk', name: 'upload' },
+        files: { count: 2, types: ['text/csv'] },
+      }),
+    ).toBe(true);
   });
 
   it('rejects entries with a wrong or missing field', () => {
@@ -112,6 +122,8 @@ describe('the diagnostics format', () => {
     expect(isWebSocketMessageEntry({ ...webSocketEntry, direction: 'sideways' })).toBe(false);
     expect(isUserEventEntry({ ...userEvent, type: 'hover' })).toBe(false);
     expect(isUserEventEntry({ ...userEvent, x: 'left' })).toBe(false);
+    expect(isUserEventEntry({ ...userEvent, target: { label: 7 } })).toBe(false);
+    expect(isUserEventEntry({ ...userEvent, files: { count: 2, types: [3] } })).toBe(false);
     expect(isConsoleEntry(null)).toBe(false);
     expect(isNetworkEntry('entry')).toBe(false);
   });

@@ -61,7 +61,16 @@ detection; your `beforeSend` runs outside the zone too.
   `httpErrors.statuses` (500–599 unless given) is sent as an event, once: `ProbaraErrorHandler`
   leaves it out if it reaches it too. 400, 401 and 404 are never sent. A response whose server
   already sent the error with `@probara/node` (it names it in `probara-replay-event`) is never
-  sent again.
+  sent again. The event is titled `<METHOD> <path> → <status>` (`POST /pm_upload_bulk → 500`)
+  and grouped by method, path and status ([how](../browser/README.md#breadcrumbs)). With
+  `httpErrors.captureResponseBody: true`, it carries an excerpt of the error body as
+  `contexts.response.data`: a text body as it is, a JSON body serialized, never a `Blob` or an
+  `ArrayBuffer`; redacted, at most 4096 characters.
+- **Trace.** The interceptor adds `probara-trace` to requests to your own origin and to
+  `tracePropagationTargets`, and a failed response's event carries that request's span, so
+  Probara links it to the server error `@probara/node` sent. A target on another origin must
+  allow the header (`Access-Control-Allow-Headers: probara-trace`)
+  ([how it works](../browser/README.md#trace)).
 - **Replays.** With `replay: { enabled: true }`, once Probara asks for the replay of an error, the
   tab keeps uploading its replay, and every later error of the tab links to it. Requests to
   `httpErrors.targets` (or `replay.propagationTargets`) carry `probara-replay-id`, so the server

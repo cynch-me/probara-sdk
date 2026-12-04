@@ -117,6 +117,22 @@ export interface UserEventTarget {
   selector?: string;
   text?: string;
   tag?: string;
+  /**
+   * What names a clicked element: its visible text, `aria-label`, `title`, `alt`, `placeholder`,
+   * the value of a button input or a described descendant, read up to two ancestors; never a
+   * field's value.
+   */
+  label?: string;
+  /** The `id` of a file input. */
+  id?: string;
+  /** The `name` of a file input. */
+  name?: string;
+}
+
+/** The files chosen in a file input: how many, and their distinct MIME types; never their names. */
+export interface UserEventFiles {
+  count: number;
+  types: string[];
 }
 
 export interface UserEventEntry extends EntryTime {
@@ -125,6 +141,8 @@ export interface UserEventEntry extends EntryTime {
   url: string;
   /** The typed value, masked; for a keypress, the key or shortcut (`Control+s`). */
   value?: string;
+  /** A file input's choice. */
+  files?: UserEventFiles;
   x?: number;
   y?: number;
 }
@@ -231,7 +249,19 @@ function isUserEventTarget(value: unknown): value is UserEventTarget {
     isObject(value) &&
     optional(value, 'selector', isString) &&
     optional(value, 'text', isString) &&
-    optional(value, 'tag', isString)
+    optional(value, 'tag', isString) &&
+    optional(value, 'label', isString) &&
+    optional(value, 'id', isString) &&
+    optional(value, 'name', isString)
+  );
+}
+
+function isUserEventFiles(value: unknown): value is UserEventFiles {
+  return (
+    isObject(value) &&
+    isFiniteNumber(value['count']) &&
+    Array.isArray(value['types']) &&
+    value['types'].every(isString)
   );
 }
 
@@ -242,6 +272,7 @@ export function isUserEventEntry(value: unknown): value is UserEventEntry {
     isString(value['url']) &&
     (value['target'] === null || optional(value, 'target', isUserEventTarget)) &&
     optional(value, 'value', isString) &&
+    optional(value, 'files', isUserEventFiles) &&
     optional(value, 'x', isFiniteNumber) &&
     optional(value, 'y', isFiniteNumber)
   );

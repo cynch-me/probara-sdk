@@ -43,6 +43,11 @@ export interface NetworkCaptureOptions extends Partial<BodyLimits> {
    * given. Without them, both are `null` and the response is never cloned.
    */
   captureBodies?: () => boolean;
+  /**
+   * Whether the response body of a failed request (status 400 or more) is read even while
+   * `captureBodies` is off; never unless given.
+   */
+  captureFailedResponseBodies?: () => boolean;
   target?: NetworkCaptureTarget;
 }
 
@@ -356,6 +361,10 @@ export function createNetworkCapture(
   };
   const ignoreUrls = options.ignoreUrls ?? [];
   const captureBodies = options.captureBodies ?? (() => true);
+  const captureFailedResponseBodies = options.captureFailedResponseBodies ?? (() => false);
+  /** The response body of `pending` is read: bodies were on, or it failed and failed ones are asked for. */
+  const readsResponse = (pending: Pending, status: number | null): boolean =>
+    !bodiless.has(pending) || (status !== null && status >= 400 && captureFailedResponseBodies());
   /** Requests started while bodies were not captured: their responses are not read either. */
   const bodiless = new WeakSet<Pending>();
   const restores: (() => void)[] = [];
@@ -524,7 +533,7 @@ export function createNetworkCapture(
     const status = opaque || response.status === 0 ? null : response.status;
     const responseHeaders = headersOf(response.headers);
     const headersAt = session.stamp();
-    if (bodiless.has(pending)) {
+    if (!readsResponse(pending, status)) {
       void finish(pending, {
         status,
         responseHeaders,
@@ -630,7 +639,9 @@ export function createNetworkCapture(
         const responseHeaders =
           status === null ? {} : parseHeaderLines(xhr.getAllResponseHeaders());
         const body =
-          status === null || bodiless.has(pending) ? Promise.resolve(null) : xhrResponseBody(xhr);
+          status === null || !readsResponse(pending, status)
+            ? Promise.resolve(null)
+            : xhrResponseBody(xhr);
         void body
           .catch(() => omittedBody('unsupported', null))
           .then((responseBody) =>

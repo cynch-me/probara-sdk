@@ -1,6 +1,6 @@
 /**
  * Request middleware for Express, Hono and Fastify: each request runs in a scope of its own,
- * carrying the request (scrubbed) and the replay id of the browser that made it, and the errors it
+ * carrying the request (scrubbed), the trace (`probara-trace`) and the replay id of the browser that made it, and the errors it
  * throws are sent unless their status is below 500. The response names the first event sent.
  */
 import { AsyncResource } from 'node:async_hooks';
@@ -9,6 +9,8 @@ import {
   REPLAY_EVENT_HEADER as REPLAY_EVENT_HEADER_NAME,
   REPLAY_ID_HEADER,
   TEST_CONTEXT_HEADER,
+  TRACE_HEADER,
+  traceFromHeader,
   type Scope,
 } from '@probara/error-core';
 import { requestInfo } from './privacy.js';
@@ -53,6 +55,11 @@ function expressUrl(request: ExpressRequestLike): string {
   return typeof host === 'string' ? `${request.protocol ?? 'http'}://${host}${path}` : path;
 }
 
+/** `contexts.trace` of the request's scope: the browser's `probara-trace` continued, or a new trace. */
+function setTrace(scope: Scope, header: unknown): void {
+  scope.setContext('trace', { ...traceFromHeader(header) });
+}
+
 /** `contexts.probara_test` of the request's scope, from the header a Probara reporter adds. */
 function setTestContext(scope: Scope, header: unknown): void {
   const context = parseTestContextHeader(header);
@@ -83,6 +90,7 @@ export function probaraRequestHandler(): (
           ),
         );
         setTestContext(scope, request.headers[TEST_CONTEXT_HEADER]);
+        setTrace(scope, request.headers[TRACE_HEADER]);
         linkReplay(scope, request.headers[REPLAY_ID_HEADER], (eventId) => {
           answerResponse(response, eventId);
         });
@@ -172,6 +180,7 @@ export function probaraHono(
           const { method, url, headers } = context.req.raw;
           scope.setRequest(requestInfo(method, url, headers, sendsDefaultPii()));
           setTestContext(scope, headers.get(TEST_CONTEXT_HEADER));
+          setTrace(scope, headers.get(TRACE_HEADER));
           linkReplay(scope, headers.get(REPLAY_ID_HEADER), (eventId) => {
             linkedEvent = eventId;
           });
@@ -274,6 +283,7 @@ function fastifyPlugin(
           requestInfo(request.method, fastifyUrl(request), request.headers, sendsDefaultPii()),
         );
         setTestContext(scope, request.headers[TEST_CONTEXT_HEADER]);
+        setTrace(scope, request.headers[TRACE_HEADER]);
         linkReplay(scope, request.headers[REPLAY_ID_HEADER], (eventId) => {
           answerFastify(reply, eventId);
         });

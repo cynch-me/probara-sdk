@@ -105,9 +105,19 @@ export class Scope {
     return this;
   }
 
-  /** Keeps `breadcrumb`, and the newest `max` at most. */
+  /**
+   * Keeps `breadcrumb` in timestamp order, after those with the same timestamp, and the newest
+   * `max` at most.
+   */
   addBreadcrumb(breadcrumb: Breadcrumb, max: number): this {
-    this.#breadcrumbs.push(breadcrumb);
+    let index = this.#breadcrumbs.length;
+    const at = breadcrumb.timestamp;
+    while (at !== undefined && index > 0) {
+      const before = this.#breadcrumbs[index - 1]?.timestamp;
+      if (before === undefined || before <= at) break;
+      index -= 1;
+    }
+    this.#breadcrumbs.splice(index, 0, breadcrumb);
     if (this.#breadcrumbs.length > max) this.#breadcrumbs.splice(0, this.#breadcrumbs.length - max);
     return this;
   }

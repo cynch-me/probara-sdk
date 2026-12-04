@@ -789,3 +789,79 @@ describe('replay segments', () => {
     expect(sent).toHaveLength(2);
   });
 });
+
+describe('the trace of events', () => {
+  it('gives every event the trace of the client, until startTrace starts a new one', async () => {
+    const { client, events } = setUp();
+    const first = client.traceContext();
+    expect(first).toEqual({
+      trace_id: expect.stringMatching(/^[0-9a-f]{32}$/) as unknown,
+      span_id: expect.stringMatching(/^[0-9a-f]{16}$/) as unknown,
+    });
+    client.captureMessage('one');
+    client.captureException(new Error('two'));
+    client.startTrace();
+    client.captureMessage('three');
+    await client.flush();
+    const traces = events().map((event) => event.contexts?.['trace']);
+    expect(traces.slice(0, 2)).toEqual([first, first]);
+    expect(traces[2]?.['trace_id']).toBe(client.traceContext().trace_id);
+    expect(traces[2]?.['trace_id']).not.toBe(first.trace_id);
+  });
+
+  it('gives each event a new trace with traceEachEvent, unless its scope sets one', async () => {
+    const { client, events } = setUp({ traceEachEvent: true });
+    const request = { trace_id: 'c'.repeat(32), span_id: 'e'.repeat(16) };
+    client.captureMessage('one');
+    client.captureMessage('two');
+    client.withScope((scope) => {
+      scope.setContext('trace', request);
+      client.captureMessage('in a request');
+    });
+    await client.flush();
+    const [one, two, inRequest] = events().map((event) => event.contexts?.['trace']);
+    expect(one?.['trace_id']).toMatch(/^[0-9a-f]{32}$/);
+    expect(two?.['trace_id']).toMatch(/^[0-9a-f]{32}$/);
+    expect(one?.['trace_id']).not.toBe(two?.['trace_id']);
+    expect(inRequest).toEqual(request);
+  });
+
+  it('keeps the trace the scope or the event sets', async () => {
+    const { client, events } = setUp();
+    const request = {
+      trace_id: 'c'.repeat(32),
+      parent_span_id: 'd'.repeat(16),
+      span_id: 'e'.repeat(16),
+    };
+    client.withScope((scope) => {
+      scope.setContext('trace', request);
+      client.captureMessage('in a request');
+    });
+    client.captureEvent({
+      message: 'own',
+      contexts: { trace: { trace_id: 'f'.repeat(32), span_id: '1'.repeat(16) } },
+    });
+    await client.flush();
+    expect(events().map((event) => event.contexts?.['trace'])).toEqual([
+      request,
+      { trace_id: 'f'.repeat(32), span_id: '1'.repeat(16) },
+    ]);
+  });
+});
+
+describe('the order of breadcrumbs', () => {
+  it('keeps breadcrumbs sorted by timestamp, in the order added for equal ones, dropping the oldest', async () => {
+    const { client, events } = setUp({ maxBreadcrumbs: 3 });
+    client.addBreadcrumb({ message: 'request ended', timestamp: 1_700_000_000.583_664 });
+    client.addBreadcrumb({ message: 'request started', timestamp: 1_700_000_000.583_622 });
+    client.addBreadcrumb({ message: 'click', timestamp: 1_700_000_000.583_664 });
+    client.addBreadcrumb({ message: 'oldest', timestamp: 1_700_000_000.1 });
+    client.captureMessage('ordered');
+    await client.flush();
+    expect(events()[0]?.breadcrumbs?.values.map((crumb) => crumb.message)).toEqual([
+      'request started',
+      'request ended',
+      'click',
+    ]);
+  });
+});

@@ -2,7 +2,15 @@
  * Outgoing `fetch` requests as breadcrumbs, and failed requests to the configured targets as
  * events. 400, 401 and 404 are never events.
  */
-import type { Client, Level, Pattern } from '@probara/error-core';
+import {
+  RESPONSE_EXCERPT_MAX_LENGTH,
+  httpClientErrorEvent,
+  isTextContentType,
+  responseExcerpt,
+  type Client,
+  type Level,
+  type Pattern,
+} from '@probara/error-core';
 import { scrubUrl } from './privacy.js';
 
 /** HTTP statuses never sent as events, whatever `httpErrors` says. */
@@ -13,6 +21,12 @@ export interface HttpErrorRules {
   targets: readonly Pattern[];
   /** Statuses or ranges sent: 500–599 unless given. */
   statuses?: readonly (number | readonly [number, number])[];
+  /**
+   * Adds an excerpt of the response body to the event as `contexts.response.data`: JSON, XML and
+   * text bodies only, at most 4096 characters (`data_truncated` when cut), read from a clone so
+   * the app's own read is unchanged. Off unless true.
+   */
+  captureResponseBody?: boolean;
 }
 
 function levelOf(status: number | null): Level {
@@ -43,6 +57,25 @@ function describeRequest(input: Parameters<typeof fetch>[0], init?: RequestInit)
   return { url: String(input), method: init?.method ?? 'GET' };
 }
 
+/** The first `length` characters of `response`'s body; the rest is never read, and cancelled. */
+async function readUpTo(response: Response, length: number): Promise<string> {
+  const body = response.body;
+  if (body === null) return '';
+  const reader = (body as ReadableStream<Uint8Array>).getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  try {
+    while (text.length < length) {
+      const { done, value } = await reader.read();
+      if (done) return text + decoder.decode();
+      text += decoder.decode(value, { stream: true });
+    }
+    return text.slice(0, length);
+  } finally {
+    reader.cancel().catch(() => undefined);
+  }
+}
+
 /** Wraps the global `fetch`; returns what puts the original back. */
 export function instrumentFetch(
   client: () => Client | undefined,
@@ -51,17 +84,29 @@ export function instrumentFetch(
   const original = globalThis.fetch;
   if (typeof original !== 'function') return () => undefined;
 
-  function record(url: string, method: string, status: number | null): void {
+  function record(url: string, method: string, response: Response | null): void {
     try {
-      report(url, method, status);
+      report(url, method, response);
     } catch {
       // Recording a request never breaks it.
     }
   }
 
-  function report(url: string, method: string, status: number | null): void {
+  async function excerptOf(response: Response) {
+    if (rules?.captureResponseBody !== true) return undefined;
+    if (!isTextContentType(response.headers.get('content-type'))) return undefined;
+    try {
+      const text = await readUpTo(response.clone(), RESPONSE_EXCERPT_MAX_LENGTH + 1);
+      return responseExcerpt(text, (kept) => kept);
+    } catch {
+      return undefined;
+    }
+  }
+
+  function report(url: string, method: string, response: Response | null): void {
     const current = client();
     if (current === undefined) return;
+    const status = response?.status ?? null;
     const safeUrl = scrubUrl(url);
     const upper = method.toUpperCase();
     current.addBreadcrumb({
@@ -70,26 +115,30 @@ export function instrumentFetch(
       level: levelOf(status),
       data: { method: upper, url: safeUrl, status_code: status },
     });
-    if (rules === undefined || status === null) return;
+    if (rules === undefined || response === null || status === null) return;
     if (!statusMatches(status, rules.statuses ?? [[500, 599]])) return;
     if (!isTarget(url, rules.targets)) return;
-    current.captureEvent(
-      {
-        level: 'error',
-        exception: {
-          values: [
-            {
-              type: 'Error',
-              value: `HTTP Client Error with status code: ${String(status)}`,
-              mechanism: { type: 'http.client', handled: false, synthetic: true },
-            },
-          ],
-        },
-        request: { url: safeUrl, method: upper },
-        contexts: { response: { status_code: status } },
-      },
-      { mechanism: { type: 'http.client', handled: false } },
-    );
+    const send = (excerpt: Awaited<ReturnType<typeof excerptOf>>): void => {
+      current.captureEvent(
+        httpClientErrorEvent(
+          {
+            url: safeUrl,
+            method: upper,
+            status,
+            ...(excerpt === undefined ? {} : { response: excerpt }),
+          },
+          'http.client',
+        ),
+        { mechanism: { type: 'http.client', handled: false } },
+      );
+    };
+    if (rules.captureResponseBody !== true) {
+      send(undefined);
+      return;
+    }
+    void excerptOf(response).then(send, () => {
+      send(undefined);
+    });
   }
 
   const wrapped: typeof fetch = async (input, init) => {
@@ -101,7 +150,7 @@ export function instrumentFetch(
     }
     try {
       const response = await original(input, init);
-      if (described !== undefined) record(described.url, described.method, response.status);
+      if (described !== undefined) record(described.url, described.method, response);
       return response;
     } catch (error) {
       if (described !== undefined) record(described.url, described.method, null);

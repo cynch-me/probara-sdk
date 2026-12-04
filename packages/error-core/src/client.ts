@@ -26,6 +26,7 @@ import {
 import { randomId } from './ids.js';
 import { DEFAULT_NORMALIZE_DEPTH, normalize, truncate } from './normalize.js';
 import { Scope, type ScopeData } from './scope.js';
+import { newTrace, type TraceContext } from './trace.js';
 import { sessionPayload, type Session, type SessionAggregate } from './session.js';
 import { parseStackTrace } from './stack.js';
 import {
@@ -153,6 +154,11 @@ export interface ClientOptions {
   /** Adds what the platform knows (contexts, request) to each event. */
   enrich?: (event: ProbaraEvent) => ProbaraEvent;
   replay?: ReplayProvider;
+  /**
+   * Gives each event a new trace unless its scope or itself sets one, for a server whose events
+   * outside a request are unrelated; one trace per client unless true.
+   */
+  traceEachEvent?: boolean;
   /** Sees each event that passed the filters, sampling and `beforeSend`, before it is sent. */
   onCaptured?: (event: ProbaraEvent) => void;
   /**
@@ -189,6 +195,10 @@ export interface Client {
   withIsolationScope<T>(callback: (scope: Scope) => T): T;
   /** The id of the last event captured. */
   lastEventId(): string | undefined;
+  /** The trace every event carries in `contexts.trace` unless its scope or itself sets one. */
+  traceContext(): TraceContext;
+  /** Starts a new trace, such as on a page navigation. */
+  startTrace(): void;
   /**
    * Sends user feedback, with the scope's tags and opaque user, and the replay of the session in
    * the same envelope when `withReplay` asks and one is held and allowed; returns its id, empty
@@ -280,6 +290,11 @@ function withReplayId(event: ProbaraEvent, replayId: string | undefined): Probar
   };
 }
 
+function withTrace(event: ProbaraEvent, trace: TraceContext): ProbaraEvent {
+  if (event.contexts?.['trace'] !== undefined) return event;
+  return { ...event, contexts: { ...event.contexts, trace: { ...trace } } };
+}
+
 function replayRequested(body: unknown): string | null {
   if (typeof body !== 'object' || body === null) return null;
   const { id, replay } = body as { id?: unknown; replay?: unknown };
@@ -321,6 +336,7 @@ export function createClient(options: ClientOptions): Client | null {
   const maxEvents = options.maxEventsPerMinute ?? RATE_LIMIT_EVENTS;
   const captured = new WeakSet<object>();
   const discarded = new Map<string, DiscardedEvents>();
+  let trace = newTrace();
 
   function takeDiscardedEvents(): DiscardedEvents[] {
     const taken: DiscardedEvents[] = [];
@@ -534,6 +550,7 @@ export function createClient(options: ClientOptions): Client | null {
       if (options.environment !== undefined) event.environment ??= options.environment;
       event = scope.applyTo(event);
       if (options.enrich !== undefined) event = options.enrich(event);
+      event = withTrace(event, options.traceEachEvent === true ? newTrace() : trace);
       event = withReplayId(event, options.replay?.replayId());
       event = withDebugImages(event);
       event = scrubbed(normalized(event));
@@ -665,6 +682,10 @@ export function createClient(options: ClientOptions): Client | null {
       return runIn(forked, callback);
     },
     lastEventId: () => lastEventId,
+    traceContext: () => ({ ...trace }),
+    startTrace() {
+      trace = newTrace();
+    },
     captureFeedback(input) {
       try {
         const context = feedbackContext(input, scrub);

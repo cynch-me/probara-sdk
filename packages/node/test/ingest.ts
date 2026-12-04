@@ -102,11 +102,15 @@ export async function startIngest(): Promise<FakeIngest> {
 /** A plain HTTP server answering every request with `status`, for outgoing request tests. */
 export async function startUpstream(): Promise<{ origin: string; close(): Promise<void> }> {
   const server = createServer((request, response) => {
-    const status = Number(
-      new URL(request.url ?? '/', 'http://x').searchParams.get('status') ?? 200,
-    );
-    response.writeHead(status);
-    response.end();
+    const query = new URL(request.url ?? '/', 'http://x').searchParams;
+    const status = Number(query.get('status') ?? 200);
+    const type = query.get('type');
+    response.writeHead(status, type === null ? {} : { 'content-type': type });
+    if (query.get('endless') !== null) {
+      response.write(query.get('body') ?? '');
+      return;
+    }
+    response.end(query.get('body') ?? undefined);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;

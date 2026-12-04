@@ -119,22 +119,26 @@ followed by `… [truncated, <n> bytes]` when cut; a binary message is written a
 
 ## Options
 
-| Option               | Default      | Of                       |
-| -------------------- | ------------ | ------------------------ |
-| `requestSanitizer`   | none         | both                     |
-| `responseSanitizer`  | none         | `createNetworkCapture`   |
-| `webSocketSanitizer` | none         | `createWebSocketCapture` |
-| `ignoreUrls`         | `[]`         | both                     |
-| `maxBodyBytes`       | 65,536       | `createNetworkCapture`   |
-| `maxBodyReadBytes`   | 1,048,576    | `createNetworkCapture`   |
-| `bodyReadTimeoutMs`  | 10,000       | `createNetworkCapture`   |
-| `maxMessageBytes`    | 65,536       | `createWebSocketCapture` |
-| `target`             | `globalThis` | both                     |
+| Option                        | Default      | Of                       |
+| ----------------------------- | ------------ | ------------------------ |
+| `requestSanitizer`            | none         | both                     |
+| `responseSanitizer`           | none         | `createNetworkCapture`   |
+| `webSocketSanitizer`          | none         | `createWebSocketCapture` |
+| `ignoreUrls`                  | `[]`         | both                     |
+| `maxBodyBytes`                | 65,536       | `createNetworkCapture`   |
+| `maxBodyReadBytes`            | 1,048,576    | `createNetworkCapture`   |
+| `bodyReadTimeoutMs`           | 10,000       | `createNetworkCapture`   |
+| `maxMessageBytes`             | 65,536       | `createWebSocketCapture` |
+| `captureFailedResponseBodies` | never        | `createNetworkCapture`   |
+| `target`                      | `globalThis` | both                     |
 
 `ignoreUrls` takes strings, matched as the start of the absolute URL, and regular expressions,
 tested against it. `target` is the window to capture, such as a same-origin frame's
 `contentWindow`. On a socket, `requestSanitizer` sees its URL and requested subprotocol headers.
-`DEFAULT_BODY_LIMITS` holds the three body defaults.
+`DEFAULT_BODY_LIMITS` holds the three body defaults. `captureFailedResponseBodies: () => true`
+reads the response body of a request that failed (status 400 or more) even while `captureBodies`
+leaves bodies out; the shared capture sets it for an SDK attached with `failedResponseBodies`,
+and keeps such a body out of what it holds unless an SDK needs full retention.
 
 ## Never breaking the page
 

@@ -60,6 +60,12 @@ export const DEFAULT_USER_EVENT_THROTTLE_MS = 250;
 export const DEFAULT_INPUT_DEBOUNCE_MS = 500;
 /** The longest target text kept. */
 export const MAX_TARGET_TEXT_LENGTH = 80;
+/** The longest click label kept. */
+export const MAX_TARGET_LABEL_LENGTH = 100;
+/** How many ancestors of a clicked element are read for its label. */
+const LABEL_ANCESTORS = 2;
+const LABEL_ATTRIBUTES = ['aria-label', 'title', 'alt', 'placeholder'];
+const BUTTON_INPUT_TYPES = new Set(['button', 'submit', 'reset']);
 /** The longest masked value: one `*` per character, up to this many. */
 export const MAX_MASKED_VALUE_LENGTH = 100;
 /** The most text read from a target before it is redacted and cut to `MAX_TARGET_TEXT_LENGTH`. */
@@ -197,19 +203,81 @@ export function createUserEventCapture(
     return text;
   }
 
-  function describe(element: Element): UserEventTarget {
+  function visibleText(element: Element): string {
+    if (element.closest(FIELD) !== null) return '';
+    return readableText(element).replace(/\s+/g, ' ').trim();
+  }
+
+  function attributeLabel(element: Element): string {
+    for (const name of LABEL_ATTRIBUTES) {
+      const value = element.getAttribute(name)?.trim() ?? '';
+      if (value !== '') return value;
+    }
+    const kind = element.getAttribute('type')?.toLowerCase() ?? '';
+    if (element.localName === 'input' && BUTTON_INPUT_TYPES.has(kind)) {
+      return element.getAttribute('value')?.trim() ?? '';
+    }
+    return '';
+  }
+
+  function ownLabel(element: Element): string {
+    const text = visibleText(element);
+    if (text !== '') return text;
+    const attribute = attributeLabel(element);
+    if (attribute !== '') return attribute;
+    const described = element.querySelector('[aria-label], img[alt], [title]');
+    if (described === null || blurred(described)) return '';
+    return attributeLabel(described);
+  }
+
+  /** What names a clicked element: its text, its labelling attributes, a described descendant. */
+  function labelOf(element: Element): string | undefined {
+    let current: Element | null = element;
+    for (let depth = 0; depth <= LABEL_ANCESTORS && current !== null; depth += 1) {
+      if (current.localName === 'body' || current.localName === 'html' || blurred(current)) break;
+      const label = ownLabel(current).replace(/\s+/g, ' ').trim();
+      if (label !== '') return redactString(label).slice(0, MAX_TARGET_LABEL_LENGTH);
+      current = current.parentElement;
+    }
+    return undefined;
+  }
+
+  function describe(element: Element, labelled = false): UserEventTarget {
     const out: UserEventTarget = {
       selector: redactString(cssSelector(element)),
       tag: element.localName,
     };
-    if (element.closest(FIELD) === null && !blurred(element)) {
-      const text = redactString(readableText(element).replace(/\s+/g, ' ').trim()).slice(
-        0,
-        MAX_TARGET_TEXT_LENGTH,
-      );
+    if (!blurred(element)) {
+      const text = redactString(visibleText(element)).slice(0, MAX_TARGET_TEXT_LENGTH);
       if (text !== '') out.text = text;
     }
+    if (labelled) {
+      const label = labelOf(element);
+      if (label !== undefined) out.label = label;
+    }
     return out;
+  }
+
+  function isFileInput(element: Element): element is HTMLInputElement {
+    return element.localName === 'input' && element.getAttribute('type')?.toLowerCase() === 'file';
+  }
+
+  /** A file choice: the input's id and name, how many files and their types, never their names. */
+  function recordFiles(element: HTMLInputElement): void {
+    record('input', () => {
+      const files = Array.from(element.files ?? []);
+      const target = describe(element);
+      if (element.id !== '') target.id = redactString(element.id);
+      const name = element.getAttribute('name') ?? '';
+      if (name !== '') target.name = redactString(name);
+      return {
+        target,
+        files: {
+          count: files.length,
+          types: [...new Set(files.map((file) => file.type).filter((type) => type !== ''))],
+        },
+      };
+    });
   }
 
   function record(
@@ -299,7 +367,7 @@ export function createUserEventCapture(
       const element = hit.closest(CLICKABLE) ?? hit;
       const mouse = event as MouseEvent;
       record('click', () => ({
-        target: describe(element),
+        target: describe(element, true),
         x: Math.round(mouse.clientX),
         y: Math.round(mouse.clientY),
       }));
@@ -312,6 +380,7 @@ export function createUserEventCapture(
     try {
       const element = event.composedPath()[0] ?? event.target;
       if (!isElement(element) || session.state !== 'recording' || ignored(event)) return;
+      if (isFileInput(element)) return;
       const pending = pendingInput.get(element);
       if (pending !== undefined) clearTimeout(pending.timer);
       const stamp = session.stamp();
@@ -331,6 +400,10 @@ export function createUserEventCapture(
     try {
       const element = event.composedPath()[0] ?? event.target;
       if (!isElement(element)) return;
+      if (isFileInput(element)) {
+        if (!ignored(event)) recordFiles(element);
+        return;
+      }
       const pending = pendingInput.get(element);
       if (pending !== undefined) {
         // The field was left, or a choice made: the typing waiting for its pause ends now.

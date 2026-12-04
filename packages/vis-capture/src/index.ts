@@ -37,6 +37,7 @@ export type {
   NetworkKind,
   NetworkTiming,
   UserEventEntry,
+  UserEventFiles,
   UserEventTarget,
   UserEventType,
   WebSocketDirection,

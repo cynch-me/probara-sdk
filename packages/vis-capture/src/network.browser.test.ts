@@ -313,6 +313,38 @@ describe('fetch capture', () => {
     expect(entries[0]?.url).toContain('/probara-kept-');
   });
 
+  it('reads only failed responses while bodies are off, when failed response bodies are asked for', async () => {
+    const win = newFrame();
+    win.fetch = (input) =>
+      Promise.resolve(
+        (input instanceof Request ? input.url : String(input)).endsWith('/fails')
+          ? new win.Response('{"error":"checklist missing"}', {
+              status: 500,
+              headers: { 'content-type': 'application/json' },
+            })
+          : new win.Response('{"fine":true}', { headers: { 'content-type': 'application/json' } }),
+      );
+    const { session } = setUp(
+      { captureBodies: () => false, captureFailedResponseBodies: () => true },
+      win,
+    );
+    const ok = await win.fetch(`${location.origin}/works`);
+    expect(await ok.text()).toBe('{"fine":true}');
+    const failed = await win.fetch(`${location.origin}/fails`, { method: 'POST', body: 'qty=2' });
+    expect(await failed.text()).toBe('{"error":"checklist missing"}');
+    const [okEntry, failedEntry] = await entriesOf(session, 2);
+    expect(okEntry?.responseBody).toBeNull();
+    expect(failedEntry).toMatchObject({
+      status: 500,
+      requestBody: null,
+      responseBody: { text: '{"error":"checklist missing"}', truncated: false },
+    });
+    const { session: without } = setUp({ captureBodies: () => false }, win);
+    await win.fetch(missing('failed-again'));
+    const [plain] = await entriesOf(without, 1);
+    expect(plain?.responseBody).toBeNull();
+  });
+
   it('records nothing while the session is not recording', async () => {
     const { win, session } = setUp();
     session.stop();
@@ -369,6 +401,20 @@ describe('XMLHttpRequest capture', () => {
     });
     expect(entry?.durationMs).toBeGreaterThanOrEqual(0);
     expect(typeof entry?.timing?.ttfbMs).toBe('number');
+  });
+
+  it('reads only failed responses while bodies are off, when failed response bodies are asked for', async () => {
+    const { win, session } = setUp({
+      captureBodies: () => false,
+      captureFailedResponseBodies: () => true,
+    });
+    const ok = await send(win, 'GET', blobUrl('fine', 'text/plain'));
+    const failed = await send(win, 'GET', missing('xhr-failed'));
+    const [okEntry, failedEntry] = await entriesOf(session, 2);
+    expect(ok.responseText).toBe('fine');
+    expect(okEntry?.responseBody).toBeNull();
+    expect(failedEntry?.status).toBe(404);
+    expect(failedEntry?.responseBody?.text).toBe(failed.responseText);
   });
 
   it('keeps the response text the page reads, and records it', async () => {

@@ -190,6 +190,41 @@ describe('the shared capture', () => {
     ).toEqual([['a plain line']]);
   });
 
+  it('hands a failed response body to the SDKs that ask for it, keeping it out of what it holds while only error monitoring is attached', async () => {
+    const original = globalThis.fetch;
+    globalThis.fetch = (input) =>
+      Promise.resolve(
+        (input instanceof Request ? input.url : String(input)).endsWith('/fails')
+          ? new Response('{"error":"checklist missing"}', {
+              status: 500,
+              headers: { 'content-type': 'application/json' },
+            })
+          : new Response('{"fine":true}', { headers: { 'content-type': 'application/json' } }),
+      );
+    try {
+      const handle = attach({
+        retention: 'errors',
+        failedResponseBodies: true,
+        replay: countedReplay().module,
+      });
+      const bodies: (string | null | undefined)[] = [];
+      handle.subscribe((record) => {
+        if (record.stream === 'network' && 'responseBody' in record.entry) {
+          bodies.push(record.entry.responseBody?.text);
+        }
+      });
+      await (await fetch('/works')).text();
+      await (await fetch('/fails')).text();
+      await sleep(100);
+      expect(bodies).toEqual([undefined, '{"error":"checklist missing"}']);
+      const held = handle.snapshot()?.network ?? [];
+      expect(held).toHaveLength(2);
+      expect(JSON.stringify(held)).not.toContain('checklist');
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it('leaves out the requests any SDK on the page ignores', async () => {
     attach({ ignoreUrls: [`${location.origin}/probara-ignored`] });
     const other = attach();

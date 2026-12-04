@@ -155,6 +155,11 @@ export interface SharedCaptureOptions extends Sanitizers {
   replay?: CaptureReplayModule;
   /** How much this SDK needs kept: `full` unless given. */
   retention?: CaptureRetention;
+  /**
+   * Hands this SDK the response bodies of failed requests (status 400 or more) even while bodies
+   * are not kept; what the capture holds keeps them only under `full` retention.
+   */
+  failedResponseBodies?: boolean;
 }
 
 /** One entry the shared capture recorded, as it is handed to subscribers. */
@@ -326,6 +331,14 @@ function createSharedCapture(onStopped: () => void): SharedCaptureRegistry {
     }
   }
 
+  /** What the capture holds of `entry`: no response body read only for a failed request. */
+  function held(stream: string, entry: unknown): unknown {
+    if (retention === 'full' || stream !== 'network') return entry;
+    const network = entry as Partial<NetworkEntry>;
+    if (network.responseBody === undefined || network.responseBody === null) return entry;
+    return { ...network, responseBody: null };
+  }
+
   function tap(inner: RecordingSession): RecordingSession {
     return {
       get state() {
@@ -339,7 +352,7 @@ function createSharedCapture(onStopped: () => void): SharedCaptureRegistry {
       },
       stamp: () => inner.stamp(),
       record(stream, entry) {
-        const kept = inner.record(stream, entry);
+        const kept = inner.record(stream, held(stream, entry) as typeof entry);
         if (inner.state === 'recording') notify({ stream, entry } as CaptureRecord);
         return kept;
       },
@@ -367,6 +380,8 @@ function createSharedCapture(onStopped: () => void): SharedCaptureRegistry {
       ignoreUrls,
       blur,
       captureBodies: () => retention === 'full',
+      captureFailedResponseBodies: () =>
+        [...participants].some((participant) => participant.options.failedResponseBodies === true),
       ignore: (element) =>
         [...participants].some((participant) => participant.options.ignore?.(element) === true),
     });

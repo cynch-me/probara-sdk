@@ -38,17 +38,21 @@ through its host: when it returns `true` for one, or throws, the event is not re
 
 What each entry type holds besides `t`, `ts` and `url` (the page URL, redacted):
 
-| `type`       | Fields                                                                                                   |
-| ------------ | -------------------------------------------------------------------------------------------------------- |
-| `click`      | `target` (the closest link, button, field or ARIA control around what was hit), `x`, `y` (client pixels) |
-| `input`      | `target`, `value`: one `*` per character (at most 100), `checked`/`unchecked` for checkboxes and radios  |
-| `keypress`   | `target`, `value`: the key name, with its modifiers (`Enter`, `Shift+Tab`, `Control+s`)                  |
-| `navigation` | `pushState`, `replaceState`, `popstate` and `hashchange`; `url` is the new URL                           |
-| `scroll`     | `x`, `y`: the scroll offset of the page, or of the scrolled element given in `target`                    |
-| `resize`     | `x`, `y`: the new viewport width and height                                                              |
-| `visibility` | `value`: `visible` or `hidden`                                                                           |
+| `type`       | Fields                                                                                                                                                                                                                                         |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `click`      | `target` (the closest link, button, field or ARIA control around what was hit), `x`, `y` (client pixels)                                                                                                                                       |
+| `input`      | `target`, `value`: one `*` per character (at most 100), `checked`/`unchecked` for checkboxes and radios; a file input gives `files: { count, types }` (the MIME types, never the file names) and no `value`, its `target` with `id` and `name` |
+| `keypress`   | `target`, `value`: the key name, with its modifiers (`Enter`, `Shift+Tab`, `Control+s`)                                                                                                                                                        |
+| `navigation` | `pushState`, `replaceState`, `popstate` and `hashchange`; `url` is the new URL                                                                                                                                                                 |
+| `scroll`     | `x`, `y`: the scroll offset of the page, or of the scrolled element given in `target`                                                                                                                                                          |
+| `resize`     | `x`, `y`: the new viewport width and height                                                                                                                                                                                                    |
+| `visibility` | `value`: `visible` or `hidden`                                                                                                                                                                                                                 |
 
-`target` is `{ selector, tag, text? }`. `selector` is a short CSS path: a readable `id`, or a
+`target` is `{ selector, tag, text?, label? }`. A click's `label` names the control: its visible
+text (icon ligatures included), or else its `aria-label`, `title`, `alt`, `placeholder` or
+button value, or that of its first descendant with `aria-label`, `img[alt]` or `title`, read up
+to two parent elements up; at most 100 characters, redacted, never a field's value, and never
+read inside a blurred element. `selector` is a short CSS path: a readable `id`, or a
 `data-testid`, `data-test-id`, `data-test`, `data-cy` or `data-qa` attribute, or else tag names with
 `:nth-of-type`, at most five steps (`cssSelector(element)` gives it). Generated ids (`:r12:`,
 `ember1234`) are skipped.

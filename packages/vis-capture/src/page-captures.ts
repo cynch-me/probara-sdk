@@ -18,6 +18,8 @@ export interface PageCaptureOptions extends Sanitizers {
   ignore: (element: Element) => boolean;
   /** Whether request and response bodies and WebSocket messages are kept; always unless given. */
   captureBodies?: () => boolean;
+  /** Whether failed responses' bodies are read while bodies are not kept; never unless given. */
+  captureFailedResponseBodies?: () => boolean;
 }
 
 /** Starts every capture into `session`; `stop()` stops them all. Never throws. */
@@ -45,6 +47,9 @@ export function startPageCaptures(
       ...(requestSanitizer === undefined ? {} : { requestSanitizer }),
       ...(responseSanitizer === undefined ? {} : { responseSanitizer }),
       ...bodies,
+      ...(options.captureFailedResponseBodies === undefined
+        ? {}
+        : { captureFailedResponseBodies: options.captureFailedResponseBodies }),
     }),
   );
   add(() =>

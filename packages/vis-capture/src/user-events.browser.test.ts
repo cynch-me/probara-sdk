@@ -86,6 +86,88 @@ function press(target: EventTarget, init: KeyboardEventInit): void {
   target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, ...init }));
 }
 
+describe('user event capture: click labels', () => {
+  const labelOf = (root: HTMLElement, selector: string, options: UserEventCaptureOptions = {}) => {
+    const { events } = setUp(options);
+    click(find(root, selector));
+    return events()[0]?.target?.label;
+  };
+
+  it('labels a click with the visible text of the clickable, icon ligatures included', () => {
+    const root = mount(
+      '<button id="up"><mat-icon>cloud_upload</mat-icon>  Upload\n  lines </button>',
+    );
+    expect(labelOf(root, 'mat-icon')).toBe('cloud_upload Upload lines');
+  });
+
+  it('falls back to aria-label, title, alt, placeholder and the value of button inputs, in that order', () => {
+    const root = mount(
+      '<button id="a" aria-label="Close dialog" title="Close"></button>' +
+        '<a id="t" title="Open help"></a>' +
+        '<input id="p" placeholder="Search orders" value="typed secret">' +
+        '<input id="s" type="submit" value="Send order">' +
+        '<img id="i" alt="Company logo">',
+    );
+    expect(
+      ['#a', '#t', '#p', '#s', '#i'].map((selector) => {
+        const { events } = setUp();
+        click(find(root, selector));
+        captures.splice(0).forEach((capture) => {
+          capture.stop();
+        });
+        return events()[0]?.target?.label;
+      }),
+    ).toEqual(['Close dialog', 'Open help', 'Search orders', 'Send order', 'Company logo']);
+  });
+
+  it('takes the first labelled descendant, then up to two ancestors, never a field value', () => {
+    const root = mount(
+      '<button id="icon"><i class="trash"></i><span aria-label="Delete"></span></button>' +
+        '<div><div><label><input id="nested" value="secret value"></label> Quantity</div></div>',
+    );
+    expect(labelOf(root, '#icon')).toBe('Delete');
+    expect(labelOf(root, '#nested')).toBe('Quantity');
+    const bare = mount('<div><input id="bare" value="secret value"></div>');
+    expect(labelOf(bare, '#bare')).toBeUndefined();
+  });
+
+  it('cuts the label at 100 characters, redacts it, and gives none inside a blurred area', () => {
+    const root = mount(
+      `<button id="long">token=abcdef123456 ${'word '.repeat(40)}</button><section id="private"><button id="hidden" aria-label="Card 4111">Pay</button></section>`,
+    );
+    const label = labelOf(root, '#long');
+    expect(label?.startsWith(`token=${REDACTED}`)).toBe(true);
+    expect(label?.length).toBe(100);
+    const blur = createBlurController();
+    blurs.push(blur);
+    blur.blur(find(root, '#private'));
+    expect(labelOf(root, '#hidden', { blur })).toBeUndefined();
+  });
+});
+
+describe('user event capture: file inputs', () => {
+  it('records how many files were chosen and their types, never their names', () => {
+    const root = mount('<input id="bulk" name="upload" type="file" multiple>');
+    const { events } = setUp();
+    const input = find(root, '#bulk') as HTMLInputElement;
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['a'], 'secret-plan.csv', { type: 'text/csv' }));
+    transfer.items.add(new File(['b'], 'other-secret.csv', { type: 'text/csv' }));
+    transfer.items.add(new File(['c'], 'photo-secret.png', { type: 'image/png' }));
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(events()).toEqual([
+      expect.objectContaining({
+        type: 'input',
+        target: { selector: '#bulk', tag: 'input', id: 'bulk', name: 'upload' },
+        files: { count: 3, types: ['text/csv', 'image/png'] },
+      }),
+    ]);
+    expect(JSON.stringify(events())).not.toContain('secret');
+    expect(events()[0]?.value).toBeUndefined();
+  });
+});
+
 describe('user event capture: clicks', () => {
   it('records a click with its target, short text, coordinates and the page URL', () => {
     const root = mount('<nav id="menu"><button>  Save   the\n draft  </button></nav>');
@@ -94,7 +176,12 @@ describe('user event capture: clicks', () => {
     expect(events()).toEqual([
       expect.objectContaining({
         type: 'click',
-        target: { selector: '#menu > button', tag: 'button', text: 'Save the draft' },
+        target: {
+          selector: '#menu > button',
+          tag: 'button',
+          text: 'Save the draft',
+          label: 'Save the draft',
+        },
         // The runner's page URL carries a session id, redacted like any other.
         url: location.href.replace(/sessionId=[^&]+/, `sessionId=${REDACTED}`),
         x: 10,
@@ -191,7 +278,7 @@ describe('user event capture: ignored elements', () => {
     expect(events()).toEqual([
       expect.objectContaining({
         type: 'click',
-        target: { selector: '#outside', tag: 'button', text: 'Pay' },
+        target: { selector: '#outside', tag: 'button', text: 'Pay', label: 'Pay' },
         x: 5,
         y: 6,
       }),

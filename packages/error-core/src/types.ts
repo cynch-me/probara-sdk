@@ -83,6 +83,8 @@ export interface ProbaraEvent {
   dist?: string;
   environment?: string;
   message?: string;
+  /** What the event happened in, such as `POST /orders/{id}`: the culprit when there are no frames. */
+  transaction?: string;
   logger?: string;
   modules?: Record<string, string>;
   exception?: { values: ExceptionValue[] };

@@ -66,6 +66,25 @@ export {
   withTestContext,
 } from './test-context.js';
 export type { TestContext } from './test-context.js';
+export {
+  RESPONSE_EXCERPT_MAX_LENGTH,
+  RESPONSE_READ_MAX_LENGTH,
+  httpClientErrorEvent,
+  httpPathTemplate,
+  isTextContentType,
+  responseExcerpt,
+} from './http-error.js';
+export type { HttpClientError, ResponseExcerpt } from './http-error.js';
+export {
+  TRACE_HEADER,
+  newSpanId,
+  newTrace,
+  newTraceId,
+  parseTraceHeader,
+  traceFromHeader,
+  traceHeaderValue,
+} from './trace.js';
+export type { TraceContext } from './trace.js';
 export { REPLAY_EVENT_HEADER, REPLAY_ID_HEADER, parseReplayLinkId } from './replay-link.js';
 export { createSessionAggregator, createSessionTracker, sessionErrorOf } from './session.js';
 export type {

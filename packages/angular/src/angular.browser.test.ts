@@ -203,6 +203,96 @@ describe('@probara/angular', () => {
     ]);
   });
 
+  it('titles HttpClient failures by method, path and status, with the trace of the request and, when asked, the body', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const api = `${location.origin}/api/`;
+    const injector = await start({ httpErrors: { targets: [api], captureResponseBody: true } });
+    const http = injector.get(HttpClient);
+    const backend = injector.get(HttpTestingController);
+    const traces: (string | null)[] = [];
+    const call = async (
+      request: () => Promise<unknown>,
+      url: string,
+      body: unknown,
+      status: number,
+    ) => {
+      const pending = request().catch(() => undefined);
+      const expected = backend.expectOne(url);
+      traces.push(expected.request.headers.get('probara-trace'));
+      expected.flush(body as string, { status, statusText: 'Failed' });
+      await pending;
+    };
+    await call(
+      () => firstValueFrom(http.post(`${api}pm_upload_bulk`, { lines: [] })),
+      `${api}pm_upload_bulk`,
+      { error: 'checklist missing', token: 'tok_live_abcdef1234567890' },
+      500,
+    );
+    await call(
+      () => firstValueFrom(http.get(`${api}orders/12345`)),
+      `${api}orders/12345`,
+      'down',
+      503,
+    );
+    await call(
+      () => firstValueFrom(http.get(`${api}export`, { responseType: 'blob' })),
+      `${api}export`,
+      new Blob(['binary']),
+      502,
+    );
+    await flush();
+    expect(traces.every((trace) => /^[0-9a-f]{32}-[0-9a-f]{16}$/.test(trace ?? ''))).toBe(true);
+    expect(
+      sent.map((event) => [
+        event.exception?.values.at(-1)?.value,
+        event.transaction,
+        event.fingerprint,
+        event.contexts?.['response'],
+      ]),
+    ).toEqual([
+      [
+        'POST /api/pm_upload_bulk → 500',
+        'POST /api/pm_upload_bulk',
+        ['{{ default }}', 'POST', '/api/pm_upload_bulk', '500'],
+        {
+          status_code: 500,
+          data: expect.stringContaining('"error":"checklist missing"') as unknown,
+        },
+      ],
+      [
+        'GET /api/orders/{id} → 503',
+        'GET /api/orders/{id}',
+        ['{{ default }}', 'GET', '/api/orders/{id}', '503'],
+        { status_code: 503, data: 'down' },
+      ],
+      [
+        'GET /api/export → 502',
+        'GET /api/export',
+        ['{{ default }}', 'GET', '/api/export', '502'],
+        { status_code: 502 },
+      ],
+    ]);
+    expect(JSON.stringify(sent)).not.toContain('tok_live_abcdef1234567890');
+    expect(sent.map((event) => event.contexts?.['trace'])).toEqual(
+      traces.map((trace) => ({ trace_id: trace?.slice(0, 32), span_id: trace?.slice(33) })),
+    );
+  });
+
+  it('sends probara-trace cross-origin only to tracePropagationTargets', async () => {
+    const injector = await start({ tracePropagationTargets: ['https://api.shop.test/'] });
+    const http = injector.get(HttpClient);
+    const backend = injector.get(HttpTestingController);
+    const headerOf = (url: string): string | null => {
+      void firstValueFrom(http.get(url)).catch(() => undefined);
+      const request = backend.expectOne(url);
+      const header = request.request.headers.get('probara-trace');
+      request.flush('{}');
+      return header;
+    };
+    expect(headerOf('https://api.shop.test/orders')).toMatch(/^[0-9a-f]{32}-[0-9a-f]{16}$/);
+    expect(headerOf('https://cdn.shop.test/app.json')).toBeNull();
+  });
+
   it('leaves out an HttpClient failure whose server already sent the event, naming it in probara-replay-event', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const injector = await start({ httpErrors: { targets: ['https://api.shop.test/'] } });

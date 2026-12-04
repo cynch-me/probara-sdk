@@ -90,6 +90,15 @@ When the page calls your API from another origin, your CORS configuration must a
 header: `Access-Control-Allow-Headers: probara-replay-id`. Deploy the server with that header
 allowed before you turn the replay on in the browser, or its preflight requests fail.
 
+## Trace of browser requests
+
+`@probara/browser` sends the header `probara-trace: <trace_id>-<span_id>` with its requests to your
+API. The Express and Hono middleware and the Fastify plugin read it, and every event captured
+within that request carries `contexts.trace` with the browser's `trace_id`, its span as
+`parent_span_id`, and a new `span_id`, so Probara links the server error to the browser's events.
+A request without a valid header gets a new trace. When the page calls your API from another
+origin, allow the header: `Access-Control-Allow-Headers: probara-trace`.
+
 ## Errors during test runs
 
 Under a Probara Playwright or Cypress reporter with its test context, the browser's requests carry
@@ -157,7 +166,14 @@ Probara.init({
 });
 ```
 
-400, 401 and 404 are never sent as events.
+400, 401 and 404 are never sent as events. The event is titled `<METHOD> <path> → <status>`,
+such as `POST /pm_upload_bulk → 500`, and grouped by method, path and status; each path segment
+that is an id becomes `{id}` ([the rules](../browser/README.md#breadcrumbs)).
+
+With `httpErrors.captureResponseBody: true`, the event also carries an excerpt of the response
+body as `contexts.response.data`: only JSON, XML and text bodies, at most 4096 characters
+(`contexts.response.data_truncated: true` when cut), read from a clone so your code's own read is
+unchanged. Probara's server-side scrubbing applies to it. Off unless true.
 
 ## Options
 
@@ -188,7 +204,7 @@ Probara.init({
 | `maxBreadcrumbs`      | Breadcrumbs per event. 100 unless given.                                                               |
 | `maxEventsPerMinute`  | The most events sent a minute. 60 unless given.                                                        |
 | `initialScope`        | The user, tags, contexts and extra every event starts with.                                            |
-| `httpErrors`          | `{ targets, statuses }`: failed outgoing requests sent as events.                                      |
+| `httpErrors`          | `{ targets, statuses, captureResponseBody }`: failed outgoing requests sent as events.                 |
 
 An event identical to the one before it is dropped. When Probara answers `429`, the SDK waits as
 long as `Retry-After` says, silently, and it stops sending the categories an

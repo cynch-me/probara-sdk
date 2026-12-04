@@ -34,10 +34,16 @@ export {
   setTags,
   setUser,
   showReportDialog,
+  traceHeaderFor,
   withScope,
 } from './sdk.js';
-export type { BrowserFeedback, BrowserOptions, ReportType } from './sdk.js';
-export { REPLAY_EVENT_HEADER, REPLAY_ID_HEADER, parseReplayLinkId } from '@probara/error-core';
+export type { BrowserFeedback, BrowserOptions, HttpErrorRequest, ReportType } from './sdk.js';
+export {
+  REPLAY_EVENT_HEADER,
+  REPLAY_ID_HEADER,
+  TRACE_HEADER,
+  parseReplayLinkId,
+} from '@probara/error-core';
 export type { FeedbackLocale } from './feedback-i18n.js';
 export type { FeedbackPosition } from './feedback-widget.js';
 export type { Transport, TransportFactory, TransportOptions } from './transport.js';

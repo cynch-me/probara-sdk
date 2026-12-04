@@ -7,7 +7,14 @@
 import {
   createClient,
   createSessionTracker,
+  httpClientErrorEvent,
   injectedRelease,
+  isTextContentType,
+  newSpanId,
+  parseTraceHeader,
+  responseExcerpt,
+  traceHeaderValue,
+  TRACE_HEADER,
   parseDsn,
   parseReplayLinkId,
   REPLAY_EVENT_HEADER,
@@ -147,7 +154,19 @@ export interface BrowserOptions {
   httpErrors?: {
     targets: readonly UrlPattern[];
     statuses?: readonly (number | readonly [number, number])[];
+    /**
+     * Adds an excerpt of the response body to the event as `contexts.response.data`: JSON, XML and
+     * text bodies only, redacted, at most 4096 characters (`data_truncated` when cut). Off unless
+     * true. The page's own read of the response is never changed.
+     */
+    captureResponseBody?: boolean;
   };
+  /**
+   * Cross-origin URLs that also get the `probara-trace` header, which same-origin requests always
+   * get, so a server error they cause, sent by `@probara/node`, links to the page's events. Their
+   * server must allow that header (`Access-Control-Allow-Headers`). None unless given.
+   */
+  tracePropagationTargets?: readonly UrlPattern[];
   /**
    * The feedback widget: a launcher button, unless `autoInject` is false, that opens a form for a
    * name, an email and a message, sent as user feedback. Off unless enabled; its code loads only
@@ -187,6 +206,8 @@ export interface BrowserFeedback {
 
 interface Active {
   client: Client;
+  /** A `probara-trace` value for a request to `url`; `undefined` when it is not a target. */
+  traceFor(url: string): string | undefined;
   uploader: ReplayUploader | undefined;
   feedback: { position: FeedbackPosition; locale?: FeedbackLocale };
   launcher?: FeedbackUi;
@@ -407,7 +428,10 @@ export function init(options: BrowserOptions): void {
   const onRecord = (record: CaptureRecord): void => {
     const crumb = breadcrumbOf(record, previousUrl);
     if (record.stream === 'events' && record.entry.type === 'navigation') {
-      if (record.entry.url !== previousUrl) sessions?.start();
+      if (record.entry.url !== previousUrl) {
+        sessions?.start();
+        client.startTrace();
+      }
       previousUrl = record.entry.url;
     }
     if (crumb !== null) client.addBreadcrumb(crumb);
@@ -419,11 +443,28 @@ export function init(options: BrowserOptions): void {
     if (parseReplayLinkId(record.entry.responseHeaders[REPLAY_EVENT_HEADER]) !== undefined) return;
     if (status === null || !statusMatches(status, rules.statuses ?? [[500, 599]])) return;
     if (!matchesUrl(requestUrl, rules.targets)) return;
-    captureHttpError({ url: requestUrl, method, status });
+    const body = record.entry.responseBody;
+    const text =
+      rules.captureResponseBody === true &&
+      isTextContentType(record.entry.responseHeaders['content-type'])
+        ? (body?.text ?? null)
+        : null;
+    const trace = record.entry.requestHeaders[TRACE_HEADER];
+    captureHttpError({
+      url: requestUrl,
+      method,
+      status,
+      ...(text === null ? {} : { responseBody: text, responseTruncated: body?.truncated === true }),
+      ...(trace === undefined ? {} : { trace }),
+    });
   };
 
   try {
-    capture = attachSharedCapture({ ignoreUrls: ignoredUrls, retention: 'errors' });
+    capture = attachSharedCapture({
+      ignoreUrls: ignoredUrls,
+      retention: 'errors',
+      failedResponseBodies: options.httpErrors?.captureResponseBody === true,
+    });
     capture.subscribe(onRecord);
   } catch {
     capture = undefined;
@@ -458,6 +499,23 @@ export function init(options: BrowserOptions): void {
           },
         })
       : () => undefined;
+
+  const traceTargets: UrlPattern[] = [...(options.tracePropagationTargets ?? [])];
+  try {
+    traceTargets.unshift(`${location.origin}/`);
+  } catch {
+    traceTargets.splice(0);
+  }
+  const traceFor = (url: string): string | undefined => {
+    if (!matchesUrl(url, traceTargets) || matchesUrl(url, ignoredUrls)) return undefined;
+    return traceHeaderValue(client.traceContext().trace_id, newSpanId());
+  };
+  const stopTracePropagation = propagateHeader({
+    header: TRACE_HEADER,
+    value: () => traceHeaderValue(client.traceContext().trace_id, newSpanId()),
+    targets: traceTargets,
+    ignoreUrls: ignoredUrls,
+  });
 
   const onError = (event: Event): void => {
     if (!(event instanceof ErrorEvent) || typeof event.message !== 'string') return;
@@ -539,6 +597,7 @@ export function init(options: BrowserOptions): void {
 
   const current: Active = {
     client,
+    traceFor,
     uploader,
     feedback: {
       position: options.feedback?.position ?? 'bottom-right',
@@ -557,6 +616,7 @@ export function init(options: BrowserOptions): void {
       instrumentBrowserApis(undefined);
       stopReports();
       stopPropagation();
+      stopTracePropagation();
       current.launcher?.remove();
       current.form?.remove();
       client.stopRetries();
@@ -696,15 +756,25 @@ export async function flush(): Promise<void> {
   await current.client.flush();
 }
 
+/** A failed HTTP request, as `captureHttpError` reads it. */
+export interface HttpErrorRequest {
+  url: string;
+  method: string;
+  status: number;
+  /** The response body, sent as a redacted excerpt; give it only when it should be sent. */
+  responseBody?: string;
+  /** The body was already cut before it was given. */
+  responseTruncated?: boolean;
+  /** The `probara-trace` header the request was sent with. */
+  trace?: string;
+}
+
 /**
- * Sends a failed HTTP request as an unhandled event, its URL redacted: what a framework's HTTP
- * client reports (`mechanism` names it). Never for 400, 401 or 404; returns the event id, empty
- * when nothing was sent.
+ * Sends a failed HTTP request as an unhandled event titled `<METHOD> <path> → <status>` and
+ * grouped by them, its URL redacted: what a framework's HTTP client reports (`mechanism` names
+ * it). Never for 400, 401 or 404; returns the event id, empty when nothing was sent.
  */
-export function captureHttpError(
-  request: { url: string; method: string; status: number },
-  mechanism = 'http.client',
-): string {
+export function captureHttpError(request: HttpErrorRequest, mechanism = 'http.client'): string {
   const client = active?.client;
   if (client === undefined || NEVER_CAPTURED_STATUSES.includes(request.status)) return '';
   let url: string;
@@ -713,23 +783,33 @@ export function captureHttpError(
   } catch {
     url = '';
   }
+  const response =
+    request.responseBody === undefined
+      ? undefined
+      : responseExcerpt(request.responseBody, redactString, request.responseTruncated === true);
+  const trace = parseTraceHeader(request.trace);
   return client.captureEvent(
-    {
-      level: 'error',
-      exception: {
-        values: [
-          {
-            type: 'Error',
-            value: `HTTP Client Error with status code: ${String(request.status)}`,
-            mechanism: { type: mechanism, handled: false, synthetic: true },
-          },
-        ],
+    httpClientErrorEvent(
+      {
+        url,
+        method: request.method,
+        status: request.status,
+        ...(response === undefined ? {} : { response }),
+        ...(trace === undefined ? {} : { trace }),
       },
-      request: { url, method: request.method.toUpperCase() },
-      contexts: { response: { status_code: request.status } },
-    },
+      mechanism,
+    ),
     { mechanism: { type: mechanism, handled: false } },
   );
+}
+
+/**
+ * A `probara-trace` header value for a request to `url` (absolute), with a new span: for a
+ * framework's HTTP client that sets the header itself, such as `@probara/angular`. `undefined`
+ * when `url` is not same-origin nor one of `tracePropagationTargets`, or while the SDK is off.
+ */
+export function traceHeaderFor(url: string): string | undefined {
+  return active?.traceFor(url);
 }
 
 /** Sends `exception` as a handled error; returns its event id, empty while the SDK is off. */

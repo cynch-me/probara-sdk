@@ -80,12 +80,14 @@ let answer: (envelope: Envelope) => { replay: Answer } | { status: number } = ()
 });
 let appRequests: { url: string; headers: Headers }[] = [];
 let appResponseHeaders: (url: string) => Record<string, string> = () => ({});
+let appResponseBody: (url: string) => BodyInit = () => '{}';
 const others: SharedCapture[] = [];
 
 beforeEach(() => {
   sent = [];
   appRequests = [];
   appResponseHeaders = () => ({});
+  appResponseBody = () => '{}';
   answer = () => ({ replay: 'skip' });
   globalThis.fetch = (input: RequestInfo | URL, requestInit: RequestInit = {}) => {
     const url = input instanceof Request ? input.url : String(input);
@@ -106,7 +108,10 @@ beforeEach(() => {
     });
     const status = /\/status\/(\d+)$/.exec(url)?.[1];
     return Promise.resolve(
-      new Response('{}', { status: Number(status ?? 200), headers: appResponseHeaders(url) }),
+      new Response(appResponseBody(url), {
+        status: Number(status ?? 200),
+        headers: appResponseHeaders(url),
+      }),
     );
   };
 });
@@ -220,9 +225,17 @@ describe('@probara/browser', () => {
     const [httpEvent, ...rest] = events();
     expect(rest).toEqual([]);
     expect(httpEvent?.exception?.values.at(-1)).toMatchObject({
-      value: 'HTTP Client Error with status code: 500',
+      type: 'Error',
+      value: 'GET /api/payments/status/{id} → 500',
       mechanism: { type: 'http.client', handled: false },
     });
+    expect(httpEvent?.transaction).toBe('GET /api/payments/status/{id}');
+    expect(httpEvent?.fingerprint).toEqual([
+      '{{ default }}',
+      'GET',
+      '/api/payments/status/{id}',
+      '500',
+    ]);
     expect(httpEvent?.contexts?.['response']).toEqual({ status_code: 500 });
     expect(
       httpEvent?.breadcrumbs?.values.map((crumb) => [
@@ -246,20 +259,47 @@ describe('@probara/browser', () => {
 
   it('sends a failed request a framework reports as an event, its URL redacted, never 400, 401 or 404', async () => {
     start();
-    const url = 'https://api.shop.test/orders?access_token=abc123';
+    const url = 'https://api.shop.test/orders/12345/pm_upload_bulk?access_token=abc123';
     expect(captureHttpError({ url, method: 'POST', status: 404 }, 'angular.http')).toBe('');
-    const id = captureHttpError({ url, method: 'POST', status: 502 }, 'angular.http');
+    const id = captureHttpError({ url, method: 'post', status: 502 }, 'angular.http');
+    captureHttpError(
+      {
+        url,
+        method: 'POST',
+        status: 500,
+        responseBody: '{"error":"token=abc123 rejected"}',
+        trace: `${'a'.repeat(32)}-${'b'.repeat(16)}`,
+      },
+      'angular.http',
+    );
     await flush();
-    const [event, ...rest] = events();
+    const [event, withBody, ...rest] = events();
     expect(rest).toEqual([]);
     expect(event?.event_id).toBe(id);
     expect(event?.exception?.values.at(-1)).toMatchObject({
-      value: 'HTTP Client Error with status code: 502',
+      type: 'Error',
+      value: 'POST /orders/{id}/pm_upload_bulk → 502',
       mechanism: { type: 'angular.http', handled: false },
     });
+    expect(event?.transaction).toBe('POST /orders/{id}/pm_upload_bulk');
+    expect(event?.fingerprint).toEqual([
+      '{{ default }}',
+      'POST',
+      '/orders/{id}/pm_upload_bulk',
+      '502',
+    ]);
     expect(event?.request).toEqual({ url: redactString(url), method: 'POST' });
     expect(event?.request?.url).not.toContain('abc123');
     expect(event?.contexts?.['response']).toEqual({ status_code: 502 });
+    expect(withBody?.contexts?.['response']).toEqual({
+      status_code: 500,
+      data: redactString('{"error":"token=abc123 rejected"}'),
+    });
+    expect(JSON.stringify(withBody?.contexts)).not.toContain('abc123');
+    expect(withBody?.contexts?.['trace']).toEqual({
+      trace_id: 'a'.repeat(32),
+      span_id: 'b'.repeat(16),
+    });
   });
 
   it('sends the attachments of addAttachment and of captureException after the event, without keepalive past 60 KB', async () => {
@@ -303,10 +343,61 @@ describe('@probara/browser', () => {
       button.remove();
     }
     const crumbs = events()[0]?.breadcrumbs?.values ?? [];
-    expect(crumbs.find((crumb) => crumb.category === 'ui.click')?.message).toContain('#checkout');
+    expect(crumbs.find((crumb) => crumb.category === 'ui.click')).toMatchObject({
+      message: 'button "Checkout"',
+      data: { selector: '#checkout', label: 'Checkout' },
+    });
     expect(String(crumbs.find((crumb) => crumb.category === 'navigation')?.data?.['to'])).toContain(
       '#step-2',
     );
+  });
+
+  it('names an unlabelled click by its selector, and a file choice by its input, count and types', async () => {
+    start();
+    const root = document.createElement('div');
+    root.innerHTML =
+      '<div id="toolbar"><i></i></div><input id="bulk" name="upload" type="file" multiple><input name="photo" type="file">';
+    document.body.append(root);
+    try {
+      (root.querySelector('#toolbar i') as HTMLElement).click();
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(['a'], 'private-orders.csv', { type: 'text/csv' }));
+      transfer.items.add(new File(['b'], 'private-lines.csv', { type: 'text/csv' }));
+      const bulk = root.querySelector('#bulk') as HTMLInputElement;
+      bulk.files = transfer.files;
+      bulk.dispatchEvent(new Event('change', { bubbles: true }));
+      const single = new DataTransfer();
+      single.items.add(new File(['c'], 'private.png', { type: 'image/png' }));
+      const photo = root.querySelector('[name=photo]') as HTMLInputElement;
+      photo.files = single.files;
+      photo.dispatchEvent(new Event('change', { bubbles: true }));
+      captureMessage('after the upload');
+      await flush();
+    } finally {
+      root.remove();
+    }
+    const crumbs = events()[0]?.breadcrumbs?.values ?? [];
+    expect(crumbs.find((crumb) => crumb.category === 'ui.click')).toMatchObject({
+      message: '#toolbar > i',
+      data: { selector: '#toolbar > i' },
+    });
+    expect(crumbs.filter((crumb) => crumb.category === 'ui.input')).toEqual([
+      expect.objectContaining({
+        type: 'default',
+        message: 'file input #bulk: 2 files',
+        data: { selector: '#bulk', id: 'bulk', name: 'upload', files: 2, types: ['text/csv'] },
+      }),
+      expect.objectContaining({
+        message: 'file input [name=photo]: 1 file',
+        data: expect.objectContaining({
+          id: null,
+          name: 'photo',
+          files: 1,
+          types: ['image/png'],
+        }) as unknown,
+      }),
+    ]);
+    expect(JSON.stringify(crumbs)).not.toContain('private');
   });
 
   it('keeps only an opaque user, and adds tags, contexts, extra and manual breadcrumbs', async () => {
@@ -556,6 +647,113 @@ describe('@probara/browser', () => {
     captureMessage('nowhere');
     await flush();
     expect(sent).toEqual([]);
+  });
+});
+
+describe('the response body of a failed request', () => {
+  const settle = async (): Promise<void> => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await flush();
+  };
+
+  it('is left out unless captureResponseBody is on', async () => {
+    appResponseHeaders = () => ({ 'content-type': 'application/json' });
+    appResponseBody = () => '{"error":"checklist missing"}';
+    start({ httpErrors: { targets: [/\/api\//] } });
+    await fetch('/api/pm_upload_bulk/status/500');
+    await settle();
+    expect(events().map((event) => event.contexts?.['response'])).toEqual([{ status_code: 500 }]);
+  });
+
+  it('adds a redacted excerpt of JSON, XML and text bodies, cut at 4096 characters, and the page reads the whole body', async () => {
+    appResponseHeaders = (url) => ({
+      'content-type': url.includes('/xml/') ? 'application/problem+xml' : 'application/json',
+    });
+    appResponseBody = (url) =>
+      url.includes('/long/')
+        ? `{"error":"${'x'.repeat(5000)}"}`
+        : url.includes('/xml/')
+          ? '<error>no checklist</error>'
+          : '{"error":"checklist missing","token":"tok_live_abcdef1234567890"}';
+    start({ httpErrors: { targets: [/\/api\//], captureResponseBody: true } });
+    const page = await (await fetch('/api/json/status/500')).text();
+    expect(page).toContain('tok_live_abcdef1234567890');
+    await fetch('/api/xml/status/502');
+    await fetch('/api/long/status/503');
+    await settle();
+    const responses = events().map((event) => event.contexts?.['response']);
+    expect(responses[0]).toEqual({ status_code: 500, data: redactString(page) });
+    expect(responses[1]).toEqual({ status_code: 502, data: '<error>no checklist</error>' });
+    expect(String(responses[2]?.['data'])).toHaveLength(4096);
+    expect(responses[2]?.['data_truncated']).toBe(true);
+  });
+
+  it('skips binary bodies', async () => {
+    appResponseHeaders = () => ({ 'content-type': 'application/octet-stream' });
+    appResponseBody = () => new Uint8Array([1, 2, 3]);
+    start({ httpErrors: { targets: [/\/api\//], captureResponseBody: true } });
+    await fetch('/api/file/status/500');
+    await settle();
+    expect(events().map((event) => event.contexts?.['response'])).toEqual([{ status_code: 500 }]);
+  });
+});
+
+describe('the trace of the page', () => {
+  const TRACE = /^([0-9a-f]{32})-([0-9a-f]{16})$/;
+  const traces = (): (string | null)[] =>
+    appRequests.map((request) => request.headers.get('probara-trace'));
+  const settle = async (): Promise<void> => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await flush();
+  };
+
+  it('sends probara-trace to same-origin requests with a new span each, without the replay, and links the events', async () => {
+    start({ httpErrors: { targets: [/\/api\//] } });
+    await fetch('/api/orders');
+    await fetch('/api/orders/status/500');
+    await fetch('https://backend.test/orders');
+    await fetch('/api/own', { headers: { 'probara-trace': 'mine' } });
+    captureMessage('later');
+    await settle();
+    const [first, second, crossOrigin, own] = traces();
+    const [, traceId, firstSpan] = TRACE.exec(first ?? '') ?? [];
+    const [, secondTrace, secondSpan] = TRACE.exec(second ?? '') ?? [];
+    expect(traceId).toBeDefined();
+    expect(secondTrace).toBe(traceId);
+    expect(secondSpan).not.toBe(firstSpan);
+    expect([crossOrigin, own]).toEqual([null, 'mine']);
+    const httpEvent = events().find((event) => event.exception !== undefined);
+    const message = events().find((event) => event.message === 'later');
+    expect(httpEvent?.contexts?.['trace']).toEqual({ trace_id: traceId, span_id: secondSpan });
+    expect(message?.contexts?.['trace']).toEqual({
+      trace_id: traceId,
+      span_id: expect.stringMatching(/^[0-9a-f]{16}$/) as unknown,
+    });
+  });
+
+  it('sends it cross-origin only to tracePropagationTargets', async () => {
+    start({ tracePropagationTargets: ['https://backend.test/', /\/\/api\.shop\.test\//] });
+    await fetch('https://backend.test/orders');
+    await fetch('https://api.shop.test/cart');
+    await fetch('https://cdn.shop.test/app.js');
+    const [backend, api, cdn] = traces();
+    expect(backend).toMatch(TRACE);
+    expect(api).toMatch(TRACE);
+    expect(cdn).toBeNull();
+  });
+
+  it('starts a new trace on each client-side navigation', async () => {
+    start();
+    captureMessage('before');
+    const before = location.href;
+    history.pushState({}, '', '#next-page');
+    captureMessage('after');
+    await fetch('/api/after');
+    await flush();
+    history.replaceState({}, '', before);
+    const [first, second] = events().map((event) => event.contexts?.['trace']?.['trace_id']);
+    expect(first).not.toBe(second);
+    expect(traces()[0]?.startsWith(String(second))).toBe(true);
   });
 });
 

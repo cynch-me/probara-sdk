@@ -189,6 +189,34 @@ describe('@probara/node', () => {
     expect(byMessage['outside']?.user).toBeUndefined();
   });
 
+  it('adds an excerpt of a failed text response body with captureResponseBody, never of a binary one, and the app reads the whole body', async () => {
+    const upstream = await startUpstream();
+    const body = (text: string, type: string, status: number) =>
+      `?status=${String(status)}&type=${encodeURIComponent(type)}&body=${encodeURIComponent(text)}`;
+    let read: string | undefined;
+    try {
+      init({ httpErrors: { targets: [upstream.origin], captureResponseBody: true } });
+      const response = await fetch(
+        `${upstream.origin}/pm_upload_bulk${body('{"error":"checklist missing"}', 'application/json', 500)}`,
+        { method: 'POST' },
+      );
+      read = await response.text();
+      await fetch(`${upstream.origin}/long${body('x'.repeat(5000), 'text/plain', 502)}`);
+      await fetch(`${upstream.origin}/file${body('raw', 'application/octet-stream', 503)}`);
+      await Probara.flush(2000);
+    } finally {
+      await upstream.close();
+    }
+    expect(read).toBe('{"error":"checklist missing"}');
+    const responses = ingest.events().map((event) => event.contexts?.['response']);
+    expect(responses).toEqual([
+      { status_code: 500, data: '{"error":"checklist missing"}' },
+      { status_code: 502, data: 'x'.repeat(4096), data_truncated: true },
+      { status_code: 503 },
+    ]);
+    expect(ingest.events()[0]?.exception?.values[0]?.value).toBe('POST /pm_upload_bulk → 500');
+  });
+
   it('records outgoing fetch requests as breadcrumbs and sends 5xx of the targets as events, never 400, 401 or 404', async () => {
     const upstream = await startUpstream();
     try {
@@ -204,10 +232,13 @@ describe('@probara/node', () => {
     const events = ingest.events();
     const httpEvents = events.filter((event) => event.exception !== undefined);
     expect(httpEvents.map((event) => event.contexts?.['response'])).toEqual([{ status_code: 503 }]);
-    expect(httpEvents[0]?.exception?.values[0]?.mechanism).toMatchObject({
-      type: 'http.client',
-      handled: false,
+    expect(httpEvents[0]?.exception?.values[0]).toMatchObject({
+      type: 'Error',
+      value: 'GET /orders → 503',
+      mechanism: { type: 'http.client', handled: false },
     });
+    expect(httpEvents[0]?.transaction).toBe('GET /orders');
+    expect(httpEvents[0]?.fingerprint).toEqual(['{{ default }}', 'GET', '/orders', '503']);
     const crumbs = events.find((event) => event.message === 'after')?.breadcrumbs?.values ?? [];
     expect(crumbs.map((crumb) => [crumb.data?.['status_code'], crumb.level])).toEqual([
       [200, 'info'],

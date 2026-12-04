@@ -577,3 +577,84 @@ describe('the Fastify plugin', () => {
     expect(totals).toEqual({ exited: 1, errored: 0, crashed: 1 });
   });
 });
+
+describe('the trace of a browser request', () => {
+  const TRACE = '0123456789abcdef0123456789abcdef';
+  const SPAN = 'fedcba9876543210';
+  const HEADER = `${TRACE}-${SPAN}`;
+
+  function expressApp() {
+    const out = express();
+    out.use(Probara.probaraRequestHandler());
+    out.get('/boom', () => {
+      throw new Error('express broke');
+    });
+    out.use(Probara.probaraErrorHandler());
+    return out;
+  }
+
+  function honoApp() {
+    const out = new Hono();
+    out.use(Probara.probaraHono());
+    out.get('/boom', () => {
+      throw new Error('hono broke');
+    });
+    out.onError((_error, c) => c.text('handled', 500));
+    return out;
+  }
+
+  async function fastifyApp(): Promise<FastifyInstance> {
+    const out = Fastify();
+    await out.register(Probara.probaraFastify);
+    out.get('/boom', () => {
+      throw new Error('fastify broke');
+    });
+    await out.ready();
+    return out;
+  }
+
+  const traces = (): Record<string, unknown> =>
+    Object.fromEntries(
+      ingest
+        .events()
+        .map((event): [string, unknown] => [
+          event.exception?.values.at(-1)?.value ?? '',
+          event.contexts?.['trace'],
+        ]),
+    );
+
+  it('continues the probara-trace of the request with a new span, in Express, Hono and Fastify', async () => {
+    await withServer(expressApp(), async (origin) => {
+      await fetch(`${origin}/boom`, { headers: { 'probara-trace': HEADER } });
+    });
+    await honoApp().request('http://api.test/boom', { headers: { 'probara-trace': HEADER } });
+    const fastify = await fastifyApp();
+    await fastify.inject({ method: 'GET', url: '/boom', headers: { 'probara-trace': HEADER } });
+    await fastify.close();
+    await Probara.flush(2000);
+    const continued = {
+      trace_id: TRACE,
+      parent_span_id: SPAN,
+      span_id: expect.stringMatching(/^[0-9a-f]{16}$/) as unknown,
+    };
+    expect(traces()).toEqual({
+      'express broke': continued,
+      'hono broke': continued,
+      'fastify broke': continued,
+    });
+  });
+
+  it('starts a new trace per request without a valid header', async () => {
+    await withServer(expressApp(), async (origin) => {
+      await fetch(`${origin}/boom`, { headers: { 'probara-trace': 'not-a-trace' } });
+    });
+    await honoApp().request('http://api.test/boom');
+    await Probara.flush(2000);
+    const [first, second] = ingest.events().map((event) => event.contexts?.['trace']);
+    expect(first).toEqual({
+      trace_id: expect.stringMatching(/^[0-9a-f]{32}$/) as unknown,
+      span_id: expect.stringMatching(/^[0-9a-f]{16}$/) as unknown,
+    });
+    expect(second?.['trace_id']).not.toBe(first?.['trace_id']);
+  });
+});

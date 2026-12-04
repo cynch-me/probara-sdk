@@ -1109,3 +1109,83 @@ describe('the continuous replay', () => {
     expect(segment?.items[0]?.header['segment_id']).toBe(1);
   });
 });
+
+describe('where probara-trace is never sent', () => {
+  const TRACE = /^[0-9a-f]{32}-[0-9a-f]{16}$/;
+  const traces = (): (string | null)[] =>
+    appRequests.map((request) => request.headers.get('probara-trace'));
+
+  it('skips cross-origin httpErrors targets, Request objects and userinfo look-alikes, keeping same-origin', async () => {
+    start({ httpErrors: { targets: ['https://backend.test/', /\/api\//] } });
+    await fetch('https://backend.test/orders');
+    await fetch(`${location.protocol}//${location.host}@evil.test/x`);
+    await fetch(new Request('https://backend.test/req'));
+    await fetch('/api/same');
+    const [backend, lookalike, request, same] = traces();
+    expect([backend, lookalike, request]).toEqual([null, null, null]);
+    expect(same).toMatch(TRACE);
+  });
+
+  it('skips cross-origin XHR without a target, and sets it once on same-origin XHR', async () => {
+    const seen: { url: string; name: string }[] = [];
+    const proto = XMLHttpRequest.prototype;
+    const open = Reflect.get(proto, 'open') as (...args: unknown[]) => void;
+    const setRequestHeader = Reflect.get(proto, 'setRequestHeader') as (...args: unknown[]) => void;
+    const urls = new WeakMap<XMLHttpRequest, string>();
+    Reflect.set(proto, 'open', function (this: XMLHttpRequest, ...args: unknown[]) {
+      urls.set(this, String(args[1]));
+      open.apply(this, args);
+    });
+    Reflect.set(proto, 'setRequestHeader', function (this: XMLHttpRequest, ...args: unknown[]) {
+      seen.push({ url: urls.get(this) ?? '', name: String(args[0]).toLowerCase() });
+      setRequestHeader.apply(this, args);
+    });
+    try {
+      start();
+      const cross = new XMLHttpRequest();
+      cross.open('GET', 'https://backend.test/x');
+      cross.send();
+      const same = new XMLHttpRequest();
+      same.open('GET', '/same-origin-xhr');
+      same.send();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    } finally {
+      Reflect.set(proto, 'open', open);
+      Reflect.set(proto, 'setRequestHeader', setRequestHeader);
+    }
+    expect(
+      seen.filter((entry) => entry.name === 'probara-trace').map((entry) => entry.url),
+    ).toEqual(['/same-origin-xhr']);
+  });
+});
+
+describe('the event of a failed request', () => {
+  it('templates every id segment of the path, without query or fragment', async () => {
+    start();
+    captureHttpError({
+      url: 'https://api.test/orders/12345/items/550e8400-e29b-41d4-a716-446655440000/f00dfeed/ab12cd34ef56gh78ij?token=abc#frag',
+      method: 'post',
+      status: 500,
+    });
+    await flush();
+    const [event] = events();
+    const path = '/orders/{id}/items/{id}/{id}/{id}';
+    expect(event?.exception?.values[0]?.value).toBe(`POST ${path} → 500`);
+    expect(event?.transaction).toBe(`POST ${path}`);
+    expect(event?.fingerprint).toEqual(['{{ default }}', 'POST', path, '500']);
+    expect(event?.contexts?.['response']).toEqual({ status_code: 500 });
+  });
+
+  it('never sends a 401 or 404 with captureResponseBody on, whatever the statuses asked for', async () => {
+    appResponseHeaders = () => ({ 'content-type': 'application/json' });
+    appResponseBody = () => '{"error":"nope"}';
+    start({
+      httpErrors: { targets: [/\/api\//], statuses: [[400, 599]], captureResponseBody: true },
+    });
+    await fetch('/api/x/status/404');
+    await fetch('/api/x/status/401');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await flush();
+    expect(events()).toEqual([]);
+  });
+});

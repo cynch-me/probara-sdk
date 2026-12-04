@@ -809,6 +809,23 @@ describe('the trace of events', () => {
     expect(traces[2]?.['trace_id']).not.toBe(first.trace_id);
   });
 
+  it('gives each event a new trace with traceEachEvent, unless its scope sets one', async () => {
+    const { client, events } = setUp({ traceEachEvent: true });
+    const request = { trace_id: 'c'.repeat(32), span_id: 'e'.repeat(16) };
+    client.captureMessage('one');
+    client.captureMessage('two');
+    client.withScope((scope) => {
+      scope.setContext('trace', request);
+      client.captureMessage('in a request');
+    });
+    await client.flush();
+    const [one, two, inRequest] = events().map((event) => event.contexts?.['trace']);
+    expect(one?.['trace_id']).toMatch(/^[0-9a-f]{32}$/);
+    expect(two?.['trace_id']).toMatch(/^[0-9a-f]{32}$/);
+    expect(one?.['trace_id']).not.toBe(two?.['trace_id']);
+    expect(inRequest).toEqual(request);
+  });
+
   it('keeps the trace the scope or the event sets', async () => {
     const { client, events } = setUp();
     const request = {

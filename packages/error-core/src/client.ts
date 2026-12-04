@@ -154,6 +154,11 @@ export interface ClientOptions {
   /** Adds what the platform knows (contexts, request) to each event. */
   enrich?: (event: ProbaraEvent) => ProbaraEvent;
   replay?: ReplayProvider;
+  /**
+   * Gives each event a new trace unless its scope or itself sets one, for a server whose events
+   * outside a request are unrelated; one trace per client unless true.
+   */
+  traceEachEvent?: boolean;
   /** Sees each event that passed the filters, sampling and `beforeSend`, before it is sent. */
   onCaptured?: (event: ProbaraEvent) => void;
   /**
@@ -545,7 +550,7 @@ export function createClient(options: ClientOptions): Client | null {
       if (options.environment !== undefined) event.environment ??= options.environment;
       event = scope.applyTo(event);
       if (options.enrich !== undefined) event = options.enrich(event);
-      event = withTrace(event, trace);
+      event = withTrace(event, options.traceEachEvent === true ? newTrace() : trace);
       event = withReplayId(event, options.replay?.replayId());
       event = withDebugImages(event);
       event = scrubbed(normalized(event));

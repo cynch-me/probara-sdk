@@ -173,7 +173,13 @@ that is an id becomes `{id}` ([the rules](../browser/README.md#breadcrumbs)).
 With `httpErrors.captureResponseBody: true`, the event also carries an excerpt of the response
 body as `contexts.response.data`: only JSON, XML and text bodies, at most 4096 characters
 (`contexts.response.data_truncated: true` when cut), read from a clone so your code's own read is
-unchanged. Probara's server-side scrubbing applies to it. Off unless true.
+unchanged. Only the first 4097 characters are read; the rest of the body is never downloaded by
+the SDK. Off unless true.
+
+In Node, the SDK does not redact the excerpt: it carries whatever your server answered. What
+protects it is Probara's server-side scrubbing (its defaults and your project's rules), applied
+before the event is stored. Before turning `captureResponseBody` on, add a project scrubbing rule
+for email addresses, and one for any other personal data your error bodies can hold.
 
 ## Options
 

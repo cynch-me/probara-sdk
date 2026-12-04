@@ -204,6 +204,7 @@ export function init(options: NodeOptions): void {
     send: (body) => transport.send(body),
     enrich: (event) => addModules(nameModules(addSource(withProcess(event, serverName)))),
     isolation,
+    traceEachEvent: true,
     onCaptured: (event) => {
       sessions?.captured(event);
     },

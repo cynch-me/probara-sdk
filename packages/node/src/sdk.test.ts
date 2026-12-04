@@ -217,6 +217,36 @@ describe('@probara/node', () => {
     expect(ingest.events()[0]?.exception?.values[0]?.value).toBe('POST /pm_upload_bulk → 500');
   });
 
+  it('reads a failed body only up to the excerpt, without waiting for the rest of it', async () => {
+    const upstream = await startUpstream();
+    try {
+      init({ httpErrors: { targets: [upstream.origin], captureResponseBody: true } });
+      const response = await fetch(
+        `${upstream.origin}/page?status=500&type=text%2Fhtml&endless=1&body=${'y'.repeat(5000)}`,
+      );
+      expect(response.status).toBe(500);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await Probara.flush(2000);
+    } finally {
+      await upstream.close();
+    }
+    expect(ingest.events().map((event) => event.contexts?.['response'])).toEqual([
+      { status_code: 500, data: 'y'.repeat(4096), data_truncated: true },
+    ]);
+  });
+
+  it('gives each event outside a request a trace of its own', async () => {
+    init();
+    Probara.captureMessage('background one');
+    Probara.captureException(new Error('background two'));
+    await Probara.flush(2000);
+    const traces = ingest.events().map((event) => event.contexts?.['trace']?.['trace_id']);
+    expect(traces).toHaveLength(2);
+    expect(traces[0]).toMatch(/^[0-9a-f]{32}$/);
+    expect(traces[1]).toMatch(/^[0-9a-f]{32}$/);
+    expect(traces[0]).not.toBe(traces[1]);
+  });
+
   it('records outgoing fetch requests as breadcrumbs and sends 5xx of the targets as events, never 400, 401 or 404', async () => {
     const upstream = await startUpstream();
     try {

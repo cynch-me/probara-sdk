@@ -3,7 +3,7 @@
  * events. 400, 401 and 404 are never events.
  */
 import {
-  RESPONSE_READ_MAX_LENGTH,
+  RESPONSE_EXCERPT_MAX_LENGTH,
   httpClientErrorEvent,
   isTextContentType,
   responseExcerpt,
@@ -57,6 +57,25 @@ function describeRequest(input: Parameters<typeof fetch>[0], init?: RequestInit)
   return { url: String(input), method: init?.method ?? 'GET' };
 }
 
+/** The first `length` characters of `response`'s body; the rest is never read, and cancelled. */
+async function readUpTo(response: Response, length: number): Promise<string> {
+  const body = response.body;
+  if (body === null) return '';
+  const reader = (body as ReadableStream<Uint8Array>).getReader();
+  const decoder = new TextDecoder();
+  let text = '';
+  try {
+    while (text.length < length) {
+      const { done, value } = await reader.read();
+      if (done) return text + decoder.decode();
+      text += decoder.decode(value, { stream: true });
+    }
+    return text.slice(0, length);
+  } finally {
+    reader.cancel().catch(() => undefined);
+  }
+}
+
 /** Wraps the global `fetch`; returns what puts the original back. */
 export function instrumentFetch(
   client: () => Client | undefined,
@@ -77,8 +96,8 @@ export function instrumentFetch(
     if (rules?.captureResponseBody !== true) return undefined;
     if (!isTextContentType(response.headers.get('content-type'))) return undefined;
     try {
-      const text = await response.clone().text();
-      return responseExcerpt(text.slice(0, RESPONSE_READ_MAX_LENGTH + 1), (kept) => kept);
+      const text = await readUpTo(response.clone(), RESPONSE_EXCERPT_MAX_LENGTH + 1);
+      return responseExcerpt(text, (kept) => kept);
     } catch {
       return undefined;
     }

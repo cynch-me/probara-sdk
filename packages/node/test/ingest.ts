@@ -106,6 +106,10 @@ export async function startUpstream(): Promise<{ origin: string; close(): Promis
     const status = Number(query.get('status') ?? 200);
     const type = query.get('type');
     response.writeHead(status, type === null ? {} : { 'content-type': type });
+    if (query.get('endless') !== null) {
+      response.write(query.get('body') ?? '');
+      return;
+    }
     response.end(query.get('body') ?? undefined);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));

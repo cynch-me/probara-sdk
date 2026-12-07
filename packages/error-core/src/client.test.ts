@@ -214,6 +214,22 @@ describe('the error client', () => {
     ]);
   });
 
+  it("names the event's transaction from the scope unless the event names its own", async () => {
+    const { client, events } = setUp();
+    client.withScope((scope) => {
+      scope.setTransactionName('POST /orders/:id/pay');
+      client.captureMessage('from the scope');
+      client.captureEvent({ message: 'own', transaction: 'GET /cart' });
+    });
+    client.captureMessage('outside');
+    await client.flush();
+    expect(events().map((event) => event.transaction)).toEqual([
+      'POST /orders/:id/pay',
+      'GET /cart',
+      undefined,
+    ]);
+  });
+
   it('describes a thrown value that is not an error', async () => {
     const { client, events } = setUp();
     client.captureException({ code: 7, reason: 'x' });

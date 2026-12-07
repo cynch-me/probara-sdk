@@ -74,9 +74,14 @@ export interface User {
 }
 
 export interface RequestInfo {
+  /** The URL without its query string and fragment. */
   url?: string;
   method?: string;
   headers?: Record<string, string>;
+  /** The query string, without the `?`. */
+  query_string?: string;
+  /** The request body, as parsed by the framework, or its text. */
+  data?: unknown;
 }
 
 export interface ProbaraEvent {

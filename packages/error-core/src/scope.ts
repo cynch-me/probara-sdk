@@ -9,6 +9,8 @@ export interface ScopeData {
   level?: Level;
   fingerprint?: string[];
   request?: RequestInfo;
+  /** What the events happened in, such as the route `POST /orders/:id`. */
+  transaction?: string;
 }
 
 const USER_KEYS = ['id', 'username', 'segment', 'email', 'ip_address'] as const;
@@ -32,6 +34,7 @@ export class Scope {
   #breadcrumbs: Breadcrumb[] = [];
   #request: RequestInfo | undefined;
   #attachments: Attachment[] = [];
+  #transaction: string | undefined;
 
   constructor(data: ScopeData = {}) {
     if (data.user !== undefined) this.setUser(data.user);
@@ -42,6 +45,17 @@ export class Scope {
     if (data.level !== undefined) this.setLevel(data.level);
     if (data.fingerprint !== undefined) this.setFingerprint(data.fingerprint);
     if (data.request !== undefined) this.setRequest(data.request);
+    if (data.transaction !== undefined) this.setTransactionName(data.transaction);
+  }
+
+  /** Names what the events captured with this scope happened in, such as a route; unless an event names it. */
+  setTransactionName(name: string | undefined): this {
+    this.#transaction = name;
+    return this;
+  }
+
+  getTransactionName(): string | undefined {
+    return this.#transaction;
   }
 
   /** Sets the user, or clears it with `null`; `email` and `ip_address` leave only with `sendDefaultPii`. */
@@ -105,6 +119,10 @@ export class Scope {
     return this;
   }
 
+  getRequest(): RequestInfo | undefined {
+    return this.#request === undefined ? undefined : { ...this.#request };
+  }
+
   /**
    * Keeps `breadcrumb` in timestamp order, after those with the same timestamp, and the newest
    * `max` at most.
@@ -151,6 +169,7 @@ export class Scope {
       ...(this.#level === undefined ? {} : { level: this.#level }),
       ...(this.#fingerprint === undefined ? {} : { fingerprint: this.#fingerprint }),
       ...(this.#request === undefined ? {} : { request: this.#request }),
+      ...(this.#transaction === undefined ? {} : { transaction: this.#transaction }),
     });
     copy.#breadcrumbs = [...this.#breadcrumbs];
     copy.#attachments = [...this.#attachments];
@@ -171,6 +190,9 @@ export class Scope {
     if (this.#level !== undefined) out.level = this.#level;
     const fingerprint = event.fingerprint ?? this.#fingerprint;
     if (fingerprint !== undefined) out.fingerprint = [...fingerprint];
+    if (out.transaction === undefined && this.#transaction !== undefined) {
+      out.transaction = this.#transaction;
+    }
     const request = event.request ?? this.#request;
     if (request !== undefined) out.request = request;
     const breadcrumbs = [...this.#breadcrumbs, ...(event.breadcrumbs?.values ?? [])];

@@ -36,6 +36,7 @@ import {
   SESSION_FLUSH_INTERVAL_MS,
   type RequestSessions,
 } from './sessions.js';
+import type { RequestBodySize } from './privacy.js';
 import { replayEventSent } from './replay-link.js';
 import { createSourceContext } from './source.js';
 import { createNodeTransport, type TransportFactory } from './transport.js';
@@ -118,6 +119,13 @@ export interface NodeOptions {
    * unless their URL is one of `targets`; 400, 401 and 404 are never sent.
    */
   httpErrors?: HttpErrorRules;
+  /**
+   * How much of the body of a request handled through the middleware its events carry, as
+   * `request.data`: `none`, `small` (1000 characters), `medium` (10,000) or `always`. Values of
+   * secret-named keys (`password`, `token`, `apiKey`…) are replaced by `[Filtered]`. `medium`
+   * unless given.
+   */
+  maxRequestBodySize?: RequestBodySize;
 }
 
 interface Active {
@@ -125,6 +133,7 @@ interface Active {
   sessions: RequestSessions | undefined;
   sendDefaultPii: boolean;
   attachStacktrace: boolean;
+  requestBodySize: RequestBodySize;
   stop(): void;
 }
 
@@ -149,6 +158,11 @@ export function requestSessions(): RequestSessions | undefined {
 
 export function sendsDefaultPii(): boolean {
   return active?.sendDefaultPii === true;
+}
+
+/** How much of a request body the middleware adds to events. */
+export function requestBodySize(): RequestBodySize {
+  return active?.requestBodySize ?? 'none';
 }
 
 function stop(): void {
@@ -284,6 +298,7 @@ export function init(options: NodeOptions): void {
     sessions,
     sendDefaultPii: options.sendDefaultPii === true,
     attachStacktrace: options.attachStacktrace === true,
+    requestBodySize: options.maxRequestBodySize ?? 'medium',
     stop() {
       clearInterval(reportTimer);
       clearInterval(sessionTimer);

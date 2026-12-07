@@ -13,7 +13,7 @@ import {
   traceFromHeader,
   type Scope,
 } from '@probara/error-core';
-import { requestInfo } from './privacy.js';
+import { requestData, requestInfo } from './privacy.js';
 import {
   EXPOSE_HEADERS,
   answerHeaders,
@@ -21,7 +21,7 @@ import {
   exposedHeaders,
   linkReplay,
 } from './replay-link.js';
-import { currentClient, requestSessions, sendsDefaultPii } from './sdk.js';
+import { currentClient, requestBodySize, requestSessions, sendsDefaultPii } from './sdk.js';
 
 /** The HTTP status an error asks for: `status`, `statusCode` or `status_code`. */
 function statusOf(error: unknown): number | undefined {
@@ -45,6 +45,11 @@ interface ExpressRequestLike {
   url?: string;
   protocol?: string;
   headers: Record<string, string | string[] | undefined>;
+  /** The router the route is mounted on, such as `/orders`. */
+  baseUrl?: string;
+  /** The route that matched, set by Express once routing reached it. */
+  route?: { path?: unknown };
+  body?: unknown;
 }
 
 type ExpressNext = (error?: unknown) => void;
@@ -53,6 +58,42 @@ function expressUrl(request: ExpressRequestLike): string {
   const host = request.headers['host'];
   const path = request.originalUrl ?? request.url ?? '/';
   return typeof host === 'string' ? `${request.protocol ?? 'http'}://${host}${path}` : path;
+}
+
+/** `<METHOD> <route>`: what a server error happened in. */
+function routeName(method: string | undefined, route: string | undefined): string | undefined {
+  return route === undefined || route === ''
+    ? undefined
+    : `${(method ?? 'GET').toUpperCase()} ${route}`;
+}
+
+/**
+ * The path the route's router is mounted on: `baseUrl` inside the router, or else the request
+ * path without as many trailing segments as the route has, as Express resets `baseUrl` once the
+ * request leaves the router.
+ */
+function mountPath(request: ExpressRequestLike, route: string): string {
+  if (request.baseUrl !== undefined && request.baseUrl !== '') return request.baseUrl;
+  if (/[*()?+]/.test(route)) return '';
+  const path = (request.originalUrl ?? request.url ?? '').split('?')[0] ?? '';
+  const segments = path.split('/').filter((segment) => segment !== '');
+  const routeSegments = route.split('/').filter((segment) => segment !== '');
+  const prefix = segments.slice(0, Math.max(0, segments.length - routeSegments.length));
+  return prefix.length === 0 ? '' : `/${prefix.join('/')}`;
+}
+
+function expressRoute(request: ExpressRequestLike): string | undefined {
+  const path = request.route?.path;
+  return typeof path === 'string'
+    ? routeName(request.method, `${mountPath(request, path)}${path}`)
+    : undefined;
+}
+
+/** Adds the request body to the request of `scope`, as much as `maxRequestBodySize` allows. */
+function setRequestData(scope: Scope, body: unknown): void {
+  const request = scope.getRequest();
+  const data = requestData(body, requestBodySize());
+  if (request !== undefined && data !== undefined) scope.setRequest({ ...request, data });
 }
 
 /** `contexts.trace` of the request's scope: the browser's `probara-trace` continued, or a new trace. */
@@ -136,17 +177,35 @@ export function probaraErrorHandler(
   options: ErrorHandlerOptions = {},
 ): (error: unknown, request: ExpressRequestLike, response: unknown, next: ExpressNext) => void {
   const shouldHandle = options.shouldHandleError ?? isServerError;
-  return (error, _request, _response, next) => {
+  return (error, request, _response, next) => {
     const client = currentClient();
     if (client !== undefined && shouldHandle(error)) {
-      client.captureException(error, { mechanism: { type: 'express', handled: false } });
+      client.withScope((scope) => {
+        try {
+          const transaction = expressRoute(request);
+          if (transaction !== undefined) scope.setTransactionName(transaction);
+          setRequestData(scope, request.body);
+        } catch {
+          scope.setTransactionName(undefined);
+        }
+        client.captureException(error, { mechanism: { type: 'express', handled: false } });
+      });
     }
     next(error);
   };
 }
 
+interface HonoRoute {
+  method: string;
+  path: string;
+}
+
 interface HonoContextLike {
-  req: { raw: Request };
+  req: {
+    raw: Request;
+    matchedRoutes?: readonly HonoRoute[];
+    bodyCache?: Partial<Record<'json' | 'text', unknown>>;
+  };
   res: Response;
   error?: Error | undefined;
 }
@@ -157,6 +216,23 @@ function answerHono(context: HonoContextLike, eventId: string): void {
   } catch {
     context.res = new Response(context.res.body, context.res);
     answerHeaders(context.res.headers, eventId);
+  }
+}
+
+function honoRoute(context: HonoContextLike): string | undefined {
+  const routes = context.req.matchedRoutes ?? [];
+  const route = [...routes].reverse().find((candidate) => candidate.method !== 'ALL');
+  return route === undefined ? undefined : routeName(context.req.raw.method, route.path);
+}
+
+/** The body the handler read, from Hono's cache: the request stream is never read again. */
+async function honoBody(context: HonoContextLike): Promise<unknown> {
+  const cache = context.req.bodyCache;
+  if (cache === undefined) return undefined;
+  try {
+    return await (cache.json ?? cache.text);
+  } catch {
+    return undefined;
   }
 }
 
@@ -187,16 +263,23 @@ export function probaraHono(
         } catch {
           // A request that cannot be read still runs.
         }
+        const capture = async (error: unknown): Promise<void> => {
+          const transaction = honoRoute(context);
+          const body = await honoBody(context);
+          client.withScope((errorScope) => {
+            if (transaction !== undefined) errorScope.setTransactionName(transaction);
+            setRequestData(errorScope, body);
+            client.captureException(error, { mechanism: { type: 'hono', handled: false } });
+          });
+        };
         try {
           await next();
         } catch (error) {
-          if (shouldHandle(error)) {
-            client.captureException(error, { mechanism: { type: 'hono', handled: false } });
-          }
+          if (shouldHandle(error)) await capture(error);
           throw error;
         }
         if (context.error !== undefined && shouldHandle(context.error)) {
-          client.captureException(context.error, { mechanism: { type: 'hono', handled: false } });
+          await capture(context.error);
         }
         if (linkedEvent !== undefined) answerHono(context, linkedEvent);
       } finally {
@@ -211,6 +294,9 @@ interface FastifyRequestLike {
   url: string;
   protocol?: string;
   headers: Record<string, string | string[] | undefined>;
+  /** The route that matched: `url` is its path, such as `/orders/:id`. */
+  readonly routeOptions?: { readonly url?: string | undefined };
+  body?: unknown;
 }
 
 interface FastifyReplyLike {
@@ -282,6 +368,8 @@ function fastifyPlugin(
         scope.setRequest(
           requestInfo(request.method, fastifyUrl(request), request.headers, sendsDefaultPii()),
         );
+        const transaction = routeName(request.method, request.routeOptions?.url);
+        if (transaction !== undefined) scope.setTransactionName(transaction);
         setTestContext(scope, request.headers[TEST_CONTEXT_HEADER]);
         setTrace(scope, request.headers[TRACE_HEADER]);
         linkReplay(scope, request.headers[REPLAY_ID_HEADER], (eventId) => {
@@ -295,8 +383,22 @@ function fastifyPlugin(
   });
   instance.addHook('preValidation', (request, _reply, next) => {
     const state = fastifyRequests.get(request);
-    if (state === undefined) next();
-    else state.resource.runInAsyncScope(next);
+    if (state === undefined) {
+      next();
+      return;
+    }
+    state.resource.runInAsyncScope(() => {
+      const client = currentClient();
+      if (client !== undefined) {
+        try {
+          setRequestData(client.isolationScope, request.body);
+        } catch {
+          next();
+          return;
+        }
+      }
+      next();
+    });
   });
   instance.addHook('onError', (request, _reply, error, next) => {
     const client = currentClient();

@@ -750,7 +750,7 @@ describe('the navigations of VIS-20', () => {
 
 describe('a page that keeps re-rendering', () => {
   /** Windows short enough for a test, a budget under one re-render, and a long longest pause. */
-  const budget = { windowMs: 500, mainThreadMs: 20, busyWindows: 3, pauseMs: 10_000 };
+  const budget = { windowMs: 500, mainThreadMs: 5, busyWindows: 3, pauseMs: 10_000 };
   async function rerender(list: { render(seed: number): void }, ms: number): Promise<void> {
     const end = performance.now() + ms;
     for (let seed = 1; performance.now() < end; seed += 1) {

@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  MAX_ATTACHMENT_BYTES,
   MAX_FEEDBACK_EMAIL_LENGTH,
   MAX_FEEDBACK_MESSAGE_LENGTH,
   MAX_FEEDBACK_NAME_LENGTH,
@@ -272,5 +273,30 @@ describe('user feedback', () => {
     await client.flush();
     expect(limited.taken()).toBe(0);
     expect(feedback()[0]?.contexts.feedback['replay_id']).toBeUndefined();
+  });
+
+  it('sends the files given in attachments after the feedback item, in the same envelope, leaving out those over the size caps', async () => {
+    const { client, sent } = setUp();
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+    client.captureFeedback({
+      message: 'The total looks wrong',
+      attachments: [
+        { filename: 'screenshot.png', data: png, contentType: 'image/png' },
+        { filename: 'huge.bin', data: new Uint8Array(MAX_ATTACHMENT_BYTES + 1) },
+      ],
+    });
+    await client.flush();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.items.map((item) => item.header)).toEqual([
+      expect.objectContaining({ type: 'feedback' }),
+      {
+        type: 'attachment',
+        filename: 'screenshot.png',
+        content_type: 'image/png',
+        attachment_type: 'event.attachment',
+        length: png.length,
+      },
+    ]);
+    expect(sent[0]?.items[1]?.payload).toEqual(png);
   });
 });

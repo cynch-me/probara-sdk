@@ -20,6 +20,10 @@ export interface FeedbackStrings {
   brand: string;
   done: string;
   failed: string;
+  addScreenshot: string;
+  removeScreenshot: string;
+  /** The text alternative of the screenshot thumbnail. */
+  screenshot: string;
 }
 
 const EN: FeedbackStrings = {
@@ -36,6 +40,9 @@ const EN: FeedbackStrings = {
   brand: 'Probara',
   done: 'Thank you! Your feedback was sent.',
   failed: 'Your feedback could not be sent. Try again in a few minutes.',
+  addScreenshot: 'Add a screenshot',
+  removeScreenshot: 'Remove screenshot',
+  screenshot: 'Screenshot',
 };
 
 const ES: FeedbackStrings = {
@@ -52,6 +59,9 @@ const ES: FeedbackStrings = {
   brand: 'Probara',
   done: '¡Gracias! Tus comentarios se enviaron.',
   failed: 'No se pudieron enviar tus comentarios. Inténtalo de nuevo en unos minutos.',
+  addScreenshot: 'Agregar una captura de pantalla',
+  removeScreenshot: 'Quitar la captura de pantalla',
+  screenshot: 'Captura de pantalla',
 };
 
 /** The strings of `locale`, or of the browser language: Spanish for `es` and its regions, English otherwise. */

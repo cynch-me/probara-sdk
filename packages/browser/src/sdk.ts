@@ -13,6 +13,7 @@ import {
   httpClientErrorEvent,
   injectedRelease,
   isTextContentType,
+  MAX_ATTACHMENT_BYTES,
   newSpanId,
   parseTraceHeader,
   responseExcerpt,
@@ -212,13 +213,16 @@ export interface BrowserOptions {
   /**
    * The feedback widget: a launcher button, unless `autoInject` is false, that opens a form for a
    * name, an email and a message, sent as user feedback. Off unless enabled; its code loads only
-   * when it is shown. `locale` is the browser language unless given.
+   * when it is shown. `locale` is the browser language unless given. `enableScreenshot`, on unless
+   * false, lets the visitor add a screenshot of the page, or an image of their own where the
+   * browser cannot capture the page; it is sent as an attachment of the feedback.
    */
   feedback?: {
     enabled: boolean;
     autoInject?: boolean;
     position?: FeedbackPosition;
     locale?: FeedbackLocale;
+    enableScreenshot?: boolean;
   };
   /**
    * Integrations added to the defaults, or a function of the defaults that returns the list to
@@ -253,6 +257,8 @@ export interface BrowserFeedback {
   /** The page, redacted, unless given. */
   url?: string;
   tags?: Record<string, string>;
+  /** Files sent with the feedback, such as a screenshot; those over the size caps are left out. */
+  attachments?: readonly Attachment[];
 }
 
 interface Active {
@@ -260,7 +266,7 @@ interface Active {
   /** A `probara-trace` value for a request to `url`; `undefined` when it is not a target. */
   traceFor(url: string): string | undefined;
   uploader: ReplayUploader | undefined;
-  feedback: { position: FeedbackPosition; locale?: FeedbackLocale };
+  feedback: { position: FeedbackPosition; locale?: FeedbackLocale; screenshot: boolean };
   launcher?: FeedbackUi;
   form?: FeedbackUi;
   capture: SharedCapture | undefined;
@@ -684,6 +690,7 @@ export function init(options: BrowserOptions): void {
     uploader,
     feedback: {
       position: options.feedback?.position ?? 'bottom-right',
+      screenshot: options.feedback?.enableScreenshot !== false,
       ...(options.feedback?.locale === undefined ? {} : { locale: options.feedback.locale }),
     },
     capture,
@@ -736,7 +743,7 @@ function sendFeedback(
   feedback: BrowserFeedback,
   source: 'api' | 'widget' | 'crash_report_dialog',
 ): string {
-  const { message, name, email, associatedEventId, tags } = feedback;
+  const { message, name, email, associatedEventId, tags, attachments } = feedback;
   const url = feedback.url ?? pageUrl();
   return current.client.captureFeedback({
     message,
@@ -747,6 +754,7 @@ function sendFeedback(
     ...(associatedEventId === undefined ? {} : { associatedEventId }),
     ...(url === undefined ? {} : { url }),
     ...(tags === undefined ? {} : { tags }),
+    ...(attachments === undefined ? {} : { attachments }),
   });
 }
 
@@ -771,7 +779,10 @@ function showForm(kind: 'feedback' | 'crash', locale?: FeedbackLocale, eventId?:
         kind,
         position: current.feedback.position,
         ...(locale === undefined ? {} : { locale }),
-        onSubmit: ({ message, name, email }) =>
+        ...(kind === 'feedback' && current.feedback.screenshot
+          ? { screenshot: { maxBytes: MAX_ATTACHMENT_BYTES } }
+          : {}),
+        onSubmit: ({ message, name, email, screenshot }) =>
           sendFeedback(
             current,
             {
@@ -779,6 +790,7 @@ function showForm(kind: 'feedback' | 'crash', locale?: FeedbackLocale, eventId?:
               ...(name.trim() === '' ? {} : { name }),
               ...(email.trim() === '' ? {} : { email }),
               ...(eventId === undefined ? {} : { associatedEventId: eventId }),
+              ...(screenshot === undefined ? {} : { attachments: [screenshot] }),
             },
             kind === 'crash' ? 'crash_report_dialog' : 'widget',
           ),

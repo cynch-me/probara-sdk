@@ -14,10 +14,18 @@ export const FEEDBACK_ATTRIBUTE = 'data-probara-feedback';
 
 export type FeedbackPosition = 'bottom-right' | 'bottom-left';
 
+/** An image the visitor captured or picked in the form. */
+export interface FeedbackScreenshot {
+  filename: string;
+  contentType: string;
+  data: Uint8Array;
+}
+
 export interface FeedbackValues {
   message: string;
   name: string;
   email: string;
+  screenshot?: FeedbackScreenshot;
 }
 
 export interface FeedbackUi {
@@ -28,6 +36,11 @@ export interface FormOptions {
   kind: 'feedback' | 'crash';
   locale?: FeedbackLocale;
   position: FeedbackPosition;
+  /**
+   * Offers a screenshot: the visible page when the browser can capture it, an image the visitor
+   * picks otherwise; one over `maxBytes` is sent as a JPEG, or left out when still too large.
+   */
+  screenshot?: { maxBytes: number };
   /** Sends what the visitor typed; returns the feedback id, empty when nothing was sent. */
   onSubmit(values: FeedbackValues): string;
   onClose(): void;
@@ -91,6 +104,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   border-radius: 999px; background: var(--pf-card); color: var(--pf-fg);
   box-shadow: 0 2px 6px var(--pf-shadow-near), 0 30px 70px -20px var(--pf-shadow-far); }
 .launcher .mark { width: 20px; height: 11px; }
+.shot-row { display: flex; align-items: center; gap: 10px; }
+img.shot { display: block; max-width: 96px; max-height: 56px; border: 1px solid var(--pf-border);
+  border-radius: 6px; object-fit: cover; }
 [hidden] { display: none !important; }
 `;
 
@@ -196,6 +212,150 @@ function textField(
   return field;
 }
 
+type DisplayMedia = (options: object) => Promise<MediaStream>;
+
+function displayMedia(doc: Document): DisplayMedia | undefined {
+  const devices: Partial<MediaDevices> | undefined = doc.defaultView?.navigator.mediaDevices;
+  if (typeof devices?.getDisplayMedia !== 'function') return undefined;
+  return (options) =>
+    devices.getDisplayMedia?.(options) ?? Promise.reject(new Error('no display capture'));
+}
+
+function nextFrame(doc: Document): Promise<void> {
+  return new Promise((resolve) => {
+    const view = doc.defaultView;
+    if (view === null) resolve();
+    else
+      view.requestAnimationFrame(() => {
+        view.requestAnimationFrame(() => {
+          resolve();
+        });
+      });
+  });
+}
+
+function canvasBlob(
+  canvas: HTMLCanvasElement,
+  type: string,
+  quality?: number,
+): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    canvas.toBlob(resolve, type, quality);
+  });
+}
+
+/** One frame of the tab the visitor shares, with the widget hidden; `null` when refused. */
+async function capturePage(
+  doc: Document,
+  host: HTMLElement,
+  capture: DisplayMedia,
+  maxBytes: number,
+): Promise<FeedbackScreenshot | null> {
+  host.style.setProperty('visibility', 'hidden', 'important');
+  let stream: MediaStream | undefined;
+  try {
+    await nextFrame(doc);
+    stream = await capture({
+      video: { displaySurface: 'browser' },
+      audio: false,
+      preferCurrentTab: true,
+      selfBrowserSurface: 'include',
+    });
+    const video = doc.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.srcObject = stream;
+    await video.play();
+    while (video.videoWidth === 0) await nextFrame(doc);
+    const canvas = doc.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext('2d')?.drawImage(video, 0, 0);
+    const png = await canvasBlob(canvas, 'image/png');
+    if (png !== null && png.size <= maxBytes) return await screenshotOf(png, 'screenshot.png');
+    const jpeg = await canvasBlob(canvas, 'image/jpeg', 0.8);
+    return jpeg !== null && jpeg.size <= maxBytes
+      ? await screenshotOf(jpeg, 'screenshot.jpg')
+      : null;
+  } catch {
+    return null;
+  } finally {
+    for (const track of stream?.getTracks() ?? []) track.stop();
+    host.style.removeProperty('visibility');
+  }
+}
+
+async function screenshotOf(blob: Blob, filename: string): Promise<FeedbackScreenshot> {
+  return { filename, contentType: blob.type, data: new Uint8Array(await blob.arrayBuffer()) };
+}
+
+/** The screenshot row: a button that adds the screenshot, or removes it, and its thumbnail. */
+function screenshotPicker(
+  doc: Document,
+  host: HTMLElement,
+  strings: FeedbackStrings,
+  maxBytes: number,
+): { row: HTMLDivElement; value(): FeedbackScreenshot | undefined; clear(): void } {
+  const row = element(doc, 'div', 'shot-row');
+  const toggle = element(doc, 'button', 'outline', strings.addScreenshot);
+  toggle.type = 'button';
+  const picker = element(doc, 'input');
+  picker.type = 'file';
+  picker.accept = 'image/*';
+  picker.hidden = true;
+  const preview = element(doc, 'img', 'shot');
+  preview.alt = strings.screenshot;
+  preview.hidden = true;
+  row.append(toggle, picker);
+  let current: FeedbackScreenshot | undefined;
+  let previewUrl: string | undefined;
+  const clear = (): void => {
+    current = undefined;
+    if (previewUrl !== undefined) URL.revokeObjectURL(previewUrl);
+    previewUrl = undefined;
+    preview.remove();
+    preview.removeAttribute('src');
+    picker.value = '';
+    toggle.textContent = strings.addScreenshot;
+  };
+  const show = (screenshot: FeedbackScreenshot): void => {
+    clear();
+    current = screenshot;
+    previewUrl = URL.createObjectURL(
+      new Blob([screenshot.data.slice()], { type: screenshot.contentType }),
+    );
+    preview.src = previewUrl;
+    preview.hidden = false;
+    row.append(preview);
+    toggle.textContent = strings.removeScreenshot;
+  };
+  toggle.addEventListener('click', () => {
+    if (current !== undefined) {
+      clear();
+      return;
+    }
+    const capture = displayMedia(doc);
+    if (capture === undefined) {
+      picker.click();
+      return;
+    }
+    void capturePage(doc, host, capture, maxBytes).then((screenshot) => {
+      if (screenshot !== null) show(screenshot);
+    });
+  });
+  picker.addEventListener('change', () => {
+    const picked = picker.files?.[0];
+    if (picked === undefined || picked.size > maxBytes || !picked.type.startsWith('image/')) {
+      picker.value = '';
+      return;
+    }
+    void picked.arrayBuffer().then((buffer) => {
+      show({ filename: picked.name, contentType: picked.type, data: new Uint8Array(buffer) });
+    });
+  });
+  return { row, value: () => current, clear };
+}
+
 /** The feedback form, or the crash-report dialog: name, email and message, then Cancel and Send. */
 export function openForm(doc: Document, options: FormOptions): FeedbackUi {
   const strings: FeedbackStrings = feedbackStrings(options.locale);
@@ -233,6 +393,10 @@ export function openForm(doc: Document, options: FormOptions): FeedbackUi {
   send.type = 'submit';
   const actions = element(doc, 'div', 'actions');
   actions.append(cancel, send);
+  const shot =
+    options.screenshot === undefined
+      ? undefined
+      : screenshotPicker(doc, host, strings, options.screenshot.maxBytes);
   form.append(element(doc, 'h2', 'heading', title));
   if (crash) form.append(element(doc, 'p', 'lead', strings.crashBody));
   form.append(
@@ -244,8 +408,9 @@ export function openForm(doc: Document, options: FormOptions): FeedbackUi {
       crash ? strings.whatHappened : strings.message,
       message,
     ),
-    actions,
   );
+  if (shot !== undefined) form.append(shot.row);
+  form.append(actions);
 
   const done = element(doc, 'div', 'done');
   done.hidden = true;
@@ -263,6 +428,7 @@ export function openForm(doc: Document, options: FormOptions): FeedbackUi {
   const remove = (): void => {
     if (removed) return;
     removed = true;
+    shot?.clear();
     host.remove();
     options.onClose();
   };
@@ -282,7 +448,13 @@ export function openForm(doc: Document, options: FormOptions): FeedbackUi {
     }
     let id: string;
     try {
-      id = options.onSubmit({ message: message.value, name: name.value, email: email.value });
+      const screenshot = shot?.value();
+      id = options.onSubmit({
+        message: message.value,
+        name: name.value,
+        email: email.value,
+        ...(screenshot === undefined ? {} : { screenshot }),
+      });
     } catch {
       id = '';
     }

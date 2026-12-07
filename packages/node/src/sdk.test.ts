@@ -668,6 +668,28 @@ describe('@probara/node', () => {
     expect(ingest.events()).toHaveLength(1);
   });
 
+  it('sends the files given in attachments after the feedback item, in the same envelope', async () => {
+    init();
+    const log = Buffer.from('export job 42 timed out\n');
+    const id = Probara.captureFeedback({
+      message: 'The export never finished',
+      attachments: [{ filename: 'export.log', data: log, contentType: 'text/plain' }],
+    });
+    expect(await Probara.flush(2000)).toBe(true);
+    const received = ingest.received.find((entry) => entry.header['event_id'] === id);
+    expect(received?.items.map((item) => item.header)).toEqual([
+      expect.objectContaining({ type: 'feedback' }),
+      {
+        type: 'attachment',
+        filename: 'export.log',
+        content_type: 'text/plain',
+        attachment_type: 'event.attachment',
+        length: log.length,
+      },
+    ]);
+    expect(received?.items[1]?.payload.toString('utf8')).toBe('export job 42 timed out\n');
+  });
+
   it('returns an empty id for feedback while the SDK is off', () => {
     expect(Probara.captureFeedback({ message: 'Nobody listens' })).toBe('');
   });

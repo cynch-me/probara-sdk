@@ -556,7 +556,11 @@ export function createClient(options: ClientOptions): Client | null {
     }
   }
 
-  async function deliverFeedback(payload: FeedbackPayload, withReplay: boolean): Promise<void> {
+  async function deliverFeedback(
+    payload: FeedbackPayload,
+    withReplay: boolean,
+    attachments: readonly Attachment[],
+  ): Promise<void> {
     if (transport.isLimited('feedback')) {
       record('ratelimit_backoff', 'feedback');
       return;
@@ -574,6 +578,7 @@ export function createClient(options: ClientOptions): Client | null {
       }
     }
     items.unshift({ header: { type: 'feedback' }, payload: JSON.stringify(payload) });
+    items.push(...attachmentItems(attachments));
     await transport.send(envelopeHeader(payload.event_id), items);
   }
 
@@ -795,7 +800,7 @@ export function createClient(options: ClientOptions): Client | null {
           ...(scoped.tags === undefined ? {} : { tags: scoped.tags }),
           contexts: { feedback: context },
         };
-        track(deliverFeedback(payload, input.withReplay === true));
+        track(deliverFeedback(payload, input.withReplay === true, input.attachments ?? []));
         return eventId;
       } catch {
         record('internal_sdk_error', 'feedback');

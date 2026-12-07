@@ -265,6 +265,55 @@ describe('the instrumentation of @probara/browser', () => {
     ]);
   });
 
+  it("never shows its own callback wrapper as a frame of the page's errors", async () => {
+    const restore = swallowUncaught();
+    try {
+      start();
+      const button = document.createElement('button');
+      document.body.append(button);
+      const onThrow = (): void => {
+        throw new Error('thrown from a listener');
+      };
+      const onCatch = (): void => {
+        try {
+          throw new Error('caught in a listener');
+        } catch (error) {
+          Probara.captureException(error);
+        }
+      };
+      button.addEventListener('click', onThrow);
+      button.addEventListener('click', onCatch);
+      button.click();
+      button.remove();
+      await new Promise<void>((resolve) => {
+        setTimeout(() => {
+          setTimeout(resolve, 0);
+          throw new Error('thrown from a timeout');
+        }, 0);
+      });
+      await Probara.flush();
+    } finally {
+      restore();
+    }
+    const stacks = events().map((event) => {
+      const value = event.exception?.values.at(-1);
+      return {
+        value: value?.value,
+        files: value?.stacktrace?.frames.map((frame) => frame.filename ?? '') ?? [],
+      };
+    });
+    expect(stacks.map((stack) => stack.value)).toEqual([
+      'thrown from a listener',
+      'caught in a listener',
+      'thrown from a timeout',
+    ]);
+    for (const { files } of stacks) {
+      expect(files.length).toBeGreaterThan(0);
+      expect(files.filter((file) => file.includes('/src/instrument.ts'))).toEqual([]);
+      expect(files.some((file) => file.includes('reliability.browser.test.ts'))).toBe(true);
+    }
+  });
+
   it('leaves callbacks alone with browserApiErrors: false', async () => {
     const restore = swallowUncaught();
     try {

@@ -11,6 +11,8 @@ export type Platform = 'browser' | 'node';
 export interface SdkInfo {
   name: string;
   version: string;
+  /** The names of the integrations the SDK runs. */
+  integrations?: string[];
   packages?: { name: string; version: string }[];
 }
 
@@ -27,6 +29,8 @@ export interface StackFrame {
   pre_context?: string[];
   context_line?: string;
   post_context?: string[];
+  /** The frame's local variables, with `includeLocalVariables`. */
+  vars?: Record<string, unknown>;
 }
 
 export interface Mechanism {
@@ -36,6 +40,14 @@ export interface Mechanism {
   handled?: boolean;
   /** The exception was made up from a value that is not an error. */
   synthetic?: boolean;
+  /** Where a linked error was found on the error that links to it: `cause` or `errors[<index>]`. */
+  source?: string;
+  /** The position of the exception in its chain: 0 for the error captured. */
+  exception_id?: number;
+  /** The `exception_id` of the error that links to this one. */
+  parent_id?: number;
+  /** The error holds a group of errors, as an `AggregateError` does. */
+  is_exception_group?: boolean;
   data?: Record<string, unknown>;
 }
 
@@ -66,9 +78,14 @@ export interface User {
 }
 
 export interface RequestInfo {
+  /** The URL without its query string and fragment. */
   url?: string;
   method?: string;
   headers?: Record<string, string>;
+  /** The query string, without the `?`. */
+  query_string?: string;
+  /** The request body, as parsed by the framework, or its text. */
+  data?: unknown;
 }
 
 export interface ProbaraEvent {

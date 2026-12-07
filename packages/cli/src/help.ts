@@ -271,9 +271,11 @@ export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
     details: [
       'Sends the map of every built file that probara sourcemaps inject gave a debug ID to the error monitoring of the project, for --release, gzipped, four at a time, with the URL the file is served at: --url-prefix, then its path from the directory. Probara then shows the frames of the errors in those files as the original source.',
       'A map without a debug ID is left out with a warning; a map Probara refuses fails the command, and the others are still sent.',
+      'With --bundle, every built file and its map go in one artifact bundle instead: a zip with a manifest naming each file with its URL, sent for --release and --dist. A map needs no debug ID there: Probara matches the frames of its file by release, dist and URL. Over 1000 files or 64 MB, the files go in several bundles.',
     ],
     example: [
       'probara sourcemaps upload dist --project SHOP --release shop@1.4.2 --url-prefix "~/assets"',
+      'probara sourcemaps upload dist --project SHOP --release shop@1.4.2 --dist web --bundle',
     ],
     environment: [TOKEN_VARIABLE, ENABLED_VARIABLE],
   },

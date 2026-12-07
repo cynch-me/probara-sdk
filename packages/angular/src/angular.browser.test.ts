@@ -95,6 +95,16 @@ describe('@probara/angular', () => {
         { name: 'npm:@probara/angular', version: VERSION },
         { name: 'npm:@probara/browser', version: BROWSER_VERSION },
       ],
+      integrations: [
+        'InboundFilters',
+        'Dedupe',
+        'LinkedErrors',
+        'GlobalHandlers',
+        'BrowserApiErrors',
+        'Breadcrumbs',
+        'HttpContext',
+        'BrowserContext',
+      ],
     });
   });
 

@@ -147,6 +147,174 @@ describe('the error client', () => {
     ]);
   });
 
+  it('links each cause to the error it caused by exception and parent ids', async () => {
+    const { client, events } = setUp();
+    const root = new TypeError('socket closed');
+    const middle = new RangeError('bad total', { cause: root });
+    client.captureException(new Error('checkout failed', { cause: middle }), {
+      mechanism: { type: 'onerror', handled: false },
+    });
+    await client.flush();
+    expect(events()[0]?.exception?.values.map((value) => [value.type, value.mechanism])).toEqual([
+      [
+        'TypeError',
+        { type: 'chained', handled: true, source: 'cause', exception_id: 2, parent_id: 1 },
+      ],
+      [
+        'RangeError',
+        { type: 'chained', handled: true, source: 'cause', exception_id: 1, parent_id: 0 },
+      ],
+      ['Error', { type: 'onerror', handled: false, exception_id: 0 }],
+    ]);
+  });
+
+  it('sends the errors of an AggregateError as an exception group, each linked to the group', async () => {
+    const { client, events } = setUp();
+    const group = new AggregateError(
+      [
+        new TypeError('first payment', { cause: new Error('card declined') }),
+        new RangeError('second payment'),
+      ],
+      'all payments failed',
+    );
+    client.captureException(group);
+    await client.flush();
+    expect(
+      events()[0]?.exception?.values.map((value) => [value.type, value.value, value.mechanism]),
+    ).toEqual([
+      [
+        'RangeError',
+        'second payment',
+        { type: 'chained', handled: true, source: 'errors[1]', exception_id: 3, parent_id: 0 },
+      ],
+      [
+        'Error',
+        'card declined',
+        { type: 'chained', handled: true, source: 'cause', exception_id: 2, parent_id: 1 },
+      ],
+      [
+        'TypeError',
+        'first payment',
+        { type: 'chained', handled: true, source: 'errors[0]', exception_id: 1, parent_id: 0 },
+      ],
+      [
+        'AggregateError',
+        'all payments failed',
+        { type: 'generic', handled: true, exception_id: 0, is_exception_group: true },
+      ],
+    ]);
+  });
+
+  it('keeps the error alone with its mechanism unchanged when nothing caused it', async () => {
+    const { client, events } = setUp();
+    client.captureException(new Error('alone'));
+    await client.flush();
+    expect(events()[0]?.exception?.values.map((value) => value.mechanism)).toEqual([
+      { type: 'generic', handled: true },
+    ]);
+  });
+
+  it("names the event's transaction from the scope unless the event names its own", async () => {
+    const { client, events } = setUp();
+    client.withScope((scope) => {
+      scope.setTransactionName('POST /orders/:id/pay');
+      client.captureMessage('from the scope');
+      client.captureEvent({ message: 'own', transaction: 'GET /cart' });
+    });
+    client.captureMessage('outside');
+    await client.flush();
+    expect(events().map((event) => event.transaction)).toEqual([
+      'POST /orders/:id/pay',
+      'GET /cart',
+      undefined,
+    ]);
+  });
+
+  it('keeps the breadcrumbs an event is captured with, given as a list or as values', async () => {
+    const { client, events } = setUp();
+    client.addBreadcrumb({ message: 'from the scope', timestamp: 1 });
+    client.captureEvent({
+      message: 'as a list',
+      breadcrumbs: [{ message: 'given first', timestamp: 2 }] as unknown as NonNullable<
+        ProbaraEvent['breadcrumbs']
+      >,
+    });
+    client.captureEvent({
+      message: 'as values',
+      breadcrumbs: { values: [{ message: 'given second', timestamp: 3 }] },
+    });
+    await client.flush();
+    expect(
+      events().map((event) => event.breadcrumbs?.values.map((crumb) => crumb.message)),
+    ).toEqual([
+      ['from the scope', 'given first'],
+      ['from the scope', 'given second'],
+    ]);
+  });
+
+  it('runs the event processors of the client, then of the scope, and drops an event one returns null for', async () => {
+    const { client, events, sent } = setUp();
+    client.addEventProcessor((event) => ({ ...event, tags: { ...event.tags, global: 'yes' } }));
+    client.addEventProcessor((event, hint) =>
+      (hint.originalException as Error | undefined)?.message === 'noise' ? null : event,
+    );
+    client.withScope((scope) => {
+      scope.addEventProcessor((event) => ({
+        ...event,
+        tags: { ...event.tags, scoped: event.tags?.['global'] ?? 'no' },
+      }));
+      client.captureException(new Error('kept'));
+    });
+    client.captureException(new Error('noise'));
+    client.sendClientReport();
+    await client.flush();
+    expect(events().map((event) => [event.exception?.values.at(-1)?.value, event.tags])).toEqual([
+      ['kept', { global: 'yes', scoped: 'yes' }],
+    ]);
+    const report = sent.find((envelope) => envelope.items[0]?.header['type'] === 'client_report');
+    expect(JSON.parse(new TextDecoder().decode(report?.items[0]?.payload))).toMatchObject({
+      discarded_events: [{ reason: 'event_processor', category: 'error', quantity: 1 }],
+    });
+  });
+
+  it('sets up its integrations, lists them in sdk.integrations and runs their processEvent', async () => {
+    const seen: string[] = [];
+    const { client, events } = setUp({
+      integrations: [
+        { name: 'Dedupe' },
+        {
+          name: 'Tenant',
+          setup: (owner) => {
+            owner.scope.setTag('tenant', 'ucsf');
+            seen.push('setup');
+          },
+          processEvent: (event) => ({ ...event, extra: { ...event.extra, processed: true } }),
+        },
+      ],
+    });
+    client.addIntegration({
+      name: 'Late',
+      processEvent: (event) => ({ ...event, level: 'warning' }),
+    });
+    client.captureMessage('with integrations', 'info');
+    await client.flush();
+    expect(seen).toEqual(['setup']);
+    expect(events()[0]).toMatchObject({
+      sdk: { integrations: ['Dedupe', 'Tenant', 'Late'] },
+      tags: { tenant: 'ucsf' },
+      extra: { processed: true },
+      level: 'warning',
+    });
+  });
+
+  it('logs with debug what it sends and what came back', async () => {
+    const lines: string[] = [];
+    const { client } = setUp({ log: (line) => lines.push(line) });
+    const id = client.captureMessage('logged');
+    await client.flush();
+    expect(lines).toEqual([`Sending event ${id}`, `Sent event ${id}: HTTP 200`]);
+  });
+
   it('describes a thrown value that is not an error', async () => {
     const { client, events } = setUp();
     client.captureException({ code: 7, reason: 'x' });

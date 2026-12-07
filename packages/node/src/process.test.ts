@@ -53,6 +53,28 @@ describe('the process handlers', () => {
     expect(exit).toHaveBeenCalledExactlyOnceWith(1);
   });
 
+  it('calls onFatalError with the error after the flush instead of exiting', async () => {
+    const { emitter, host, exit } = fakeHost();
+    const { order, hooks: given } = hooks();
+    const fatal: unknown[] = [];
+    installProcessHandlers(host, given, {
+      onUncaughtException: 'exit',
+      onUnhandledRejection: 'strict',
+      onFatalError: (error) => {
+        order.push('onFatalError');
+        fatal.push(error);
+      },
+    });
+    const error = new Error('crash');
+    emitter.emit('uncaughtException', error);
+    await settle();
+    emitter.emit('unhandledRejection', 'nope', Promise.resolve());
+    await settle();
+    expect(fatal).toEqual([error, 'nope']);
+    expect(order).toEqual(['capture', 'flush', 'onFatalError', 'capture', 'onFatalError']);
+    expect(exit).not.toHaveBeenCalled();
+  });
+
   it('leaves the process running when the app listens to uncaught exceptions itself, or keep-alive is set', async () => {
     for (const [mode, ownListener] of [
       ['exit', true],

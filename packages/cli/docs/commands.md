@@ -2410,8 +2410,14 @@ those files as the original source.
 A map without a debug ID is left out with a warning; a map Probara refuses fails the command, and
 the others are still sent.
 
+With --bundle, every built file and its map go in one artifact bundle instead: a zip with a manifest
+naming each file with its URL, sent for --release and --dist. A map needs no debug ID there: Probara
+matches the frames of its file by release, dist and URL. Over 1000 files or 64 MB, the files go in
+several bundles.
+
 Example:
   probara sourcemaps upload dist --project SHOP --release shop@1.4.2 --url-prefix "~/assets"
+  probara sourcemaps upload dist --project SHOP --release shop@1.4.2 --dist web --bundle
 
 Options:
   --project <code>       Code of the project the source maps belong to
@@ -2427,6 +2433,11 @@ Options:
                          served at; ~/ stands for any scheme and host, such as "~/assets" (quoted,
                          or the shell expands ~)
                          default: ~/
+  --bundle               Send the built files and their maps as one artifact bundle (a zip with a
+                         manifest) instead of map by map; maps without a debug ID are matched by
+                         --release, --dist and their URL
+  --dist <dist>          The dist of the release, as the error monitoring SDK sends it (its dist
+                         option); with --bundle only
   --timeout <ms>         Timeout of one HTTP attempt, in milliseconds
                          default: 30000
   --max-retries <n>      Retries of a failed request, 0 to 10
@@ -2457,6 +2468,9 @@ Exit codes:
   with `--url-prefix "~/assets"` is `~/assets/chunks/cart.js`, which stands for
   `https://<any host>/assets/chunks/cart.js`.
 - A map over 25 MB is not sent: the command fails for it and sends the others.
+- `--bundle` suits builds whose files have no debug ID, and the SDKs' `dist` option: give the
+  same `--release` and `--dist` the SDK sends. The dry run prints `-` for a map without a debug
+  ID.
 
 ## Release commits
 

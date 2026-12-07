@@ -6,15 +6,21 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { hostname } from 'node:os';
 import {
+  builtIn,
   createClient,
+  openFeatureHook,
   injectedRelease,
+  resolveIntegrations,
   parseDsn,
   Scope,
   type Attachment,
   type Breadcrumb,
   type Client,
   type EventHint,
+  type EventProcessor,
   type FeedbackInput,
+  type Integration,
+  type IntegrationsOption,
   type Level,
   type Pattern,
   type ProbaraEvent,
@@ -29,6 +35,9 @@ import {
   type UncaughtExceptionMode,
   type UnhandledRejectionMode,
 } from './process.js';
+import { eventLoopBlockIntegration, type EventLoopBlockOptions } from './event-loop-block.js';
+import { localVariablesIntegration } from './local-variables.js';
+import { childProcessIntegration, nodeSystemErrorIntegration } from './node-errors.js';
 import { createModuleNames } from './module.js';
 import { createModules } from './modules.js';
 import {
@@ -36,6 +45,7 @@ import {
   SESSION_FLUSH_INTERVAL_MS,
   type RequestSessions,
 } from './sessions.js';
+import type { RequestBodySize } from './privacy.js';
 import { replayEventSent } from './replay-link.js';
 import { createSourceContext } from './source.js';
 import { createNodeTransport, type TransportFactory } from './transport.js';
@@ -52,6 +62,35 @@ export const DEFAULT_CLOSE_TIMEOUT_MS = 2000;
 
 /** How often the counts of dropped events are sent. */
 export const CLIENT_REPORT_INTERVAL_MS = 60_000;
+
+/**
+ * The built-in parts of the SDK, listed in `sdk.integrations`; `defaultIntegrations: false` turns
+ * them all off, and the `integrations` function can leave some out.
+ */
+export const DEFAULT_INTEGRATION_NAMES: readonly string[] = Object.freeze([
+  'InboundFilters',
+  'Dedupe',
+  'LinkedErrors',
+  'OnUncaughtException',
+  'OnUnhandledRejection',
+  'NodeContext',
+  'ContextLines',
+  'Modules',
+  'NodeFetch',
+  'NodeSystemError',
+  'ChildProcess',
+]);
+
+/** The default integrations, as `integrations: (defaults) => …` receives them. */
+export function getDefaultIntegrations(): Integration[] {
+  return DEFAULT_INTEGRATION_NAMES.map((name) =>
+    name === 'NodeSystemError'
+      ? nodeSystemErrorIntegration()
+      : name === 'ChildProcess'
+        ? childProcessIntegration()
+        : builtIn(name),
+  );
+}
 
 export interface NodeOptions {
   /** `https://<key>@<host>/`: the project's public ingest key and the Probara API. */
@@ -111,6 +150,11 @@ export interface NodeOptions {
   initialScope?: ScopeData;
   /** What an uncaught exception does after it is sent: `exit` (code 1) unless given. */
   onUncaughtException?: UncaughtExceptionMode;
+  /**
+   * Called with the fatal error once its event was flushed, instead of exiting with code 1: the
+   * uncaught exceptions of `exit` and the unhandled rejections of `strict`.
+   */
+  onFatalError?: (error: unknown) => void;
   /** What an unhandled rejection does after it is sent: `warn` (keep running) unless given. */
   onUnhandledRejection?: UnhandledRejectionMode;
   /**
@@ -118,6 +162,30 @@ export interface NodeOptions {
    * unless their URL is one of `targets`; 400, 401 and 404 are never sent.
    */
   httpErrors?: HttpErrorRules;
+  /**
+   * How much of the body of a request handled through the middleware its events carry, as
+   * `request.data`: `none`, `small` (1000 characters), `medium` (10,000) or `always`. Values of
+   * secret-named keys (`password`, `token`, `apiKey`…) are replaced by `[Filtered]`. `medium`
+   * unless given.
+   */
+  maxRequestBodySize?: RequestBodySize;
+  /**
+   * Integrations added to the defaults, or a function of the defaults that returns the list to
+   * run: `(defaults) => defaults.filter((i) => i.name !== 'Modules')`.
+   */
+  integrations?: IntegrationsOption;
+  /** `false` runs none of the built-in integrations, only those of `integrations`. */
+  defaultIntegrations?: false;
+  /**
+   * Adds the local variables of in-app frames to the events of thrown errors (`vars`), read with the
+   * V8 inspector: each exception thrown pauses the process briefly. Off unless true.
+   */
+  includeLocalVariables?: boolean;
+  /**
+   * Sends one `ApplicationNotResponding` event a process, with the stack of the main thread, when
+   * the event loop blocks for `threshold` milliseconds (5000 unless given). Off unless given.
+   */
+  eventLoopBlock?: boolean | EventLoopBlockOptions;
 }
 
 interface Active {
@@ -125,6 +193,7 @@ interface Active {
   sessions: RequestSessions | undefined;
   sendDefaultPii: boolean;
   attachStacktrace: boolean;
+  requestBodySize: RequestBodySize;
   stop(): void;
 }
 
@@ -149,6 +218,11 @@ export function requestSessions(): RequestSessions | undefined {
 
 export function sendsDefaultPii(): boolean {
   return active?.sendDefaultPii === true;
+}
+
+/** How much of a request body the middleware adds to events. */
+export function requestBodySize(): RequestBodySize {
+  return active?.requestBodySize ?? 'none';
 }
 
 function stop(): void {
@@ -178,6 +252,15 @@ export function init(options: NodeOptions): void {
     log?.('The SDK is off: the DSN cannot be read.');
     return;
   }
+  const integrations = resolveIntegrations(getDefaultIntegrations(), options);
+  if (
+    options.includeLocalVariables === true &&
+    !integrations.some((integration) => integration.name === 'LocalVariables')
+  ) {
+    integrations.push(localVariablesIntegration());
+  }
+  const on = (name: string): boolean =>
+    integrations.some((integration) => integration.name === name);
   const storage = new AsyncLocalStorage<Scope>();
   const isolation: ScopeIsolation = {
     get: () => storage.getStore(),
@@ -196,13 +279,43 @@ export function init(options: NodeOptions): void {
   const transport =
     options.transport?.(transportOptions) ?? createNodeTransport(transportOptions, nativeFetch);
   const environment = options.environment ?? env('PROBARA_ENVIRONMENT') ?? env('NODE_ENV');
+  if (
+    options.eventLoopBlock !== undefined &&
+    options.eventLoopBlock !== false &&
+    !integrations.some((integration) => integration.name === 'EventLoopBlock')
+  ) {
+    integrations.push(
+      eventLoopBlockIntegration(options.eventLoopBlock === true ? {} : options.eventLoopBlock, {
+        ...transportOptions,
+        base: {
+          platform: 'node',
+          ...(serverName === undefined ? {} : { server_name: serverName }),
+          sdk: { name: SDK_NAME, version: VERSION },
+          ...(release === undefined ? {} : { release }),
+          ...(environment === undefined ? {} : { environment }),
+          ...(options.dist === undefined ? {} : { dist: options.dist }),
+          contexts: { runtime: { name: 'node', version: process.version } },
+        },
+      }),
+    );
+  }
   let sessions: RequestSessions | undefined;
   const client = createClient({
     dsn: options.dsn,
     platform: 'node',
-    sdk: { name: SDK_NAME, version: VERSION },
+    sdk: {
+      name: SDK_NAME,
+      version: VERSION,
+      packages: [{ name: 'npm:@probara/node', version: VERSION }],
+    },
+    integrations,
     send: (body) => transport.send(body),
-    enrich: (event) => addModules(nameModules(addSource(withProcess(event, serverName)))),
+    enrich: (event) => {
+      let out = on('NodeContext') ? withProcess(event, serverName) : event;
+      if (on('ContextLines')) out = addSource(out);
+      out = nameModules(out);
+      return on('Modules') ? addModules(out) : out;
+    },
     isolation,
     traceEachEvent: true,
     onCaptured: (event) => {
@@ -238,10 +351,9 @@ export function init(options: NodeOptions): void {
   if (client === null) return;
   if (options.autoSessionTracking !== false) sessions = createRequestSessions(client);
 
-  const restoreFetch = instrumentFetch(
-    () => (active?.client === client ? client : undefined),
-    options.httpErrors,
-  );
+  const restoreFetch = on('NodeFetch')
+    ? instrumentFetch(() => (active?.client === client ? client : undefined), options.httpErrors)
+    : () => undefined;
   const uninstall = installProcessHandlers(
     {
       on: (event, listener) => process.on(event, listener),
@@ -264,7 +376,13 @@ export function init(options: NodeOptions): void {
     {
       onUncaughtException: options.onUncaughtException ?? 'exit',
       onUnhandledRejection: options.onUnhandledRejection ?? 'warn',
+      uncaughtExceptions: on('OnUncaughtException'),
+      unhandledRejections: on('OnUnhandledRejection'),
+      ...(options.onFatalError === undefined ? {} : { onFatalError: options.onFatalError }),
     },
+  );
+  log?.(
+    `Initialized ${SDK_NAME} ${VERSION} with integrations: ${integrations.map((integration) => integration.name).join(', ') || 'none'}`,
   );
 
   const reportTimer = setInterval(() => {
@@ -284,6 +402,7 @@ export function init(options: NodeOptions): void {
     sessions,
     sendDefaultPii: options.sendDefaultPii === true,
     attachStacktrace: options.attachStacktrace === true,
+    requestBodySize: options.maxRequestBodySize ?? 'medium',
     stop() {
       clearInterval(reportTimer);
       clearInterval(sessionTimer);
@@ -386,6 +505,29 @@ export function captureFeedback(feedback: NodeFeedback): string {
       ...(tags === undefined ? {} : { tags }),
     }) ?? ''
   );
+}
+
+/**
+ * Records that the feature flag `name` evaluated to `result`: the next events of the current scope
+ * (the request's, inside the middleware) list the last 100 flags evaluated in `contexts.flags`.
+ */
+export function addFeatureFlag(name: string, result: boolean): void {
+  active?.client.scope.addFeatureFlag(name, result);
+}
+
+/** An OpenFeature hook that records each boolean flag evaluated with `addFeatureFlag`. */
+export function createOpenFeatureHook(): ReturnType<typeof openFeatureHook> {
+  return openFeatureHook(addFeatureFlag);
+}
+
+/** Runs `processor` on every next event, after the integrations and before the scope's processors. */
+export function addEventProcessor(processor: EventProcessor): void {
+  active?.client.addEventProcessor(processor);
+}
+
+/** Sets up `integration` and runs it on the next events. */
+export function addIntegration(integration: Integration): void {
+  active?.client.addIntegration(integration);
 }
 
 /** Sends an event as given, with the scope added; returns its event id. */

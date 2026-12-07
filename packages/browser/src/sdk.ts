@@ -5,8 +5,11 @@
  * too, so a page running both records them once; the replay, when on, comes from the same capture.
  */
 import {
+  builtIn,
   createClient,
+  openFeatureHook,
   createSessionTracker,
+  resolveIntegrations,
   httpClientErrorEvent,
   injectedRelease,
   isTextContentType,
@@ -24,6 +27,9 @@ import {
   type Breadcrumb,
   type Client,
   type EventHint,
+  type EventProcessor,
+  type Integration,
+  type IntegrationsOption,
   type Level,
   type Pattern,
   type ProbaraEvent,
@@ -45,7 +51,7 @@ import {
 } from '@probara/vis-capture';
 import { CONSOLE_LEVELS, DEBUG_PREFIX, breadcrumbOf, isRequest } from './breadcrumbs.js';
 import { browserContexts, withPage, withTestRun } from './context.js';
-import { instrumentBrowserApis } from './instrument.js';
+import { instrumentBrowserApis, withoutWrapperFrames } from './instrument.js';
 import type { FeedbackLocale } from './feedback-i18n.js';
 import { loadFeedbackWidget } from './feedback-loader.js';
 import type { FeedbackPosition, FeedbackUi } from './feedback-widget.js';
@@ -78,6 +84,29 @@ export const NEVER_CAPTURED_STATUSES: readonly number[] = Object.freeze([400, 40
 
 /** The SDK name events carry. */
 export const SDK_NAME = 'probara.javascript.browser';
+
+/** The most error events sent a minute unless `maxEventsPerMinute` says otherwise. */
+export const DEFAULT_MAX_EVENTS_PER_MINUTE = 10;
+
+/**
+ * The built-in parts of the SDK, listed in `sdk.integrations`; `defaultIntegrations: false` turns
+ * them all off, and the `integrations` function can leave some out.
+ */
+export const DEFAULT_INTEGRATION_NAMES: readonly string[] = Object.freeze([
+  'InboundFilters',
+  'Dedupe',
+  'LinkedErrors',
+  'GlobalHandlers',
+  'BrowserApiErrors',
+  'Breadcrumbs',
+  'HttpContext',
+  'BrowserContext',
+]);
+
+/** The default integrations, as `integrations: (defaults) => …` receives them. */
+export function getDefaultIntegrations(): Integration[] {
+  return DEFAULT_INTEGRATION_NAMES.map(builtIn);
+}
 
 export type ReportType = 'crash' | 'deprecation' | 'intervention';
 
@@ -145,7 +174,20 @@ export interface BrowserOptions {
    * header, so a server error they cause, sent by `@probara/node`, shows this replay; a
    * cross-origin server must allow that header.
    */
-  replay?: { enabled: boolean; propagationTargets?: readonly UrlPattern[] };
+  replay?: {
+    enabled: boolean;
+    propagationTargets?: readonly UrlPattern[];
+    /**
+     * The share of page loads, from 0 to 1, whose replay is uploaded from their first event on,
+     * with the minute before it, without waiting for the server to ask. 0 unless given.
+     */
+    sessionSampleRate?: number;
+    /**
+     * The share of the other page loads, from 0 to 1, that record a replay for the server to ask
+     * for when an event happens; the rest record none. 1 unless given.
+     */
+    onErrorSampleRate?: number;
+  };
   /**
    * Sends failed requests to these URLs as events. HTTP 5xx are only breadcrumbs unless their URL
    * is one of `targets`; `statuses` are the statuses or ranges sent, 500–599 unless given; 400,
@@ -178,6 +220,15 @@ export interface BrowserOptions {
     position?: FeedbackPosition;
     locale?: FeedbackLocale;
   };
+  /**
+   * Integrations added to the defaults, or a function of the defaults that returns the list to
+   * run: `(defaults) => defaults.filter((i) => i.name !== 'Breadcrumbs')`.
+   */
+  integrations?: IntegrationsOption;
+  /** `false` runs none of the built-in integrations, only those of `integrations`. */
+  defaultIntegrations?: false;
+  /** The most error events sent a minute; the others are dropped and counted. 10 unless given. */
+  maxEventsPerMinute?: number;
   /**
    * For a framework SDK built on this one, such as `@probara/angular`: the SDK name and version
    * events report, and its packages, listed before this one.
@@ -295,6 +346,16 @@ function observeReports(client: Client, types: readonly ReportType[]): () => voi
  * Starts error monitoring on this page. A second call replaces the first. A DSN that cannot be read
  * leaves the SDK off; nothing here throws into the page.
  */
+type ReplayMode = 'off' | 'session' | 'error';
+
+/** How a page load records its replay; a continuing replay keeps recording. */
+function replayModeOf(replay: BrowserOptions['replay'], continuing: boolean): ReplayMode {
+  if (replay?.enabled !== true) return 'off';
+  if (Math.random() < (replay.sessionSampleRate ?? 0)) return 'session';
+  if (continuing || Math.random() < (replay.onErrorSampleRate ?? 1)) return 'error';
+  return 'off';
+}
+
 export function init(options: BrowserOptions): void {
   void close();
   const log = options.debug === true ? debugLog : undefined;
@@ -307,8 +368,18 @@ export function init(options: BrowserOptions): void {
     log?.('The SDK is off: the DSN cannot be read.');
     return;
   }
+  const integrations = resolveIntegrations(getDefaultIntegrations(), options);
+  const on = (name: string): boolean =>
+    integrations.some((integration) => integration.name === name);
   const session = tabSession();
-  const contexts = { ...browserContexts(), session: { id: session.id } };
+  const contexts = {
+    ...(on('BrowserContext') ? browserContexts() : {}),
+    session: { id: session.id },
+  };
+  const withContext = (event: ProbaraEvent): ProbaraEvent =>
+    on('HttpContext')
+      ? withPage(event, contexts)
+      : { ...event, contexts: { ...contexts, ...event.contexts } };
   const url = options.tunnel ?? dsn.endpoint;
   const release = options.release ?? injectedRelease();
   const custom = options.transport?.({ url, headers: {} });
@@ -318,6 +389,8 @@ export function init(options: BrowserOptions): void {
   if (sender === undefined) return;
   let capture: SharedCapture | undefined;
   let sessions: SessionTracker | undefined;
+  const replayMode = replayModeOf(options.replay, session.continuous() !== undefined);
+  const replayOn = replayMode !== 'off';
   let recording = false;
   let replayStarting = false;
   let uploader: ReplayUploader | undefined;
@@ -332,7 +405,9 @@ export function init(options: BrowserOptions): void {
     sdk: sdkOf(options.sdk),
     send: (body) => sender.send(body),
     scrub: redactString,
-    enrich: (event) => withTestRun(withPage(event, contexts)),
+    enrich: (event) => withoutWrapperFrames(withTestRun(withContext(event))),
+    integrations,
+    maxEventsPerMinute: options.maxEventsPerMinute ?? DEFAULT_MAX_EVENTS_PER_MINUTE,
     onCaptured: (event) => {
       sessions?.captured(event);
     },
@@ -362,11 +437,12 @@ export function init(options: BrowserOptions): void {
     ...(options.sendClientReports === undefined
       ? {}
       : { sendClientReports: options.sendClientReports }),
-    ...(options.replay?.enabled === true
+    ...(replayOn
       ? {
           replay: {
             replayId: linkedReplayId,
             continuous: () => uploader?.continuous() === true,
+            eager: () => replayMode === 'session',
             begin: (eventId: string) => {
               if (recording) uploader?.begin(eventId);
             },
@@ -382,7 +458,7 @@ export function init(options: BrowserOptions): void {
     transport?.close();
     return;
   }
-  if (options.replay?.enabled === true) {
+  if (replayOn) {
     uploader = createReplayUploader({
       session,
       capture: () => capture,
@@ -425,6 +501,7 @@ export function init(options: BrowserOptions): void {
       extra: { arguments: [...args] },
     });
   };
+  const breadcrumbs = on('Breadcrumbs');
   const onRecord = (record: CaptureRecord): void => {
     const crumb = breadcrumbOf(record, previousUrl);
     if (record.stream === 'events' && record.entry.type === 'navigation') {
@@ -434,7 +511,7 @@ export function init(options: BrowserOptions): void {
       }
       previousUrl = record.entry.url;
     }
-    if (crumb !== null) client.addBreadcrumb(crumb);
+    if (crumb !== null && breadcrumbs) client.addBreadcrumb(crumb);
     uploader?.record(record);
     onConsole(record);
     const rules = options.httpErrors;
@@ -471,7 +548,7 @@ export function init(options: BrowserOptions): void {
   }
 
   let replayLoad: Promise<void> = Promise.resolve();
-  if (options.replay?.enabled === true && capture !== undefined && canCompress()) {
+  if (replayOn && capture !== undefined && canCompress()) {
     const target = capture;
     replayStarting = true;
     replayLoad = loadReplayModule()
@@ -484,7 +561,7 @@ export function init(options: BrowserOptions): void {
   const propagationTargets =
     options.replay?.propagationTargets ?? options.httpErrors?.targets ?? [];
   const stopPropagation =
-    options.replay?.enabled === true && propagationTargets.length > 0
+    replayOn && propagationTargets.length > 0
       ? propagateHeader({
           header: REPLAY_ID_HEADER,
           value: linkedReplayId,
@@ -573,13 +650,16 @@ export function init(options: BrowserOptions): void {
       : setInterval(() => {
           segments.upload(false);
         }, REPLAY_SEGMENT_INTERVAL_MS);
-  window.addEventListener('error', onError);
-  window.addEventListener('unhandledrejection', onRejection);
+  const globalHandlers = on('GlobalHandlers');
+  if (globalHandlers) {
+    window.addEventListener('error', onError);
+    window.addEventListener('unhandledrejection', onRejection);
+  }
   window.addEventListener('online', onOnline);
   document.addEventListener('visibilitychange', onVisibility);
   window.addEventListener('pagehide', onPageHide);
   instrumentBrowserApis(
-    options.browserApiErrors === false
+    options.browserApiErrors === false || !on('BrowserApiErrors')
       ? undefined
       : (error, mechanism) => {
           if (active?.client === client) client.captureException(error, { mechanism });
@@ -594,6 +674,9 @@ export function init(options: BrowserOptions): void {
         );
   sessions?.start();
   void client.retryQueued();
+  log?.(
+    `Initialized ${SDK_NAME} ${VERSION} with integrations: ${integrations.map((integration) => integration.name).join(', ') || 'none'}`,
+  );
 
   const current: Active = {
     client,
@@ -831,6 +914,29 @@ export function captureMessage(message: string, level?: Level): string {
     level,
     current.attachStacktrace ? { syntheticException: new Error(message) } : {},
   );
+}
+
+/**
+ * Records that the feature flag `name` evaluated to `result`: the next events of the current scope
+ * list the last 100 flags evaluated in `contexts.flags`.
+ */
+export function addFeatureFlag(name: string, result: boolean): void {
+  active?.client.scope.addFeatureFlag(name, result);
+}
+
+/** An OpenFeature hook that records each boolean flag evaluated with `addFeatureFlag`. */
+export function createOpenFeatureHook(): ReturnType<typeof openFeatureHook> {
+  return openFeatureHook(addFeatureFlag);
+}
+
+/** Runs `processor` on every next event, after the integrations and before the scope's processors. */
+export function addEventProcessor(processor: EventProcessor): void {
+  active?.client.addEventProcessor(processor);
+}
+
+/** Sets up `integration` and runs it on the next events. */
+export function addIntegration(integration: Integration): void {
+  active?.client.addIntegration(integration);
 }
 
 /** Sends an event as given, with the scope added; returns its event id. */

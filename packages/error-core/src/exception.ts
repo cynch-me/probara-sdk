@@ -52,23 +52,65 @@ function describe(value: unknown): string {
   return `Non-Error exception captured: ${String(value)}`;
 }
 
+function linkedOf(error: ErrorLike): [source: string, linked: unknown][] {
+  const links: [string, unknown][] = [];
+  const errors = (error as { errors?: unknown }).errors;
+  if (Array.isArray(errors)) {
+    errors.forEach((linked: unknown, index) => {
+      links.push([`errors[${String(index)}]`, linked]);
+    });
+  }
+  if (error.cause !== undefined) links.push(['cause', error.cause]);
+  return links;
+}
+
 /**
- * The exception values of `captured`: its causes first and `captured` itself last, which carries
- * `mechanism`. A value that is not an error becomes a synthetic `Error` describing it.
+ * The exception values of `captured`: the errors it links to (its `cause`, and the `errors` of an
+ * `AggregateError`, depth first) before it, at most `MAX_EXCEPTION_CAUSES` of them, and `captured`
+ * itself last, which carries `mechanism`. When there are linked errors, each value's mechanism
+ * carries its `exception_id` and, for a linked one, the `parent_id` of the error that links to it
+ * and its `source`; an error with `errors` is marked `is_exception_group`. A value that is not an
+ * error becomes a synthetic `Error` describing it.
  */
-export function exceptionValues(captured: unknown, mechanism: Mechanism): ExceptionValue[] {
+export function exceptionValues(
+  captured: unknown,
+  mechanism: Mechanism,
+  followLinked = true,
+): ExceptionValue[] {
   if (!isErrorLike(captured)) {
     return [
       { type: 'Error', value: describe(captured), mechanism: { ...mechanism, synthetic: true } },
     ];
   }
-  const chain: ExceptionValue[] = [{ ...fromError(captured), mechanism }];
+  const values: ExceptionValue[] = [{ ...fromError(captured), mechanism: { ...mechanism } }];
   const seen = new Set<unknown>([captured]);
-  let cause = captured.cause;
-  while (isErrorLike(cause) && !seen.has(cause) && chain.length <= MAX_EXCEPTION_CAUSES) {
-    seen.add(cause);
-    chain.unshift(fromError(cause));
-    cause = cause.cause;
+  const visit = (error: ErrorLike, parentId: number): void => {
+    for (const [source, linked] of linkedOf(error)) {
+      if (values.length > MAX_EXCEPTION_CAUSES) return;
+      if (!isErrorLike(linked) || seen.has(linked)) continue;
+      seen.add(linked);
+      const exceptionId = values.length;
+      values.push({
+        ...fromError(linked),
+        mechanism: {
+          type: 'chained',
+          handled: true,
+          source,
+          exception_id: exceptionId,
+          parent_id: parentId,
+        },
+      });
+      visit(linked, exceptionId);
+    }
+  };
+  if (followLinked) visit(captured, 0);
+  if (values.length === 1) return values;
+  const [own] = values;
+  if (own?.mechanism !== undefined) {
+    own.mechanism.exception_id = 0;
+    if (Array.isArray((captured as { errors?: unknown }).errors)) {
+      own.mechanism.is_exception_group = true;
+    }
   }
-  return chain;
+  return values.reverse();
 }

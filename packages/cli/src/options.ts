@@ -826,6 +826,21 @@ export const OPTIONS: readonly OptionSpec[] = [
     commands: ['sourcemaps upload'],
   },
   {
+    name: 'bundle',
+    type: 'boolean',
+    description:
+      'Send the built files and their maps as one artifact bundle (a zip with a manifest) instead of map by map; maps without a debug ID are matched by --release, --dist and their URL',
+    commands: ['sourcemaps upload'],
+  },
+  {
+    name: 'dist',
+    type: 'string',
+    value: '<dist>',
+    description:
+      'The dist of the release, as the error monitoring SDK sends it (its dist option); with --bundle only',
+    commands: ['sourcemaps upload'],
+  },
+  {
     name: 'auto',
     type: 'boolean',
     description:

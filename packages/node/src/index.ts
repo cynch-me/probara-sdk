@@ -6,17 +6,23 @@
 export {
   CLIENT_REPORT_INTERVAL_MS,
   DEFAULT_CLOSE_TIMEOUT_MS,
+  DEFAULT_INTEGRATION_NAMES,
   DEFAULT_MAX_EVENTS_PER_MINUTE,
   SDK_NAME,
   addAttachment,
   addBreadcrumb,
+  addEventProcessor,
+  addFeatureFlag,
+  addIntegration,
   captureEvent,
   captureException,
   captureFeedback,
   captureMessage,
   close,
+  createOpenFeatureHook,
   flush,
   getCurrentScope,
+  getDefaultIntegrations,
   getIsolationScope,
   init,
   lastEventId,
@@ -33,6 +39,19 @@ export {
 export type { NodeFeedback, NodeOptions } from './sdk.js';
 export type { Transport, TransportFactory, TransportOptions } from './transport.js';
 export { NEVER_CAPTURED_STATUSES } from './fetch.js';
+export { captureConsoleIntegration } from './console.js';
+export { childProcessIntegration, nodeSystemErrorIntegration } from './node-errors.js';
+export {
+  DEFAULT_EVENT_LOOP_BLOCK_THRESHOLD_MS,
+  type EventLoopBlockOptions,
+} from './event-loop-block.js';
+export {
+  MAX_FEATURE_FLAGS,
+  extraErrorDataIntegration,
+  rewriteFramesIntegration,
+  thirdPartyErrorFilterIntegration,
+  zodErrorsIntegration,
+} from '@probara/error-core';
 export type { HttpErrorRules } from './fetch.js';
 export { EXIT_FLUSH_TIMEOUT_MS } from './process.js';
 export type { UncaughtExceptionMode, UnhandledRejectionMode } from './process.js';
@@ -51,7 +70,11 @@ export type {
   Attachment,
   Breadcrumb,
   EventHint,
+  EventProcessor,
   ExceptionValue,
+  FeatureFlag,
+  Integration,
+  IntegrationsOption,
   Level,
   Mechanism,
   Pattern,

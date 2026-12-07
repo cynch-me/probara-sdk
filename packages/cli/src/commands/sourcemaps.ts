@@ -15,6 +15,13 @@ import {
   type InjectEntry,
   type InjectOutcome,
 } from '../sourcemaps/pipeline.js';
+import {
+  artifactBundle,
+  bundledMaps,
+  chunkBundles,
+  uploadArtifactBundle,
+} from '../sourcemaps/artifact-bundle.js';
+import type { BuiltFile } from '../sourcemaps/files.js';
 import type { UploadTarget } from '../sourcemaps/upload.js';
 import type { CommandContext } from './context.js';
 import { plural } from './reporting.js';
@@ -76,6 +83,11 @@ export async function uploadSourceMapsCommand(
   }
   const dryRun = values.get('dry-run') === true;
   const json = values.get('json') === true;
+  const bundle = values.get('bundle') === true;
+  const dist = stringOf(values, 'dist')?.trim();
+  if (dist !== undefined && !bundle) {
+    throw new UsageError('--dist needs --bundle: only an artifact bundle carries a dist', help);
+  }
   const options = { ...toCoreOptions('sourcemaps upload', values, io.cwd), clientName };
   const setup = resolveSetup(options, io.env, { requireCredentials: !dryRun, now: io.now });
   logger.debugEnabled = setup.kind === 'ready' ? setup.config.debug : values.get('debug') === true;
@@ -87,6 +99,32 @@ export async function uploadSourceMapsCommand(
 
   const files = await builtFilesUnder(positionals, io.cwd, 'sourcemaps upload');
   const prefix = stringOf(values, 'url-prefix') ?? DEFAULT_URL_PREFIX;
+  const targetOf = (config: {
+    baseUrl: string;
+    apiToken: string;
+    projectId: string;
+    timeoutMs: number;
+    maxRetries: number;
+  }): UploadTarget => ({
+    baseUrl: config.baseUrl,
+    apiToken: config.apiToken,
+    projectCode: config.projectId,
+    release,
+    timeoutMs: config.timeoutMs,
+    maxRetries: config.maxRetries,
+    userAgent: `${clientName} node/${process.versions.node}`,
+    fetch: io.fetch ?? globalThis.fetch,
+    sleep: io.sleep ?? defaultSleep,
+    now: () => io.now?.().getTime() ?? Date.now(),
+    warn: (message) => {
+      logger.warn(message);
+    },
+  });
+  if (bundle) {
+    return uploadBundles(files, { prefix, release, dist, dryRun, json }, context, () =>
+      setup.kind === 'ready' ? targetOf(setup.config) : setup.reason,
+    );
+  }
   const { maps, unreadable } = await mapsToUpload(files, prefix, (message) => {
     logger.warn(message);
   });
@@ -114,22 +152,7 @@ export async function uploadSourceMapsCommand(
     return EXIT_OK;
   }
 
-  const { config } = setup;
-  const target: UploadTarget = {
-    baseUrl: config.baseUrl,
-    apiToken: config.apiToken,
-    projectCode: config.projectId,
-    release,
-    timeoutMs: config.timeoutMs,
-    maxRetries: config.maxRetries,
-    userAgent: `${clientName} node/${process.versions.node}`,
-    fetch: io.fetch ?? globalThis.fetch,
-    sleep: io.sleep ?? defaultSleep,
-    now: () => io.now?.().getTime() ?? Date.now(),
-    warn: (message) => {
-      logger.warn(message);
-    },
-  };
+  const target = targetOf(setup.config);
   const { uploaded, failed } = await uploadMaps(files, maps, target, {
     uploaded: (map) => {
       logger.info(`Uploaded ${map.map} as ${map.url} (${map.debugId})`);
@@ -154,4 +177,72 @@ export async function uploadSourceMapsCommand(
     });
   }
   return failures === 0 ? EXIT_OK : EXIT_REPORTING_FAILED;
+}
+
+async function uploadBundles(
+  files: readonly BuiltFile[],
+  {
+    prefix,
+    release,
+    dist,
+    dryRun,
+    json,
+  }: { prefix: string; release: string; dist: string | undefined; dryRun: boolean; json: boolean },
+  { logger, output }: CommandContext,
+  target: () => UploadTarget | string,
+): Promise<number> {
+  const { maps, unreadable } = await bundledMaps(files, prefix);
+  for (const { error } of unreadable) logger.error(error);
+  const chunks = chunkBundles(maps);
+  const described = maps.map(({ file, map, url, debugId }) => ({ file, map, url, debugId }));
+  const what = `${chunks.length === 1 ? 'an artifact bundle' : `${chunks.length} artifact bundles`} of ${plural(maps.length, 'source map')} for release ${release}${dist === undefined ? '' : ` (dist ${dist})`}`;
+  if (dryRun) {
+    if (json)
+      output.json({
+        status: 'dry-run',
+        release,
+        dist: dist ?? null,
+        uploaded: described,
+        failed: unreadable,
+      });
+    else for (const map of maps) output.line(`${map.debugId ?? '-'} ${map.url} ${map.map}`);
+    logger.info(`Dry run: ${what} would be uploaded; nothing was sent`);
+    return unreadable.length > 0 ? EXIT_REPORTING_FAILED : EXIT_OK;
+  }
+  const resolved = target();
+  if (typeof resolved === 'string') {
+    logger.info(`${resolved}: no source map was uploaded`);
+    if (json) output.json({ status: 'disabled' });
+    return EXIT_OK;
+  }
+  const failed: string[] = [];
+  for (const chunk of chunks) {
+    const outcome = await uploadArtifactBundle(
+      resolved,
+      artifactBundle(chunk, release, dist),
+      dist,
+    );
+    if (!outcome.ok) {
+      failed.push(outcome.error);
+      logger.error(
+        `Could not upload the artifact bundle of ${plural(chunk.length, 'source map')}: ${outcome.error}`,
+      );
+    }
+  }
+  const ok = failed.length === 0 && unreadable.length === 0;
+  logger.info(
+    ok
+      ? `Uploaded ${what}`
+      : `Could not upload every source map: ${failed.length + unreadable.length} failed`,
+  );
+  if (json) {
+    output.json({
+      status: ok ? 'uploaded' : 'failed',
+      release,
+      dist: dist ?? null,
+      uploaded: failed.length === 0 ? described : [],
+      failed: [...failed.map((error) => ({ error })), ...unreadable],
+    });
+  }
+  return ok ? EXIT_OK : EXIT_REPORTING_FAILED;
 }

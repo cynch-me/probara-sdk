@@ -89,6 +89,20 @@ const exists = (path: string) =>
 const texts = (level: string) => logs.filter((log) => log.level === level).map((log) => log.text);
 
 describe('the build handler the bundler plugins share', () => {
+  it('registers the applicationKey of the build in each emitted file with a map, and none without one', async () => {
+    await build(configured({ applicationKey: 'shop-web' }));
+    const { scope } = await built();
+    expect(Object.values(scope._probaraModuleMetadata as Record<string, unknown>)).toEqual([
+      { applicationKey: 'shop-web' },
+    ]);
+  });
+
+  it('registers no application key unless given', async () => {
+    await build(configured());
+    const { scope } = await built();
+    expect(scope._probaraModuleMetadata).toBeUndefined();
+  });
+
   it('injects a debug ID and the release into each emitted file with a map, and uploads its map under that debug ID', async () => {
     await build(configured());
     const { map, scope, debugId } = await built();

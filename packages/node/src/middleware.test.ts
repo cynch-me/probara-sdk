@@ -76,9 +76,8 @@ describe('the Express middleware', () => {
     const event = events[0];
     expect(event?.exception?.values.at(-1)?.mechanism).toEqual({ type: 'express', handled: false });
     expect(event?.request?.method).toBe('GET');
-    expect(event?.request?.url).toMatch(
-      /\/orders\/(slow|fast)\?page=2&access_token=%5BFiltered%5D$/,
-    );
+    expect(event?.request?.url).toMatch(/\/orders\/(slow|fast)$/);
+    expect(event?.request?.query_string).toBe('page=2&access_token=%5BFiltered%5D');
     expect(event?.request?.headers?.['x-request-id']).toBe('req-7');
     for (const name of ['authorization', 'cookie', 'x-api-key', 'x-forwarded-for']) {
       expect(event?.request?.headers?.[name]).toBeUndefined();
@@ -126,7 +125,8 @@ describe('the Hono middleware', () => {
     expect(event?.tags).toEqual({ route: '/boom' });
     expect(event?.request).toEqual({
       method: 'GET',
-      url: 'http://api.test/boom?password=%5BFiltered%5D',
+      url: 'http://api.test/boom',
+      query_string: 'password=%5BFiltered%5D',
       headers: { 'x-request-id': 'req-7' },
     });
   });
@@ -500,7 +500,8 @@ describe('the Fastify plugin', () => {
       handled: false,
     });
     expect(events[0]?.request?.method).toBe('POST');
-    expect(events[0]?.request?.url).toMatch(/\/orders\?access_token=%5BFiltered%5D$/);
+    expect(events[0]?.request?.url).toMatch(/\/orders$/);
+    expect(events[0]?.request?.query_string).toBe('access_token=%5BFiltered%5D');
     expect(events[0]?.request?.headers?.['authorization']).toBeUndefined();
   });
 
@@ -656,5 +657,118 @@ describe('the trace of a browser request', () => {
       span_id: expect.stringMatching(/^[0-9a-f]{16}$/) as unknown,
     });
     expect(second?.['trace_id']).not.toBe(first?.['trace_id']);
+  });
+});
+
+describe('the route and request data of server errors', () => {
+  const ORDER = { card: { last4: '4242' }, password: 'hunter2', items: [{ sku: 'A-1', qty: 2 }] };
+  const EXPECTED_DATA = {
+    card: { last4: '4242' },
+    password: '[Filtered]',
+    items: [{ sku: 'A-1', qty: 2 }],
+  };
+
+  it('names an Express error by its route, with the query string and body apart from the URL', async () => {
+    const app = express();
+    app.use(Probara.probaraRequestHandler());
+    const orders = express.Router();
+    orders.post('/:id/pay', express.json(), () => {
+      throw new Error('payment broke');
+    });
+    app.use('/orders', orders);
+    app.use(Probara.probaraErrorHandler());
+    await withServer(app, async (origin) => {
+      await fetch(`${origin}/orders/o-77/pay?coupon=SPRING&token=t0k`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(ORDER),
+      });
+    });
+    await Probara.flush(2000);
+    const [event] = ingest.events();
+    expect(event?.transaction).toBe('POST /orders/:id/pay');
+    expect(event?.request).toMatchObject({
+      method: 'POST',
+      url: expect.stringMatching(/\/orders\/o-77\/pay$/) as unknown,
+      query_string: 'coupon=SPRING&token=%5BFiltered%5D',
+      data: EXPECTED_DATA,
+    });
+  });
+
+  it('names a Hono error by its route, with the body the handler read', async () => {
+    const app = new Hono();
+    app.use(Probara.probaraHono());
+    app.post('/orders/:id/pay', async (c) => {
+      await c.req.json();
+      throw new Error('payment broke');
+    });
+    app.onError((_error, c) => c.text('handled', 500));
+    await app.request('http://api.test/orders/o-77/pay?coupon=SPRING', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(ORDER),
+    });
+    await Probara.flush(2000);
+    const [event] = ingest.events();
+    expect(event?.transaction).toBe('POST /orders/:id/pay');
+    expect(event?.request).toMatchObject({
+      url: 'http://api.test/orders/o-77/pay',
+      query_string: 'coupon=SPRING',
+      data: EXPECTED_DATA,
+    });
+  });
+
+  it('names a Fastify error by its route, also for errors the handler captures itself', async () => {
+    const fastify = Fastify();
+    await fastify.register(Probara.probaraFastify);
+    fastify.post('/orders/:id/pay', () => {
+      Probara.captureMessage('paying');
+      throw new Error('payment broke');
+    });
+    await fastify.inject({
+      method: 'POST',
+      url: '/orders/o-77/pay?coupon=SPRING',
+      headers: { 'content-type': 'application/json' },
+      payload: JSON.stringify(ORDER),
+    });
+    await fastify.close();
+    await Probara.flush(2000);
+    const events = ingest.events();
+    expect(events.map((event) => event.transaction)).toEqual([
+      'POST /orders/:id/pay',
+      'POST /orders/:id/pay',
+    ]);
+    expect(events[1]?.request).toMatchObject({
+      query_string: 'coupon=SPRING',
+      data: EXPECTED_DATA,
+    });
+  });
+
+  it('sends no body with maxRequestBodySize none, and cuts one over the size given', async () => {
+    const app = new Hono();
+    app.use(Probara.probaraHono());
+    app.post('/notes', async (c) => {
+      await c.req.text();
+      throw new Error('note broke');
+    });
+    app.onError((_error, c) => c.text('handled', 500));
+    const send = (body: string) => app.request('http://api.test/notes', { method: 'POST', body });
+    Probara.init({
+      dsn: ingest.dsn,
+      onUncaughtException: 'keep-alive',
+      maxRequestBodySize: 'none',
+    });
+    await send('short note');
+    await Probara.flush(2000);
+    Probara.init({
+      dsn: ingest.dsn,
+      onUncaughtException: 'keep-alive',
+      maxRequestBodySize: 'small',
+    });
+    await send('x'.repeat(5000));
+    await Probara.flush(2000);
+    const [none, small] = ingest.events();
+    expect(none?.request?.data).toBeUndefined();
+    expect(small?.request?.data).toBe('x'.repeat(1000));
   });
 });

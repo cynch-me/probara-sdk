@@ -147,6 +147,73 @@ describe('the error client', () => {
     ]);
   });
 
+  it('links each cause to the error it caused by exception and parent ids', async () => {
+    const { client, events } = setUp();
+    const root = new TypeError('socket closed');
+    const middle = new RangeError('bad total', { cause: root });
+    client.captureException(new Error('checkout failed', { cause: middle }), {
+      mechanism: { type: 'onerror', handled: false },
+    });
+    await client.flush();
+    expect(events()[0]?.exception?.values.map((value) => [value.type, value.mechanism])).toEqual([
+      [
+        'TypeError',
+        { type: 'chained', handled: true, source: 'cause', exception_id: 2, parent_id: 1 },
+      ],
+      [
+        'RangeError',
+        { type: 'chained', handled: true, source: 'cause', exception_id: 1, parent_id: 0 },
+      ],
+      ['Error', { type: 'onerror', handled: false, exception_id: 0 }],
+    ]);
+  });
+
+  it('sends the errors of an AggregateError as an exception group, each linked to the group', async () => {
+    const { client, events } = setUp();
+    const group = new AggregateError(
+      [
+        new TypeError('first payment', { cause: new Error('card declined') }),
+        new RangeError('second payment'),
+      ],
+      'all payments failed',
+    );
+    client.captureException(group);
+    await client.flush();
+    expect(
+      events()[0]?.exception?.values.map((value) => [value.type, value.value, value.mechanism]),
+    ).toEqual([
+      [
+        'RangeError',
+        'second payment',
+        { type: 'chained', handled: true, source: 'errors[1]', exception_id: 3, parent_id: 0 },
+      ],
+      [
+        'Error',
+        'card declined',
+        { type: 'chained', handled: true, source: 'cause', exception_id: 2, parent_id: 1 },
+      ],
+      [
+        'TypeError',
+        'first payment',
+        { type: 'chained', handled: true, source: 'errors[0]', exception_id: 1, parent_id: 0 },
+      ],
+      [
+        'AggregateError',
+        'all payments failed',
+        { type: 'generic', handled: true, exception_id: 0, is_exception_group: true },
+      ],
+    ]);
+  });
+
+  it('keeps the error alone with its mechanism unchanged when nothing caused it', async () => {
+    const { client, events } = setUp();
+    client.captureException(new Error('alone'));
+    await client.flush();
+    expect(events()[0]?.exception?.values.map((value) => value.mechanism)).toEqual([
+      { type: 'generic', handled: true },
+    ]);
+  });
+
   it('describes a thrown value that is not an error', async () => {
     const { client, events } = setUp();
     client.captureException({ code: 7, reason: 'x' });

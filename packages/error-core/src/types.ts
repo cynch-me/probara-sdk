@@ -36,6 +36,14 @@ export interface Mechanism {
   handled?: boolean;
   /** The exception was made up from a value that is not an error. */
   synthetic?: boolean;
+  /** Where a linked error was found on the error that links to it: `cause` or `errors[<index>]`. */
+  source?: string;
+  /** The position of the exception in its chain: 0 for the error captured. */
+  exception_id?: number;
+  /** The `exception_id` of the error that links to this one. */
+  parent_id?: number;
+  /** The error holds a group of errors, as an `AggregateError` does. */
+  is_exception_group?: boolean;
   data?: Record<string, unknown>;
 }
 

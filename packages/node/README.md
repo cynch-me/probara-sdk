@@ -233,6 +233,10 @@ your error events.
 
 ## Stack traces
 
+An error's `cause`, and the `errors` of an `AggregateError`, are sent before it, 5 at most, each
+with `mechanism.source` (`cause` or `errors[<index>]`), `exception_id` and the `parent_id` of the
+error that holds it; an `AggregateError` is marked `is_exception_group`.
+
 Frames under `node_modules` and Node's own (`node:`) are marked as not in your app. Each frame
 in a file names its `module`, which grouping reads with the function name: the path from the
 package folder for a dependency (`express/lib/router/index`), or from `appRoot` for your own code

@@ -104,6 +104,10 @@ Probara.withScope((scope) => {
 
 `setUser` keeps only `id`, `username` and `segment`: an email or IP address given is dropped.
 
+An error's `cause`, and the `errors` of an `AggregateError`, are sent before it, 5 at most, each
+with `mechanism.source` (`cause` or `errors[<index>]`), `exception_id` and the `parent_id` of the
+error that holds it; an `AggregateError` is marked `is_exception_group`.
+
 Send files with an error, such as a screenshot or the state of a form:
 
 ```ts

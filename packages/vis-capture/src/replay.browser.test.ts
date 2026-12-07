@@ -771,8 +771,8 @@ describe('a page that keeps re-rendering', () => {
       roots.push(list.root);
       const replay = createReplayRecorder({ mode: 'rolling', budget });
       recorders.push(replay);
-      replay.start();
       const started = performance.now();
+      replay.start();
       const end = started + 10_000;
       while (!replay.paused && performance.now() < end) await rerender(list, 100);
       expect(replay.paused).toBe(true);

@@ -1,5 +1,17 @@
 # @probara/cli
 
+## 0.12.0
+
+### Minor Changes
+
+- [#55](https://github.com/cynch-me/probara-sdk/pull/55) [`f8d7094`](https://github.com/cynch-me/probara-sdk/commit/f8d70940a1bec56c5e06b82faf28670810746198) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - `probara sourcemaps upload --bundle` sends the built files and their maps as artifact bundles (a zip with a manifest) for `--release` and the new `--dist`. Maps need no debug ID there: Probara matches them by release, dist and URL.
+
+- [#55](https://github.com/cynch-me/probara-sdk/pull/55) [`b7d4b65`](https://github.com/cynch-me/probara-sdk/commit/b7d4b655ff863e16a7cd1161b878e74e81dc8fc9) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - Add `probara releases new`, `releases finalize`, `releases archive` and `releases restore` to create a release before its events arrive, mark it released, and hide or bring it back in the release list.
+
+### Patch Changes
+
+- [#55](https://github.com/cynch-me/probara-sdk/pull/55) [`13007fd`](https://github.com/cynch-me/probara-sdk/commit/13007fdc5bf836bfbd549da82384f7df1144d1df) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - Feature flags and optional integrations. `addFeatureFlag` and `createOpenFeatureHook` list the last 100 evaluated flags in `contexts.flags`. New integrations: `extraErrorDataIntegration`, `rewriteFramesIntegration`, `zodErrorsIntegration` and `thirdPartyErrorFilterIntegration` in both SDKs, `contextLinesIntegration` for inline scripts in the browser, and `captureConsoleIntegration` in Node. The bundler plugins take an `applicationKey` that `thirdPartyErrorFilterIntegration` reads.
+
 ## 0.11.5
 
 ### Patch Changes

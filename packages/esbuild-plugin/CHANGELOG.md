@@ -1,5 +1,13 @@
 # @probara/esbuild-plugin
 
+## 0.2.0
+
+### Minor Changes
+
+- [#55](https://github.com/cynch-me/probara-sdk/pull/55) [`50fa059`](https://github.com/cynch-me/probara-sdk/commit/50fa05970dffc7596076a5359a81dbdba943b348) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - Add the `release.create`, `release.setCommits`, `release.finalize` and `release.deploy` options: once the build ends, the plugin creates the release, sets its commits, marks it released and records a deploy of it.
+
+- [#55](https://github.com/cynch-me/probara-sdk/pull/55) [`13007fd`](https://github.com/cynch-me/probara-sdk/commit/13007fdc5bf836bfbd549da82384f7df1144d1df) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - Feature flags and optional integrations. `addFeatureFlag` and `createOpenFeatureHook` list the last 100 evaluated flags in `contexts.flags`. New integrations: `extraErrorDataIntegration`, `rewriteFramesIntegration`, `zodErrorsIntegration` and `thirdPartyErrorFilterIntegration` in both SDKs, `contextLinesIntegration` for inline scripts in the browser, and `captureConsoleIntegration` in Node. The bundler plugins take an `applicationKey` that `thirdPartyErrorFilterIntegration` reads.
+
 ## 0.1.2
 
 ### Patch Changes

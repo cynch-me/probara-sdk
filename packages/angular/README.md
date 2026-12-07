@@ -28,7 +28,7 @@ import { probaraHttpInterceptor, provideProbara } from '@probara/angular';
 bootstrapApplication(AppComponent, {
   providers: [
     provideProbara({
-      dsn: 'https://<public key>@<probara api host>/',
+      dsn: 'https://<public key>@<probara api host>/1',
       release: 'shop@2.4.0',
       environment: 'production',
       httpErrors: { targets: ['https://api.shop.example/payments'] },

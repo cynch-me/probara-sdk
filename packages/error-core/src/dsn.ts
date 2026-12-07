@@ -1,4 +1,4 @@
-/** Where an SDK sends its events: read from `https://<key>@<host>/`. */
+/** Where an SDK sends its events: read from `https://<key>@<host>/1`. */
 export interface Dsn {
   /** The project's public ingest key. */
   key: string;
@@ -9,6 +9,7 @@ export interface Dsn {
 }
 
 const DSN = /^(https?):\/\/([^@/\s?#]+)@([^/\s?#@]+)(\/[^\s?#]*)?$/i;
+const TRAILING_PROJECT_ID = /\/\d+$/;
 
 /** The DSN `dsn` names; `null` when it is not an http(s) URL with a key. */
 export function parseDsn(dsn: string): Dsn | null {
@@ -16,7 +17,7 @@ export function parseDsn(dsn: string): Dsn | null {
   if (match === null) return null;
   const [, scheme = '', key = '', host = '', path = ''] = match;
   const origin = `${scheme.toLowerCase()}://${host}`;
-  const base = path.replace(/\/+$/, '');
+  const base = path.replace(/\/+$/, '').replace(TRAILING_PROJECT_ID, '');
   return {
     key,
     origin,

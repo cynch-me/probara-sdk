@@ -35,7 +35,7 @@ release. The token is an app token with the **Error monitoring** scope, created 
 ```ts
 import * as Probara from '@probara/browser';
 
-Probara.init({ dsn: 'https://<public key>@<probara api host>/', release: 'shop@1.4.2' });
+Probara.init({ dsn: 'https://<public key>@<probara api host>/1', release: 'shop@1.4.2' });
 ```
 
 ## What it does

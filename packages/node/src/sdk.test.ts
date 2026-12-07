@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { arch, cpus, hostname, tmpdir, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -238,6 +239,52 @@ describe('@probara/node', () => {
     expect(
       ingest.events()[0]?.exception?.values.at(-1)?.stacktrace?.frames.at(-1)?.vars,
     ).toBeUndefined();
+  });
+
+  it('sends the code, errno and syscall of a Node system error, its paths only with sendDefaultPii', async () => {
+    const missing = join(scratch, 'missing.json');
+    const fail = () => {
+      try {
+        readFileSync(missing);
+      } catch (error) {
+        Probara.captureException(error);
+      }
+    };
+    init();
+    fail();
+    await Probara.flush(2000);
+    await Probara.close(1000);
+    init({ sendDefaultPii: true });
+    fail();
+    await Probara.flush(2000);
+    expect(ingest.events().map((event) => event.contexts?.['node_system_error'])).toEqual([
+      { code: 'ENOENT', errno: -2, syscall: 'open' },
+      { code: 'ENOENT', errno: -2, syscall: 'open', path: missing },
+    ]);
+  });
+
+  it('adds a breadcrumb for a child process that fails, without its arguments', async () => {
+    init();
+    await new Promise<void>((resolve) => {
+      execFile(process.execPath, ['-e', 'process.exit(3)', 'secret-arg'], () => {
+        resolve();
+      });
+    });
+    execFile(process.execPath, ['-e', '0']);
+    Probara.captureMessage('after the child');
+    await Probara.flush(2000);
+    const crumbs = ingest
+      .events()[0]
+      ?.breadcrumbs?.values.filter((crumb) => crumb.category === 'child_process');
+    expect(crumbs?.map((crumb) => ({ ...crumb, timestamp: 0 }))).toEqual([
+      {
+        category: 'child_process',
+        level: 'warning',
+        message: "Child process exited with code '3'",
+        data: { spawnfile: process.execPath, code: 3, signal: null },
+        timestamp: 0,
+      },
+    ]);
   });
 
   it('sends the device and culture contexts of the host', async () => {

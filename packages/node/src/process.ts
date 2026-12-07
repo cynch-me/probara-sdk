@@ -40,6 +40,8 @@ export interface ProcessModes {
   uncaughtExceptions?: boolean;
   /** Listens to unhandled rejections: true unless false. */
   unhandledRejections?: boolean;
+  /** Called with the error once its event was flushed, instead of exiting with code 1. */
+  onFatalError?: (error: unknown) => void;
 }
 
 /** Listens to the process's uncaught errors; returns what stops listening. */
@@ -50,9 +52,14 @@ export function installProcessHandlers(
 ): () => void {
   let exiting = false;
 
-  function exitAfterFlush(): void {
+  function fatal(error: unknown): void {
+    if (modes.onFatalError === undefined) host.exit(1);
+    else modes.onFatalError(error);
+  }
+
+  function exitAfterFlush(error: unknown): void {
     if (exiting) {
-      host.exit(1);
+      fatal(error);
       return;
     }
     exiting = true;
@@ -60,7 +67,7 @@ export function installProcessHandlers(
       .flush(EXIT_FLUSH_TIMEOUT_MS)
       .catch(() => false)
       .then(() => {
-        host.exit(1);
+        fatal(error);
       });
   }
 
@@ -69,14 +76,14 @@ export function installProcessHandlers(
     hooks.log('Uncaught exception:', error);
     if (modes.onUncaughtException === 'keep-alive') return;
     if (host.listenerCount('uncaughtException') > 1) return;
-    exitAfterFlush();
+    exitAfterFlush(error);
   };
 
   const onUnhandledRejection: Listener = (reason) => {
     hooks.capture(reason, { type: 'onunhandledrejection', handled: false }, 'error');
     if (modes.onUnhandledRejection === 'strict') {
       hooks.log('Unhandled promise rejection:', reason);
-      exitAfterFlush();
+      exitAfterFlush(reason);
       return;
     }
     hooks.log(

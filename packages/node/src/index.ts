@@ -40,6 +40,7 @@ export type { NodeFeedback, NodeOptions } from './sdk.js';
 export type { Transport, TransportFactory, TransportOptions } from './transport.js';
 export { NEVER_CAPTURED_STATUSES } from './fetch.js';
 export { captureConsoleIntegration } from './console.js';
+export { childProcessIntegration, nodeSystemErrorIntegration } from './node-errors.js';
 export {
   MAX_FEATURE_FLAGS,
   extraErrorDataIntegration,

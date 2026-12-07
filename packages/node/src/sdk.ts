@@ -36,6 +36,7 @@ import {
   type UnhandledRejectionMode,
 } from './process.js';
 import { localVariablesIntegration } from './local-variables.js';
+import { childProcessIntegration, nodeSystemErrorIntegration } from './node-errors.js';
 import { createModuleNames } from './module.js';
 import { createModules } from './modules.js';
 import {
@@ -75,11 +76,19 @@ export const DEFAULT_INTEGRATION_NAMES: readonly string[] = Object.freeze([
   'ContextLines',
   'Modules',
   'NodeFetch',
+  'NodeSystemError',
+  'ChildProcess',
 ]);
 
 /** The default integrations, as `integrations: (defaults) => …` receives them. */
 export function getDefaultIntegrations(): Integration[] {
-  return DEFAULT_INTEGRATION_NAMES.map(builtIn);
+  return DEFAULT_INTEGRATION_NAMES.map((name) =>
+    name === 'NodeSystemError'
+      ? nodeSystemErrorIntegration()
+      : name === 'ChildProcess'
+        ? childProcessIntegration()
+        : builtIn(name),
+  );
 }
 
 export interface NodeOptions {
@@ -140,6 +149,11 @@ export interface NodeOptions {
   initialScope?: ScopeData;
   /** What an uncaught exception does after it is sent: `exit` (code 1) unless given. */
   onUncaughtException?: UncaughtExceptionMode;
+  /**
+   * Called with the fatal error once its event was flushed, instead of exiting with code 1: the
+   * uncaught exceptions of `exit` and the unhandled rejections of `strict`.
+   */
+  onFatalError?: (error: unknown) => void;
   /** What an unhandled rejection does after it is sent: `warn` (keep running) unless given. */
   onUnhandledRejection?: UnhandledRejectionMode;
   /**
@@ -338,6 +352,7 @@ export function init(options: NodeOptions): void {
       onUnhandledRejection: options.onUnhandledRejection ?? 'warn',
       uncaughtExceptions: on('OnUncaughtException'),
       unhandledRejections: on('OnUnhandledRejection'),
+      ...(options.onFatalError === undefined ? {} : { onFatalError: options.onFatalError }),
     },
   );
   log?.(

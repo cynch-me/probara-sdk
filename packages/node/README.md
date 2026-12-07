@@ -149,6 +149,7 @@ id of the last event captured, `getCurrentScope()` the scope the next events get
 | `onUncaughtException`  | `'exit'` (default)             | The error is printed and the process exits with code 1, as Node does, unless your app listens to `uncaughtException` itself. |
 |                        | `'keep-alive'`                 | The error is printed and the process keeps running.                                                                          |
 | `onUnhandledRejection` | `'warn'` (default), `'strict'` | `warn` prints a warning and keeps running; `strict` prints the reason and exits with code 1.                                 |
+| `onFatalError`         | `(error) => void`              | Called with the error instead of exiting with code 1, once the event was sent: your app decides how to shut down.            |
 
 Before exiting, the SDK waits up to 2 seconds for the event to leave. Before your own shutdown,
 call `await Probara.close()` (or `flush(timeoutMs)`, which resolves `false` when time ran out).
@@ -237,7 +238,10 @@ Each part of the SDK is an integration, listed by name in every event's `sdk.int
 `InboundFilters` (the default
 `ignoreErrors`), `Dedupe`, `LinkedErrors` (causes and `AggregateError`), `OnUncaughtException`,
 `OnUnhandledRejection`, `NodeContext` (the runtime, OS, device, culture, app and cloud contexts),
-`ContextLines`, `Modules` and `NodeFetch` (outgoing request breadcrumbs and `httpErrors`). Leave one out, or add your own, with `integrations`; `defaultIntegrations: false`
+`ContextLines`, `Modules`, `NodeFetch` (outgoing request breadcrumbs and `httpErrors`),
+`NodeSystemError` (`contexts.node_system_error`: the `code`, `errno` and `syscall` of a Node system
+error, its `path` and `dest` only with `sendDefaultPii`) and `ChildProcess` (a `child_process`
+breadcrumb for each child process that fails, without its arguments). Leave one out, or add your own, with `integrations`; `defaultIntegrations: false`
 runs none of them:
 
 ```ts

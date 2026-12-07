@@ -224,7 +224,7 @@ preflight for those requests fails.
 | `maxBreadcrumbs`          | Breadcrumbs per event. 100 unless given.                                                                                                                                  |
 | `initialScope`            | The user, tags, contexts and extra every event starts with.                                                                                                               |
 | `replay`                  | `{ enabled: true, propagationTargets, sessionSampleRate, onErrorSampleRate }`: a rolling replay, uploaded continuously once asked ([replay](#replay)).                    |
-| `feedback`                | `{ enabled: true, autoInject, position, locale }`: the feedback widget ([user feedback](#user-feedback)). Off unless given.                                               |
+| `feedback`                | `{ enabled: true, autoInject, position, locale, enableScreenshot }`: the feedback widget ([user feedback](#user-feedback)). Off unless given.                             |
 | `httpErrors`              | `{ targets, statuses, captureResponseBody }`: failed requests sent as events ([breadcrumbs](#breadcrumbs)).                                                               |
 | `maxEventsPerMinute`      | The most error events sent a minute; the others are dropped and counted in the client report. 10 unless given.                                                            |
 | `integrations`            | Integrations added to the defaults, or `(defaults) => list` to choose them ([integrations](#integrations-and-event-processors)).                                          |
@@ -317,6 +317,10 @@ visitor typed. It returns the feedback id.
 import { attachFeedbackTo, captureFeedback, showReportDialog } from '@probara/browser';
 
 captureFeedback({ message: 'The coupon field is hidden', name: 'Ada', email: 'ada@example.com' });
+captureFeedback({
+  message: 'The total is wrong',
+  attachments: [{ filename: 'cart.png', data: pngBytes, contentType: 'image/png' }],
+});
 
 init({ dsn, feedback: { enabled: true } });
 init({ dsn, feedback: { enabled: true, autoInject: false } });
@@ -333,6 +337,12 @@ from an element of your page, and `openFeedback()` opens it from code. `showRepo
 happened after an error (the last event captured unless `eventId` is given) and links the answer to
 that error. The widget speaks English or Spanish, from the browser language unless `locale` says,
 uses the system font in its own shadow root, and its code loads only the first time it is shown.
+
+The feedback form has an **Add a screenshot** button: the browser asks the visitor to share the
+tab, the widget hides itself and sends one frame as `screenshot.png` (a JPEG when the PNG is over
+2 MiB). Where the browser cannot capture the page, as on most phones, the button opens a file picker
+for an image instead. `enableScreenshot: false` removes the button. `captureFeedback` sends the
+files in `attachments` with the feedback, each at most 2 MiB.
 
 With the replay on, every feedback carries the replay of the last minute in the same envelope.
 Feedback never counts against your error events; `X-Probara-Rate-Limits` stops it under the

@@ -263,4 +263,125 @@ describe('user feedback in the browser', () => {
     expect(replayIds).toHaveLength(2);
     for (const replayId of replayIds) expect(replayId).toMatch(/^[0-9a-f]{32}$/);
   });
+
+  it('sends the files given to captureFeedback after the feedback item, in the same envelope', async () => {
+    start();
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+    const id = captureFeedback({
+      message: 'See the screenshot',
+      attachments: [{ filename: 'screenshot.png', data: png, contentType: 'image/png' }],
+    });
+    await flush();
+    const envelope = sent.find((candidate) => candidate.header['event_id'] === id);
+    expect(envelope?.items.map((item) => item.header['type'])).toEqual(['feedback', 'attachment']);
+    expect(envelope?.items[1]?.header).toMatchObject({
+      filename: 'screenshot.png',
+      content_type: 'image/png',
+    });
+    expect(envelope?.items[1]?.payload).toEqual(png);
+  });
+
+  it('captures the visible page as a PNG screenshot from the widget and sends it with the feedback', async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 48;
+    const context = canvas.getContext('2d');
+    if (context !== null) {
+      context.fillStyle = '#336699';
+      context.fillRect(0, 0, 64, 48);
+    }
+    const requested: unknown[] = [];
+    let shade = 0;
+    const painting = setInterval(() => {
+      shade = (shade + 1) % 2;
+      context?.fillRect(shade, 0, 1, 1);
+    }, 16);
+    const restore = replaceDisplayMedia((options) => {
+      requested.push(options);
+      return Promise.resolve(canvas.captureStream(30));
+    });
+    try {
+      start({ feedback: { enabled: true, autoInject: false, locale: 'en' } });
+      openFeedback();
+      const root = await form();
+      button(root, 'Add a screenshot')?.click();
+      await until(() => root.querySelector('img.shot'));
+      expect(button(root, 'Remove screenshot')).toBeDefined();
+      fill(root, { message: 'The total looks wrong' });
+      button(root, 'Send')?.click();
+      await until(() => (root.textContent.includes('Thank you!') ? true : null));
+      await flush();
+      const envelope = sent.find((candidate) =>
+        candidate.items.some((item) => item.header['type'] === 'feedback'),
+      );
+      const shot = envelope?.items.find((item) => item.header['type'] === 'attachment');
+      expect(shot?.header).toMatchObject({ filename: 'screenshot.png', content_type: 'image/png' });
+      expect([...(shot?.payload.subarray(0, 4) ?? [])]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+      expect(requested).toHaveLength(1);
+    } finally {
+      clearInterval(painting);
+      restore();
+    }
+  });
+
+  it('lets the visitor pick an image when the browser cannot capture the page, and drop it again', async () => {
+    const restore = replaceDisplayMedia(undefined);
+    try {
+      start({ feedback: { enabled: true, autoInject: false, locale: 'es' } });
+      openFeedback();
+      const root = await form();
+      button(root, 'Agregar una captura de pantalla')?.click();
+      const input = await until(() => root.querySelector<HTMLInputElement>('input[type="file"]'));
+      const picked = new DataTransfer();
+      picked.items.add(
+        new File([new Uint8Array([0xff, 0xd8, 0xff])], 'cart.jpg', { type: 'image/jpeg' }),
+      );
+      input.files = picked.files;
+      input.dispatchEvent(new Event('change'));
+      await until(() => root.querySelector('img.shot'));
+      button(root, 'Quitar la captura de pantalla')?.click();
+      expect(root.querySelector('img.shot')).toBeNull();
+      const again = new DataTransfer();
+      again.items.add(
+        new File([new Uint8Array([0xff, 0xd8, 0xff])], 'cart.jpg', { type: 'image/jpeg' }),
+      );
+      input.files = again.files;
+      input.dispatchEvent(new Event('change'));
+      await until(() => root.querySelector('img.shot'));
+      fill(root, { message: 'El carrito no carga' });
+      button(root, 'Enviar')?.click();
+      await until(() => (root.textContent.includes('¡Gracias!') ? true : null));
+      await flush();
+      const shot = sent
+        .flatMap((envelope) => envelope.items)
+        .find((item) => item.header['type'] === 'attachment');
+      expect(shot?.header).toMatchObject({ filename: 'cart.jpg', content_type: 'image/jpeg' });
+      expect(shot?.payload).toEqual(new Uint8Array([0xff, 0xd8, 0xff]));
+    } finally {
+      restore();
+    }
+  });
+
+  it('offers no screenshot with enableScreenshot false', async () => {
+    start({
+      feedback: { enabled: true, autoInject: false, locale: 'en', enableScreenshot: false },
+    });
+    openFeedback();
+    const root = await form();
+    expect(button(root, 'Add a screenshot')).toBeUndefined();
+    expect(root.querySelector('input[type="file"]')).toBeNull();
+  });
 });
+
+function replaceDisplayMedia(
+  value: ((options: unknown) => Promise<MediaStream>) | undefined,
+): () => void {
+  const devices = navigator.mediaDevices as MediaDevices | undefined;
+  const target = devices ?? ({} as MediaDevices);
+  const own = Object.getOwnPropertyDescriptor(target, 'getDisplayMedia');
+  Object.defineProperty(target, 'getDisplayMedia', { configurable: true, writable: true, value });
+  return () => {
+    if (own === undefined) Reflect.deleteProperty(target, 'getDisplayMedia');
+    else Object.defineProperty(target, 'getDisplayMedia', own);
+  };
+}

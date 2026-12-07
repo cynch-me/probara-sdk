@@ -1,5 +1,15 @@
 # @probara/angular
 
+## 0.5.1
+
+### Patch Changes
+
+- [#55](https://github.com/cynch-me/probara-sdk/pull/55) [`5fd152d`](https://github.com/cynch-me/probara-sdk/commit/5fd152da6040a70bca181f63ee8dd6cd1d4b68fe) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - A DSN may end in a numeric project segment (`https://<key>@<host>/1`), the form Probara now shows so Sentry SDKs accept the same DSN. The segment is ignored: events still go to `/api/v1/public/errors/envelope`. Release this before or with the Probara change that shows the new DSN.
+
+- [#55](https://github.com/cynch-me/probara-sdk/pull/55) [`e4cd15e`](https://github.com/cynch-me/probara-sdk/commit/e4cd15e58add642db2b9f5d6efedfbe7aef0b3bb) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - Integrations and event processors: the `integrations` and `defaultIntegrations` options, `addIntegration`, `addEventProcessor` and `scope.addEventProcessor`; events list the integrations in `sdk.integrations`, and Node events their package in `sdk.packages`. `debug: true` logs the start, the integrations and each event sent with Probara's answer. `captureEvent` keeps breadcrumbs given as a list. The browser's per-minute event cap is the new `maxEventsPerMinute` option, 10 unless given.
+- Updated dependencies [[`cf9f20e`](https://github.com/cynch-me/probara-sdk/commit/cf9f20e545466b78f9a367256df79e22f886dbd1), [`b76bc73`](https://github.com/cynch-me/probara-sdk/commit/b76bc73f7cba7afb96a081328ec00164c9ee41a6), [`5fd152d`](https://github.com/cynch-me/probara-sdk/commit/5fd152da6040a70bca181f63ee8dd6cd1d4b68fe), [`fbc8819`](https://github.com/cynch-me/probara-sdk/commit/fbc88193d75ac0663fb4f9ae0cb56a988a6d3da9), [`fdf9f5f`](https://github.com/cynch-me/probara-sdk/commit/fdf9f5fd8bd39bac8ebecced0868291d3361d007), [`e4cd15e`](https://github.com/cynch-me/probara-sdk/commit/e4cd15e58add642db2b9f5d6efedfbe7aef0b3bb), [`13007fd`](https://github.com/cynch-me/probara-sdk/commit/13007fdc5bf836bfbd549da82384f7df1144d1df), [`89465a9`](https://github.com/cynch-me/probara-sdk/commit/89465a9d4b6033801989d7e86ecdd57c7b72019e), [`33fcdf0`](https://github.com/cynch-me/probara-sdk/commit/33fcdf0ee11c164e65b9d7239754117c2650f6ea), [`d741483`](https://github.com/cynch-me/probara-sdk/commit/d7414833d4d494f49026fd7afe20773dd3349c92)]:
+  - @probara/browser@0.6.0
+
 ## 0.5.0
 
 ### Minor Changes

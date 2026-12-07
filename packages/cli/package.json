@@ -1,6 +1,6 @@
 {
   "name": "@probara/cli",
-  "version": "0.11.5",
+  "version": "0.12.0",
   "description": "Command-line tool that imports JUnit XML test results into Probara from any CI.",
   "license": "Apache-2.0",
   "type": "module",

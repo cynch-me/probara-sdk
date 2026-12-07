@@ -1,5 +1,31 @@
 # @probara/node
 
+## 0.5.0
+
+### Minor Changes
+
+- [#55](https://github.com/cynch-me/probara-sdk/pull/55) [`cf9f20e`](https://github.com/cynch-me/probara-sdk/commit/cf9f20e545466b78f9a367256df79e22f886dbd1) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - Linked errors carry their place in the chain: an error's `cause` and the `errors` of an `AggregateError` are sent with `mechanism.source`, `exception_id` and `parent_id`, and an `AggregateError` is marked `is_exception_group`.
+
+- [#55](https://github.com/cynch-me/probara-sdk/pull/55) [`b76bc73`](https://github.com/cynch-me/probara-sdk/commit/b76bc73f7cba7afb96a081328ec00164c9ee41a6) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - Events carry `contexts.device` and `contexts.culture`; browser events also carry `contexts.app.app_start_time`, and Node events `contexts.cloud_resource` on the cloud platforms the SDK detects.
+
+- [#55](https://github.com/cynch-me/probara-sdk/pull/55) [`f714d6e`](https://github.com/cynch-me/probara-sdk/commit/f714d6e8a768db8efc3c83c6166d02a0923388b9) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - `eventLoopBlock` sends one `ApplicationNotResponding` event a process, with the main thread's stack, when the event loop blocks past its threshold (5000 ms unless given).
+
+- [#55](https://github.com/cynch-me/probara-sdk/pull/55) [`e4cd15e`](https://github.com/cynch-me/probara-sdk/commit/e4cd15e58add642db2b9f5d6efedfbe7aef0b3bb) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - Integrations and event processors: the `integrations` and `defaultIntegrations` options, `addIntegration`, `addEventProcessor` and `scope.addEventProcessor`; events list the integrations in `sdk.integrations`, and Node events their package in `sdk.packages`. `debug: true` logs the start, the integrations and each event sent with Probara's answer. `captureEvent` keeps breadcrumbs given as a list. The browser's per-minute event cap is the new `maxEventsPerMinute` option, 10 unless given.
+
+- [#55](https://github.com/cynch-me/probara-sdk/pull/55) [`bc0a0fd`](https://github.com/cynch-me/probara-sdk/commit/bc0a0fdb9e7cc3e959b9b35d4b5ec5b6fcfebe05) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - `includeLocalVariables: true` adds the local variables of the app's frames to the frames of thrown errors, as `vars`: at most 50 a frame, strings cut at 200 characters, objects named by their class.
+
+- [#55](https://github.com/cynch-me/probara-sdk/pull/55) [`1f599c9`](https://github.com/cynch-me/probara-sdk/commit/1f599c9487642ce2627e5cb5b0c5fe38f0de4802) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - `onFatalError` replaces the exit after an uncaught exception or a strict unhandled rejection. Node system errors carry `contexts.node_system_error` (`code`, `errno`, `syscall`; paths only with `sendDefaultPii`), and child processes that fail leave a `child_process` breadcrumb.
+
+- [#55](https://github.com/cynch-me/probara-sdk/pull/55) [`dc65001`](https://github.com/cynch-me/probara-sdk/commit/dc65001f9cd4b78075e9ccac3a05f2fa4820edda) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - `captureFeedback` takes `attachments`: the files are sent with the feedback, each at most 2 MiB.
+
+- [#55](https://github.com/cynch-me/probara-sdk/pull/55) [`13007fd`](https://github.com/cynch-me/probara-sdk/commit/13007fdc5bf836bfbd549da82384f7df1144d1df) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - Feature flags and optional integrations. `addFeatureFlag` and `createOpenFeatureHook` list the last 100 evaluated flags in `contexts.flags`. New integrations: `extraErrorDataIntegration`, `rewriteFramesIntegration`, `zodErrorsIntegration` and `thirdPartyErrorFilterIntegration` in both SDKs, `contextLinesIntegration` for inline scripts in the browser, and `captureConsoleIntegration` in Node. The bundler plugins take an `applicationKey` that `thirdPartyErrorFilterIntegration` reads.
+
+- [#55](https://github.com/cynch-me/probara-sdk/pull/55) [`33fcdf0`](https://github.com/cynch-me/probara-sdk/commit/33fcdf0ee11c164e65b9d7239754117c2650f6ea) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - Server errors sent by the Express, Hono and Fastify middleware are named by their route in `transaction` (`POST /orders/:id/pay`) and carry `request.query_string` apart from `request.url`, and the parsed request body as `request.data`, scrubbed and bounded by the new `maxRequestBodySize` option. Scopes gain `setTransactionName`.
+
+### Patch Changes
+
+- [#55](https://github.com/cynch-me/probara-sdk/pull/55) [`5fd152d`](https://github.com/cynch-me/probara-sdk/commit/5fd152da6040a70bca181f63ee8dd6cd1d4b68fe) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - A DSN may end in a numeric project segment (`https://<key>@<host>/1`), the form Probara now shows so Sentry SDKs accept the same DSN. The segment is ignored: events still go to `/api/v1/public/errors/envelope`. Release this before or with the Probara change that shows the new DSN.
+
 ## 0.4.0
 
 ### Minor Changes

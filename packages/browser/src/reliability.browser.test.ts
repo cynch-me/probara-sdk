@@ -93,6 +93,149 @@ function swallowUncaught(): () => void {
   };
 }
 
+describe('the integrations and event processors of @probara/browser', () => {
+  it('lists its integrations in sdk.integrations, with those added and without those left out', async () => {
+    start({
+      integrations: (defaults) => [
+        ...defaults.filter((integration) => integration.name !== 'Breadcrumbs'),
+        { name: 'Tenant', processEvent: (event) => ({ ...event, tags: { tenant: 'ucsf' } }) },
+      ],
+    });
+    Probara.addBreadcrumb({ message: 'manual' });
+    console.info('not a breadcrumb without the Breadcrumbs integration');
+    Probara.captureMessage('listed');
+    await Probara.flush();
+    const [event] = events();
+    expect(event?.sdk?.integrations).toEqual([
+      'InboundFilters',
+      'Dedupe',
+      'LinkedErrors',
+      'GlobalHandlers',
+      'BrowserApiErrors',
+      'HttpContext',
+      'BrowserContext',
+      'Tenant',
+    ]);
+    expect(event?.tags).toEqual({ tenant: 'ucsf' });
+    expect(event?.breadcrumbs?.values.map((crumb) => crumb.message)).toEqual(['manual']);
+  });
+
+  it('runs none of the built-in parts with defaultIntegrations: false', async () => {
+    const restore = swallowUncaught();
+    try {
+      start({ defaultIntegrations: false });
+      window.dispatchEvent(
+        new ErrorEvent('error', { error: new Error('not handled'), message: 'not handled' }),
+      );
+      Probara.captureException(new Error('captured', { cause: new Error('cause') }));
+      await Probara.flush();
+    } finally {
+      restore();
+    }
+    const [event] = events();
+    expect(events()).toHaveLength(1);
+    expect(event?.sdk?.integrations).toBeUndefined();
+    expect(event?.exception?.values.map((value) => value.value)).toEqual(['captured']);
+    expect(event?.request).toBeUndefined();
+    expect(event?.contexts?.['browser']).toBeUndefined();
+  });
+
+  it('runs addEventProcessor on every next event and drops those it returns null for', async () => {
+    start();
+    Probara.addEventProcessor((event) =>
+      event.message === 'drop me' ? null : { ...event, extra: { processed: true } },
+    );
+    Probara.captureMessage('drop me');
+    Probara.captureMessage('keep me');
+    await Probara.flush();
+    expect(events().map((event) => [event.message, event.extra])).toEqual([
+      ['keep me', { processed: true }],
+    ]);
+  });
+
+  it('lists the feature flags evaluated, from addFeatureFlag and the OpenFeature hook, in contexts.flags', async () => {
+    start();
+    Probara.addFeatureFlag('new-checkout', true);
+    const hook = Probara.createOpenFeatureHook();
+    hook.after({ flagKey: 'dark-mode' }, { flagKey: 'dark-mode', value: false });
+    Probara.addFeatureFlag('new-checkout', false);
+    Probara.captureMessage('with flags');
+    await Probara.flush();
+    expect(events()[0]?.contexts?.['flags']).toEqual({
+      values: [
+        { flag: 'dark-mode', result: false },
+        { flag: 'new-checkout', result: false },
+      ],
+    });
+  });
+
+  it('adds the lines of the page around the frames of inline scripts with contextLinesIntegration', async () => {
+    start({ integrations: [Probara.contextLinesIntegration({ frameContextLines: 1 })] });
+    const marker = document.createElement('div');
+    marker.textContent = 'inline-marker-7f3a';
+    document.body.append(marker);
+    try {
+      const lines = [
+        '<!DOCTYPE html>',
+        '<html>',
+        ...document.documentElement.innerHTML.split('\n'),
+        '</html>',
+      ];
+      const lineno = lines.findIndex((line) => line.includes('inline-marker-7f3a')) + 1;
+      Probara.captureEvent({
+        exception: {
+          values: [
+            {
+              type: 'Error',
+              value: 'inline',
+              stacktrace: {
+                frames: [
+                  { filename: location.href.split('#')[0] ?? '', function: 'onload', lineno },
+                ],
+              },
+            },
+          ],
+        },
+      });
+      await Probara.flush();
+      const frame = events()[0]?.exception?.values[0]?.stacktrace?.frames[0];
+      expect(frame?.context_line).toContain('inline-marker-7f3a');
+      expect(frame?.pre_context).toEqual([lines[lineno - 2]]);
+      expect(frame?.post_context).toEqual(lines.slice(lineno, lineno + 1));
+    } finally {
+      marker.remove();
+    }
+  });
+
+  it('sends at most maxEventsPerMinute error events a minute', async () => {
+    start({ maxEventsPerMinute: 3 });
+    for (let index = 0; index < 5; index += 1) Probara.captureMessage(`event ${String(index)}`);
+    await Probara.flush();
+    expect(events().map((event) => event.message)).toEqual(['event 0', 'event 1', 'event 2']);
+  });
+
+  it('logs with debug its start, its integrations and each event it sends', async () => {
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, 'warn').mockImplementation((line: unknown) => {
+      lines.push(String(line));
+    });
+    try {
+      start({ debug: true, defaultIntegrations: false, integrations: [{ name: 'Tenant' }] });
+      const id = Probara.captureMessage('logged');
+      await Probara.flush();
+      expect(lines).toEqual(
+        expect.arrayContaining([
+          `[probara] Initialized probara.javascript.browser ${Probara.VERSION} with integrations: Tenant`,
+          `[probara] Sending event ${id}`,
+          `[probara] Sent event ${id}: HTTP 200`,
+        ]),
+      );
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
 describe('the options of @probara/browser', () => {
   it('takes the release the bundler plugins inject when the release option is not given', async () => {
     const page = globalThis as { PROBARA_RELEASE?: { id: string } };
@@ -263,6 +406,55 @@ describe('the instrumentation of @probara/browser', () => {
         },
       ],
     ]);
+  });
+
+  it("never shows its own callback wrapper as a frame of the page's errors", async () => {
+    const restore = swallowUncaught();
+    try {
+      start();
+      const button = document.createElement('button');
+      document.body.append(button);
+      const onThrow = (): void => {
+        throw new Error('thrown from a listener');
+      };
+      const onCatch = (): void => {
+        try {
+          throw new Error('caught in a listener');
+        } catch (error) {
+          Probara.captureException(error);
+        }
+      };
+      button.addEventListener('click', onThrow);
+      button.addEventListener('click', onCatch);
+      button.click();
+      button.remove();
+      await new Promise<void>((resolve) => {
+        setTimeout(() => {
+          setTimeout(resolve, 0);
+          throw new Error('thrown from a timeout');
+        }, 0);
+      });
+      await Probara.flush();
+    } finally {
+      restore();
+    }
+    const stacks = events().map((event) => {
+      const value = event.exception?.values.at(-1);
+      return {
+        value: value?.value,
+        files: value?.stacktrace?.frames.map((frame) => frame.filename ?? '') ?? [],
+      };
+    });
+    expect(stacks.map((stack) => stack.value)).toEqual([
+      'thrown from a listener',
+      'caught in a listener',
+      'thrown from a timeout',
+    ]);
+    for (const { files } of stacks) {
+      expect(files.length).toBeGreaterThan(0);
+      expect(files.filter((file) => file.includes('/src/instrument.ts'))).toEqual([]);
+      expect(files.some((file) => file.includes('reliability.browser.test.ts'))).toBe(true);
+    }
   });
 
   it('leaves callbacks alone with browserApiErrors: false', async () => {

@@ -1,6 +1,8 @@
 import { rm } from 'node:fs/promises';
 import { resolveConfig } from '@probara/core';
 import { glob } from 'tinyglobby';
+import { sendWithRetries } from '../../cli/src/http/retry.js';
+import { headCommit, originRepository } from '../../cli/src/releases/git.js';
 import { builtFileAt, type BuiltFile } from '../../cli/src/sourcemaps/built-file.js';
 import { injectBuiltFile, mapsToUpload, uploadMaps } from '../../cli/src/sourcemaps/pipeline.js';
 import type { UploadTarget } from '../../cli/src/sourcemaps/upload.js';
@@ -13,6 +15,21 @@ export interface ProbaraBundlerPluginOptions {
     | {
         name?: string | undefined;
         inject?: boolean | undefined;
+        create?: boolean | undefined;
+        finalize?: boolean | undefined;
+        setCommits?:
+          | { auto: true }
+          | { repo: string; commit: string; previousCommit?: string | undefined }
+          | undefined;
+        deploy?:
+          | {
+              env: string;
+              name?: string | undefined;
+              url?: string | undefined;
+              started?: number | undefined;
+              finished?: number | undefined;
+            }
+          | undefined;
       }
     | undefined;
   sourcemaps?:
@@ -22,6 +39,11 @@ export interface ProbaraBundlerPluginOptions {
         filesToDeleteAfterUpload?: string | readonly string[] | undefined;
       }
     | undefined;
+  /**
+   * A key naming your app's own code: every emitted file registers it, so
+   * `thirdPartyErrorFilterIntegration({ filterKeys: [key] })` tells your frames from others'.
+   */
+  applicationKey?: string | undefined;
   disable?: boolean | undefined;
   debug?: boolean | undefined;
   silent?: boolean | undefined;
@@ -63,13 +85,16 @@ function loggerOf(name: string, options: ProbaraBundlerPluginOptions) {
 
 type Logger = ReturnType<typeof loggerOf>;
 
-async function upload(
-  files: readonly BuiltFile[],
+type Connection =
+  | { kind: 'ready'; config: ReturnType<typeof resolveConfig> & { ok: true } }
+  | { kind: 'skipped'; problems: string[] };
+
+function connectionOf(
   release: string | undefined,
   options: ProbaraBundlerPluginOptions,
-  name: string,
   logger: Logger,
-): Promise<string[]> {
+  purpose: { action: string; nothing: string; disabled: string },
+): Connection {
   const env = process.env;
   const apiToken = blankToUndefined(options.apiToken) ?? blankToUndefined(env.PROBARA_API_TOKEN);
   const project = blankToUndefined(options.project) ?? blankToUndefined(env.PROBARA_PROJECT);
@@ -83,12 +108,12 @@ async function upload(
     env,
   );
   if (!resolution.ok && resolution.disabled && resolution.cause === 'disabled') {
-    logger.info(`${resolution.reason}: no source map was uploaded`);
-    return [];
+    logger.info(`${resolution.reason}: ${purpose.disabled}`);
+    return { kind: 'skipped', problems: [] };
   }
-  const missing = (what: string) => {
-    logger.warn(`${what} to upload the source maps; none was uploaded`);
-    return [];
+  const missing = (what: string): Connection => {
+    logger.warn(`${what} to ${purpose.action}; ${purpose.nothing}`);
+    return { kind: 'skipped', problems: [] };
   };
   if (apiToken === undefined) {
     return missing('No API token: set PROBARA_API_TOKEN (or the apiToken option)');
@@ -98,8 +123,31 @@ async function upload(
   if (release === undefined) {
     return missing('No release: set PROBARA_RELEASE (or the release.name option)');
   }
-  if (!resolution.ok) return resolution.disabled ? [resolution.reason] : resolution.problems;
-  const { config } = resolution;
+  if (!resolution.ok) {
+    return {
+      kind: 'skipped',
+      problems: resolution.disabled ? [resolution.reason] : resolution.problems,
+    };
+  }
+  return { kind: 'ready', config: resolution };
+}
+
+async function upload(
+  files: readonly BuiltFile[],
+  release: string | undefined,
+  options: ProbaraBundlerPluginOptions,
+  name: string,
+  logger: Logger,
+): Promise<string[]> {
+  const connection = connectionOf(release, options, logger, {
+    action: 'upload the source maps',
+    nothing: 'none was uploaded',
+    disabled: 'no source map was uploaded',
+  });
+  if (connection.kind === 'skipped' || release === undefined) {
+    return connection.kind === 'skipped' ? connection.problems : [];
+  }
+  const { config } = connection.config;
   const target: UploadTarget = {
     baseUrl: config.baseUrl,
     apiToken: config.apiToken,
@@ -128,6 +176,173 @@ async function upload(
     ...unreadable.map(({ error }) => error),
     ...failed.map(({ map, error }) => `Could not upload ${map}: ${error}`),
   ];
+}
+
+type ReleaseOptions = NonNullable<ProbaraBundlerPluginOptions['release']>;
+
+interface ReleaseStep {
+  action: string;
+  method: 'POST' | 'PATCH';
+  path: string;
+  body: () => Promise<unknown>;
+  done: (answer: Record<string, unknown>, status: number) => string;
+}
+
+async function setCommitsBody(
+  release: string,
+  setCommits: NonNullable<ReleaseOptions['setCommits']>,
+): Promise<unknown> {
+  if ('auto' in setCommits) {
+    const cwd = process.cwd();
+    const repository = await originRepository(cwd);
+    return { release, refs: [{ repository, commit: await headCommit(cwd) }] };
+  }
+  const { repo, commit, previousCommit } = setCommits;
+  return {
+    release,
+    refs: [
+      {
+        repository: repo,
+        commit,
+        ...(previousCommit === undefined ? {} : { previousCommit }),
+      },
+    ],
+  };
+}
+
+function releaseStepsOf(release: string, options: ReleaseOptions): ReleaseStep[] {
+  const path = `error-monitoring/releases/${encodeURIComponent(release)}`;
+  const { setCommits, deploy } = options;
+  const resolved = (answer: Record<string, unknown>) =>
+    Array.isArray(answer.resolvedIssues) && answer.resolvedIssues.length > 0
+      ? `\nResolved ${(answer.resolvedIssues as { displayId: string }[])
+          .map(({ displayId }) => displayId)
+          .join(', ')}`
+      : '';
+  return [
+    ...(options.create === true
+      ? [
+          {
+            action: `create release ${release}`,
+            method: 'POST' as const,
+            path: 'error-monitoring/releases',
+            body: () => Promise.resolve({ version: release }),
+            done: (answer: Record<string, unknown>, status: number) =>
+              `${status === 201 ? 'Created' : 'Found the existing'} release ${release}${resolved(answer)}`,
+          },
+        ]
+      : []),
+    ...(setCommits === undefined
+      ? []
+      : [
+          {
+            action: `set the commits of release ${release}`,
+            method: 'POST' as const,
+            path: 'error-monitoring/release-commits',
+            body: () => setCommitsBody(release, setCommits),
+            done: (answer: Record<string, unknown>) =>
+              `Recorded ${plural(Array.isArray(answer.items) ? answer.items.length : 0, 'commit')} for release ${release}${resolved(answer)}`,
+          },
+        ]),
+    ...(options.finalize === true
+      ? [
+          {
+            action: `finalize release ${release}`,
+            method: 'PATCH' as const,
+            path,
+            body: () => Promise.resolve({ dateReleased: Date.now() }),
+            done: () => `Finalized release ${release}`,
+          },
+        ]
+      : []),
+    ...(deploy === undefined
+      ? []
+      : [
+          {
+            action: `record the deploy of release ${release}`,
+            method: 'POST' as const,
+            path: `${path}/deploys`,
+            body: () =>
+              Promise.resolve({
+                environment: deploy.env,
+                ...(deploy.name === undefined ? {} : { name: deploy.name }),
+                ...(deploy.url === undefined ? {} : { url: deploy.url }),
+                ...(deploy.started === undefined ? {} : { dateStarted: deploy.started }),
+                ...(deploy.finished === undefined ? {} : { dateFinished: deploy.finished }),
+              }),
+            done: (answer: Record<string, unknown>) =>
+              `Recorded the deploy of release ${release} to ${deploy.env}${resolved(answer)}`,
+          },
+        ]),
+  ];
+}
+
+async function runReleaseSteps(
+  release: string | undefined,
+  options: ProbaraBundlerPluginOptions,
+  name: string,
+  logger: Logger,
+): Promise<string[]> {
+  const releaseOptions = options.release ?? {};
+  const wanted =
+    releaseOptions.create === true ||
+    releaseOptions.finalize === true ||
+    releaseOptions.setCommits !== undefined ||
+    releaseOptions.deploy !== undefined;
+  if (!wanted) return [];
+  const connection = connectionOf(release, options, logger, {
+    action: 'create, set the commits of, finalize or deploy the release',
+    nothing: 'nothing was sent',
+    disabled: 'no release step was sent',
+  });
+  if (connection.kind === 'skipped' || release === undefined) {
+    return connection.kind === 'skipped' ? connection.problems : [];
+  }
+  const { config } = connection.config;
+  const base = `${config.baseUrl.replace(/\/+$/, '')}/api/v1/projects/${encodeURIComponent(
+    config.projectId,
+  )}`;
+  const problems: string[] = [];
+  for (const step of releaseStepsOf(release, releaseOptions)) {
+    let body: unknown;
+    try {
+      body = await step.body();
+    } catch (error) {
+      problems.push(
+        `Could not ${step.action}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      continue;
+    }
+    const sent = await sendWithRetries(
+      {
+        apiToken: config.apiToken,
+        timeoutMs: config.timeoutMs,
+        maxRetries: config.maxRetries,
+        fetch: globalThis.fetch,
+        sleep,
+        now: () => Date.now(),
+        warn: logger.warn,
+      },
+      `${base}/${step.path}`,
+      {
+        method: step.method,
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'User-Agent': `${name} node/${process.versions.node}`,
+        },
+        body: JSON.stringify(body),
+      },
+      `Trying to ${step.action}`,
+    );
+    if (!sent.ok) {
+      problems.push(`Could not ${step.action}: ${sent.error}`);
+      continue;
+    }
+    const answer = (await sent.response.json().catch(() => ({}))) as Record<string, unknown> | null;
+    for (const line of step.done(answer ?? {}, sent.response.status).split('\n')) logger.info(line);
+  }
+  return problems;
 }
 
 async function deleteAfterUpload(
@@ -160,6 +375,7 @@ export function createBuildHandler(
   { name }: { name: string },
 ): BuildHandler {
   const logger = loggerOf(name, options);
+  let releaseStepsRan = false;
   return async (output) => {
     if (options.disable === true) return;
     const cwd = process.cwd();
@@ -170,28 +386,45 @@ export function createBuildHandler(
       const file = await builtFileAt(path, output.dir, cwd);
       if (file !== undefined) files.push(file);
     }
-    if (files.length === 0) {
-      logger.debug('No emitted JavaScript file has a source map: nothing to inject or upload');
-      return;
-    }
-    const problems: string[] = [];
-    let injected = 0;
-    for (const file of files) {
-      const entry = await injectBuiltFile(file, {
-        dryRun: false,
-        release: options.release?.inject === false ? undefined : release,
-      });
-      if (entry.outcome === 'failed') problems.push(entry.error ?? '');
-      if (entry.outcome === 'injected') injected += 1;
-    }
-    if (injected > 0) logger.info(`Injected a debug ID into ${plural(injected, 'file')}`);
-    if (options.sourcemaps?.disable !== true) {
-      problems.push(...(await upload(files, release, options, name, logger)));
-      await deleteAfterUpload(files, output, options, logger);
+    const problems = await injectAndUpload(files, output, release, options, name, logger);
+    if (!releaseStepsRan) {
+      releaseStepsRan = true;
+      problems.push(...(await runReleaseSteps(release, options, name, logger)));
     }
     if (problems.length === 0) return;
     const error = new Error(problems.map(logger.prefix).join('\n'));
     if (options.errorHandler === undefined) throw error;
     options.errorHandler(error);
   };
+}
+
+async function injectAndUpload(
+  files: readonly BuiltFile[],
+  output: BuildOutput,
+  release: string | undefined,
+  options: ProbaraBundlerPluginOptions,
+  name: string,
+  logger: Logger,
+): Promise<string[]> {
+  if (files.length === 0) {
+    logger.debug('No emitted JavaScript file has a source map: nothing to inject or upload');
+    return [];
+  }
+  const problems: string[] = [];
+  let injected = 0;
+  for (const file of files) {
+    const entry = await injectBuiltFile(file, {
+      dryRun: false,
+      release: options.release?.inject === false ? undefined : release,
+      applicationKey: blankToUndefined(options.applicationKey),
+    });
+    if (entry.outcome === 'failed') problems.push(entry.error ?? '');
+    if (entry.outcome === 'injected') injected += 1;
+  }
+  if (injected > 0) logger.info(`Injected a debug ID into ${plural(injected, 'file')}`);
+  if (options.sourcemaps?.disable !== true) {
+    problems.push(...(await upload(files, release, options, name, logger)));
+    await deleteAfterUpload(files, output, options, logger);
+  }
+  return problems;
 }

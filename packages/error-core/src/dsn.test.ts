@@ -16,6 +16,19 @@ describe('parseDsn', () => {
     );
   });
 
+  it('ignores the numeric project id a Sentry-style DSN ends with, after any base path', () => {
+    const key = 'pek_3031_ab';
+    expect(parseDsn(`https://${key}@ingest.probara.test/1`)?.endpoint).toBe(
+      `https://ingest.probara.test/api/v1/public/errors/envelope?key=${key}`,
+    );
+    expect(parseDsn(`http://${key}@localhost:8787/probara/1/`)?.endpoint).toBe(
+      `http://localhost:8787/probara/api/v1/public/errors/envelope?key=${key}`,
+    );
+    expect(parseDsn(`https://${key}@ingest.probara.test/v2`)?.endpoint).toBe(
+      `https://ingest.probara.test/v2/api/v1/public/errors/envelope?key=${key}`,
+    );
+  });
+
   it('is null for anything that is not an http(s) DSN with a key', () => {
     for (const dsn of [
       '',

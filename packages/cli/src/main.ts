@@ -8,6 +8,12 @@ import { injectSourceMapsCommand, uploadSourceMapsCommand } from './commands/sou
 import { newDeployCommand } from './commands/release-deploys.js';
 import { releaseGateCommand } from './commands/release-gate.js';
 import { setCommitsCommand } from './commands/releases.js';
+import {
+  archiveReleaseCommand,
+  finalizeReleaseCommand,
+  newReleaseCommand,
+  restoreReleaseCommand,
+} from './commands/release-lifecycle.js';
 import { syncGherkin } from './commands/sync-gherkin.js';
 import { createVisCommand } from './commands/vis-create.js';
 import { recordVisCommand } from './commands/vis-record.js';
@@ -70,6 +76,10 @@ const COMMANDS: readonly CommandName[] = [
   'vis record',
   'sourcemaps inject',
   'sourcemaps upload',
+  'releases new',
+  'releases finalize',
+  'releases archive',
+  'releases restore',
   'releases set-commits',
   'releases deploys new',
   'releases gate',
@@ -81,7 +91,15 @@ const GROUPS: Readonly<Record<string, readonly CommandName[]>> = {
   snap: ['snap upload', 'snap finalize', 'snap wait'],
   vis: ['vis list', 'vis get', 'vis create', 'vis update', 'vis delete', 'vis record'],
   sourcemaps: ['sourcemaps inject', 'sourcemaps upload'],
-  releases: ['releases set-commits', 'releases deploys new', 'releases gate'],
+  releases: [
+    'releases new',
+    'releases finalize',
+    'releases archive',
+    'releases restore',
+    'releases set-commits',
+    'releases deploys new',
+    'releases gate',
+  ],
 };
 /** The groups inside a group, such as `vis recording-links`: `[name, summary, commands]`. */
 const SUBGROUPS: Readonly<
@@ -132,6 +150,10 @@ const HANDLERS: Readonly<Record<CommandName, CommandHandler>> = {
   'vis recording-links delete': deleteRecordingLinkCommand,
   'sourcemaps inject': injectSourceMapsCommand,
   'sourcemaps upload': uploadSourceMapsCommand,
+  'releases new': newReleaseCommand,
+  'releases finalize': finalizeReleaseCommand,
+  'releases archive': archiveReleaseCommand,
+  'releases restore': restoreReleaseCommand,
   'releases set-commits': setCommitsCommand,
   'releases deploys new': newDeployCommand,
   'releases gate': releaseGateCommand,

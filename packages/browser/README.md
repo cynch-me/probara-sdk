@@ -51,7 +51,7 @@ them once it loads. Put it first in `<head>`, with your DSN:
     document,
     'https://cdn.jsdelivr.net/npm/@probara/browser@0/dist/probara.browser.min.js',
   );
-  Probara.init({ dsn: 'https://<public key>@<probara api host>/' });
+  Probara.init({ dsn: 'https://<public key>@<probara api host>/1' });
 </script>
 ```
 
@@ -68,7 +68,7 @@ Call `init` once, as early as possible, with the DSN of your Probara project:
 import * as Probara from '@probara/browser';
 
 Probara.init({
-  dsn: 'https://<public key>@<probara api host>/',
+  dsn: 'https://<public key>@<probara api host>/1',
   release: 'shop@2.4.0',
   environment: 'production',
 });
@@ -103,6 +103,14 @@ Probara.withScope((scope) => {
 ```
 
 `setUser` keeps only `id`, `username` and `segment`: an email or IP address given is dropped.
+
+Every event carries the `browser` and `os` read from the user agent, `device` (`family`,
+`processor_count`, `memory_size`, `screen_resolution`, `screen_density`, `orientation`),
+`culture` (`locale`, `timezone`, `calendar`) and `app.app_start_time`, when the page started.
+
+An error's `cause`, and the `errors` of an `AggregateError`, are sent before it, 5 at most, each
+with `mechanism.source` (`cause` or `errors[<index>]`), `exception_id` and the `parent_id` of the
+error that holds it; an `AggregateError` is marked `is_exception_group`.
 
 Send files with an error, such as a screenshot or the state of a form:
 
@@ -162,6 +170,8 @@ Each event carries the last 100 breadcrumbs (`maxBreadcrumbs`):
 - **File choices.** Choosing files in an `<input type="file">` adds a `ui.input` breadcrumb, such
   as `file input #bulk: 2 files`, with `data: { selector, id, name, files, types }`: how many
   files and their MIME types, never their names.
+- **Typing.** Each pause in typing in a field adds a `ui.input` breadcrumb whose message and
+  `data.selector` are the field's CSS selector, such as `#email`. What was typed is never sent.
 - **Navigations**, from and to.
 
 Breadcrumbs are kept in timestamp order: a request is placed when it started, before what happened
@@ -186,41 +196,44 @@ preflight for those requests fails.
 
 ## Options
 
-| Option                    | What it does                                                                                                                |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `dsn`                     | `https://<key>@<host>/`: where events go. Required.                                                                         |
-| `release`                 | The release of your app, matched with uploaded source maps. The one the bundler plugins inject unless given.                |
-| `dist`                    | The build of the release, such as `web`.                                                                                    |
-| `enabled`                 | `false` leaves the SDK off.                                                                                                 |
-| `debug`                   | Logs what the SDK does with events to the console, prefixed `[probara]`.                                                    |
-| `tunnel`                  | A URL of your app that forwards envelopes to Probara; the envelope header carries the DSN.                                  |
-| `transport`               | `({ url, headers }) => ({ send(body) })`: sends envelopes your way. Retries and limits still apply.                         |
-| `sendDefaultPii`          | Sends the `email` and `ip_address` given to `setUser`. Off unless true.                                                     |
-| `normalizeDepth`          | How deep extra, contexts, user and breadcrumb data are kept. 3 unless given.                                                |
-| `maxValueLength`          | Truncates messages, exception values, breadcrumb messages and request URLs to this length.                                  |
-| `attachStacktrace`        | Adds the stack of the call to messages and to captured values that are not errors.                                          |
-| `sendClientReports`       | Sends the counts of the events the SDK dropped, and why. On unless false.                                                   |
-| `autoSessionTracking`     | Sends a release health session per page load and history navigation. On unless false.                                       |
-| `browserApiErrors`        | Captures errors thrown in timer, animation frame and event listener callbacks (`mechanism: instrument`). On unless false.   |
-| `captureConsole`          | `{ levels }`: sends console calls of these levels (all unless given) as message events. Off unless given.                   |
-| `reportingObserver`       | `{ types }`: sends the browser's `crash`, `deprecation` and `intervention` reports as messages. Off unless given.           |
-| `environment`             | `production`, `staging`…                                                                                                    |
-| `sampleRate`              | The share of error events sent, from 0 to 1. All of them unless given.                                                      |
-| `ignoreErrors`            | Messages never sent (strings match anywhere, or regular expressions), on top of the defaults.                               |
-| `allowUrls`               | Only errors thrown from these files are sent.                                                                               |
-| `denyUrls`                | Errors thrown from these files are never sent, on top of browser extensions.                                                |
-| `beforeSend`              | Changes an event before it is sent, or drops it by returning `null`.                                                        |
-| `beforeBreadcrumb`        | Changes a breadcrumb before it is kept, or drops it by returning `null`.                                                    |
-| `maxBreadcrumbs`          | Breadcrumbs per event. 100 unless given.                                                                                    |
-| `initialScope`            | The user, tags, contexts and extra every event starts with.                                                                 |
-| `replay`                  | `{ enabled: true, propagationTargets }`: a rolling replay, uploaded continuously once asked ([replay](#replay)).            |
-| `feedback`                | `{ enabled: true, autoInject, position, locale }`: the feedback widget ([user feedback](#user-feedback)). Off unless given. |
-| `httpErrors`              | `{ targets, statuses, captureResponseBody }`: failed requests sent as events ([breadcrumbs](#breadcrumbs)).                 |
-| `tracePropagationTargets` | Cross-origin URLs that also get the `probara-trace` header ([trace](#trace)). None unless given.                            |
+| Option                    | What it does                                                                                                                                                              |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dsn`                     | `https://<key>@<host>/1`: where events go. Required.                                                                                                                      |
+| `release`                 | The release of your app, matched with uploaded source maps. The one the bundler plugins inject unless given.                                                              |
+| `dist`                    | The build of the release, such as `web`.                                                                                                                                  |
+| `enabled`                 | `false` leaves the SDK off.                                                                                                                                               |
+| `debug`                   | Logs what the SDK does with events to the console, prefixed `[probara]`.                                                                                                  |
+| `tunnel`                  | A URL of your app that forwards envelopes to Probara; the envelope header carries the DSN.                                                                                |
+| `transport`               | `({ url, headers }) => ({ send(body) })`: sends envelopes your way. Retries and limits still apply.                                                                       |
+| `sendDefaultPii`          | Sends the `email` and `ip_address` given to `setUser`. Off unless true.                                                                                                   |
+| `normalizeDepth`          | How deep extra, contexts, user and breadcrumb data are kept. 3 unless given.                                                                                              |
+| `maxValueLength`          | Truncates messages, exception values, breadcrumb messages and request URLs to this length.                                                                                |
+| `attachStacktrace`        | Adds the stack of the call to messages and to captured values that are not errors.                                                                                        |
+| `sendClientReports`       | Sends the counts of the events the SDK dropped, and why. On unless false.                                                                                                 |
+| `autoSessionTracking`     | Sends a release health session per page load and history navigation. On unless false.                                                                                     |
+| `browserApiErrors`        | Captures errors thrown in timer, animation frame and event listener callbacks (`mechanism: instrument`); the SDK's own wrapper never appears as a frame. On unless false. |
+| `captureConsole`          | `{ levels }`: sends console calls of these levels (all unless given) as message events. Off unless given.                                                                 |
+| `reportingObserver`       | `{ types }`: sends the browser's `crash`, `deprecation` and `intervention` reports as messages. Off unless given.                                                         |
+| `environment`             | `production`, `staging`…                                                                                                                                                  |
+| `sampleRate`              | The share of error events sent, from 0 to 1. All of them unless given.                                                                                                    |
+| `ignoreErrors`            | Messages never sent (strings match anywhere, or regular expressions), on top of the defaults.                                                                             |
+| `allowUrls`               | Only errors thrown from these files are sent.                                                                                                                             |
+| `denyUrls`                | Errors thrown from these files are never sent, on top of browser extensions.                                                                                              |
+| `beforeSend`              | Changes an event before it is sent, or drops it by returning `null`.                                                                                                      |
+| `beforeBreadcrumb`        | Changes a breadcrumb before it is kept, or drops it by returning `null`.                                                                                                  |
+| `maxBreadcrumbs`          | Breadcrumbs per event. 100 unless given.                                                                                                                                  |
+| `initialScope`            | The user, tags, contexts and extra every event starts with.                                                                                                               |
+| `replay`                  | `{ enabled: true, propagationTargets, sessionSampleRate, onErrorSampleRate }`: a rolling replay, uploaded continuously once asked ([replay](#replay)).                    |
+| `feedback`                | `{ enabled: true, autoInject, position, locale, enableScreenshot }`: the feedback widget ([user feedback](#user-feedback)). Off unless given.                             |
+| `httpErrors`              | `{ targets, statuses, captureResponseBody }`: failed requests sent as events ([breadcrumbs](#breadcrumbs)).                                                               |
+| `maxEventsPerMinute`      | The most error events sent a minute; the others are dropped and counted in the client report. 10 unless given.                                                            |
+| `integrations`            | Integrations added to the defaults, or `(defaults) => list` to choose them ([integrations](#integrations-and-event-processors)).                                          |
+| `defaultIntegrations`     | `false` runs none of the built-in integrations.                                                                                                                           |
+| `tracePropagationTargets` | Cross-origin URLs that also get the `probara-trace` header ([trace](#trace)). None unless given.                                                                          |
 
 By default, `ResizeObserver loop`, `AbortError` and `Script error.` are ignored, and so are errors
 thrown from browser extensions. An event identical to the one before it is dropped, and at most 10
-events a minute are sent. When Probara answers `429`, the SDK waits as long as `Retry-After` says,
+events a minute are sent (`maxEventsPerMinute`). When Probara answers `429`, the SDK waits as long as `Retry-After` says,
 silently, and it stops sending the categories (`error`, `replay`, `session`, `feedback`, `client_report`) an
 `X-Probara-Rate-Limits` header names for as long as it says.
 
@@ -233,6 +246,57 @@ on `close()`.
 `setExtras`, `setLevel` and `setFingerprint` set the scope of the next events, `lastEventId()`
 returns the id of the last event captured, and `getCurrentScope()` and `getIsolationScope()` hand
 out the scope `withScope` runs with and the scope of the whole page.
+
+## Integrations and event processors
+
+Each part of the SDK is an integration, listed by name in every event's `sdk.integrations`:
+`InboundFilters` (the default
+`ignoreErrors` and `denyUrls`), `Dedupe`, `LinkedErrors` (causes and `AggregateError`),
+`GlobalHandlers` (uncaught errors and rejections), `BrowserApiErrors`, `Breadcrumbs`, `HttpContext`
+(the page URL and user agent) and `BrowserContext` (the browser, OS, device, culture and app
+contexts). Leave one out, or add your own, with `integrations`; `defaultIntegrations: false`
+runs none of them:
+
+```ts
+Probara.init({
+  dsn,
+  integrations: (defaults) => [
+    ...defaults.filter((integration) => integration.name !== 'Breadcrumbs'),
+    { name: 'Tenant', processEvent: (event) => ({ ...event, tags: { ...event.tags, tenant } }) },
+  ],
+});
+```
+
+An integration has a `name`, and may have `setup(client)`, called once, and
+`processEvent(event, hint, client)`, which returns the event, changed or not, or `null` to drop it.
+`addIntegration(integration)` adds one after `init`.
+
+`addEventProcessor((event, hint) => event | null)` runs on every next event, after the
+integrations; `scope.addEventProcessor` only on the events of that scope, after those of the
+client. An event a processor returns `null` for is dropped and counted in the client report as
+`event_processor`. All of them run before the filters, `sampleRate` and `beforeSend`.
+
+With `debug: true`, the SDK logs when it starts, with its integrations, each event it sends and
+the status Probara answered, and each event it drops, with the reason.
+
+## Optional integrations
+
+Add them with `integrations: [...]`:
+
+| Integration                                                   | What it does                                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `extraErrorDataIntegration({ depth, captureErrorCause })`     | Adds the own properties of a captured error (`code`, `status`, what `toJSON` returns) and its `cause` to `contexts.<error name>`.                                                                                                                                              |
+| `rewriteFramesIntegration({ root, prefix, iteratee })`        | Rewrites frame files: under `root`, to `prefix` (`app:///` unless given) and the path from `root`; without `root`, to `prefix` and the base name.                                                                                                                              |
+| `zodErrorsIntegration({ limit })`                             | Titles a Zod error `Failed to validate keys: email, items.0.qty` and lists its first `limit` issues (10) in `extra.zoderror_issues`.                                                                                                                                           |
+| `thirdPartyErrorFilterIntegration({ filterKeys, behaviour })` | Drops (`drop-error-if-contains-third-party-frames`, `drop-error-if-exclusively-contains-third-party-frames`) or tags `third_party_code: true` (`apply-tag-if-…`) errors whose frames are not in files built with one of `filterKeys` as the bundler plugin's `applicationKey`. |
+| `contextLinesIntegration({ frameContextLines })`              | Adds the lines of the page's HTML around the frames of inline scripts (7 before and after unless given).                                                                                                                                                                       |
+
+## Feature flags
+
+`addFeatureFlag('new-checkout', true)` records a flag evaluation: the next events of the current
+scope list the last 100 flags evaluated, the latest last, in `contexts.flags.values`
+(`[{ flag, result }]`). With OpenFeature, `OpenFeature.addHooks(Probara.createOpenFeatureHook())`
+records every boolean flag evaluated, its default value when the evaluation failed.
 
 ## Release health
 
@@ -253,6 +317,10 @@ visitor typed. It returns the feedback id.
 import { attachFeedbackTo, captureFeedback, showReportDialog } from '@probara/browser';
 
 captureFeedback({ message: 'The coupon field is hidden', name: 'Ada', email: 'ada@example.com' });
+captureFeedback({
+  message: 'The total is wrong',
+  attachments: [{ filename: 'cart.png', data: pngBytes, contentType: 'image/png' }],
+});
 
 init({ dsn, feedback: { enabled: true } });
 init({ dsn, feedback: { enabled: true, autoInject: false } });
@@ -269,6 +337,12 @@ from an element of your page, and `openFeedback()` opens it from code. `showRepo
 happened after an error (the last event captured unless `eventId` is given) and links the answer to
 that error. The widget speaks English or Spanish, from the browser language unless `locale` says,
 uses the system font in its own shadow root, and its code loads only the first time it is shown.
+
+The feedback form has an **Add a screenshot** button: the browser asks the visitor to share the
+tab, the widget hides itself and sends one frame as `screenshot.png` (a JPEG when the PNG is over
+2 MiB). Where the browser cannot capture the page, as on most phones, the button opens a file picker
+for an image instead. `enableScreenshot: false` removes the button. `captureFeedback` sends the
+files in `attachments` with the feedback, each at most 2 MiB.
 
 With the replay on, every feedback carries the replay of the last minute in the same envelope.
 Feedback never counts against your error events; `X-Probara-Rate-Limits` stops it under the
@@ -302,6 +376,13 @@ each one. The replay ends after an hour, after 15 minutes without anything the u
 page, or when Probara stops it (when your plan's replay room or storage runs out); the next error
 Probara asks a replay for starts a new one. Every event the SDK sends while the replay records
 carries its id as `contexts.replay.replay_id`.
+
+Two rates choose which page loads record, each decided when the page loads:
+`replay.sessionSampleRate` (0 unless given) is the share whose replay is uploaded from their
+first error on, with the minute before it, without waiting for Probara to ask, and
+`replay.onErrorSampleRate` (1 unless given) is the share of the other page loads that keep the
+rolling replay for Probara to ask for. The rest record nothing. A tab already uploading a replay
+keeps recording after a reload.
 
 Every input is masked, password fields are never recorded, and the privacy markers of other
 session replay tools are blocked. On a page where Probara Vis already records its instant replay,

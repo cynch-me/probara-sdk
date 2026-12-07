@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFile, stat } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -89,6 +90,20 @@ const exists = (path: string) =>
 const texts = (level: string) => logs.filter((log) => log.level === level).map((log) => log.text);
 
 describe('the build handler the bundler plugins share', () => {
+  it('registers the applicationKey of the build in each emitted file with a map, and none without one', async () => {
+    await build(configured({ applicationKey: 'shop-web' }));
+    const { scope } = await built();
+    expect(Object.values(scope._probaraModuleMetadata as Record<string, unknown>)).toEqual([
+      { applicationKey: 'shop-web' },
+    ]);
+  });
+
+  it('registers no application key unless given', async () => {
+    await build(configured());
+    const { scope } = await built();
+    expect(scope._probaraModuleMetadata).toBeUndefined();
+  });
+
   it('injects a debug ID and the release into each emitted file with a map, and uploads its map under that debug ID', async () => {
     await build(configured());
     const { map, scope, debugId } = await built();
@@ -222,5 +237,148 @@ describe('the build handler the bundler plugins share', () => {
       }),
     );
     expect(await exists(project.path('dist/assets/app.js.map'))).toBe(false);
+  });
+});
+
+describe('release steps', () => {
+  const releaseRequests = () => api.requests.filter((request) => request.method !== 'PUT');
+
+  it('creates, sets the commits of, finalizes and deploys the release, in that order, once', async () => {
+    const before = Date.now();
+    const handle = createBuildHandler(
+      configured({
+        release: {
+          name: 'shop@1.4.2',
+          create: true,
+          setCommits: { repo: 'acme/shop', commit: '4f2a9c1', previousCommit: '1b2c3d4' },
+          finalize: true,
+          deploy: {
+            env: 'production',
+            name: 'deploy 7',
+            url: 'https://ci.example/7',
+            started: 1_700_000_000_000,
+          },
+        },
+      }),
+      { name: '@probara/test-plugin' },
+    );
+    for (const files of [['assets/app.js'], ['assets/plain.js']]) {
+      await handle({
+        dir: project.path('dist'),
+        files: files.map((file) => project.path(`dist/${file}`)),
+      });
+    }
+
+    const [create, setCommits, finalize, deploy, ...rest] = releaseRequests();
+    expect(rest).toEqual([]);
+    expect(create).toEqual({
+      method: 'POST',
+      path: '/error-monitoring/releases',
+      body: { version: 'shop@1.4.2' },
+    });
+    expect(setCommits).toEqual({
+      method: 'POST',
+      path: '/error-monitoring/release-commits',
+      body: {
+        release: 'shop@1.4.2',
+        refs: [{ repository: 'acme/shop', commit: '4f2a9c1', previousCommit: '1b2c3d4' }],
+      },
+    });
+    expect(finalize?.method).toBe('PATCH');
+    expect(finalize?.path).toBe('/error-monitoring/releases/shop@1.4.2');
+    const { dateReleased } = finalize?.body as { dateReleased: number };
+    expect(dateReleased).toBeGreaterThanOrEqual(before);
+    expect(deploy).toEqual({
+      method: 'POST',
+      path: '/error-monitoring/releases/shop@1.4.2/deploys',
+      body: {
+        environment: 'production',
+        name: 'deploy 7',
+        url: 'https://ci.example/7',
+        dateStarted: 1_700_000_000_000,
+      },
+    });
+    expect(api.uploads).toHaveLength(1);
+    expect(texts('info')).toEqual(
+      expect.arrayContaining([
+        '[@probara/test-plugin] Created release shop@1.4.2',
+        '[@probara/test-plugin] Recorded 1 commit for release shop@1.4.2',
+        '[@probara/test-plugin] Resolved SHOP-E1',
+        '[@probara/test-plugin] Finalized release shop@1.4.2',
+        '[@probara/test-plugin] Recorded the deploy of release shop@1.4.2 to production',
+      ]),
+    );
+  });
+
+  it('reads the repository and the commit from git for setCommits auto', async () => {
+    const git = (...args: string[]) =>
+      execFileSync('git', args, { cwd: project.dir, stdio: 'ignore' });
+    git('init', '-q');
+    git('remote', 'add', 'origin', 'https://github.com/acme/shop.git');
+    git(
+      '-c',
+      'user.name=t',
+      '-c',
+      'user.email=t@example.com',
+      'commit',
+      '-q',
+      '--allow-empty',
+      '-m',
+      'first',
+    );
+    const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: project.dir }).toString().trim();
+
+    await build(configured({ release: { name: 'shop@1.4.2', setCommits: { auto: true } } }));
+
+    expect(releaseRequests()).toEqual([
+      {
+        method: 'POST',
+        path: '/error-monitoring/release-commits',
+        body: { release: 'shop@1.4.2', refs: [{ repository: 'acme/shop', commit: head }] },
+      },
+    ]);
+  });
+
+  it('runs the release steps when no emitted file has a source map', async () => {
+    await build(configured({ release: { name: 'shop@1.4.2', create: true } }), ['assets/plain.js']);
+
+    expect(releaseRequests().map(({ method, path }) => `${method} ${path}`)).toEqual([
+      'POST /error-monitoring/releases',
+    ]);
+  });
+
+  it('reports a refused step to the error handler and still runs the others', async () => {
+    await api.close();
+    api = await startFakeSourceMapApi({ status: 201 }, { finalize: 404 });
+    const errors: Error[] = [];
+
+    await build(
+      configured({
+        baseUrl: api.baseUrl,
+        release: { name: 'shop@1.4.2', finalize: true, deploy: { env: 'production' } },
+        errorHandler: (error) => errors.push(error),
+      }),
+    );
+
+    expect(releaseRequests().map(({ method }) => method)).toEqual(['PATCH', 'POST']);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]?.message).toMatch(
+      /^\[@probara\/test-plugin\] Could not finalize release shop@1\.4\.2: .*404/,
+    );
+  });
+
+  it('warns and sends nothing for the release steps without a release name', async () => {
+    await build(configured({ release: { create: true, deploy: { env: 'production' } } }));
+
+    expect(releaseRequests()).toEqual([]);
+    expect(texts('warn')).toContain(
+      '[@probara/test-plugin] No release: set PROBARA_RELEASE (or the release.name option) to create, set the commits of, finalize or deploy the release; nothing was sent',
+    );
+  });
+
+  it('sends only the source maps without release steps, as before', async () => {
+    await build(configured());
+
+    expect(api.requests.map(({ method }) => method)).toEqual(['PUT']);
   });
 });

@@ -46,11 +46,19 @@ function find(root: ParentNode, selector: string): HTMLElement {
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Changes the page every 25 ms for `ms`, so rrweb has events to check out on. */
-async function keepChanging(root: HTMLElement, ms: number): Promise<void> {
-  const end = performance.now() + ms;
+/**
+ * Changes the page every 25 ms for `ms`, so rrweb has events to check out on, and on past it
+ * until `until` holds, for at most `maxMs`.
+ */
+async function keepChanging(
+  root: HTMLElement,
+  ms: number,
+  { until = () => true, maxMs = ms }: { until?: () => boolean; maxMs?: number } = {},
+): Promise<void> {
+  const start = performance.now();
+  const elapsed = (): number => performance.now() - start;
   let i = 0;
-  while (performance.now() < end) {
+  while (elapsed() < ms || (!until() && elapsed() < maxMs)) {
     const line = document.createElement('p');
     line.textContent = `line ${String(i++)}`;
     root.replaceChildren(line);
@@ -81,7 +89,9 @@ describe('createReplayRecorder', () => {
     recorders.push(replay);
     replay.start();
     expect(replay.active).toBe(true);
-    await keepChanging(root, 800);
+    // A slow snapshot can check out on the first change, so that segment's snapshot shows "line 0";
+    // only from the third checkout on are the two newest segments both past it.
+    await keepChanging(root, 800, { until: () => replay.health.checkouts >= 3, maxMs: 5000 });
     const events = replay.events();
     expect(events[0]?.type).toBe(EventType.Meta);
     expect(events[1]?.type).toBe(EventType.FullSnapshot);
@@ -740,7 +750,7 @@ describe('the navigations of VIS-20', () => {
 
 describe('a page that keeps re-rendering', () => {
   /** Windows short enough for a test, a budget under one re-render, and a long longest pause. */
-  const budget = { windowMs: 500, mainThreadMs: 20, busyWindows: 3, pauseMs: 10_000 };
+  const budget = { windowMs: 500, mainThreadMs: 5, busyWindows: 3, pauseMs: 10_000 };
   async function rerender(list: { render(seed: number): void }, ms: number): Promise<void> {
     const end = performance.now() + ms;
     for (let seed = 1; performance.now() < end; seed += 1) {
@@ -761,8 +771,8 @@ describe('a page that keeps re-rendering', () => {
       roots.push(list.root);
       const replay = createReplayRecorder({ mode: 'rolling', budget });
       recorders.push(replay);
-      replay.start();
       const started = performance.now();
+      replay.start();
       const end = started + 10_000;
       while (!replay.paused && performance.now() < end) await rerender(list, 100);
       expect(replay.paused).toBe(true);

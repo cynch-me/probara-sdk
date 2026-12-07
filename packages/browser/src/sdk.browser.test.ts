@@ -168,6 +168,27 @@ describe('@probara/browser', () => {
     expect(event.user).toBeUndefined();
   });
 
+  it('sends the device, culture and app contexts of the page', async () => {
+    start();
+    captureMessage('with contexts');
+    await flush();
+    const contexts = events()[0]?.contexts ?? {};
+    expect(contexts['culture']).toEqual({
+      locale: Intl.DateTimeFormat().resolvedOptions().locale,
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      calendar: Intl.DateTimeFormat().resolvedOptions().calendar,
+    });
+    expect(contexts['device']).toMatchObject({
+      processor_count: navigator.hardwareConcurrency,
+      screen_resolution: `${String(screen.width)}x${String(screen.height)}`,
+      screen_density: devicePixelRatio,
+      orientation: screen.width >= screen.height ? 'landscape' : 'portrait',
+    });
+    expect(contexts['app']).toEqual({
+      app_start_time: new Date(performance.timeOrigin).toISOString(),
+    });
+  });
+
   it('keeps one session id per tab session', async () => {
     start();
     captureMessage('first');
@@ -400,6 +421,40 @@ describe('@probara/browser', () => {
     expect(JSON.stringify(crumbs)).not.toContain('private');
   });
 
+  it('adds one ui.input breadcrumb per pause in typing, naming the field and never its value', async () => {
+    start();
+    const root = document.createElement('div');
+    root.innerHTML = '<input id="email" name="email"><textarea name="note"></textarea>';
+    document.body.append(root);
+    try {
+      const email = root.querySelector('#email') as HTMLInputElement;
+      for (const value of ['p', 'pe', 'person@example.test']) {
+        email.value = value;
+        email.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      const note = root.querySelector('textarea') as HTMLTextAreaElement;
+      note.value = 'my private note';
+      note.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      captureMessage('after typing');
+      await flush();
+    } finally {
+      root.remove();
+    }
+    const crumbs = events()[0]?.breadcrumbs?.values ?? [];
+    expect(crumbs.filter((crumb) => crumb.category === 'ui.input')).toEqual([
+      expect.objectContaining({ type: 'default', message: '#email', data: { selector: '#email' } }),
+      expect.objectContaining({
+        type: 'default',
+        message: 'body > div > textarea',
+        data: { selector: 'body > div > textarea' },
+      }),
+    ]);
+    expect(JSON.stringify(crumbs)).not.toContain('person@example.test');
+    expect(JSON.stringify(crumbs)).not.toContain('private note');
+  });
+
   it('keeps only an opaque user, and adds tags, contexts, extra and manual breadcrumbs', async () => {
     start();
     setUser({
@@ -516,6 +571,30 @@ describe('@probara/browser', () => {
     start();
     captureException(new Error('replay off'));
     await flush();
+    expect(sent.filter((s) => s.envelope.items[0]?.header['type'] === 'replay')).toEqual([]);
+  });
+
+  it('uploads the replay of a session sampled by sessionSampleRate from its first event, without the server asking', async () => {
+    start({ replay: { enabled: true, sessionSampleRate: 1 } });
+    await flush();
+    const replayId = storedSession()['replayId'];
+    const first = captureException(new Error('sampled session'));
+    await flush();
+    const replays = sent.filter((s) => s.envelope.items[0]?.header['type'] === 'replay');
+    expect(replays.map((s) => s.envelope.header)).toEqual([
+      expect.objectContaining({ event_id: first, replay_id: replayId }),
+    ]);
+    expect(replays[0]?.envelope.items[0]?.header).toMatchObject({ type: 'replay', segment_id: 0 });
+    expect(sent.filter((s) => s.envelope.items[0]?.header['type'] === 'replay_offer')).toEqual([]);
+  });
+
+  it('records no replay for a session left out by onErrorSampleRate, even when the server asks', async () => {
+    answer = () => ({ replay: 'requested' });
+    start({ replay: { enabled: true, sessionSampleRate: 0, onErrorSampleRate: 0 } });
+    await flush();
+    captureException(new Error('not sampled'));
+    await flush();
+    expect(events().map((event) => event.contexts?.['replay'])).toEqual([undefined]);
     expect(sent.filter((s) => s.envelope.items[0]?.header['type'] === 'replay')).toEqual([]);
   });
 

@@ -22,7 +22,7 @@ Call `init` once, as early as possible, before the rest of your app is loaded:
 import * as Probara from '@probara/node';
 
 Probara.init({
-  dsn: 'https://<public key>@<probara api host>/',
+  dsn: 'https://<public key>@<probara api host>/1',
 });
 ```
 
@@ -133,7 +133,7 @@ the breadcrumbs added stay with that request, across its `await`s; concurrent re
 each other's. `setUser` keeps only `id`, `username` and `segment` unless `sendDefaultPii` is on.
 `captureFeedback({ message, name, email, associatedEventId })` sends user feedback, linked to the
 error event `associatedEventId` when given, with the user (`id` and `username` only) and tags of
-the scope; it never counts against your error events.
+the scope, and the files in `attachments`; it never counts against your error events.
 `addAttachment({ filename, data, contentType })` sends a file (a string or a `Uint8Array`) with
 every later event of the current scope, and `captureException(error, { attachments: [...] })` with
 that event only; a file over 2 MB, and the files past 5 MB for one event, are left out. Probara
@@ -149,6 +149,12 @@ id of the last event captured, `getCurrentScope()` the scope the next events get
 | `onUncaughtException`  | `'exit'` (default)             | The error is printed and the process exits with code 1, as Node does, unless your app listens to `uncaughtException` itself. |
 |                        | `'keep-alive'`                 | The error is printed and the process keeps running.                                                                          |
 | `onUnhandledRejection` | `'warn'` (default), `'strict'` | `warn` prints a warning and keeps running; `strict` prints the reason and exits with code 1.                                 |
+| `onFatalError`         | `(error) => void`              | Called with the error instead of exiting with code 1, once the event was sent: your app decides how to shut down.            |
+
+With `eventLoopBlock: true` (or `{ threshold: 2000 }`), a worker thread watches the event loop:
+when it stays blocked past the threshold, the worker pauses the main thread for a moment to read
+its stack and sends one `ApplicationNotResponding` event for the process, even if the loop never
+runs again. Code optimized by V8 shows the frame of the blocking function at its end.
 
 Before exiting, the SDK waits up to 2 seconds for the event to leave. Before your own shutdown,
 call `await Probara.close()` (or `flush(timeoutMs)`, which resolves `false` when time ran out).
@@ -183,34 +189,39 @@ for email addresses, and one for any other personal data your error bodies can h
 
 ## Options
 
-| Option                | What it does                                                                                           |
-| --------------------- | ------------------------------------------------------------------------------------------------------ |
-| `dsn`                 | `https://<key>@<host>/`: where events go. Required.                                                    |
-| `release`             | The release of your app. `PROBARA_RELEASE`, then the one the bundler plugins inject, unless given.     |
-| `dist`                | The build of the release.                                                                              |
-| `enabled`             | `false` leaves the SDK off.                                                                            |
-| `debug`               | Logs what the SDK does with events to the console, prefixed `[probara]`.                               |
-| `tunnel`              | A URL that forwards envelopes to Probara; the envelope header carries the DSN.                         |
-| `transport`           | `({ url, headers }) => ({ send(body) })`: sends envelopes your way.                                    |
-| `sendDefaultPii`      | Sends the user's `email` and `ip_address`, and request cookies and client IP headers. Off unless true. |
-| `normalizeDepth`      | How deep extra, contexts, user and breadcrumb data are kept. 3 unless given.                           |
-| `maxValueLength`      | Truncates messages, exception values, breadcrumb messages and request URLs.                            |
-| `attachStacktrace`    | Adds the stack of the call to messages and to values that are not errors.                              |
-| `sendClientReports`   | Sends the counts of dropped events, by reason, every minute and on `close()`. On unless false.         |
-| `autoSessionTracking` | Counts each request through the middleware as a release health session. On unless false.               |
-| `allowUrls`           | Only errors thrown from these files are sent.                                                          |
-| `denyUrls`            | Errors thrown from these files are never sent.                                                         |
-| `environment`         | `PROBARA_ENVIRONMENT`, then `NODE_ENV`, unless given.                                                  |
-| `serverName`          | The host name unless given.                                                                            |
-| `appRoot`             | The folder frame modules are named from. The working directory unless given.                           |
-| `sampleRate`          | The share of error events sent, from 0 to 1. All of them unless given.                                 |
-| `ignoreErrors`        | Messages never sent (strings match anywhere, or regular expressions).                                  |
-| `beforeSend`          | Changes an event before it is sent, or drops it by returning `null`.                                   |
-| `beforeBreadcrumb`    | Changes a breadcrumb before it is kept, or drops it by returning `null`.                               |
-| `maxBreadcrumbs`      | Breadcrumbs per event. 100 unless given.                                                               |
-| `maxEventsPerMinute`  | The most events sent a minute. 60 unless given.                                                        |
-| `initialScope`        | The user, tags, contexts and extra every event starts with.                                            |
-| `httpErrors`          | `{ targets, statuses, captureResponseBody }`: failed outgoing requests sent as events.                 |
+| Option                  | What it does                                                                                                                                                                                  |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dsn`                   | `https://<key>@<host>/1`: where events go. Required.                                                                                                                                          |
+| `release`               | The release of your app. `PROBARA_RELEASE`, then the one the bundler plugins inject, unless given.                                                                                            |
+| `dist`                  | The build of the release.                                                                                                                                                                     |
+| `enabled`               | `false` leaves the SDK off.                                                                                                                                                                   |
+| `debug`                 | Logs what the SDK does with events to the console, prefixed `[probara]`.                                                                                                                      |
+| `tunnel`                | A URL that forwards envelopes to Probara; the envelope header carries the DSN.                                                                                                                |
+| `transport`             | `({ url, headers }) => ({ send(body) })`: sends envelopes your way.                                                                                                                           |
+| `sendDefaultPii`        | Sends the user's `email` and `ip_address`, and request cookies and client IP headers. Off unless true.                                                                                        |
+| `normalizeDepth`        | How deep extra, contexts, user and breadcrumb data are kept. 3 unless given.                                                                                                                  |
+| `maxValueLength`        | Truncates messages, exception values, breadcrumb messages and request URLs.                                                                                                                   |
+| `attachStacktrace`      | Adds the stack of the call to messages and to values that are not errors.                                                                                                                     |
+| `sendClientReports`     | Sends the counts of dropped events, by reason, every minute and on `close()`. On unless false.                                                                                                |
+| `autoSessionTracking`   | Counts each request through the middleware as a release health session. On unless false.                                                                                                      |
+| `allowUrls`             | Only errors thrown from these files are sent.                                                                                                                                                 |
+| `denyUrls`              | Errors thrown from these files are never sent.                                                                                                                                                |
+| `environment`           | `PROBARA_ENVIRONMENT`, then `NODE_ENV`, unless given.                                                                                                                                         |
+| `serverName`            | The host name unless given.                                                                                                                                                                   |
+| `appRoot`               | The folder frame modules are named from. The working directory unless given.                                                                                                                  |
+| `sampleRate`            | The share of error events sent, from 0 to 1. All of them unless given.                                                                                                                        |
+| `ignoreErrors`          | Messages never sent (strings match anywhere, or regular expressions).                                                                                                                         |
+| `beforeSend`            | Changes an event before it is sent, or drops it by returning `null`.                                                                                                                          |
+| `beforeBreadcrumb`      | Changes a breadcrumb before it is kept, or drops it by returning `null`.                                                                                                                      |
+| `maxBreadcrumbs`        | Breadcrumbs per event. 100 unless given.                                                                                                                                                      |
+| `maxEventsPerMinute`    | The most events sent a minute. 60 unless given.                                                                                                                                               |
+| `initialScope`          | The user, tags, contexts and extra every event starts with.                                                                                                                                   |
+| `httpErrors`            | `{ targets, statuses, captureResponseBody }`: failed outgoing requests sent as events.                                                                                                        |
+| `integrations`          | Integrations added to the defaults, or `(defaults) => list` to choose them ([integrations](#integrations-and-event-processors)).                                                              |
+| `defaultIntegrations`   | `false` runs none of the built-in integrations.                                                                                                                                               |
+| `maxRequestBodySize`    | How much of a request body the middleware adds as `request.data`: `none`, `small` (1000 characters), `medium` (10,000) or `always`. `medium` unless given.                                    |
+| `includeLocalVariables` | `true` adds the local variables of the app's frames to the frames of thrown errors, as `vars` ([privacy](#privacy)).                                                                          |
+| `eventLoopBlock`        | `true` or `{ threshold }`: one `ApplicationNotResponding` event a process, with the main thread's stack, when the event loop blocks for `threshold` ms (5000 unless given). Off unless given. |
 
 An event identical to the one before it is dropped. When Probara answers `429`, the SDK waits as
 long as `Retry-After` says, silently, and it stops sending the categories an
@@ -218,8 +229,67 @@ long as `Retry-After` says, silently, and it stops sending the categories an
 network error or a 5xx waits in memory (at most 30 envelopes and 5 MiB) and is retried with
 exponential backoff and jitter, at most 5 times; a 4xx is never retried.
 
-Each event carries `modules`: the dependencies in `appRoot`'s `package.json` with their installed
-versions.
+Each event lists the SDK's packages in `sdk.packages`, and the debug IDs of the files its frames
+are in, as `debug_meta.images`, when they were injected. Each event carries `modules`: the dependencies in `appRoot`'s `package.json` with their installed
+versions, and the contexts `runtime`, `os`, `device` (`arch`, `memory_size`, `free_memory`,
+`processor_count`, `cpu_description`, `processor_frequency`, `boot_time`), `culture` (`locale`,
+`timezone`) and `app`. On AWS Lambda or ECS, Vercel, Google Cloud Run or Cloud Functions, Azure
+App Service, Fly.io, Render, Heroku or Railway, `cloud_resource` names the provider
+(`cloud.provider`), the platform (`cloud.platform`) and the region (`cloud.region`) when the
+platform tells it.
+
+## Integrations and event processors
+
+Each part of the SDK is an integration, listed by name in every event's `sdk.integrations`:
+`InboundFilters` (the default
+`ignoreErrors`), `Dedupe`, `LinkedErrors` (causes and `AggregateError`), `OnUncaughtException`,
+`OnUnhandledRejection`, `NodeContext` (the runtime, OS, device, culture, app and cloud contexts),
+`ContextLines`, `Modules`, `NodeFetch` (outgoing request breadcrumbs and `httpErrors`),
+`NodeSystemError` (`contexts.node_system_error`: the `code`, `errno` and `syscall` of a Node system
+error, its `path` and `dest` only with `sendDefaultPii`) and `ChildProcess` (a `child_process`
+breadcrumb for each child process that fails, without its arguments). Leave one out, or add your own, with `integrations`; `defaultIntegrations: false`
+runs none of them:
+
+```ts
+Probara.init({
+  dsn,
+  integrations: (defaults) => [
+    ...defaults.filter((integration) => integration.name !== 'Modules'),
+    { name: 'Tenant', processEvent: (event) => ({ ...event, tags: { ...event.tags, tenant } }) },
+  ],
+});
+```
+
+An integration has a `name`, and may have `setup(client)`, called once, and
+`processEvent(event, hint, client)`, which returns the event, changed or not, or `null` to drop it.
+`addIntegration(integration)` adds one after `init`.
+
+`addEventProcessor((event, hint) => event | null)` runs on every next event, after the
+integrations; `scope.addEventProcessor` only on the events of that scope, after those of the
+client. An event a processor returns `null` for is dropped and counted in the client report as
+`event_processor`. All of them run before the filters, `sampleRate` and `beforeSend`.
+
+With `debug: true`, the SDK logs when it starts, with its integrations, each event it sends and
+the status Probara answered, and each event it drops, with the reason.
+
+## Optional integrations
+
+Add them with `integrations: [...]`:
+
+| Integration                                                   | What it does                                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `extraErrorDataIntegration({ depth, captureErrorCause })`     | Adds the own properties of a captured error (`code`, `status`, what `toJSON` returns) and its `cause` to `contexts.<error name>`.                                                                                                                                              |
+| `rewriteFramesIntegration({ root, prefix, iteratee })`        | Rewrites frame files: under `root`, to `prefix` (`app:///` unless given) and the path from `root`; without `root`, to `prefix` and the base name.                                                                                                                              |
+| `zodErrorsIntegration({ limit })`                             | Titles a Zod error `Failed to validate keys: email, items.0.qty` and lists its first `limit` issues (10) in `extra.zoderror_issues`.                                                                                                                                           |
+| `thirdPartyErrorFilterIntegration({ filterKeys, behaviour })` | Drops (`drop-error-if-contains-third-party-frames`, `drop-error-if-exclusively-contains-third-party-frames`) or tags `third_party_code: true` (`apply-tag-if-…`) errors whose frames are not in files built with one of `filterKeys` as the bundler plugin's `applicationKey`. |
+| `captureConsoleIntegration({ levels })`                       | Sends console calls of `levels` (all unless given) as message events with `logger: 'console'` and the arguments in `extra.arguments`; a failed `console.assert` only.                                                                                                          |
+
+## Feature flags
+
+`addFeatureFlag('new-checkout', true)` records a flag evaluation: the next events of the current
+scope (the request's, inside the middleware) list the last 100 flags evaluated, the latest last, in `contexts.flags.values`
+(`[{ flag, result }]`). With OpenFeature, `OpenFeature.addHooks(Probara.createOpenFeatureHook())`
+records every boolean flag evaluated, its default value when the evaluation failed.
 
 ## Release health
 
@@ -233,6 +303,10 @@ your error events.
 
 ## Stack traces
 
+An error's `cause`, and the `errors` of an `AggregateError`, are sent before it, 5 at most, each
+with `mechanism.source` (`cause` or `errors[<index>]`), `exception_id` and the `parent_id` of the
+error that holds it; an `AggregateError` is marked `is_exception_group`.
+
 Frames under `node_modules` and Node's own (`node:`) are marked as not in your app. Each frame
 in a file names its `module`, which grouping reads with the function name: the path from the
 package folder for a dependency (`express/lib/router/index`), or from `appRoot` for your own code
@@ -245,8 +319,19 @@ it loads, and each event lists the debug IDs of the files its frames are in.
 ## Privacy
 
 - Requests carry their method, URL and headers, without `authorization`, cookies, API keys, tokens
-  or the client's IP address (`x-forwarded-for` and the like); secret query parameters are
-  replaced by `[Filtered]`.
+  or the client's IP address (`x-forwarded-for` and the like). The query string is sent apart
+  from the URL, as `request.query_string`, with secret query parameters replaced by `[Filtered]`.
+- The errors the middleware sends carry the request body the framework parsed (Express
+  `req.body`, the body a Hono handler read, Fastify's `request.body`) as `request.data`, at most
+  `maxRequestBodySize`, with the values of secret-named keys (`password`, `token`, `apiKey`,
+  `cvv`…) replaced by `[Filtered]`. Set `maxRequestBodySize: 'none'` to send no body.
+- An error the middleware sends is named by its route in `transaction`, such as
+  `POST /orders/:id/pay`; under Fastify, every event of the request is. `scope.setTransactionName`
+  names it yourself.
+- With `includeLocalVariables: true`, the frames of the app's files carry their local variables
+  as `vars`: at most 50 a frame, strings cut at 200 characters, objects and functions named by
+  their class or name, never their contents. Each thrown exception pauses the process briefly
+  (at most 50 times a second) to read them. Off unless given.
 - No IP address or email is collected.
 
 ## License

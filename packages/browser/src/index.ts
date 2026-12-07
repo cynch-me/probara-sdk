@@ -4,6 +4,8 @@
  * replay of the last minute. Importing it does nothing by itself.
  */
 export {
+  DEFAULT_INTEGRATION_NAMES,
+  DEFAULT_MAX_EVENTS_PER_MINUTE,
   NEVER_CAPTURED_STATUSES,
   REPLAY_IDLE_MS,
   REPLAY_LOOKBACK_MS,
@@ -12,6 +14,9 @@ export {
   SDK_NAME,
   addAttachment,
   addBreadcrumb,
+  addEventProcessor,
+  addFeatureFlag,
+  addIntegration,
   attachFeedbackTo,
   captureEvent,
   captureException,
@@ -19,8 +24,10 @@ export {
   captureHttpError,
   captureMessage,
   close,
+  createOpenFeatureHook,
   flush,
   getCurrentScope,
+  getDefaultIntegrations,
   getIsolationScope,
   init,
   lastEventId,
@@ -38,6 +45,14 @@ export {
   withScope,
 } from './sdk.js';
 export type { BrowserFeedback, BrowserOptions, HttpErrorRequest, ReportType } from './sdk.js';
+export { contextLinesIntegration } from './context-lines.js';
+export {
+  MAX_FEATURE_FLAGS,
+  extraErrorDataIntegration,
+  rewriteFramesIntegration,
+  thirdPartyErrorFilterIntegration,
+  zodErrorsIntegration,
+} from '@probara/error-core';
 export {
   REPLAY_EVENT_HEADER,
   REPLAY_ID_HEADER,
@@ -52,7 +67,11 @@ export type {
   Attachment,
   Breadcrumb,
   EventHint,
+  EventProcessor,
   ExceptionValue,
+  FeatureFlag,
+  Integration,
+  IntegrationsOption,
   Level,
   Mechanism,
   Pattern,

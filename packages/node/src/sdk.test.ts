@@ -1,8 +1,9 @@
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
-import { tmpdir, hostname } from 'node:os';
+import { execFile } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { arch, cpus, hostname, tmpdir, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startIngest, startUpstream, type FakeIngest } from '../test/ingest.js';
 import * as Probara from './index.js';
 
@@ -61,6 +62,306 @@ describe('@probara/node', () => {
       type: 'Error',
       value: 'payment failed',
       mechanism: { type: 'generic', handled: true },
+    });
+  });
+
+  it('lists its package and integrations in sdk, and the debug IDs of its frames in debug_meta', async () => {
+    init();
+    const module = await moduleAt<{ stack(): string; boom(): void }>(
+      'built.mjs',
+      'export function stack() { return new Error().stack; }\nexport function boom() { throw new Error("built"); }\n',
+    );
+    const registry = { [module.stack()]: 'c0ffee00-0000-4000-8000-000000000001' };
+    (globalThis as { _probaraDebugIds?: unknown })._probaraDebugIds = registry;
+    try {
+      module.boom();
+    } catch (error) {
+      Probara.captureException(error);
+    } finally {
+      Reflect.deleteProperty(globalThis, '_probaraDebugIds');
+    }
+    await Probara.flush(2000);
+    const [event] = ingest.events();
+    expect(event?.sdk).toEqual({
+      name: Probara.SDK_NAME,
+      version: Probara.VERSION,
+      packages: [{ name: 'npm:@probara/node', version: Probara.VERSION }],
+      integrations: [...Probara.DEFAULT_INTEGRATION_NAMES],
+    });
+    expect(event?.debug_meta?.images).toEqual([
+      {
+        type: 'sourcemap',
+        code_file: join(scratch, 'built.mjs'),
+        debug_id: 'c0ffee00-0000-4000-8000-000000000001',
+      },
+    ]);
+  });
+
+  it('runs none of the built-in parts with defaultIntegrations: false, and the processors added', async () => {
+    const listeners = process.listenerCount('uncaughtException');
+    init({ defaultIntegrations: false, integrations: [{ name: 'Tenant' }] });
+    expect(process.listenerCount('uncaughtException')).toBe(listeners);
+    Probara.addEventProcessor((event) => ({ ...event, tags: { processed: 'yes' } }));
+    Probara.captureException(new Error('captured', { cause: new Error('cause') }));
+    await Probara.flush(2000);
+    const [event] = ingest.events();
+    expect(event?.sdk?.integrations).toEqual(['Tenant']);
+    expect(event?.tags).toEqual({ processed: 'yes' });
+    expect(event?.exception?.values.map((value) => value.value)).toEqual(['captured']);
+    expect(event?.contexts?.['runtime']).toBeUndefined();
+    expect(event?.modules).toBeUndefined();
+  });
+
+  it('logs with debug its start, its integrations and each event it sends', async () => {
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, 'warn').mockImplementation((line: unknown) => {
+      lines.push(String(line));
+    });
+    try {
+      init({ debug: true, defaultIntegrations: false, integrations: [{ name: 'Tenant' }] });
+      const id = Probara.captureMessage('logged');
+      await Probara.flush(2000);
+      expect(lines).toEqual([
+        `[probara] Initialized probara.javascript.node ${Probara.VERSION} with integrations: Tenant`,
+        `[probara] Sending event ${id}`,
+        `[probara] Sent event ${id}: HTTP 200`,
+      ]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('keeps the feature flags of each request apart, in contexts.flags', async () => {
+    init();
+    await Promise.all(
+      ['a', 'b'].map((tenant) =>
+        Probara.withScope(async () => {
+          Probara.addFeatureFlag(`beta-${tenant}`, true);
+          await new Promise((resolve) => setTimeout(resolve, tenant === 'a' ? 20 : 1));
+          Probara.createOpenFeatureHook().after(
+            { flagKey: 'shared' },
+            { flagKey: 'shared', value: tenant === 'a' },
+          );
+          Probara.captureMessage(`flags of ${tenant}`);
+        }),
+      ),
+    );
+    await Probara.flush(2000);
+    const byMessage: Record<string, unknown> = Object.fromEntries(
+      ingest
+        .events()
+        .map((event): [string, unknown] => [event.message ?? '', event.contexts?.['flags']]),
+    );
+    expect(byMessage).toEqual({
+      'flags of a': {
+        values: [
+          { flag: 'beta-a', result: true },
+          { flag: 'shared', result: true },
+        ],
+      },
+      'flags of b': {
+        values: [
+          { flag: 'beta-b', result: true },
+          { flag: 'shared', result: false },
+        ],
+      },
+    });
+  });
+
+  it('sends console calls as message events with captureConsoleIntegration, never its own logs', async () => {
+    const printed = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      init({
+        debug: true,
+        integrations: [Probara.captureConsoleIntegration({ levels: ['warn', 'error'] })],
+      });
+      console.warn('low stock: %d left', 3);
+      console.error(new Error('printed'));
+      console.info('not captured');
+      await Probara.flush(2000);
+      await Probara.close(1000);
+      console.warn('after close');
+    } finally {
+      printed.mockRestore();
+      errors.mockRestore();
+    }
+    expect(
+      ingest.events().map((event) => [event.message?.split('\n')[0], event.level, event.logger]),
+    ).toEqual([
+      ['low stock: 3 left', 'warning', 'console'],
+      ['Error: printed', 'error', 'console'],
+    ]);
+    expect(ingest.events()[0]?.extra).toEqual({ arguments: ['low stock: %d left', '3'] });
+  });
+
+  it('adds the local variables of in-app frames with includeLocalVariables', async () => {
+    init({ includeLocalVariables: true });
+    const module = await moduleAt<{ pay(order: { id: string }): void }>(
+      'pay.mjs',
+      [
+        'export function pay(order) {',
+        '  const total = 42;',
+        "  const note = 'x'.repeat(300);",
+        '  const card = { last4: "4242" };',
+        '  throw new Error(`payment of ${order.id} failed`);',
+        '}',
+      ].join('\n'),
+    );
+    try {
+      module.pay({ id: 'o-77' });
+    } catch (error) {
+      Probara.captureException(error);
+    }
+    await Probara.flush(2000);
+    const frame = ingest.events()[0]?.exception?.values.at(-1)?.stacktrace?.frames.at(-1);
+    expect(frame?.function).toBe('Module.pay');
+    expect(frame?.vars).toEqual({
+      order: '<Object>',
+      total: 42,
+      note: `${'x'.repeat(200)}…`,
+      card: '<Object>',
+    });
+  });
+
+  it('sends no local variables without includeLocalVariables', async () => {
+    init();
+    const module = await moduleAt<{ boom(): void }>(
+      'quiet.mjs',
+      'export function boom() { const secret = 1; throw new Error("quiet " + secret); }\n',
+    );
+    try {
+      module.boom();
+    } catch (error) {
+      Probara.captureException(error);
+    }
+    await Probara.flush(2000);
+    expect(
+      ingest.events()[0]?.exception?.values.at(-1)?.stacktrace?.frames.at(-1)?.vars,
+    ).toBeUndefined();
+  });
+
+  it('sends the code, errno and syscall of a Node system error, its paths only with sendDefaultPii', async () => {
+    const missing = join(scratch, 'missing.json');
+    const fail = () => {
+      try {
+        readFileSync(missing);
+      } catch (error) {
+        Probara.captureException(error);
+      }
+    };
+    init();
+    fail();
+    await Probara.flush(2000);
+    await Probara.close(1000);
+    init({ sendDefaultPii: true });
+    fail();
+    await Probara.flush(2000);
+    expect(ingest.events().map((event) => event.contexts?.['node_system_error'])).toEqual([
+      { code: 'ENOENT', errno: -2, syscall: 'open' },
+      { code: 'ENOENT', errno: -2, syscall: 'open', path: missing },
+    ]);
+  });
+
+  it('adds a breadcrumb for a child process that fails, without its arguments', async () => {
+    init();
+    await new Promise<void>((resolve) => {
+      execFile(process.execPath, ['-e', 'process.exit(3)', 'secret-arg'], () => {
+        resolve();
+      });
+    });
+    execFile(process.execPath, ['-e', '0']);
+    Probara.captureMessage('after the child');
+    await Probara.flush(2000);
+    const crumbs = ingest
+      .events()[0]
+      ?.breadcrumbs?.values.filter((crumb) => crumb.category === 'child_process');
+    expect(crumbs?.map((crumb) => ({ ...crumb, timestamp: 0 }))).toEqual([
+      {
+        category: 'child_process',
+        level: 'warning',
+        message: "Child process exited with code '3'",
+        data: { spawnfile: process.execPath, code: 3, signal: null },
+        timestamp: 0,
+      },
+    ]);
+  });
+
+  it('sends an ApplicationNotResponding event with the blocked stack when the event loop blocks past eventLoopBlock.threshold', async () => {
+    init({ release: 'api@2.0.0', eventLoopBlock: { threshold: 300 } });
+    const module = await moduleAt<{ spin(ms: number): void }>(
+      'spin.mjs',
+      [
+        'export function spin(ms) {',
+        '  const end = Date.now() + ms;',
+        '  while (Date.now() < end) {}',
+        '}',
+      ].join('\n'),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    module.spin(1500);
+    for (let wait = 0; wait < 40 && ingest.events().length === 0; wait += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const events = ingest.events();
+    expect(events).toHaveLength(1);
+    const [event] = events;
+    expect(event).toMatchObject({
+      platform: 'node',
+      level: 'error',
+      release: 'api@2.0.0',
+      server_name: hostname(),
+      sdk: { name: Probara.SDK_NAME, version: Probara.VERSION },
+    });
+    const [value] = event?.exception?.values ?? [];
+    expect(value).toMatchObject({
+      type: 'ApplicationNotResponding',
+      value: 'Application Not Responding for at least 300 ms',
+      mechanism: { type: 'ANR', handled: false },
+    });
+    expect(value?.stacktrace?.frames.at(-1)).toMatchObject({
+      function: 'spin',
+      filename: join(scratch, 'spin.mjs'),
+      in_app: true,
+    });
+  });
+
+  it('sends the device and culture contexts of the host', async () => {
+    init();
+    Probara.captureMessage('with contexts');
+    await Probara.flush(2000);
+    const contexts = ingest.events()[0]?.contexts ?? {};
+    const resolved = Intl.DateTimeFormat().resolvedOptions();
+    expect(contexts['culture']).toEqual({ locale: resolved.locale, timezone: resolved.timeZone });
+    expect(contexts['device']).toMatchObject({
+      arch: arch(),
+      memory_size: totalmem(),
+      free_memory: expect.any(Number) as unknown,
+      processor_count: cpus().length,
+      cpu_description: cpus()[0]?.model,
+      boot_time: expect.any(String) as unknown,
+    });
+    expect(contexts['cloud_resource']).toBeUndefined();
+  });
+
+  it('sends the cloud the process runs in as contexts.cloud_resource', async () => {
+    const vars = {
+      AWS_LAMBDA_FUNCTION_NAME: 'checkout',
+      AWS_REGION: 'eu-west-1',
+    };
+    Object.assign(process.env, vars);
+    try {
+      init();
+      Probara.captureMessage('in lambda');
+      await Probara.flush(2000);
+    } finally {
+      for (const name of Object.keys(vars)) Reflect.deleteProperty(process.env, name);
+    }
+    expect(ingest.events()[0]?.contexts?.['cloud_resource']).toEqual({
+      'cloud.provider': 'aws',
+      'cloud.platform': 'aws_lambda',
+      'cloud.region': 'eu-west-1',
     });
   });
 
@@ -365,6 +666,28 @@ describe('@probara/node', () => {
       },
     });
     expect(ingest.events()).toHaveLength(1);
+  });
+
+  it('sends the files given in attachments after the feedback item, in the same envelope', async () => {
+    init();
+    const log = Buffer.from('export job 42 timed out\n');
+    const id = Probara.captureFeedback({
+      message: 'The export never finished',
+      attachments: [{ filename: 'export.log', data: log, contentType: 'text/plain' }],
+    });
+    expect(await Probara.flush(2000)).toBe(true);
+    const received = ingest.received.find((entry) => entry.header['event_id'] === id);
+    expect(received?.items.map((item) => item.header)).toEqual([
+      expect.objectContaining({ type: 'feedback' }),
+      {
+        type: 'attachment',
+        filename: 'export.log',
+        content_type: 'text/plain',
+        attachment_type: 'event.attachment',
+        length: log.length,
+      },
+    ]);
+    expect(received?.items[1]?.payload.toString('utf8')).toBe('export job 42 timed out\n');
   });
 
   it('returns an empty id for feedback while the SDK is off', () => {

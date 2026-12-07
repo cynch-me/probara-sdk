@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { SourceMap, type SourceMapPayload } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { gunzipSync } from 'node:zlib';
+import { gunzipSync, inflateRawSync } from 'node:zlib';
 import { afterAll, describe, expect, it } from 'vitest';
 import { configuredEnv, runCli, TOKEN } from './support/run-cli.js';
 
@@ -575,6 +575,152 @@ describe('probara sourcemaps upload', () => {
     expect(notInjected.stderr).toContain(
       'plain/dist holds no source map with a debug ID: run probara sourcemaps inject first',
     );
+  });
+});
+
+/** The entries of a zip archive, by name, inflated. */
+function unzip(archive: Buffer): Map<string, Buffer> {
+  const entries = new Map<string, Buffer>();
+  const end = archive.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  const count = archive.readUInt16LE(end + 10);
+  let at = archive.readUInt32LE(end + 16);
+  for (let index = 0; index < count; index += 1) {
+    const method = archive.readUInt16LE(at + 10);
+    const compressed = archive.readUInt32LE(at + 20);
+    const nameLength = archive.readUInt16LE(at + 28);
+    const extraLength = archive.readUInt16LE(at + 30);
+    const commentLength = archive.readUInt16LE(at + 32);
+    const local = archive.readUInt32LE(at + 42);
+    const name = archive.subarray(at + 46, at + 46 + nameLength).toString('utf8');
+    const start = local + 30 + archive.readUInt16LE(local + 26) + archive.readUInt16LE(local + 28);
+    const data = archive.subarray(start, start + compressed);
+    entries.set(name, method === 8 ? inflateRawSync(data) : Buffer.from(data));
+    at += 46 + nameLength + extraLength + commentLength;
+  }
+  return entries;
+}
+
+describe('probara sourcemaps upload --bundle', () => {
+  it('posts one artifact bundle: a zip of the built files and their maps, with a manifest, for the release and dist', async () => {
+    await injected('bundled/dist', ['app.js']);
+    writeBundle('bundled/dist/chunks', 'cart.js');
+    const { fetch, received } = fakeFetch(
+      () =>
+        new Response(JSON.stringify({ release: 'shop@1.4.2', dist: 'web', sourceMaps: [] }), {
+          status: 200,
+        }),
+    );
+
+    const result = await runCli(
+      [
+        'sourcemaps',
+        'upload',
+        'bundled/dist',
+        '--bundle',
+        '--release',
+        'shop@1.4.2',
+        '--dist',
+        'web',
+        '--url-prefix',
+        '~/assets',
+      ],
+      { cwd: workspace, env: configuredEnv('https://probara.test'), fetch },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(received).toHaveLength(1);
+    const [request] = received;
+    expect({
+      method: request?.method,
+      path: request?.url.pathname,
+      release: request?.url.searchParams.get('release'),
+      dist: request?.url.searchParams.get('dist'),
+      type: request?.headers.get('content-type'),
+      authorization: request?.headers.get('authorization'),
+    }).toEqual({
+      method: 'POST',
+      path: '/api/v1/projects/PRB/error-monitoring/artifact-bundles',
+      release: 'shop@1.4.2',
+      dist: 'web',
+      type: 'application/zip',
+      authorization: 'Bearer ' + TOKEN,
+    });
+    const entries = unzip(request?.body ?? Buffer.alloc(0));
+    const appId = readMap('bundled/dist/app.js.map').debug_id ?? '';
+    expect(JSON.parse(entries.get('manifest.json')?.toString('utf8') ?? '')).toEqual({
+      release: 'shop@1.4.2',
+      dist: 'web',
+      files: {
+        'files/app.js': {
+          url: '~/assets/app.js',
+          type: 'minified_source',
+          headers: { 'debug-id': appId, sourcemap: 'app.js.map' },
+        },
+        'files/app.js.map': {
+          url: '~/assets/app.js.map',
+          type: 'source_map',
+          headers: { 'debug-id': appId },
+        },
+        'files/chunks/cart.js': {
+          url: '~/assets/chunks/cart.js',
+          type: 'minified_source',
+          headers: { sourcemap: 'cart.js.map' },
+        },
+        'files/chunks/cart.js.map': {
+          url: '~/assets/chunks/cart.js.map',
+          type: 'source_map',
+          headers: {},
+        },
+      },
+    });
+    expect(entries.get('files/app.js')?.toString('utf8')).toBe(read('bundled/dist/app.js'));
+    expect(entries.get('files/chunks/cart.js.map')?.toString('utf8')).toBe(
+      read('bundled/dist/chunks/cart.js.map'),
+    );
+    expect(result.stderr).toContain(
+      '[probara] Uploaded an artifact bundle of 2 source maps for release shop@1.4.2 (dist web)',
+    );
+  });
+
+  it('lists the bundle in a dry run and sends nothing; fails (1) when Probara refuses it', async () => {
+    writeBundle('bundled-dry/dist', 'app.js');
+    const { fetch, received } = fakeFetch(
+      () =>
+        new Response(JSON.stringify({ error: 'the bundle lacks files/app.js.map' }), {
+          status: 422,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    );
+
+    const dry = await runCli(
+      ['sourcemaps', 'upload', 'bundled-dry/dist', '--bundle', '--release', '2.0.0', '--dry-run'],
+      { cwd: workspace, env: { PROBARA_PROJECT: 'PRB' }, fetch },
+    );
+    const refused = await runCli(
+      ['sourcemaps', 'upload', 'bundled-dry/dist', '--bundle', '--release', '2.0.0'],
+      { cwd: workspace, env: configuredEnv('https://probara.test'), fetch },
+    );
+
+    expect(dry.exitCode).toBe(0);
+    expect(dry.stdout).toBe('- ~/app.js bundled-dry/dist/app.js.map\n');
+    expect(dry.stderr).toContain(
+      '[probara] Dry run: an artifact bundle of 1 source map for release 2.0.0 would be uploaded; nothing was sent',
+    );
+    expect(received).toHaveLength(1);
+    expect(refused.exitCode).toBe(1);
+    expect(refused.stderr).toContain('Could not upload the artifact bundle');
+  });
+
+  it('is a usage error (2) to give --dist without --bundle', async () => {
+    writeBundle('bundled-usage/dist', 'app.js');
+
+    const result = await runCli(
+      ['sourcemaps', 'upload', 'bundled-usage/dist', '--release', '1', '--dist', 'web'],
+      { cwd: workspace, env: configuredEnv('https://probara.test') },
+    );
+
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr).toContain('--dist needs --bundle');
   });
 });
 

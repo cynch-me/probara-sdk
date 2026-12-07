@@ -42,6 +42,10 @@ export { NEVER_CAPTURED_STATUSES } from './fetch.js';
 export { captureConsoleIntegration } from './console.js';
 export { childProcessIntegration, nodeSystemErrorIntegration } from './node-errors.js';
 export {
+  DEFAULT_EVENT_LOOP_BLOCK_THRESHOLD_MS,
+  type EventLoopBlockOptions,
+} from './event-loop-block.js';
+export {
   MAX_FEATURE_FLAGS,
   extraErrorDataIntegration,
   rewriteFramesIntegration,

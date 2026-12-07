@@ -35,6 +35,7 @@ import {
   type UncaughtExceptionMode,
   type UnhandledRejectionMode,
 } from './process.js';
+import { eventLoopBlockIntegration, type EventLoopBlockOptions } from './event-loop-block.js';
 import { localVariablesIntegration } from './local-variables.js';
 import { childProcessIntegration, nodeSystemErrorIntegration } from './node-errors.js';
 import { createModuleNames } from './module.js';
@@ -180,6 +181,11 @@ export interface NodeOptions {
    * V8 inspector: each exception thrown pauses the process briefly. Off unless true.
    */
   includeLocalVariables?: boolean;
+  /**
+   * Sends one `ApplicationNotResponding` event a process, with the stack of the main thread, when
+   * the event loop blocks for `threshold` milliseconds (5000 unless given). Off unless given.
+   */
+  eventLoopBlock?: boolean | EventLoopBlockOptions;
 }
 
 interface Active {
@@ -273,6 +279,26 @@ export function init(options: NodeOptions): void {
   const transport =
     options.transport?.(transportOptions) ?? createNodeTransport(transportOptions, nativeFetch);
   const environment = options.environment ?? env('PROBARA_ENVIRONMENT') ?? env('NODE_ENV');
+  if (
+    options.eventLoopBlock !== undefined &&
+    options.eventLoopBlock !== false &&
+    !integrations.some((integration) => integration.name === 'EventLoopBlock')
+  ) {
+    integrations.push(
+      eventLoopBlockIntegration(options.eventLoopBlock === true ? {} : options.eventLoopBlock, {
+        ...transportOptions,
+        base: {
+          platform: 'node',
+          ...(serverName === undefined ? {} : { server_name: serverName }),
+          sdk: { name: SDK_NAME, version: VERSION },
+          ...(release === undefined ? {} : { release }),
+          ...(environment === undefined ? {} : { environment }),
+          ...(options.dist === undefined ? {} : { dist: options.dist }),
+          contexts: { runtime: { name: 'node', version: process.version } },
+        },
+      }),
+    );
+  }
   let sessions: RequestSessions | undefined;
   const client = createClient({
     dsn: options.dsn,

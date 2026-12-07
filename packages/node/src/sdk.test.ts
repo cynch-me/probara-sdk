@@ -287,6 +287,46 @@ describe('@probara/node', () => {
     ]);
   });
 
+  it('sends an ApplicationNotResponding event with the blocked stack when the event loop blocks past eventLoopBlock.threshold', async () => {
+    init({ release: 'api@2.0.0', eventLoopBlock: { threshold: 300 } });
+    const module = await moduleAt<{ spin(ms: number): void }>(
+      'spin.mjs',
+      [
+        'export function spin(ms) {',
+        '  const end = Date.now() + ms;',
+        '  while (Date.now() < end) {}',
+        '}',
+      ].join('\n'),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    module.spin(1500);
+    for (let wait = 0; wait < 40 && ingest.events().length === 0; wait += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const events = ingest.events();
+    expect(events).toHaveLength(1);
+    const [event] = events;
+    expect(event).toMatchObject({
+      platform: 'node',
+      level: 'error',
+      release: 'api@2.0.0',
+      server_name: hostname(),
+      sdk: { name: Probara.SDK_NAME, version: Probara.VERSION },
+    });
+    const [value] = event?.exception?.values ?? [];
+    expect(value).toMatchObject({
+      type: 'ApplicationNotResponding',
+      value: 'Application Not Responding for at least 300 ms',
+      mechanism: { type: 'ANR', handled: false },
+    });
+    expect(value?.stacktrace?.frames.at(-1)).toMatchObject({
+      function: 'spin',
+      filename: join(scratch, 'spin.mjs'),
+      in_app: true,
+    });
+  });
+
   it('sends the device and culture contexts of the host', async () => {
     init();
     Probara.captureMessage('with contexts');

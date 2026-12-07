@@ -35,6 +35,7 @@ import {
   type UncaughtExceptionMode,
   type UnhandledRejectionMode,
 } from './process.js';
+import { localVariablesIntegration } from './local-variables.js';
 import { createModuleNames } from './module.js';
 import { createModules } from './modules.js';
 import {
@@ -160,6 +161,11 @@ export interface NodeOptions {
   integrations?: IntegrationsOption;
   /** `false` runs none of the built-in integrations, only those of `integrations`. */
   defaultIntegrations?: false;
+  /**
+   * Adds the local variables of in-app frames to the events of thrown errors (`vars`), read with the
+   * V8 inspector: each exception thrown pauses the process briefly. Off unless true.
+   */
+  includeLocalVariables?: boolean;
 }
 
 interface Active {
@@ -227,6 +233,12 @@ export function init(options: NodeOptions): void {
     return;
   }
   const integrations = resolveIntegrations(getDefaultIntegrations(), options);
+  if (
+    options.includeLocalVariables === true &&
+    !integrations.some((integration) => integration.name === 'LocalVariables')
+  ) {
+    integrations.push(localVariablesIntegration());
+  }
   const on = (name: string): boolean =>
     integrations.some((integration) => integration.name === name);
   const storage = new AsyncLocalStorage<Scope>();

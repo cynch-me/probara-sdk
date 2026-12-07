@@ -194,6 +194,52 @@ describe('@probara/node', () => {
     expect(ingest.events()[0]?.extra).toEqual({ arguments: ['low stock: %d left', '3'] });
   });
 
+  it('adds the local variables of in-app frames with includeLocalVariables', async () => {
+    init({ includeLocalVariables: true });
+    const module = await moduleAt<{ pay(order: { id: string }): void }>(
+      'pay.mjs',
+      [
+        'export function pay(order) {',
+        '  const total = 42;',
+        "  const note = 'x'.repeat(300);",
+        '  const card = { last4: "4242" };',
+        '  throw new Error(`payment of ${order.id} failed`);',
+        '}',
+      ].join('\n'),
+    );
+    try {
+      module.pay({ id: 'o-77' });
+    } catch (error) {
+      Probara.captureException(error);
+    }
+    await Probara.flush(2000);
+    const frame = ingest.events()[0]?.exception?.values.at(-1)?.stacktrace?.frames.at(-1);
+    expect(frame?.function).toBe('Module.pay');
+    expect(frame?.vars).toEqual({
+      order: '<Object>',
+      total: 42,
+      note: `${'x'.repeat(200)}…`,
+      card: '<Object>',
+    });
+  });
+
+  it('sends no local variables without includeLocalVariables', async () => {
+    init();
+    const module = await moduleAt<{ boom(): void }>(
+      'quiet.mjs',
+      'export function boom() { const secret = 1; throw new Error("quiet " + secret); }\n',
+    );
+    try {
+      module.boom();
+    } catch (error) {
+      Probara.captureException(error);
+    }
+    await Probara.flush(2000);
+    expect(
+      ingest.events()[0]?.exception?.values.at(-1)?.stacktrace?.frames.at(-1)?.vars,
+    ).toBeUndefined();
+  });
+
   it('sends the device and culture contexts of the host', async () => {
     init();
     Probara.captureMessage('with contexts');

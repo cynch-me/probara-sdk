@@ -29,6 +29,8 @@ export interface StackFrame {
   pre_context?: string[];
   context_line?: string;
   post_context?: string[];
+  /** The frame's local variables, with `includeLocalVariables`. */
+  vars?: Record<string, unknown>;
 }
 
 export interface Mechanism {

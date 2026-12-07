@@ -4,6 +4,8 @@
  * replay of the last minute. Importing it does nothing by itself.
  */
 export {
+  DEFAULT_INTEGRATION_NAMES,
+  DEFAULT_MAX_EVENTS_PER_MINUTE,
   NEVER_CAPTURED_STATUSES,
   REPLAY_IDLE_MS,
   REPLAY_LOOKBACK_MS,
@@ -12,6 +14,8 @@ export {
   SDK_NAME,
   addAttachment,
   addBreadcrumb,
+  addEventProcessor,
+  addIntegration,
   attachFeedbackTo,
   captureEvent,
   captureException,
@@ -21,6 +25,7 @@ export {
   close,
   flush,
   getCurrentScope,
+  getDefaultIntegrations,
   getIsolationScope,
   init,
   lastEventId,
@@ -52,7 +57,10 @@ export type {
   Attachment,
   Breadcrumb,
   EventHint,
+  EventProcessor,
   ExceptionValue,
+  Integration,
+  IntegrationsOption,
   Level,
   Mechanism,
   Pattern,

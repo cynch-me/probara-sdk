@@ -8,6 +8,7 @@ import { withDebugImages } from './debug-ids.js';
 import { parseDsn, type Dsn } from './dsn.js';
 import { utf8, type EnvelopeItem } from './envelope.js';
 import { exceptionValues } from './exception.js';
+import type { EventProcessor, Integration } from './integration.js';
 import {
   feedbackContext,
   feedbackPlatform,
@@ -159,6 +160,12 @@ export interface ClientOptions {
    * outside a request are unrelated; one trace per client unless true.
    */
   traceEachEvent?: boolean;
+  /**
+   * The integrations the client runs, listed in `sdk.integrations`. The core's own parts are on
+   * unless the list is given without them: `InboundFilters` (the default ignored errors and denied
+   * URLs), `Dedupe` and `LinkedErrors` (causes and `AggregateError` errors).
+   */
+  integrations?: readonly Integration[];
   /** Sees each event that passed the filters, sampling and `beforeSend`, before it is sent. */
   onCaptured?: (event: ProbaraEvent) => void;
   /**
@@ -231,6 +238,20 @@ export interface Client {
   stopRetries(): void;
   /** Resolves once everything captured so far was sent or dropped. */
   flush(): Promise<void>;
+  /** Runs `processor` on every event, after the integrations and before the scope's processors. */
+  addEventProcessor(processor: EventProcessor): void;
+  /** Sets up `integration` and runs it on the next events; one of the same name is replaced. */
+  addIntegration(integration: Integration): void;
+  /** The integration named `name`, when the client runs one. */
+  getIntegrationByName(name: string): Integration | undefined;
+}
+
+type BreadcrumbsField = ProbaraEvent['breadcrumbs'] | Breadcrumb[];
+
+/** The breadcrumbs of an event given as `{ values }` or, as other SDKs allow, as a list. */
+function breadcrumbList(field: BreadcrumbsField): Breadcrumb[] {
+  if (Array.isArray(field)) return field;
+  return Array.isArray(field?.values) ? field.values : [];
 }
 
 /** What makes two events the same for the dedupe: messages and the frames that threw. */
@@ -323,8 +344,22 @@ export function createClient(options: ClientOptions): Client | null {
   const log = options.log ?? (() => undefined);
   const maxBreadcrumbs = Math.max(0, options.maxBreadcrumbs ?? DEFAULT_MAX_BREADCRUMBS);
   const normalizeDepth = options.normalizeDepth ?? DEFAULT_NORMALIZE_DEPTH;
-  const ignoreErrors = [...DEFAULT_IGNORE_ERRORS, ...(options.ignoreErrors ?? [])];
-  const denyUrls = [...DEFAULT_DENY_URLS, ...(options.denyUrls ?? [])];
+  const installed = new Map<string, Integration>();
+  for (const integration of options.integrations ?? []) {
+    installed.delete(integration.name);
+    installed.set(integration.name, integration);
+  }
+  const coreOn = (name: string): boolean =>
+    options.integrations === undefined || installed.has(name);
+  const inboundFilters = coreOn('InboundFilters');
+  const ignoreErrors = [
+    ...(inboundFilters ? DEFAULT_IGNORE_ERRORS : []),
+    ...(options.ignoreErrors ?? []),
+  ];
+  const denyUrls = [...(inboundFilters ? DEFAULT_DENY_URLS : []), ...(options.denyUrls ?? [])];
+  const processors: EventProcessor[] = [];
+  const dedupe = coreOn('Dedupe');
+  const linkedErrors = coreOn('LinkedErrors');
   const root = new Scope(options.initialScope);
   const isolationOf = new WeakMap<Scope, Scope>([[root, root]]);
   let current = root;
@@ -469,10 +504,16 @@ export function createClient(options: ClientOptions): Client | null {
     eventId: string,
     attachments: readonly Attachment[],
   ): Promise<void> {
+    log(`Sending event ${eventId}`);
     const response = await transport.send(envelopeHeader(eventId), [
       { header: { type: 'event' }, payload: JSON.stringify(event) },
       ...attachmentItems(attachments),
     ]);
+    log(
+      response === undefined
+        ? `Could not send event ${eventId}: no response`
+        : `Sent event ${eventId}: HTTP ${String(response.status)}`,
+    );
     if (response === undefined || response.status < 200 || response.status >= 300) return;
     const requested = replayRequested(response.body);
     const replay = options.replay;
@@ -543,8 +584,14 @@ export function createClient(options: ClientOptions): Client | null {
         event_id: eventId,
         timestamp: input.timestamp ?? at / 1000,
         platform: options.platform,
-        sdk: options.sdk,
+        sdk: sdkWithIntegrations(),
       };
+      const given = input.breadcrumbs as BreadcrumbsField;
+      if (given !== undefined) {
+        const crumbs = breadcrumbList(given);
+        if (crumbs.length > 0) event.breadcrumbs = { values: crumbs };
+        else delete event.breadcrumbs;
+      }
       if (options.release !== undefined) event.release ??= options.release;
       if (options.dist !== undefined) event.dist ??= options.dist;
       if (options.environment !== undefined) event.environment ??= options.environment;
@@ -553,7 +600,12 @@ export function createClient(options: ClientOptions): Client | null {
       event = withTrace(event, options.traceEachEvent === true ? newTrace() : trace);
       event = withReplayId(event, options.replay?.replayId());
       event = withDebugImages(event);
-      event = scrubbed(normalized(event));
+      const kept = processed(event, hint, scope);
+      if (kept === null) {
+        record('event_processor', 'error');
+        return eventId;
+      }
+      event = scrubbed(normalized(kept));
       if (filtered(event)) {
         record('event_processor', 'error');
         return eventId;
@@ -563,7 +615,7 @@ export function createClient(options: ClientOptions): Client | null {
         return eventId;
       }
       const signature = signatureOf(event);
-      if (signature === previous) {
+      if (dedupe && signature === previous) {
         record('event_processor', 'error');
         return eventId;
       }
@@ -601,6 +653,42 @@ export function createClient(options: ClientOptions): Client | null {
     return eventId;
   }
 
+  function sdkWithIntegrations(): SdkInfo {
+    return installed.size === 0
+      ? options.sdk
+      : { ...options.sdk, integrations: [...installed.keys()] };
+  }
+
+  function processed(event: ProbaraEvent, hint: EventHint, scope: Scope): ProbaraEvent | null {
+    const steps: ((current: ProbaraEvent) => ProbaraEvent | null)[] = [
+      ...[...installed.values()].flatMap((integration) => {
+        const processEvent = integration.processEvent?.bind(integration);
+        return processEvent === undefined
+          ? []
+          : [(current: ProbaraEvent) => processEvent(current, hint, client)];
+      }),
+      ...[...processors, ...scope.getEventProcessors()].map(
+        (processor) => (current: ProbaraEvent) => processor(current, hint),
+      ),
+    ];
+    let current: ProbaraEvent = event;
+    for (const step of steps) {
+      let next: ProbaraEvent | null;
+      try {
+        next = step(current);
+      } catch {
+        log('An event processor threw; the event goes on unchanged by it');
+        next = current;
+      }
+      if (next === null) {
+        log(`Dropped event ${current.event_id ?? ''}: an event processor returned null`);
+        return null;
+      }
+      current = next;
+    }
+    return current;
+  }
+
   function withStack(values: ExceptionValue[], hint: EventHint): ExceptionValue[] {
     if (options.attachStacktrace !== true) return values;
     const [first, ...rest] = values;
@@ -631,7 +719,7 @@ export function createClient(options: ClientOptions): Client | null {
       const mechanism = hint.mechanism ?? { type: 'generic', handled: true };
       let values;
       try {
-        values = withStack(exceptionValues(exception, mechanism), hint);
+        values = withStack(exceptionValues(exception, mechanism, linkedErrors), hint);
       } catch {
         values = [{ type: 'Error', value: 'Unreadable exception', mechanism }];
       }
@@ -748,7 +836,26 @@ export function createClient(options: ClientOptions): Client | null {
     async flush() {
       while (pending.size > 0) await Promise.all([...pending]);
     },
+    addEventProcessor(processor) {
+      processors.push(processor);
+    },
+    addIntegration(integration) {
+      installed.delete(integration.name);
+      installed.set(integration.name, integration);
+      setUp(integration);
+    },
+    getIntegrationByName: (name) => installed.get(name),
   };
+
+  function setUp(integration: Integration): void {
+    try {
+      integration.setup?.(client);
+    } catch {
+      log(`The integration ${integration.name} failed to set up`);
+    }
+  }
+
+  for (const integration of installed.values()) setUp(integration);
 
   function sendSessionItem(
     type: 'session' | 'sessions',

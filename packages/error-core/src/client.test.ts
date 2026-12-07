@@ -230,6 +230,91 @@ describe('the error client', () => {
     ]);
   });
 
+  it('keeps the breadcrumbs an event is captured with, given as a list or as values', async () => {
+    const { client, events } = setUp();
+    client.addBreadcrumb({ message: 'from the scope', timestamp: 1 });
+    client.captureEvent({
+      message: 'as a list',
+      breadcrumbs: [{ message: 'given first', timestamp: 2 }] as unknown as NonNullable<
+        ProbaraEvent['breadcrumbs']
+      >,
+    });
+    client.captureEvent({
+      message: 'as values',
+      breadcrumbs: { values: [{ message: 'given second', timestamp: 3 }] },
+    });
+    await client.flush();
+    expect(
+      events().map((event) => event.breadcrumbs?.values.map((crumb) => crumb.message)),
+    ).toEqual([
+      ['from the scope', 'given first'],
+      ['from the scope', 'given second'],
+    ]);
+  });
+
+  it('runs the event processors of the client, then of the scope, and drops an event one returns null for', async () => {
+    const { client, events, sent } = setUp();
+    client.addEventProcessor((event) => ({ ...event, tags: { ...event.tags, global: 'yes' } }));
+    client.addEventProcessor((event, hint) =>
+      (hint.originalException as Error | undefined)?.message === 'noise' ? null : event,
+    );
+    client.withScope((scope) => {
+      scope.addEventProcessor((event) => ({
+        ...event,
+        tags: { ...event.tags, scoped: event.tags?.['global'] ?? 'no' },
+      }));
+      client.captureException(new Error('kept'));
+    });
+    client.captureException(new Error('noise'));
+    client.sendClientReport();
+    await client.flush();
+    expect(events().map((event) => [event.exception?.values.at(-1)?.value, event.tags])).toEqual([
+      ['kept', { global: 'yes', scoped: 'yes' }],
+    ]);
+    const report = sent.find((envelope) => envelope.items[0]?.header['type'] === 'client_report');
+    expect(JSON.parse(new TextDecoder().decode(report?.items[0]?.payload))).toMatchObject({
+      discarded_events: [{ reason: 'event_processor', category: 'error', quantity: 1 }],
+    });
+  });
+
+  it('sets up its integrations, lists them in sdk.integrations and runs their processEvent', async () => {
+    const seen: string[] = [];
+    const { client, events } = setUp({
+      integrations: [
+        { name: 'Dedupe' },
+        {
+          name: 'Tenant',
+          setup: (owner) => {
+            owner.scope.setTag('tenant', 'ucsf');
+            seen.push('setup');
+          },
+          processEvent: (event) => ({ ...event, extra: { ...event.extra, processed: true } }),
+        },
+      ],
+    });
+    client.addIntegration({
+      name: 'Late',
+      processEvent: (event) => ({ ...event, level: 'warning' }),
+    });
+    client.captureMessage('with integrations', 'info');
+    await client.flush();
+    expect(seen).toEqual(['setup']);
+    expect(events()[0]).toMatchObject({
+      sdk: { integrations: ['Dedupe', 'Tenant', 'Late'] },
+      tags: { tenant: 'ucsf' },
+      extra: { processed: true },
+      level: 'warning',
+    });
+  });
+
+  it('logs with debug what it sends and what came back', async () => {
+    const lines: string[] = [];
+    const { client } = setUp({ log: (line) => lines.push(line) });
+    const id = client.captureMessage('logged');
+    await client.flush();
+    expect(lines).toEqual([`Sending event ${id}`, `Sent event ${id}: HTTP 200`]);
+  });
+
   it('describes a thrown value that is not an error', async () => {
     const { client, events } = setUp();
     client.captureException({ code: 7, reason: 'x' });

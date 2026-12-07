@@ -211,6 +211,8 @@ for email addresses, and one for any other personal data your error bodies can h
 | `maxEventsPerMinute`  | The most events sent a minute. 60 unless given.                                                                                                            |
 | `initialScope`        | The user, tags, contexts and extra every event starts with.                                                                                                |
 | `httpErrors`          | `{ targets, statuses, captureResponseBody }`: failed outgoing requests sent as events.                                                                     |
+| `integrations`        | Integrations added to the defaults, or `(defaults) => list` to choose them ([integrations](#integrations-and-event-processors)).                           |
+| `defaultIntegrations` | `false` runs none of the built-in integrations.                                                                                                            |
 | `maxRequestBodySize`  | How much of a request body the middleware adds as `request.data`: `none`, `small` (1000 characters), `medium` (10,000) or `always`. `medium` unless given. |
 
 An event identical to the one before it is dropped. When Probara answers `429`, the SDK waits as
@@ -219,13 +221,45 @@ long as `Retry-After` says, silently, and it stops sending the categories an
 network error or a 5xx waits in memory (at most 30 envelopes and 5 MiB) and is retried with
 exponential backoff and jitter, at most 5 times; a 4xx is never retried.
 
-Each event carries `modules`: the dependencies in `appRoot`'s `package.json` with their installed
+Each event lists the SDK's packages in `sdk.packages`, and the debug IDs of the files its frames
+are in, as `debug_meta.images`, when they were injected. Each event carries `modules`: the dependencies in `appRoot`'s `package.json` with their installed
 versions, and the contexts `runtime`, `os`, `device` (`arch`, `memory_size`, `free_memory`,
 `processor_count`, `cpu_description`, `processor_frequency`, `boot_time`), `culture` (`locale`,
 `timezone`) and `app`. On AWS Lambda or ECS, Vercel, Google Cloud Run or Cloud Functions, Azure
 App Service, Fly.io, Render, Heroku or Railway, `cloud_resource` names the provider
 (`cloud.provider`), the platform (`cloud.platform`) and the region (`cloud.region`) when the
 platform tells it.
+
+## Integrations and event processors
+
+Each part of the SDK is an integration, listed by name in every event's `sdk.integrations`:
+`InboundFilters` (the default
+`ignoreErrors`), `Dedupe`, `LinkedErrors` (causes and `AggregateError`), `OnUncaughtException`,
+`OnUnhandledRejection`, `NodeContext` (the runtime, OS, device, culture, app and cloud contexts),
+`ContextLines`, `Modules` and `NodeFetch` (outgoing request breadcrumbs and `httpErrors`). Leave one out, or add your own, with `integrations`; `defaultIntegrations: false`
+runs none of them:
+
+```ts
+Probara.init({
+  dsn,
+  integrations: (defaults) => [
+    ...defaults.filter((integration) => integration.name !== 'Modules'),
+    { name: 'Tenant', processEvent: (event) => ({ ...event, tags: { ...event.tags, tenant } }) },
+  ],
+});
+```
+
+An integration has a `name`, and may have `setup(client)`, called once, and
+`processEvent(event, hint, client)`, which returns the event, changed or not, or `null` to drop it.
+`addIntegration(integration)` adds one after `init`.
+
+`addEventProcessor((event, hint) => event | null)` runs on every next event, after the
+integrations; `scope.addEventProcessor` only on the events of that scope, after those of the
+client. An event a processor returns `null` for is dropped and counted in the client report as
+`event_processor`. All of them run before the filters, `sampleRate` and `beforeSend`.
+
+With `debug: true`, the SDK logs when it starts, with its integrations, each event it sends and
+the status Probara answered, and each event it drops, with the reason.
 
 ## Release health
 

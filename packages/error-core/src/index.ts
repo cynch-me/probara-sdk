@@ -42,6 +42,8 @@ export type {
   TransportResponse,
 } from './transport.js';
 export { DEFAULT_NORMALIZE_DEPTH, normalize } from './normalize.js';
+export { builtIn, resolveIntegrations } from './integration.js';
+export type { EventProcessor, Integration, IntegrationsOption } from './integration.js';
 export { parseDsn } from './dsn.js';
 export {
   MAX_FEEDBACK_EMAIL_LENGTH,

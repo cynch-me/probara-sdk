@@ -226,11 +226,14 @@ preflight for those requests fails.
 | `replay`                  | `{ enabled: true, propagationTargets }`: a rolling replay, uploaded continuously once asked ([replay](#replay)).                                                          |
 | `feedback`                | `{ enabled: true, autoInject, position, locale }`: the feedback widget ([user feedback](#user-feedback)). Off unless given.                                               |
 | `httpErrors`              | `{ targets, statuses, captureResponseBody }`: failed requests sent as events ([breadcrumbs](#breadcrumbs)).                                                               |
+| `maxEventsPerMinute`      | The most error events sent a minute; the others are dropped and counted in the client report. 10 unless given.                                                            |
+| `integrations`            | Integrations added to the defaults, or `(defaults) => list` to choose them ([integrations](#integrations-and-event-processors)).                                          |
+| `defaultIntegrations`     | `false` runs none of the built-in integrations.                                                                                                                           |
 | `tracePropagationTargets` | Cross-origin URLs that also get the `probara-trace` header ([trace](#trace)). None unless given.                                                                          |
 
 By default, `ResizeObserver loop`, `AbortError` and `Script error.` are ignored, and so are errors
 thrown from browser extensions. An event identical to the one before it is dropped, and at most 10
-events a minute are sent. When Probara answers `429`, the SDK waits as long as `Retry-After` says,
+events a minute are sent (`maxEventsPerMinute`). When Probara answers `429`, the SDK waits as long as `Retry-After` says,
 silently, and it stops sending the categories (`error`, `replay`, `session`, `feedback`, `client_report`) an
 `X-Probara-Rate-Limits` header names for as long as it says.
 
@@ -243,6 +246,38 @@ on `close()`.
 `setExtras`, `setLevel` and `setFingerprint` set the scope of the next events, `lastEventId()`
 returns the id of the last event captured, and `getCurrentScope()` and `getIsolationScope()` hand
 out the scope `withScope` runs with and the scope of the whole page.
+
+## Integrations and event processors
+
+Each part of the SDK is an integration, listed by name in every event's `sdk.integrations`:
+`InboundFilters` (the default
+`ignoreErrors` and `denyUrls`), `Dedupe`, `LinkedErrors` (causes and `AggregateError`),
+`GlobalHandlers` (uncaught errors and rejections), `BrowserApiErrors`, `Breadcrumbs`, `HttpContext`
+(the page URL and user agent) and `BrowserContext` (the browser, OS, device, culture and app
+contexts). Leave one out, or add your own, with `integrations`; `defaultIntegrations: false`
+runs none of them:
+
+```ts
+Probara.init({
+  dsn,
+  integrations: (defaults) => [
+    ...defaults.filter((integration) => integration.name !== 'Breadcrumbs'),
+    { name: 'Tenant', processEvent: (event) => ({ ...event, tags: { ...event.tags, tenant } }) },
+  ],
+});
+```
+
+An integration has a `name`, and may have `setup(client)`, called once, and
+`processEvent(event, hint, client)`, which returns the event, changed or not, or `null` to drop it.
+`addIntegration(integration)` adds one after `init`.
+
+`addEventProcessor((event, hint) => event | null)` runs on every next event, after the
+integrations; `scope.addEventProcessor` only on the events of that scope, after those of the
+client. An event a processor returns `null` for is dropped and counted in the client report as
+`event_processor`. All of them run before the filters, `sampleRate` and `beforeSend`.
+
+With `debug: true`, the SDK logs when it starts, with its integrations, each event it sends and
+the status Probara answered, and each event it drops, with the reason.
 
 ## Release health
 

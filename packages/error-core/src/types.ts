@@ -11,6 +11,8 @@ export type Platform = 'browser' | 'node';
 export interface SdkInfo {
   name: string;
   version: string;
+  /** The names of the integrations the SDK runs. */
+  integrations?: string[];
   packages?: { name: string; version: string }[];
 }
 

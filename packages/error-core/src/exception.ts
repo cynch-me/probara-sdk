@@ -72,7 +72,11 @@ function linkedOf(error: ErrorLike): [source: string, linked: unknown][] {
  * and its `source`; an error with `errors` is marked `is_exception_group`. A value that is not an
  * error becomes a synthetic `Error` describing it.
  */
-export function exceptionValues(captured: unknown, mechanism: Mechanism): ExceptionValue[] {
+export function exceptionValues(
+  captured: unknown,
+  mechanism: Mechanism,
+  followLinked = true,
+): ExceptionValue[] {
   if (!isErrorLike(captured)) {
     return [
       { type: 'Error', value: describe(captured), mechanism: { ...mechanism, synthetic: true } },
@@ -99,7 +103,7 @@ export function exceptionValues(captured: unknown, mechanism: Mechanism): Except
       visit(linked, exceptionId);
     }
   };
-  visit(captured, 0);
+  if (followLinked) visit(captured, 0);
   if (values.length === 1) return values;
   const [own] = values;
   if (own?.mechanism !== undefined) {

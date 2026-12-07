@@ -93,6 +93,95 @@ function swallowUncaught(): () => void {
   };
 }
 
+describe('the integrations and event processors of @probara/browser', () => {
+  it('lists its integrations in sdk.integrations, with those added and without those left out', async () => {
+    start({
+      integrations: (defaults) => [
+        ...defaults.filter((integration) => integration.name !== 'Breadcrumbs'),
+        { name: 'Tenant', processEvent: (event) => ({ ...event, tags: { tenant: 'ucsf' } }) },
+      ],
+    });
+    Probara.addBreadcrumb({ message: 'manual' });
+    console.info('not a breadcrumb without the Breadcrumbs integration');
+    Probara.captureMessage('listed');
+    await Probara.flush();
+    const [event] = events();
+    expect(event?.sdk?.integrations).toEqual([
+      'InboundFilters',
+      'Dedupe',
+      'LinkedErrors',
+      'GlobalHandlers',
+      'BrowserApiErrors',
+      'HttpContext',
+      'BrowserContext',
+      'Tenant',
+    ]);
+    expect(event?.tags).toEqual({ tenant: 'ucsf' });
+    expect(event?.breadcrumbs?.values.map((crumb) => crumb.message)).toEqual(['manual']);
+  });
+
+  it('runs none of the built-in parts with defaultIntegrations: false', async () => {
+    const restore = swallowUncaught();
+    try {
+      start({ defaultIntegrations: false });
+      window.dispatchEvent(
+        new ErrorEvent('error', { error: new Error('not handled'), message: 'not handled' }),
+      );
+      Probara.captureException(new Error('captured', { cause: new Error('cause') }));
+      await Probara.flush();
+    } finally {
+      restore();
+    }
+    const [event] = events();
+    expect(events()).toHaveLength(1);
+    expect(event?.sdk?.integrations).toBeUndefined();
+    expect(event?.exception?.values.map((value) => value.value)).toEqual(['captured']);
+    expect(event?.request).toBeUndefined();
+    expect(event?.contexts?.['browser']).toBeUndefined();
+  });
+
+  it('runs addEventProcessor on every next event and drops those it returns null for', async () => {
+    start();
+    Probara.addEventProcessor((event) =>
+      event.message === 'drop me' ? null : { ...event, extra: { processed: true } },
+    );
+    Probara.captureMessage('drop me');
+    Probara.captureMessage('keep me');
+    await Probara.flush();
+    expect(events().map((event) => [event.message, event.extra])).toEqual([
+      ['keep me', { processed: true }],
+    ]);
+  });
+
+  it('sends at most maxEventsPerMinute error events a minute', async () => {
+    start({ maxEventsPerMinute: 3 });
+    for (let index = 0; index < 5; index += 1) Probara.captureMessage(`event ${String(index)}`);
+    await Probara.flush();
+    expect(events().map((event) => event.message)).toEqual(['event 0', 'event 1', 'event 2']);
+  });
+
+  it('logs with debug its start, its integrations and each event it sends', async () => {
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, 'warn').mockImplementation((line: unknown) => {
+      lines.push(String(line));
+    });
+    try {
+      start({ debug: true, defaultIntegrations: false, integrations: [{ name: 'Tenant' }] });
+      const id = Probara.captureMessage('logged');
+      await Probara.flush();
+      expect(lines).toEqual(
+        expect.arrayContaining([
+          `[probara] Initialized probara.javascript.browser ${Probara.VERSION} with integrations: Tenant`,
+          `[probara] Sending event ${id}`,
+          `[probara] Sent event ${id}: HTTP 200`,
+        ]),
+      );
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
 describe('the options of @probara/browser', () => {
   it('takes the release the bundler plugins inject when the release option is not given', async () => {
     const page = globalThis as { PROBARA_RELEASE?: { id: string } };

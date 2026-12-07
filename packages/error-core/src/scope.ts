@@ -1,4 +1,5 @@
 /** What is added to every event captured: user, tags, contexts, extra, level, fingerprint, breadcrumbs. */
+import type { EventProcessor } from './integration.js';
 import type { Attachment, Breadcrumb, Level, ProbaraEvent, RequestInfo, User } from './types.js';
 
 export interface ScopeData {
@@ -35,6 +36,7 @@ export class Scope {
   #request: RequestInfo | undefined;
   #attachments: Attachment[] = [];
   #transaction: string | undefined;
+  #processors: EventProcessor[] = [];
 
   constructor(data: ScopeData = {}) {
     if (data.user !== undefined) this.setUser(data.user);
@@ -119,6 +121,16 @@ export class Scope {
     return this;
   }
 
+  /** Runs `processor` on the events captured with this scope, after the client's processors. */
+  addEventProcessor(processor: EventProcessor): this {
+    this.#processors.push(processor);
+    return this;
+  }
+
+  getEventProcessors(): EventProcessor[] {
+    return [...this.#processors];
+  }
+
   getRequest(): RequestInfo | undefined {
     return this.#request === undefined ? undefined : { ...this.#request };
   }
@@ -173,6 +185,7 @@ export class Scope {
     });
     copy.#breadcrumbs = [...this.#breadcrumbs];
     copy.#attachments = [...this.#attachments];
+    copy.#processors = [...this.#processors];
     return copy;
   }
 

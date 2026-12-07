@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { arch, cpus, hostname, tmpdir, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startIngest, startUpstream, type FakeIngest } from '../test/ingest.js';
 import * as Probara from './index.js';
 
@@ -62,6 +62,72 @@ describe('@probara/node', () => {
       value: 'payment failed',
       mechanism: { type: 'generic', handled: true },
     });
+  });
+
+  it('lists its package and integrations in sdk, and the debug IDs of its frames in debug_meta', async () => {
+    init();
+    const module = await moduleAt<{ stack(): string; boom(): void }>(
+      'built.mjs',
+      'export function stack() { return new Error().stack; }\nexport function boom() { throw new Error("built"); }\n',
+    );
+    const registry = { [module.stack()]: 'c0ffee00-0000-4000-8000-000000000001' };
+    (globalThis as { _probaraDebugIds?: unknown })._probaraDebugIds = registry;
+    try {
+      module.boom();
+    } catch (error) {
+      Probara.captureException(error);
+    } finally {
+      Reflect.deleteProperty(globalThis, '_probaraDebugIds');
+    }
+    await Probara.flush(2000);
+    const [event] = ingest.events();
+    expect(event?.sdk).toEqual({
+      name: Probara.SDK_NAME,
+      version: Probara.VERSION,
+      packages: [{ name: 'npm:@probara/node', version: Probara.VERSION }],
+      integrations: [...Probara.DEFAULT_INTEGRATION_NAMES],
+    });
+    expect(event?.debug_meta?.images).toEqual([
+      {
+        type: 'sourcemap',
+        code_file: join(scratch, 'built.mjs'),
+        debug_id: 'c0ffee00-0000-4000-8000-000000000001',
+      },
+    ]);
+  });
+
+  it('runs none of the built-in parts with defaultIntegrations: false, and the processors added', async () => {
+    const listeners = process.listenerCount('uncaughtException');
+    init({ defaultIntegrations: false, integrations: [{ name: 'Tenant' }] });
+    expect(process.listenerCount('uncaughtException')).toBe(listeners);
+    Probara.addEventProcessor((event) => ({ ...event, tags: { processed: 'yes' } }));
+    Probara.captureException(new Error('captured', { cause: new Error('cause') }));
+    await Probara.flush(2000);
+    const [event] = ingest.events();
+    expect(event?.sdk?.integrations).toEqual(['Tenant']);
+    expect(event?.tags).toEqual({ processed: 'yes' });
+    expect(event?.exception?.values.map((value) => value.value)).toEqual(['captured']);
+    expect(event?.contexts?.['runtime']).toBeUndefined();
+    expect(event?.modules).toBeUndefined();
+  });
+
+  it('logs with debug its start, its integrations and each event it sends', async () => {
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, 'warn').mockImplementation((line: unknown) => {
+      lines.push(String(line));
+    });
+    try {
+      init({ debug: true, defaultIntegrations: false, integrations: [{ name: 'Tenant' }] });
+      const id = Probara.captureMessage('logged');
+      await Probara.flush(2000);
+      expect(lines).toEqual([
+        `[probara] Initialized probara.javascript.node ${Probara.VERSION} with integrations: Tenant`,
+        `[probara] Sending event ${id}`,
+        `[probara] Sent event ${id}: HTTP 200`,
+      ]);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('sends the device and culture contexts of the host', async () => {

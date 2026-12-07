@@ -5,8 +5,10 @@
  * too, so a page running both records them once; the replay, when on, comes from the same capture.
  */
 import {
+  builtIn,
   createClient,
   createSessionTracker,
+  resolveIntegrations,
   httpClientErrorEvent,
   injectedRelease,
   isTextContentType,
@@ -24,6 +26,9 @@ import {
   type Breadcrumb,
   type Client,
   type EventHint,
+  type EventProcessor,
+  type Integration,
+  type IntegrationsOption,
   type Level,
   type Pattern,
   type ProbaraEvent,
@@ -78,6 +83,29 @@ export const NEVER_CAPTURED_STATUSES: readonly number[] = Object.freeze([400, 40
 
 /** The SDK name events carry. */
 export const SDK_NAME = 'probara.javascript.browser';
+
+/** The most error events sent a minute unless `maxEventsPerMinute` says otherwise. */
+export const DEFAULT_MAX_EVENTS_PER_MINUTE = 10;
+
+/**
+ * The built-in parts of the SDK, listed in `sdk.integrations`; `defaultIntegrations: false` turns
+ * them all off, and the `integrations` function can leave some out.
+ */
+export const DEFAULT_INTEGRATION_NAMES: readonly string[] = Object.freeze([
+  'InboundFilters',
+  'Dedupe',
+  'LinkedErrors',
+  'GlobalHandlers',
+  'BrowserApiErrors',
+  'Breadcrumbs',
+  'HttpContext',
+  'BrowserContext',
+]);
+
+/** The default integrations, as `integrations: (defaults) => …` receives them. */
+export function getDefaultIntegrations(): Integration[] {
+  return DEFAULT_INTEGRATION_NAMES.map(builtIn);
+}
 
 export type ReportType = 'crash' | 'deprecation' | 'intervention';
 
@@ -178,6 +206,15 @@ export interface BrowserOptions {
     position?: FeedbackPosition;
     locale?: FeedbackLocale;
   };
+  /**
+   * Integrations added to the defaults, or a function of the defaults that returns the list to
+   * run: `(defaults) => defaults.filter((i) => i.name !== 'Breadcrumbs')`.
+   */
+  integrations?: IntegrationsOption;
+  /** `false` runs none of the built-in integrations, only those of `integrations`. */
+  defaultIntegrations?: false;
+  /** The most error events sent a minute; the others are dropped and counted. 10 unless given. */
+  maxEventsPerMinute?: number;
   /**
    * For a framework SDK built on this one, such as `@probara/angular`: the SDK name and version
    * events report, and its packages, listed before this one.
@@ -307,8 +344,18 @@ export function init(options: BrowserOptions): void {
     log?.('The SDK is off: the DSN cannot be read.');
     return;
   }
+  const integrations = resolveIntegrations(getDefaultIntegrations(), options);
+  const on = (name: string): boolean =>
+    integrations.some((integration) => integration.name === name);
   const session = tabSession();
-  const contexts = { ...browserContexts(), session: { id: session.id } };
+  const contexts = {
+    ...(on('BrowserContext') ? browserContexts() : {}),
+    session: { id: session.id },
+  };
+  const withContext = (event: ProbaraEvent): ProbaraEvent =>
+    on('HttpContext')
+      ? withPage(event, contexts)
+      : { ...event, contexts: { ...contexts, ...event.contexts } };
   const url = options.tunnel ?? dsn.endpoint;
   const release = options.release ?? injectedRelease();
   const custom = options.transport?.({ url, headers: {} });
@@ -332,7 +379,9 @@ export function init(options: BrowserOptions): void {
     sdk: sdkOf(options.sdk),
     send: (body) => sender.send(body),
     scrub: redactString,
-    enrich: (event) => withoutWrapperFrames(withTestRun(withPage(event, contexts))),
+    enrich: (event) => withoutWrapperFrames(withTestRun(withContext(event))),
+    integrations,
+    maxEventsPerMinute: options.maxEventsPerMinute ?? DEFAULT_MAX_EVENTS_PER_MINUTE,
     onCaptured: (event) => {
       sessions?.captured(event);
     },
@@ -425,6 +474,7 @@ export function init(options: BrowserOptions): void {
       extra: { arguments: [...args] },
     });
   };
+  const breadcrumbs = on('Breadcrumbs');
   const onRecord = (record: CaptureRecord): void => {
     const crumb = breadcrumbOf(record, previousUrl);
     if (record.stream === 'events' && record.entry.type === 'navigation') {
@@ -434,7 +484,7 @@ export function init(options: BrowserOptions): void {
       }
       previousUrl = record.entry.url;
     }
-    if (crumb !== null) client.addBreadcrumb(crumb);
+    if (crumb !== null && breadcrumbs) client.addBreadcrumb(crumb);
     uploader?.record(record);
     onConsole(record);
     const rules = options.httpErrors;
@@ -573,13 +623,16 @@ export function init(options: BrowserOptions): void {
       : setInterval(() => {
           segments.upload(false);
         }, REPLAY_SEGMENT_INTERVAL_MS);
-  window.addEventListener('error', onError);
-  window.addEventListener('unhandledrejection', onRejection);
+  const globalHandlers = on('GlobalHandlers');
+  if (globalHandlers) {
+    window.addEventListener('error', onError);
+    window.addEventListener('unhandledrejection', onRejection);
+  }
   window.addEventListener('online', onOnline);
   document.addEventListener('visibilitychange', onVisibility);
   window.addEventListener('pagehide', onPageHide);
   instrumentBrowserApis(
-    options.browserApiErrors === false
+    options.browserApiErrors === false || !on('BrowserApiErrors')
       ? undefined
       : (error, mechanism) => {
           if (active?.client === client) client.captureException(error, { mechanism });
@@ -594,6 +647,9 @@ export function init(options: BrowserOptions): void {
         );
   sessions?.start();
   void client.retryQueued();
+  log?.(
+    `Initialized ${SDK_NAME} ${VERSION} with integrations: ${integrations.map((integration) => integration.name).join(', ') || 'none'}`,
+  );
 
   const current: Active = {
     client,
@@ -831,6 +887,16 @@ export function captureMessage(message: string, level?: Level): string {
     level,
     current.attachStacktrace ? { syntheticException: new Error(message) } : {},
   );
+}
+
+/** Runs `processor` on every next event, after the integrations and before the scope's processors. */
+export function addEventProcessor(processor: EventProcessor): void {
+  active?.client.addEventProcessor(processor);
+}
+
+/** Sets up `integration` and runs it on the next events. */
+export function addIntegration(integration: Integration): void {
+  active?.client.addIntegration(integration);
 }
 
 /** Sends an event as given, with the scope added; returns its event id. */

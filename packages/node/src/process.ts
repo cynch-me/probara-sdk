@@ -36,6 +36,10 @@ export interface ProcessHooks {
 export interface ProcessModes {
   onUncaughtException: UncaughtExceptionMode;
   onUnhandledRejection: UnhandledRejectionMode;
+  /** Listens to uncaught exceptions: true unless false. */
+  uncaughtExceptions?: boolean;
+  /** Listens to unhandled rejections: true unless false. */
+  unhandledRejections?: boolean;
 }
 
 /** Listens to the process's uncaught errors; returns what stops listening. */
@@ -81,10 +85,12 @@ export function installProcessHandlers(
     );
   };
 
-  host.on('uncaughtException', onUncaughtException);
-  host.on('unhandledRejection', onUnhandledRejection);
+  const uncaught = modes.uncaughtExceptions !== false;
+  const rejections = modes.unhandledRejections !== false;
+  if (uncaught) host.on('uncaughtException', onUncaughtException);
+  if (rejections) host.on('unhandledRejection', onUnhandledRejection);
   return () => {
-    host.off('uncaughtException', onUncaughtException);
-    host.off('unhandledRejection', onUnhandledRejection);
+    if (uncaught) host.off('uncaughtException', onUncaughtException);
+    if (rejections) host.off('unhandledRejection', onUnhandledRejection);
   };
 }

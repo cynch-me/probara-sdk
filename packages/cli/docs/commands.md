@@ -2509,8 +2509,8 @@ The version is the release as the error monitoring SDK sends it (its release opt
 characters, without a newline, tab, slash, backslash or parenthesis, and not ".", ".." or "latest".
 Run it in the job that builds the release, before it is deployed.
 
-A release that already exists keeps its --ref, --url and release time; the command then logs that it
-exists and exits 0. --finalize, or --released with a time, creates it already released.
+For a release that already exists, the command logs that it exists and then applies the --ref, --url
+and release time you passed. --finalize, or --released with a time, creates it already released.
 
 Example:
   probara releases new shop@1.4.2

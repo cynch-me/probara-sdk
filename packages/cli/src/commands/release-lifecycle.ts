@@ -147,33 +147,39 @@ async function runLifecycle(
   }
 
   const { config } = setup;
-  const endpoint = `${config.baseUrl.replace(/\/+$/, '')}/api/v1/projects/${encodeURIComponent(
-    config.projectId,
-  )}/error-monitoring/${request.path}`;
-  const sent = await sendWithRetries(
-    {
-      apiToken: config.apiToken,
-      timeoutMs: config.timeoutMs,
-      maxRetries: config.maxRetries,
-      fetch: io.fetch ?? globalThis.fetch,
-      sleep: io.sleep ?? defaultSleep,
-      now,
-      warn: (message) => {
-        logger.warn(message);
+  const send = (
+    method: Request['method'],
+    path: string,
+    body: Record<string, unknown>,
+    doing: string,
+  ) =>
+    sendWithRetries(
+      {
+        apiToken: config.apiToken,
+        timeoutMs: config.timeoutMs,
+        maxRetries: config.maxRetries,
+        fetch: io.fetch ?? globalThis.fetch,
+        sleep: io.sleep ?? defaultSleep,
+        now,
+        warn: (message) => {
+          logger.warn(message);
+        },
       },
-    },
-    endpoint,
-    {
-      method: request.method,
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        'User-Agent': `${clientName} node/${process.versions.node}`,
+      `${config.baseUrl.replace(/\/+$/, '')}/api/v1/projects/${encodeURIComponent(
+        config.projectId,
+      )}/error-monitoring/${path}`,
+      {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'User-Agent': `${clientName} node/${process.versions.node}`,
+        },
+        body: JSON.stringify(body),
       },
-      body: JSON.stringify(request.body),
-    },
-    request.doing,
-  );
+      doing,
+    );
+  const sent = await send(request.method, request.path, request.body, request.doing);
   const answer = sent.ok ? await releaseOf(sent.response) : undefined;
   if (answer === undefined) {
     const error = sent.ok ? 'Probara answered with a body that is not a release' : sent.error;
@@ -183,6 +189,29 @@ async function runLifecycle(
   }
   const created = sent.ok && sent.response.status === 201;
   logger.info(request.done(release, command !== 'releases new' || created));
+  const fields = Object.fromEntries(
+    Object.entries(request.body).filter(([key]) => key !== 'version'),
+  );
+  if (command === 'releases new' && !created && Object.keys(fields).length > 0) {
+    const updated = await send(
+      'PATCH',
+      `releases/${encodeURIComponent(release)}`,
+      fields,
+      `Updating release ${release}`,
+    );
+    const updatedAnswer = updated.ok ? await releaseOf(updated.response) : undefined;
+    if (updatedAnswer === undefined) {
+      const error = updated.ok
+        ? 'Probara answered with a body that is not a release'
+        : updated.error;
+      logger.error(`Could not update release ${release}: ${error}`);
+      if (json) output.json({ status: 'failed', release, error });
+      return EXIT_REPORTING_FAILED;
+    }
+    logger.info(`Updated release ${release}: ${Object.keys(fields).join(', ')}`);
+    if (json) output.json({ status: 'updated', release: updatedAnswer });
+    return EXIT_OK;
+  }
   const resolved = Array.isArray(answer.resolvedIssues)
     ? (answer.resolvedIssues as { displayId: string }[])
     : [];

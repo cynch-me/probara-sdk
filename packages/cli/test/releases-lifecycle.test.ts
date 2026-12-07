@@ -97,6 +97,39 @@ describe('probara releases new <version>', () => {
     });
   });
 
+  it('applies --ref, --url and --finalize to a release that already exists', async () => {
+    const { fetch, sent } = fakeFetch(200, {
+      ...release({ ref: 'a1b2c3d', dateReleased: NOW.getTime() }),
+      resolvedIssues: [],
+    });
+
+    const result = await releases(['new', 'shop@1.4.2', '--ref', 'a1b2c3d', '--finalize'], fetch);
+
+    expect(result.exitCode).toBe(0);
+    expect(sent).toEqual([
+      {
+        url: RELEASES,
+        method: 'POST',
+        body: { version: 'shop@1.4.2', ref: 'a1b2c3d', dateReleased: NOW.getTime() },
+      },
+      {
+        url: `${RELEASES}/shop%401.4.2`,
+        method: 'PATCH',
+        body: { ref: 'a1b2c3d', dateReleased: NOW.getTime() },
+      },
+    ]);
+    expect(result.stderr).toContain('Release shop@1.4.2 already exists');
+    expect(result.stderr).toContain('Updated release shop@1.4.2: ref, dateReleased');
+  });
+
+  it('sends nothing more for a release that already exists when no field was given', async () => {
+    const { fetch, sent } = fakeFetch(200, { ...release(), resolvedIssues: [] });
+
+    await releases(['new', 'shop@1.4.2'], fetch);
+
+    expect(sent.map(({ method }) => method)).toEqual(['POST']);
+  });
+
   it('prints the body of a dry run and sends nothing', async () => {
     const { fetch, sent } = fakeFetch(201, release());
 

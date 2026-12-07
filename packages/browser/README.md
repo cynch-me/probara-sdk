@@ -223,7 +223,7 @@ preflight for those requests fails.
 | `beforeBreadcrumb`        | Changes a breadcrumb before it is kept, or drops it by returning `null`.                                                                                                  |
 | `maxBreadcrumbs`          | Breadcrumbs per event. 100 unless given.                                                                                                                                  |
 | `initialScope`            | The user, tags, contexts and extra every event starts with.                                                                                                               |
-| `replay`                  | `{ enabled: true, propagationTargets }`: a rolling replay, uploaded continuously once asked ([replay](#replay)).                                                          |
+| `replay`                  | `{ enabled: true, propagationTargets, sessionSampleRate, onErrorSampleRate }`: a rolling replay, uploaded continuously once asked ([replay](#replay)).                    |
 | `feedback`                | `{ enabled: true, autoInject, position, locale }`: the feedback widget ([user feedback](#user-feedback)). Off unless given.                                               |
 | `httpErrors`              | `{ targets, statuses, captureResponseBody }`: failed requests sent as events ([breadcrumbs](#breadcrumbs)).                                                               |
 | `maxEventsPerMinute`      | The most error events sent a minute; the others are dropped and counted in the client report. 10 unless given.                                                            |
@@ -366,6 +366,13 @@ each one. The replay ends after an hour, after 15 minutes without anything the u
 page, or when Probara stops it (when your plan's replay room or storage runs out); the next error
 Probara asks a replay for starts a new one. Every event the SDK sends while the replay records
 carries its id as `contexts.replay.replay_id`.
+
+Two rates choose which page loads record, each decided when the page loads:
+`replay.sessionSampleRate` (0 unless given) is the share whose replay is uploaded from their
+first error on, with the minute before it, without waiting for Probara to ask, and
+`replay.onErrorSampleRate` (1 unless given) is the share of the other page loads that keep the
+rolling replay for Probara to ask for. The rest record nothing. A tab already uploading a replay
+keeps recording after a reload.
 
 Every input is masked, password fields are never recorded, and the privacy markers of other
 session replay tools are blocked. On a page where Probara Vis already records its instant replay,

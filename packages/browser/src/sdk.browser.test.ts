@@ -574,6 +574,30 @@ describe('@probara/browser', () => {
     expect(sent.filter((s) => s.envelope.items[0]?.header['type'] === 'replay')).toEqual([]);
   });
 
+  it('uploads the replay of a session sampled by sessionSampleRate from its first event, without the server asking', async () => {
+    start({ replay: { enabled: true, sessionSampleRate: 1 } });
+    await flush();
+    const replayId = storedSession()['replayId'];
+    const first = captureException(new Error('sampled session'));
+    await flush();
+    const replays = sent.filter((s) => s.envelope.items[0]?.header['type'] === 'replay');
+    expect(replays.map((s) => s.envelope.header)).toEqual([
+      expect.objectContaining({ event_id: first, replay_id: replayId }),
+    ]);
+    expect(replays[0]?.envelope.items[0]?.header).toMatchObject({ type: 'replay', segment_id: 0 });
+    expect(sent.filter((s) => s.envelope.items[0]?.header['type'] === 'replay_offer')).toEqual([]);
+  });
+
+  it('records no replay for a session left out by onErrorSampleRate, even when the server asks', async () => {
+    answer = () => ({ replay: 'requested' });
+    start({ replay: { enabled: true, sessionSampleRate: 0, onErrorSampleRate: 0 } });
+    await flush();
+    captureException(new Error('not sampled'));
+    await flush();
+    expect(events().map((event) => event.contexts?.['replay'])).toEqual([undefined]);
+    expect(sent.filter((s) => s.envelope.items[0]?.header['type'] === 'replay')).toEqual([]);
+  });
+
   it('reads the replay and the console from the capture Probara Vis already runs', async () => {
     const marker = { type: 5, data: { tag: 'vis-owned-replay' }, timestamp: Date.now() };
     let recorders = 0;

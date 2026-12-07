@@ -174,7 +174,20 @@ export interface BrowserOptions {
    * header, so a server error they cause, sent by `@probara/node`, shows this replay; a
    * cross-origin server must allow that header.
    */
-  replay?: { enabled: boolean; propagationTargets?: readonly UrlPattern[] };
+  replay?: {
+    enabled: boolean;
+    propagationTargets?: readonly UrlPattern[];
+    /**
+     * The share of page loads, from 0 to 1, whose replay is uploaded from their first event on,
+     * with the minute before it, without waiting for the server to ask. 0 unless given.
+     */
+    sessionSampleRate?: number;
+    /**
+     * The share of the other page loads, from 0 to 1, that record a replay for the server to ask
+     * for when an event happens; the rest record none. 1 unless given.
+     */
+    onErrorSampleRate?: number;
+  };
   /**
    * Sends failed requests to these URLs as events. HTTP 5xx are only breadcrumbs unless their URL
    * is one of `targets`; `statuses` are the statuses or ranges sent, 500–599 unless given; 400,
@@ -333,6 +346,16 @@ function observeReports(client: Client, types: readonly ReportType[]): () => voi
  * Starts error monitoring on this page. A second call replaces the first. A DSN that cannot be read
  * leaves the SDK off; nothing here throws into the page.
  */
+type ReplayMode = 'off' | 'session' | 'error';
+
+/** How a page load records its replay; a continuing replay keeps recording. */
+function replayModeOf(replay: BrowserOptions['replay'], continuing: boolean): ReplayMode {
+  if (replay?.enabled !== true) return 'off';
+  if (Math.random() < (replay.sessionSampleRate ?? 0)) return 'session';
+  if (continuing || Math.random() < (replay.onErrorSampleRate ?? 1)) return 'error';
+  return 'off';
+}
+
 export function init(options: BrowserOptions): void {
   void close();
   const log = options.debug === true ? debugLog : undefined;
@@ -366,6 +389,8 @@ export function init(options: BrowserOptions): void {
   if (sender === undefined) return;
   let capture: SharedCapture | undefined;
   let sessions: SessionTracker | undefined;
+  const replayMode = replayModeOf(options.replay, session.continuous() !== undefined);
+  const replayOn = replayMode !== 'off';
   let recording = false;
   let replayStarting = false;
   let uploader: ReplayUploader | undefined;
@@ -412,11 +437,12 @@ export function init(options: BrowserOptions): void {
     ...(options.sendClientReports === undefined
       ? {}
       : { sendClientReports: options.sendClientReports }),
-    ...(options.replay?.enabled === true
+    ...(replayOn
       ? {
           replay: {
             replayId: linkedReplayId,
             continuous: () => uploader?.continuous() === true,
+            eager: () => replayMode === 'session',
             begin: (eventId: string) => {
               if (recording) uploader?.begin(eventId);
             },
@@ -432,7 +458,7 @@ export function init(options: BrowserOptions): void {
     transport?.close();
     return;
   }
-  if (options.replay?.enabled === true) {
+  if (replayOn) {
     uploader = createReplayUploader({
       session,
       capture: () => capture,
@@ -522,7 +548,7 @@ export function init(options: BrowserOptions): void {
   }
 
   let replayLoad: Promise<void> = Promise.resolve();
-  if (options.replay?.enabled === true && capture !== undefined && canCompress()) {
+  if (replayOn && capture !== undefined && canCompress()) {
     const target = capture;
     replayStarting = true;
     replayLoad = loadReplayModule()
@@ -535,7 +561,7 @@ export function init(options: BrowserOptions): void {
   const propagationTargets =
     options.replay?.propagationTargets ?? options.httpErrors?.targets ?? [];
   const stopPropagation =
-    options.replay?.enabled === true && propagationTargets.length > 0
+    replayOn && propagationTargets.length > 0
       ? propagateHeader({
           header: REPLAY_ID_HEADER,
           value: linkedReplayId,

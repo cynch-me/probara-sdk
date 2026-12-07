@@ -95,6 +95,8 @@ export interface ReplayProvider {
   begin(eventId: string): void;
   /** The gzip-compressed last minute, sent with user feedback; `null` when none is held. */
   take(): Promise<Uint8Array | null>;
+  /** Begins uploading after each sent event, without waiting for the server to ask. */
+  eager?(): boolean;
 }
 
 /** One piece of a continuous replay; times are milliseconds since the epoch. */
@@ -516,8 +518,9 @@ export function createClient(options: ClientOptions): Client | null {
         : `Sent event ${eventId}: HTTP ${String(response.status)}`,
     );
     if (response === undefined || response.status < 200 || response.status >= 300) return;
-    const requested = replayRequested(response.body);
     const replay = options.replay;
+    const requested =
+      replayRequested(response.body) ?? (replay?.eager?.() === true ? eventId : null);
     if (requested === null || replay === undefined || replay.continuous()) return;
     replay.begin(requested);
   }

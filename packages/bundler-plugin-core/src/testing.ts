@@ -16,9 +16,16 @@ export interface ReceivedUpload {
   map: Record<string, unknown>;
 }
 
+export interface ReceivedRequest {
+  method: string;
+  path: string;
+  body: unknown;
+}
+
 export interface FakeSourceMapApi {
   baseUrl: string;
   uploads: ReceivedUpload[];
+  requests: ReceivedRequest[];
   close: () => Promise<void>;
 }
 
@@ -28,13 +35,75 @@ async function bodyOf(request: IncomingMessage): Promise<Buffer> {
   return Buffer.concat(chunks);
 }
 
+type ReleaseStep = 'create' | 'finalize' | 'setCommits' | 'deploy';
+
+const RELEASE_ROUTES: readonly {
+  step: ReleaseStep;
+  method: string;
+  path: RegExp;
+  status: number;
+  body: unknown;
+}[] = [
+  {
+    step: 'create',
+    method: 'POST',
+    path: /^\/error-monitoring\/releases$/,
+    status: 201,
+    body: { version: 'created', resolvedIssues: [] },
+  },
+  {
+    step: 'finalize',
+    method: 'PATCH',
+    path: /^\/error-monitoring\/releases\/[^/]+$/,
+    status: 200,
+    body: { version: 'changed' },
+  },
+  {
+    step: 'setCommits',
+    method: 'POST',
+    path: /^\/error-monitoring\/release-commits$/,
+    status: 201,
+    body: { items: [{ sha: 'abc' }], resolvedIssues: [{ ulid: 'u1', displayId: 'SHOP-E1' }] },
+  },
+  {
+    step: 'deploy',
+    method: 'POST',
+    path: /^\/error-monitoring\/releases\/[^/]+\/deploys$/,
+    status: 201,
+    body: { ulid: 'deploy', resolvedIssues: [] },
+  },
+];
+
 export async function startFakeSourceMapApi(
   answer: { status: number; body?: unknown } = { status: 201 },
+  releaseAnswers: Partial<Readonly<Record<ReleaseStep, number>>> = {},
 ): Promise<FakeSourceMapApi> {
   const uploads: ReceivedUpload[] = [];
+  const requests: ReceivedRequest[] = [];
   const server = createServer((request, response) => {
     void bodyOf(request).then((body) => {
       const url = new URL(request.url ?? '/', 'http://fake');
+      const method = request.method ?? 'GET';
+      const projectPath = url.pathname.replace(`/api/v1/projects/${PROJECT}`, '');
+      const route = RELEASE_ROUTES.find(
+        (candidate) => candidate.method === method && candidate.path.test(projectPath),
+      );
+      if (route !== undefined) {
+        requests.push({
+          method,
+          path: decodeURIComponent(projectPath),
+          body: body.length === 0 ? undefined : (JSON.parse(body.toString('utf8')) as unknown),
+        });
+        const status = releaseAnswers[route.step] ?? route.status;
+        response.writeHead(status, { 'content-type': 'application/json' });
+        response.end(
+          JSON.stringify(
+            status < 300 ? route.body : { error: { code: 'refused', message: 'Refused' } },
+          ),
+        );
+        return;
+      }
+      requests.push({ method, path: decodeURIComponent(projectPath), body: undefined });
       const match = new RegExp(
         `^/api/v1/projects/${PROJECT}/error-monitoring/source-maps/([^/]+)$`,
       ).exec(url.pathname);
@@ -59,6 +128,7 @@ export async function startFakeSourceMapApi(
   return {
     baseUrl: `http://127.0.0.1:${port}`,
     uploads,
+    requests,
     close: () =>
       new Promise<void>((resolve, reject) => {
         server.close((error) => {

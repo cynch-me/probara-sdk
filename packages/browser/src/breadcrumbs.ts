@@ -88,6 +88,17 @@ export function breadcrumbOf(record: CaptureRecord, previousUrl: string): Breadc
         data: { selector, id, name, files: files.count, types: [...files.types] },
       };
     }
+    if (type === 'input') {
+      const selector = target?.selector ?? target?.tag ?? '';
+      if (selector === '') return null;
+      return {
+        timestamp,
+        type: 'default',
+        category: 'ui.input',
+        message: selector,
+        data: { selector },
+      };
+    }
     if (type === 'navigation') {
       return {
         timestamp,

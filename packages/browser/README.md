@@ -166,6 +166,8 @@ Each event carries the last 100 breadcrumbs (`maxBreadcrumbs`):
 - **File choices.** Choosing files in an `<input type="file">` adds a `ui.input` breadcrumb, such
   as `file input #bulk: 2 files`, with `data: { selector, id, name, files, types }`: how many
   files and their MIME types, never their names.
+- **Typing.** Each pause in typing in a field adds a `ui.input` breadcrumb whose message and
+  `data.selector` are the field's CSS selector, such as `#email`. What was typed is never sent.
 - **Navigations**, from and to.
 
 Breadcrumbs are kept in timestamp order: a request is placed when it started, before what happened

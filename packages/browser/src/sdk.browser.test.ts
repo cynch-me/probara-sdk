@@ -400,6 +400,40 @@ describe('@probara/browser', () => {
     expect(JSON.stringify(crumbs)).not.toContain('private');
   });
 
+  it('adds one ui.input breadcrumb per pause in typing, naming the field and never its value', async () => {
+    start();
+    const root = document.createElement('div');
+    root.innerHTML = '<input id="email" name="email"><textarea name="note"></textarea>';
+    document.body.append(root);
+    try {
+      const email = root.querySelector('#email') as HTMLInputElement;
+      for (const value of ['p', 'pe', 'person@example.test']) {
+        email.value = value;
+        email.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      const note = root.querySelector('textarea') as HTMLTextAreaElement;
+      note.value = 'my private note';
+      note.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      captureMessage('after typing');
+      await flush();
+    } finally {
+      root.remove();
+    }
+    const crumbs = events()[0]?.breadcrumbs?.values ?? [];
+    expect(crumbs.filter((crumb) => crumb.category === 'ui.input')).toEqual([
+      expect.objectContaining({ type: 'default', message: '#email', data: { selector: '#email' } }),
+      expect.objectContaining({
+        type: 'default',
+        message: 'body > div > textarea',
+        data: { selector: 'body > div > textarea' },
+      }),
+    ]);
+    expect(JSON.stringify(crumbs)).not.toContain('person@example.test');
+    expect(JSON.stringify(crumbs)).not.toContain('private note');
+  });
+
   it('keeps only an opaque user, and adds tags, contexts, extra and manual breadcrumbs', async () => {
     start();
     setUser({

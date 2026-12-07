@@ -112,7 +112,7 @@ export function getDefaultIntegrations(): Integration[] {
 export type ReportType = 'crash' | 'deprecation' | 'intervention';
 
 export interface BrowserOptions {
-  /** `https://<key>@<host>/`: the project's public ingest key and the Probara API. */
+  /** `https://<key>@<host>/1`: the project's public ingest key and the Probara API. */
   dsn: string;
   /** Leaves the SDK off when false. */
   enabled?: boolean;

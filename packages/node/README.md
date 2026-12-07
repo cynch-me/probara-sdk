@@ -22,7 +22,7 @@ Call `init` once, as early as possible, before the rest of your app is loaded:
 import * as Probara from '@probara/node';
 
 Probara.init({
-  dsn: 'https://<public key>@<probara api host>/',
+  dsn: 'https://<public key>@<probara api host>/1',
 });
 ```
 
@@ -191,7 +191,7 @@ for email addresses, and one for any other personal data your error bodies can h
 
 | Option                  | What it does                                                                                                                                                                                  |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dsn`                   | `https://<key>@<host>/`: where events go. Required.                                                                                                                                           |
+| `dsn`                   | `https://<key>@<host>/1`: where events go. Required.                                                                                                                                          |
 | `release`               | The release of your app. `PROBARA_RELEASE`, then the one the bundler plugins inject, unless given.                                                                                            |
 | `dist`                  | The build of the release.                                                                                                                                                                     |
 | `enabled`               | `false` leaves the SDK off.                                                                                                                                                                   |

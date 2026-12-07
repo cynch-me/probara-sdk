@@ -51,7 +51,7 @@ them once it loads. Put it first in `<head>`, with your DSN:
     document,
     'https://cdn.jsdelivr.net/npm/@probara/browser@0/dist/probara.browser.min.js',
   );
-  Probara.init({ dsn: 'https://<public key>@<probara api host>/' });
+  Probara.init({ dsn: 'https://<public key>@<probara api host>/1' });
 </script>
 ```
 
@@ -68,7 +68,7 @@ Call `init` once, as early as possible, with the DSN of your Probara project:
 import * as Probara from '@probara/browser';
 
 Probara.init({
-  dsn: 'https://<public key>@<probara api host>/',
+  dsn: 'https://<public key>@<probara api host>/1',
   release: 'shop@2.4.0',
   environment: 'production',
 });
@@ -198,7 +198,7 @@ preflight for those requests fails.
 
 | Option                    | What it does                                                                                                                                                              |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dsn`                     | `https://<key>@<host>/`: where events go. Required.                                                                                                                       |
+| `dsn`                     | `https://<key>@<host>/1`: where events go. Required.                                                                                                                      |
 | `release`                 | The release of your app, matched with uploaded source maps. The one the bundler plugins inject unless given.                                                              |
 | `dist`                    | The build of the release, such as `web`.                                                                                                                                  |
 | `enabled`                 | `false` leaves the SDK off.                                                                                                                                               |

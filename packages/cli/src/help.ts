@@ -279,6 +279,47 @@ export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
     ],
     environment: [TOKEN_VARIABLE, ENABLED_VARIABLE],
   },
+  'releases new': {
+    usage: 'probara releases new <version> [options]',
+    summary: 'Create a release before its events arrive',
+    details: [
+      'The version is the release as the error monitoring SDK sends it (its release option): at most 200 characters, without a newline, tab, slash, backslash or parenthesis, and not ".", ".." or "latest". Run it in the job that builds the release, before it is deployed.',
+      'A release that already exists keeps its --ref, --url and release time; the command then logs that it exists and exits 0. --finalize, or --released with a time, creates it already released.',
+    ],
+    example: [
+      'probara releases new shop@1.4.2',
+      'probara releases new shop@1.4.2 --ref "$GITHUB_SHA" --url "$CHANGELOG_URL"',
+    ],
+    environment: [TOKEN_VARIABLE, ENABLED_VARIABLE],
+  },
+  'releases finalize': {
+    usage: 'probara releases finalize <version> [options]',
+    summary: 'Mark a release as released',
+    details: [
+      'Sets the time the release went live: now, or --released. Run it once the release is deployed.',
+    ],
+    example: [
+      'probara releases finalize shop@1.4.2',
+      'probara releases finalize shop@1.4.2 --released 2026-11-28T10:00:00Z',
+    ],
+    environment: [TOKEN_VARIABLE, ENABLED_VARIABLE],
+  },
+  'releases archive': {
+    usage: 'probara releases archive <version> [options]',
+    summary: 'Hide a release from the release list',
+    details: [
+      'An archived release still receives events; it is only left out of the release list until it is restored.',
+    ],
+    example: ['probara releases archive shop@1.4.2'],
+    environment: [TOKEN_VARIABLE, ENABLED_VARIABLE],
+  },
+  'releases restore': {
+    usage: 'probara releases restore <version> [options]',
+    summary: 'Bring an archived release back to the release list',
+    details: ['The release shows in the release list again.'],
+    example: ['probara releases restore shop@1.4.2'],
+    environment: [TOKEN_VARIABLE, ENABLED_VARIABLE],
+  },
   'releases set-commits': {
     usage: 'probara releases set-commits [options]',
     summary: 'Tell Probara which commits a release contains',

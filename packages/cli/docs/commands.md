@@ -29,6 +29,10 @@
 | [`probara vis recording-links delete`](#probara-vis-recording-links-delete) | Delete a recording link, keeping its Vises                 |
 | [`probara sourcemaps inject`](#probara-sourcemaps-inject)                   | Give built JavaScript files and their maps a debug ID      |
 | [`probara sourcemaps upload`](#probara-sourcemaps-upload)                   | Upload the source maps of a release for error monitoring   |
+| [`probara releases new`](#probara-releases-new)                             | Create a release before its events arrive                  |
+| [`probara releases finalize`](#probara-releases-finalize)                   | Mark a release as released                                 |
+| [`probara releases archive`](#probara-releases-archive)                     | Hide a release from the release list                       |
+| [`probara releases restore`](#probara-releases-restore)                     | Bring an archived release back to the release list         |
 | [`probara releases set-commits`](#probara-releases-set-commits)             | Tell Probara which commits a release contains              |
 | [`probara releases deploys new`](#probara-releases-deploys-new)             | Record a deploy of a release, resolving issues there       |
 | [`probara releases gate`](#probara-releases-gate)                           | Check a release against the gate of its project            |
@@ -67,6 +71,10 @@ Commands:
                                   replay Vis
   sourcemaps inject <dirs...>     Give the built JavaScript files and their source maps a debug ID
   sourcemaps upload <dirs...>     Upload the source maps with a debug ID for a release
+  releases new <version>          Create a release before its events arrive
+  releases finalize <version>     Mark a release as released
+  releases archive <version>      Hide a release from the release list
+  releases restore <version>      Bring an archived release back to the release list
   releases set-commits            Tell Probara which commits a release contains
   releases deploys <version> new  Record a deploy of a release to an environment
   releases gate <version>         Check a release against the gate of its project
@@ -180,6 +188,10 @@ Run "probara sourcemaps <command> --help" for its options.
 Usage: probara releases <command> [options]
 
 Commands:
+  new <version>          Create a release before its events arrive
+  finalize <version>     Mark a release as released
+  archive <version>      Hide a release from the release list
+  restore <version>      Bring an archived release back to the release list
   set-commits            Tell Probara which commits a release contains
   deploys <version> new  Record a deploy of a release to an environment
   gate <version>         Check a release against the gate of its project
@@ -2471,6 +2483,214 @@ Exit codes:
 - `--bundle` suits builds whose files have no debug ID, and the SDKs' `dist` option: give the
   same `--release` and `--dist` the SDK sends. The dry run prints `-` for a map without a debug
   ID.
+
+## Release lifecycle
+
+A release exists once its first event arrives, or earlier with `probara releases new` in the job that builds it. `probara releases finalize` marks it released once it is deployed, and `probara releases archive` hides an old release from the release list until `probara releases restore` brings it back:
+
+```bash
+probara releases new shop@1.4.2 --ref "$GITHUB_SHA" --dry-run
+probara releases finalize shop@1.4.2 --dry-run
+```
+
+The dry run prints the body it would send. The token needs the **Error monitoring** scope, as for
+[source maps](#source-maps).
+
+## `probara releases new`
+
+<!-- help: releases new -->
+
+```text
+Usage: probara releases new <version> [options]
+
+Create a release before its events arrive.
+
+The version is the release as the error monitoring SDK sends it (its release option): at most 200
+characters, without a newline, tab, slash, backslash or parenthesis, and not ".", ".." or "latest".
+Run it in the job that builds the release, before it is deployed.
+
+A release that already exists keeps its --ref, --url and release time; the command then logs that it
+exists and exits 0. --finalize, or --released with a time, creates it already released.
+
+Example:
+  probara releases new shop@1.4.2
+  probara releases new shop@1.4.2 --ref "$GITHUB_SHA" --url "$CHANGELOG_URL"
+
+Options:
+  --project <code>   Code of the project the release belongs to
+                     env: PROBARA_PROJECT
+  --base-url <url>   Probara URL
+                     env: PROBARA_BASE_URL
+                     default: https://app.probara.net
+  --dry-run          Print the JSON body that would be sent, and send nothing (no token needed)
+  --url <url>        Link of the release, such as its changelog, an http or https URL
+  --ref <ref>        VCS reference of the release, such as its commit SHA or tag, at most 200
+                     characters
+  --finalize         Create the release already released, now
+  --released <time>  Create the release already released at this time: an ISO 8601 time with its
+                     offset, or unix seconds
+  --timeout <ms>     Timeout of one HTTP attempt, in milliseconds
+                     default: 30000
+  --max-retries <n>  Retries of a failed request, 0 to 10
+                     default: 4
+  --json             Print the release, with the issues its commits resolved, as JSON on stdout
+  --debug            Log every request
+                     env: PROBARA_DEBUG
+                     default: false
+  -h, --help         Show this help
+
+Environment:
+  PROBARA_API_TOKEN  The API token (required). There is no flag for it: a command line leaks.
+  PROBARA_ENABLED    false turns reporting off: nothing is sent, and the exit code is 0 unless the
+                     command line is wrong (exit 2).
+
+Exit codes:
+  0  Done: Probara created or changed the release, or the release already existed for releases new;
+     or a dry run; or disabled by PROBARA_ENABLED=false: nothing was sent.
+  1  Probara refused the request (the log says why, such as 404 for an unknown release or 422 for an
+     invalid version), or could not be reached after the retries.
+  2  Usage or configuration error (unknown option, no version, a --released that is not a time, not
+     configured). Nothing was sent.
+```
+
+## `probara releases finalize`
+
+<!-- help: releases finalize -->
+
+```text
+Usage: probara releases finalize <version> [options]
+
+Mark a release as released.
+
+Sets the time the release went live: now, or --released. Run it once the release is deployed.
+
+Example:
+  probara releases finalize shop@1.4.2
+  probara releases finalize shop@1.4.2 --released 2026-11-28T10:00:00Z
+
+Options:
+  --project <code>   Code of the project the release belongs to
+                     env: PROBARA_PROJECT
+  --base-url <url>   Probara URL
+                     env: PROBARA_BASE_URL
+                     default: https://app.probara.net
+  --dry-run          Print the JSON body that would be sent, and send nothing (no token needed)
+  --released <time>  When the release went live: an ISO 8601 time with its offset, such as
+                     2026-11-28T10:00:00Z, or unix seconds; now unless given
+  --timeout <ms>     Timeout of one HTTP attempt, in milliseconds
+                     default: 30000
+  --max-retries <n>  Retries of a failed request, 0 to 10
+                     default: 4
+  --json             Print the release as JSON on stdout
+  --debug            Log every request
+                     env: PROBARA_DEBUG
+                     default: false
+  -h, --help         Show this help
+
+Environment:
+  PROBARA_API_TOKEN  The API token (required). There is no flag for it: a command line leaks.
+  PROBARA_ENABLED    false turns reporting off: nothing is sent, and the exit code is 0 unless the
+                     command line is wrong (exit 2).
+
+Exit codes:
+  0  Done: Probara created or changed the release, or the release already existed for releases new;
+     or a dry run; or disabled by PROBARA_ENABLED=false: nothing was sent.
+  1  Probara refused the request (the log says why, such as 404 for an unknown release or 422 for an
+     invalid version), or could not be reached after the retries.
+  2  Usage or configuration error (unknown option, no version, a --released that is not a time, not
+     configured). Nothing was sent.
+```
+
+## `probara releases archive`
+
+<!-- help: releases archive -->
+
+```text
+Usage: probara releases archive <version> [options]
+
+Hide a release from the release list.
+
+An archived release still receives events; it is only left out of the release list until it is
+restored.
+
+Example:
+  probara releases archive shop@1.4.2
+
+Options:
+  --project <code>   Code of the project the release belongs to
+                     env: PROBARA_PROJECT
+  --base-url <url>   Probara URL
+                     env: PROBARA_BASE_URL
+                     default: https://app.probara.net
+  --dry-run          Print the JSON body that would be sent, and send nothing (no token needed)
+  --timeout <ms>     Timeout of one HTTP attempt, in milliseconds
+                     default: 30000
+  --max-retries <n>  Retries of a failed request, 0 to 10
+                     default: 4
+  --json             Print the release as JSON on stdout
+  --debug            Log every request
+                     env: PROBARA_DEBUG
+                     default: false
+  -h, --help         Show this help
+
+Environment:
+  PROBARA_API_TOKEN  The API token (required). There is no flag for it: a command line leaks.
+  PROBARA_ENABLED    false turns reporting off: nothing is sent, and the exit code is 0 unless the
+                     command line is wrong (exit 2).
+
+Exit codes:
+  0  Done: Probara created or changed the release, or the release already existed for releases new;
+     or a dry run; or disabled by PROBARA_ENABLED=false: nothing was sent.
+  1  Probara refused the request (the log says why, such as 404 for an unknown release or 422 for an
+     invalid version), or could not be reached after the retries.
+  2  Usage or configuration error (unknown option, no version, a --released that is not a time, not
+     configured). Nothing was sent.
+```
+
+## `probara releases restore`
+
+<!-- help: releases restore -->
+
+```text
+Usage: probara releases restore <version> [options]
+
+Bring an archived release back to the release list.
+
+The release shows in the release list again.
+
+Example:
+  probara releases restore shop@1.4.2
+
+Options:
+  --project <code>   Code of the project the release belongs to
+                     env: PROBARA_PROJECT
+  --base-url <url>   Probara URL
+                     env: PROBARA_BASE_URL
+                     default: https://app.probara.net
+  --dry-run          Print the JSON body that would be sent, and send nothing (no token needed)
+  --timeout <ms>     Timeout of one HTTP attempt, in milliseconds
+                     default: 30000
+  --max-retries <n>  Retries of a failed request, 0 to 10
+                     default: 4
+  --json             Print the release as JSON on stdout
+  --debug            Log every request
+                     env: PROBARA_DEBUG
+                     default: false
+  -h, --help         Show this help
+
+Environment:
+  PROBARA_API_TOKEN  The API token (required). There is no flag for it: a command line leaks.
+  PROBARA_ENABLED    false turns reporting off: nothing is sent, and the exit code is 0 unless the
+                     command line is wrong (exit 2).
+
+Exit codes:
+  0  Done: Probara created or changed the release, or the release already existed for releases new;
+     or a dry run; or disabled by PROBARA_ENABLED=false: nothing was sent.
+  1  Probara refused the request (the log says why, such as 404 for an unknown release or 422 for an
+     invalid version), or could not be reached after the retries.
+  2  Usage or configuration error (unknown option, no version, a --released that is not a time, not
+     configured). Nothing was sent.
+```
 
 ## Release commits
 

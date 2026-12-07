@@ -33,7 +33,7 @@ interface Recorded {
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** The epoch milliseconds of an ISO 8601 time with its offset, or of unix seconds. */
-function timeOf(value: string | undefined, flag: string): number | undefined {
+export function timeOf(value: string | undefined, flag: string, help = HELP): number | undefined {
   if (value === undefined) return undefined;
   const text = value.trim();
   const ms = UNIX_SECONDS.test(text)
@@ -44,7 +44,7 @@ function timeOf(value: string | undefined, flag: string): number | undefined {
   if (Number.isNaN(ms)) {
     throw new UsageError(
       `${flag} takes an ISO 8601 time, such as 2026-11-28T10:00:00Z, or unix seconds, not "${value}"`,
-      HELP,
+      help,
     );
   }
   return ms;

@@ -314,6 +314,24 @@ export const EXIT_CODES: readonly ExitCode[] = [
   },
   {
     code: EXIT_OK,
+    commands: ['releases new', 'releases finalize', 'releases archive', 'releases restore'],
+    meaning:
+      'Done: Probara created or changed the release, or the release already existed for releases new; or a dry run; or disabled by PROBARA_ENABLED=false: nothing was sent.',
+  },
+  {
+    code: EXIT_REPORTING_FAILED,
+    commands: ['releases new', 'releases finalize', 'releases archive', 'releases restore'],
+    meaning:
+      'Probara refused the request (the log says why, such as 404 for an unknown release or 422 for an invalid version), or could not be reached after the retries.',
+  },
+  {
+    code: EXIT_USAGE,
+    commands: ['releases new', 'releases finalize', 'releases archive', 'releases restore'],
+    meaning:
+      'Usage or configuration error (unknown option, no version, a --released that is not a time, not configured). Nothing was sent.',
+  },
+  {
+    code: EXIT_OK,
     commands: ['releases deploys new'],
     meaning:
       'Done: Probara recorded the deploy; or a dry run; or disabled by PROBARA_ENABLED=false: nothing was sent.',

@@ -15,6 +15,7 @@ export {
   addAttachment,
   addBreadcrumb,
   addEventProcessor,
+  addFeatureFlag,
   addIntegration,
   attachFeedbackTo,
   captureEvent,
@@ -23,6 +24,7 @@ export {
   captureHttpError,
   captureMessage,
   close,
+  createOpenFeatureHook,
   flush,
   getCurrentScope,
   getDefaultIntegrations,
@@ -43,6 +45,14 @@ export {
   withScope,
 } from './sdk.js';
 export type { BrowserFeedback, BrowserOptions, HttpErrorRequest, ReportType } from './sdk.js';
+export { contextLinesIntegration } from './context-lines.js';
+export {
+  MAX_FEATURE_FLAGS,
+  extraErrorDataIntegration,
+  rewriteFramesIntegration,
+  thirdPartyErrorFilterIntegration,
+  zodErrorsIntegration,
+} from '@probara/error-core';
 export {
   REPLAY_EVENT_HEADER,
   REPLAY_ID_HEADER,
@@ -59,6 +69,7 @@ export type {
   EventHint,
   EventProcessor,
   ExceptionValue,
+  FeatureFlag,
   Integration,
   IntegrationsOption,
   Level,

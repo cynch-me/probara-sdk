@@ -261,6 +261,25 @@ client. An event a processor returns `null` for is dropped and counted in the cl
 With `debug: true`, the SDK logs when it starts, with its integrations, each event it sends and
 the status Probara answered, and each event it drops, with the reason.
 
+## Optional integrations
+
+Add them with `integrations: [...]`:
+
+| Integration                                                   | What it does                                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `extraErrorDataIntegration({ depth, captureErrorCause })`     | Adds the own properties of a captured error (`code`, `status`, what `toJSON` returns) and its `cause` to `contexts.<error name>`.                                                                                                                                              |
+| `rewriteFramesIntegration({ root, prefix, iteratee })`        | Rewrites frame files: under `root`, to `prefix` (`app:///` unless given) and the path from `root`; without `root`, to `prefix` and the base name.                                                                                                                              |
+| `zodErrorsIntegration({ limit })`                             | Titles a Zod error `Failed to validate keys: email, items.0.qty` and lists its first `limit` issues (10) in `extra.zoderror_issues`.                                                                                                                                           |
+| `thirdPartyErrorFilterIntegration({ filterKeys, behaviour })` | Drops (`drop-error-if-contains-third-party-frames`, `drop-error-if-exclusively-contains-third-party-frames`) or tags `third_party_code: true` (`apply-tag-if-…`) errors whose frames are not in files built with one of `filterKeys` as the bundler plugin's `applicationKey`. |
+| `captureConsoleIntegration({ levels })`                       | Sends console calls of `levels` (all unless given) as message events with `logger: 'console'` and the arguments in `extra.arguments`; a failed `console.assert` only.                                                                                                          |
+
+## Feature flags
+
+`addFeatureFlag('new-checkout', true)` records a flag evaluation: the next events of the current
+scope (the request's, inside the middleware) list the last 100 flags evaluated, the latest last, in `contexts.flags.values`
+(`[{ flag, result }]`). With OpenFeature, `OpenFeature.addHooks(Probara.createOpenFeatureHook())`
+records every boolean flag evaluated, its default value when the evaluation failed.
+
 ## Release health
 
 With a `release` and the Express or Hono middleware or the Fastify plugin, each request is a

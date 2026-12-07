@@ -12,12 +12,14 @@ export {
   addAttachment,
   addBreadcrumb,
   addEventProcessor,
+  addFeatureFlag,
   addIntegration,
   captureEvent,
   captureException,
   captureFeedback,
   captureMessage,
   close,
+  createOpenFeatureHook,
   flush,
   getCurrentScope,
   getDefaultIntegrations,
@@ -37,6 +39,14 @@ export {
 export type { NodeFeedback, NodeOptions } from './sdk.js';
 export type { Transport, TransportFactory, TransportOptions } from './transport.js';
 export { NEVER_CAPTURED_STATUSES } from './fetch.js';
+export { captureConsoleIntegration } from './console.js';
+export {
+  MAX_FEATURE_FLAGS,
+  extraErrorDataIntegration,
+  rewriteFramesIntegration,
+  thirdPartyErrorFilterIntegration,
+  zodErrorsIntegration,
+} from '@probara/error-core';
 export type { HttpErrorRules } from './fetch.js';
 export { EXIT_FLUSH_TIMEOUT_MS } from './process.js';
 export type { UncaughtExceptionMode, UnhandledRejectionMode } from './process.js';
@@ -57,6 +67,7 @@ export type {
   EventHint,
   EventProcessor,
   ExceptionValue,
+  FeatureFlag,
   Integration,
   IntegrationsOption,
   Level,

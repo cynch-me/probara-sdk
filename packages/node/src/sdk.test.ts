@@ -130,6 +130,70 @@ describe('@probara/node', () => {
     }
   });
 
+  it('keeps the feature flags of each request apart, in contexts.flags', async () => {
+    init();
+    await Promise.all(
+      ['a', 'b'].map((tenant) =>
+        Probara.withScope(async () => {
+          Probara.addFeatureFlag(`beta-${tenant}`, true);
+          await new Promise((resolve) => setTimeout(resolve, tenant === 'a' ? 20 : 1));
+          Probara.createOpenFeatureHook().after(
+            { flagKey: 'shared' },
+            { flagKey: 'shared', value: tenant === 'a' },
+          );
+          Probara.captureMessage(`flags of ${tenant}`);
+        }),
+      ),
+    );
+    await Probara.flush(2000);
+    const byMessage: Record<string, unknown> = Object.fromEntries(
+      ingest
+        .events()
+        .map((event): [string, unknown] => [event.message ?? '', event.contexts?.['flags']]),
+    );
+    expect(byMessage).toEqual({
+      'flags of a': {
+        values: [
+          { flag: 'beta-a', result: true },
+          { flag: 'shared', result: true },
+        ],
+      },
+      'flags of b': {
+        values: [
+          { flag: 'beta-b', result: true },
+          { flag: 'shared', result: false },
+        ],
+      },
+    });
+  });
+
+  it('sends console calls as message events with captureConsoleIntegration, never its own logs', async () => {
+    const printed = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      init({
+        debug: true,
+        integrations: [Probara.captureConsoleIntegration({ levels: ['warn', 'error'] })],
+      });
+      console.warn('low stock: %d left', 3);
+      console.error(new Error('printed'));
+      console.info('not captured');
+      await Probara.flush(2000);
+      await Probara.close(1000);
+      console.warn('after close');
+    } finally {
+      printed.mockRestore();
+      errors.mockRestore();
+    }
+    expect(
+      ingest.events().map((event) => [event.message?.split('\n')[0], event.level, event.logger]),
+    ).toEqual([
+      ['low stock: 3 left', 'warning', 'console'],
+      ['Error: printed', 'error', 'console'],
+    ]);
+    expect(ingest.events()[0]?.extra).toEqual({ arguments: ['low stock: %d left', '3'] });
+  });
+
   it('sends the device and culture contexts of the host', async () => {
     init();
     Probara.captureMessage('with contexts');

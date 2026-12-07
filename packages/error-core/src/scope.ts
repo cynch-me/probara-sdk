@@ -1,5 +1,6 @@
 /** What is added to every event captured: user, tags, contexts, extra, level, fingerprint, breadcrumbs. */
 import type { EventProcessor } from './integration.js';
+import { withFeatureFlag, type FeatureFlag } from './integrations.js';
 import type { Attachment, Breadcrumb, Level, ProbaraEvent, RequestInfo, User } from './types.js';
 
 export interface ScopeData {
@@ -37,6 +38,7 @@ export class Scope {
   #attachments: Attachment[] = [];
   #transaction: string | undefined;
   #processors: EventProcessor[] = [];
+  #flags: FeatureFlag[] = [];
 
   constructor(data: ScopeData = {}) {
     if (data.user !== undefined) this.setUser(data.user);
@@ -127,6 +129,15 @@ export class Scope {
     return this;
   }
 
+  /**
+   * Records that the feature flag `name` evaluated to `result`: the events captured with this scope
+   * list the last 100 flags evaluated in `contexts.flags.values`, the latest last.
+   */
+  addFeatureFlag(name: string, result: boolean): this {
+    this.#flags = withFeatureFlag(this.#flags, name, result);
+    return this;
+  }
+
   getEventProcessors(): EventProcessor[] {
     return [...this.#processors];
   }
@@ -186,6 +197,7 @@ export class Scope {
     copy.#breadcrumbs = [...this.#breadcrumbs];
     copy.#attachments = [...this.#attachments];
     copy.#processors = [...this.#processors];
+    copy.#flags = [...this.#flags];
     return copy;
   }
 
@@ -194,7 +206,11 @@ export class Scope {
     const out: ProbaraEvent = { ...event };
     const tags = { ...this.#tags, ...event.tags };
     if (Object.keys(tags).length > 0) out.tags = tags;
-    const contexts = { ...this.#contexts, ...event.contexts };
+    const flags =
+      this.#flags.length === 0
+        ? {}
+        : { flags: { values: this.#flags.map((flag) => ({ ...flag })) } };
+    const contexts = { ...this.#contexts, ...flags, ...event.contexts };
     if (Object.keys(contexts).length > 0) out.contexts = contexts;
     const extra = { ...this.#extra, ...event.extra };
     if (Object.keys(extra).length > 0) out.extra = extra;

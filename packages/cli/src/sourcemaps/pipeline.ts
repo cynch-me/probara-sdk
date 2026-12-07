@@ -49,7 +49,11 @@ export function reasonOf(error: unknown): string {
  */
 export async function injectBuiltFile(
   file: BuiltFile,
-  { dryRun, release }: { dryRun: boolean; release?: string | undefined },
+  {
+    dryRun,
+    release,
+    applicationKey,
+  }: { dryRun: boolean; release?: string | undefined; applicationKey?: string | undefined },
 ): Promise<InjectEntry> {
   const entry = { file: file.shown, map: file.mapShown };
   const code = await readFile(file.path, 'utf8');
@@ -61,7 +65,7 @@ export async function injectBuiltFile(
   const debugId = existing ?? debugIdOf(code, mapText);
   let injected;
   try {
-    injected = inject(code, parseMap(mapText), debugId, release);
+    injected = inject(code, parseMap(mapText), debugId, release, applicationKey);
   } catch (error) {
     return {
       ...entry,

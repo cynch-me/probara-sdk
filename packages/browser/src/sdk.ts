@@ -7,6 +7,7 @@
 import {
   builtIn,
   createClient,
+  openFeatureHook,
   createSessionTracker,
   resolveIntegrations,
   httpClientErrorEvent,
@@ -887,6 +888,19 @@ export function captureMessage(message: string, level?: Level): string {
     level,
     current.attachStacktrace ? { syntheticException: new Error(message) } : {},
   );
+}
+
+/**
+ * Records that the feature flag `name` evaluated to `result`: the next events of the current scope
+ * list the last 100 flags evaluated in `contexts.flags`.
+ */
+export function addFeatureFlag(name: string, result: boolean): void {
+  active?.client.scope.addFeatureFlag(name, result);
+}
+
+/** An OpenFeature hook that records each boolean flag evaluated with `addFeatureFlag`. */
+export function createOpenFeatureHook(): ReturnType<typeof openFeatureHook> {
+  return openFeatureHook(addFeatureFlag);
 }
 
 /** Runs `processor` on every next event, after the integrations and before the scope's processors. */

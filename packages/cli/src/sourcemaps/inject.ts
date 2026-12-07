@@ -55,17 +55,22 @@ export function registersDebugId(code: string, debugId: string): boolean {
 }
 
 /**
- * The snippet: records the stack of an error made in this file with its debug ID, and the release
- * the build was made for when there is one, never throws.
+ * The snippet: records the stack of an error made in this file with its debug ID, and with the
+ * application key of the build when there is one (`thirdPartyErrorFilterIntegration` reads it),
+ * and the release the build was made for when there is one, never throws.
  */
-export function snippetOf(debugId: string, release?: string): string {
+export function snippetOf(debugId: string, release?: string, applicationKey?: string): string {
   const registersRelease =
     release === undefined ? '' : `g.PROBARA_RELEASE={id:${JSON.stringify(release)}};`;
+  const registersKey =
+    applicationKey === undefined
+      ? ''
+      : `,(g._probaraModuleMetadata=g._probaraModuleMetadata||{})[s]={applicationKey:${JSON.stringify(applicationKey)}}`;
   return (
     ';!function(){try{var g="undefined"!=typeof globalThis?globalThis:"undefined"!=typeof self?self:' +
     '"undefined"!=typeof window?window:"undefined"!=typeof global?global:{},s=(new g.Error).stack;' +
     registersRelease +
-    `s&&(${registration(debugId)})}catch(e){}}();`
+    `s&&(${registration(debugId)}${registersKey})}catch(e){}}();`
   );
 }
 
@@ -190,6 +195,7 @@ export function inject(
   map: SourceMapJson,
   debugId: string,
   release?: string,
+  applicationKey?: string,
 ): { code: string; map: SourceMapJson } {
   if (typeof map.mappings !== 'string') {
     throw new Error('it has no mappings (index maps with sections are not supported)');
@@ -198,7 +204,7 @@ export function inject(
   const before = code.slice(0, at);
   const line = before.split('\n').length - 1;
   const column = at - (before.lastIndexOf('\n') + 1);
-  const snippet = snippetOf(debugId, release);
+  const snippet = snippetOf(debugId, release, applicationKey);
   const withSnippet = `${before}${snippet}${code.slice(at)}`;
   return {
     code:

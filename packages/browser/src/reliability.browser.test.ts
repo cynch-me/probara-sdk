@@ -153,6 +153,60 @@ describe('the integrations and event processors of @probara/browser', () => {
     ]);
   });
 
+  it('lists the feature flags evaluated, from addFeatureFlag and the OpenFeature hook, in contexts.flags', async () => {
+    start();
+    Probara.addFeatureFlag('new-checkout', true);
+    const hook = Probara.createOpenFeatureHook();
+    hook.after({ flagKey: 'dark-mode' }, { flagKey: 'dark-mode', value: false });
+    Probara.addFeatureFlag('new-checkout', false);
+    Probara.captureMessage('with flags');
+    await Probara.flush();
+    expect(events()[0]?.contexts?.['flags']).toEqual({
+      values: [
+        { flag: 'dark-mode', result: false },
+        { flag: 'new-checkout', result: false },
+      ],
+    });
+  });
+
+  it('adds the lines of the page around the frames of inline scripts with contextLinesIntegration', async () => {
+    start({ integrations: [Probara.contextLinesIntegration({ frameContextLines: 1 })] });
+    const marker = document.createElement('div');
+    marker.textContent = 'inline-marker-7f3a';
+    document.body.append(marker);
+    try {
+      const lines = [
+        '<!DOCTYPE html>',
+        '<html>',
+        ...document.documentElement.innerHTML.split('\n'),
+        '</html>',
+      ];
+      const lineno = lines.findIndex((line) => line.includes('inline-marker-7f3a')) + 1;
+      Probara.captureEvent({
+        exception: {
+          values: [
+            {
+              type: 'Error',
+              value: 'inline',
+              stacktrace: {
+                frames: [
+                  { filename: location.href.split('#')[0] ?? '', function: 'onload', lineno },
+                ],
+              },
+            },
+          ],
+        },
+      });
+      await Probara.flush();
+      const frame = events()[0]?.exception?.values[0]?.stacktrace?.frames[0];
+      expect(frame?.context_line).toContain('inline-marker-7f3a');
+      expect(frame?.pre_context).toEqual([lines[lineno - 2]]);
+      expect(frame?.post_context).toEqual(lines.slice(lineno, lineno + 1));
+    } finally {
+      marker.remove();
+    }
+  });
+
   it('sends at most maxEventsPerMinute error events a minute', async () => {
     start({ maxEventsPerMinute: 3 });
     for (let index = 0; index < 5; index += 1) Probara.captureMessage(`event ${String(index)}`);

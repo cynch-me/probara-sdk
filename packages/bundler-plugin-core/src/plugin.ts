@@ -22,6 +22,11 @@ export interface ProbaraBundlerPluginOptions {
         filesToDeleteAfterUpload?: string | readonly string[] | undefined;
       }
     | undefined;
+  /**
+   * A key naming your app's own code: every emitted file registers it, so
+   * `thirdPartyErrorFilterIntegration({ filterKeys: [key] })` tells your frames from others'.
+   */
+  applicationKey?: string | undefined;
   disable?: boolean | undefined;
   debug?: boolean | undefined;
   silent?: boolean | undefined;
@@ -180,6 +185,7 @@ export function createBuildHandler(
       const entry = await injectBuiltFile(file, {
         dryRun: false,
         release: options.release?.inject === false ? undefined : release,
+        applicationKey: blankToUndefined(options.applicationKey),
       });
       if (entry.outcome === 'failed') problems.push(entry.error ?? '');
       if (entry.outcome === 'injected') injected += 1;

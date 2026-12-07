@@ -457,10 +457,11 @@ export function createClient(options: ClientOptions): Client | null {
     if (out.extra !== undefined)
       out.extra = normalize(out.extra, normalizeDepth) as Record<string, unknown>;
     if (out.contexts !== undefined) {
-      out.contexts = normalize(out.contexts, normalizeDepth) as Record<
-        string,
-        Record<string, unknown>
-      >;
+      const { flags, ...others } = out.contexts;
+      out.contexts = {
+        ...(normalize(others, normalizeDepth) as Record<string, Record<string, unknown>>),
+        ...(flags === undefined ? {} : { flags }),
+      };
     }
     if (out.user !== undefined) out.user = normalize(out.user, normalizeDepth) as User;
     if (out.breadcrumbs !== undefined) {

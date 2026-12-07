@@ -133,7 +133,7 @@ the breadcrumbs added stay with that request, across its `await`s; concurrent re
 each other's. `setUser` keeps only `id`, `username` and `segment` unless `sendDefaultPii` is on.
 `captureFeedback({ message, name, email, associatedEventId })` sends user feedback, linked to the
 error event `associatedEventId` when given, with the user (`id` and `username` only) and tags of
-the scope; it never counts against your error events.
+the scope, and the files in `attachments`; it never counts against your error events.
 `addAttachment({ filename, data, contentType })` sends a file (a string or a `Uint8Array`) with
 every later event of the current scope, and `captureException(error, { attachments: [...] })` with
 that event only; a file over 2 MB, and the files past 5 MB for one event, are left out. Probara

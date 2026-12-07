@@ -485,7 +485,7 @@ export function captureMessage(message: string, level?: Level): string {
 /** What `captureFeedback` sends: the message, and who gave it and what it answers when known. */
 export type NodeFeedback = Pick<
   FeedbackInput,
-  'message' | 'name' | 'email' | 'associatedEventId' | 'url' | 'tags'
+  'message' | 'name' | 'email' | 'associatedEventId' | 'url' | 'tags' | 'attachments'
 >;
 
 /**
@@ -493,7 +493,7 @@ export type NodeFeedback = Pick<
  * Returns its id, empty for an empty message or while the SDK is off.
  */
 export function captureFeedback(feedback: NodeFeedback): string {
-  const { message, name, email, associatedEventId, url, tags } = feedback;
+  const { message, name, email, associatedEventId, url, tags, attachments } = feedback;
   return (
     active?.client.captureFeedback({
       message,
@@ -503,6 +503,7 @@ export function captureFeedback(feedback: NodeFeedback): string {
       ...(associatedEventId === undefined ? {} : { associatedEventId }),
       ...(url === undefined ? {} : { url }),
       ...(tags === undefined ? {} : { tags }),
+      ...(attachments === undefined ? {} : { attachments }),
     }) ?? ''
   );
 }

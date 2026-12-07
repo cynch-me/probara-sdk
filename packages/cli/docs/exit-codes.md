@@ -31,6 +31,8 @@ error was left out.
 - `snap upload`: every screenshot is in the build.
 - `sourcemaps inject`: every file with a map has a debug ID, or already had one.
 - `sourcemaps upload`: every map with a debug ID was uploaded.
+- `releases new`, `releases finalize`, `releases archive` and `releases restore`: Probara created
+  or changed the release; for `releases new`, the release may already have existed.
 - `releases set-commits`: Probara recorded the commits of the release, or no commit follows
   `--previous-commit` with `--local`.
 - `releases deploys new`: Probara recorded the deploy.
@@ -62,6 +64,9 @@ error was left out.
   its file is left as it was, and the others are injected.
 - `sourcemaps upload`: Probara refused a map (such as one over 25 MB), or retries ran out; the
   other maps were uploaded.
+- `releases new`, `releases finalize`, `releases archive` and `releases restore`: Probara refused
+  the request (404 for an unknown release, 422 for an invalid version or value), or retries ran
+  out.
 - `releases set-commits`: Probara refused the commits (422 for a repository that is not linked to
   the project or a commit GitHub does not have, 409 for a GitHub connection to reconnect, 503 while
   GitHub cannot be reached), or retries ran out.
@@ -110,6 +115,8 @@ a run: the log says so and links the project's runs.
 - `sourcemaps inject` or `sourcemaps upload` without a directory, or with one that is missing or
   holds no `.js`, `.mjs` or `.cjs` file with a source map; `sourcemaps upload` without `--release`,
   or with no map that has a debug ID.
+- `releases new`, `releases finalize`, `releases archive` or `releases restore` without a version,
+  or with a `--released` that is not an ISO 8601 time with its offset or unix seconds.
 - `releases set-commits` without `--release`, without exactly one of `--auto`, `--commit` and
   `--local`, with a `--commit` that is not `<owner/name>@<sha>`, or, for `--auto` and `--local`,
   outside a git repository or with an origin remote that is not on GitHub.

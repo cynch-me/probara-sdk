@@ -39,6 +39,10 @@ export type CommandName =
   | 'vis recording-links delete'
   | 'sourcemaps inject'
   | 'sourcemaps upload'
+  | 'releases new'
+  | 'releases finalize'
+  | 'releases archive'
+  | 'releases restore'
   | 'releases set-commits'
   | 'releases deploys new'
   | 'releases gate';
@@ -154,12 +158,20 @@ const RELEASE_COMMANDS: readonly CommandName[] = ['sourcemaps upload', 'releases
 const DEPLOY: readonly CommandName[] = ['releases deploys new'];
 /** The command that evaluates the gate of a release: its version is a positional. */
 const GATE: readonly CommandName[] = ['releases gate'];
+/** The commands that create a release and change its state: its version is a positional. */
+const LIFECYCLE: readonly CommandName[] = [
+  'releases new',
+  'releases finalize',
+  'releases archive',
+  'releases restore',
+];
 /** The commands that call Probara: the connection options. */
 const CONNECTED_COMMANDS: readonly CommandName[] = [
   ...EVERY_COMMAND,
   ...SNAP_COMMANDS,
   ...VIS_COMMANDS,
   ...RELEASE_COMMANDS,
+  ...LIFECYCLE,
   ...DEPLOY,
   ...GATE,
 ];
@@ -186,11 +198,22 @@ export const OPTIONS: readonly OptionSpec[] = [
     commandDetails: { 'import junit': 'case ids in test names use it' },
     commandDescriptions: {
       'sourcemaps upload': 'Code of the project the source maps belong to',
+      'releases new': 'Code of the project the release belongs to',
+      'releases finalize': 'Code of the project the release belongs to',
+      'releases archive': 'Code of the project the release belongs to',
+      'releases restore': 'Code of the project the release belongs to',
       'releases set-commits': 'Code of the project the release belongs to',
       'releases deploys new': 'Code of the project the release belongs to',
       'releases gate': 'Code of the project the release belongs to',
     },
-    commands: [...EVERY_COMMAND, ...SNAP_COMMANDS, ...RELEASE_COMMANDS, ...DEPLOY, ...GATE],
+    commands: [
+      ...EVERY_COMMAND,
+      ...SNAP_COMMANDS,
+      ...RELEASE_COMMANDS,
+      ...LIFECYCLE,
+      ...DEPLOY,
+      ...GATE,
+    ],
   },
   {
     name: 'projects',
@@ -573,8 +596,21 @@ export const OPTIONS: readonly OptionSpec[] = [
         'Print the JSON body that would be sent, and send nothing (no token needed)',
       'releases deploys new':
         'Print the JSON body that would be sent, and send nothing (no token needed)',
+      'releases new': 'Print the JSON body that would be sent, and send nothing (no token needed)',
+      'releases finalize':
+        'Print the JSON body that would be sent, and send nothing (no token needed)',
+      'releases archive':
+        'Print the JSON body that would be sent, and send nothing (no token needed)',
+      'releases restore':
+        'Print the JSON body that would be sent, and send nothing (no token needed)',
     },
-    commands: [...IMPORTS_AND_SYNC, ...SOURCEMAP_COMMANDS, 'releases set-commits', ...DEPLOY],
+    commands: [
+      ...IMPORTS_AND_SYNC,
+      ...SOURCEMAP_COMMANDS,
+      'releases set-commits',
+      ...LIFECYCLE,
+      ...DEPLOY,
+    ],
   },
   {
     name: 'results-file',
@@ -911,7 +947,36 @@ export const OPTIONS: readonly OptionSpec[] = [
     type: 'string',
     value: '<url>',
     description: 'Link of the deploy, such as its CI job, an http or https URL',
-    commands: DEPLOY,
+    commandDescriptions: {
+      'releases new': 'Link of the release, such as its changelog, an http or https URL',
+    },
+    commands: ['releases new', ...DEPLOY],
+  },
+  {
+    name: 'ref',
+    type: 'string',
+    value: '<ref>',
+    description:
+      'VCS reference of the release, such as its commit SHA or tag, at most 200 characters',
+    commands: ['releases new'],
+  },
+  {
+    name: 'finalize',
+    type: 'boolean',
+    description: 'Create the release already released, now',
+    commands: ['releases new'],
+  },
+  {
+    name: 'released',
+    type: 'string',
+    value: '<time>',
+    description:
+      'When the release went live: an ISO 8601 time with its offset, such as 2026-11-28T10:00:00Z, or unix seconds; now unless given',
+    commandDescriptions: {
+      'releases new':
+        'Create the release already released at this time: an ISO 8601 time with its offset, or unix seconds',
+    },
+    commands: ['releases new', 'releases finalize'],
   },
   {
     name: 'started',
@@ -987,6 +1052,10 @@ export const OPTIONS: readonly OptionSpec[] = [
       'releases set-commits':
         'Print the recorded commits and the resolved issues as JSON on stdout',
       'releases deploys new': 'Print the recorded deploy and the resolved issues as JSON on stdout',
+      'releases new': 'Print the release, with the issues its commits resolved, as JSON on stdout',
+      'releases finalize': 'Print the release as JSON on stdout',
+      'releases archive': 'Print the release as JSON on stdout',
+      'releases restore': 'Print the release as JSON on stdout',
       'releases gate':
         'Print the evaluation of the gate, each criterion with its reason, as JSON on stdout',
     },

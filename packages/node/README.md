@@ -219,7 +219,12 @@ network error or a 5xx waits in memory (at most 30 envelopes and 5 MiB) and is r
 exponential backoff and jitter, at most 5 times; a 4xx is never retried.
 
 Each event carries `modules`: the dependencies in `appRoot`'s `package.json` with their installed
-versions.
+versions, and the contexts `runtime`, `os`, `device` (`arch`, `memory_size`, `free_memory`,
+`processor_count`, `cpu_description`, `processor_frequency`, `boot_time`), `culture` (`locale`,
+`timezone`) and `app`. On AWS Lambda or ECS, Vercel, Google Cloud Run or Cloud Functions, Azure
+App Service, Fly.io, Render, Heroku or Railway, `cloud_resource` names the provider
+(`cloud.provider`), the platform (`cloud.platform`) and the region (`cloud.region`) when the
+platform tells it.
 
 ## Release health
 

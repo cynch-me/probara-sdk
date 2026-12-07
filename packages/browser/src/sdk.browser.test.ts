@@ -168,6 +168,27 @@ describe('@probara/browser', () => {
     expect(event.user).toBeUndefined();
   });
 
+  it('sends the device, culture and app contexts of the page', async () => {
+    start();
+    captureMessage('with contexts');
+    await flush();
+    const contexts = events()[0]?.contexts ?? {};
+    expect(contexts['culture']).toEqual({
+      locale: Intl.DateTimeFormat().resolvedOptions().locale,
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      calendar: Intl.DateTimeFormat().resolvedOptions().calendar,
+    });
+    expect(contexts['device']).toMatchObject({
+      processor_count: navigator.hardwareConcurrency,
+      screen_resolution: `${String(screen.width)}x${String(screen.height)}`,
+      screen_density: devicePixelRatio,
+      orientation: screen.width >= screen.height ? 'landscape' : 'portrait',
+    });
+    expect(contexts['app']).toEqual({
+      app_start_time: new Date(performance.timeOrigin).toISOString(),
+    });
+  });
+
   it('keeps one session id per tab session', async () => {
     start();
     captureMessage('first');

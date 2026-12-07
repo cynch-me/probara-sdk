@@ -1,5 +1,5 @@
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
-import { tmpdir, hostname } from 'node:os';
+import { arch, cpus, hostname, tmpdir, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -61,6 +61,44 @@ describe('@probara/node', () => {
       type: 'Error',
       value: 'payment failed',
       mechanism: { type: 'generic', handled: true },
+    });
+  });
+
+  it('sends the device and culture contexts of the host', async () => {
+    init();
+    Probara.captureMessage('with contexts');
+    await Probara.flush(2000);
+    const contexts = ingest.events()[0]?.contexts ?? {};
+    const resolved = Intl.DateTimeFormat().resolvedOptions();
+    expect(contexts['culture']).toEqual({ locale: resolved.locale, timezone: resolved.timeZone });
+    expect(contexts['device']).toMatchObject({
+      arch: arch(),
+      memory_size: totalmem(),
+      free_memory: expect.any(Number) as unknown,
+      processor_count: cpus().length,
+      cpu_description: cpus()[0]?.model,
+      boot_time: expect.any(String) as unknown,
+    });
+    expect(contexts['cloud_resource']).toBeUndefined();
+  });
+
+  it('sends the cloud the process runs in as contexts.cloud_resource', async () => {
+    const vars = {
+      AWS_LAMBDA_FUNCTION_NAME: 'checkout',
+      AWS_REGION: 'eu-west-1',
+    };
+    Object.assign(process.env, vars);
+    try {
+      init();
+      Probara.captureMessage('in lambda');
+      await Probara.flush(2000);
+    } finally {
+      for (const name of Object.keys(vars)) Reflect.deleteProperty(process.env, name);
+    }
+    expect(ingest.events()[0]?.contexts?.['cloud_resource']).toEqual({
+      'cloud.provider': 'aws',
+      'cloud.platform': 'aws_lambda',
+      'cloud.region': 'eu-west-1',
     });
   });
 

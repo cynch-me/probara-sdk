@@ -104,6 +104,10 @@ Probara.withScope((scope) => {
 
 `setUser` keeps only `id`, `username` and `segment`: an email or IP address given is dropped.
 
+Every event carries the `browser` and `os` read from the user agent, `device` (`family`,
+`processor_count`, `memory_size`, `screen_resolution`, `screen_density`, `orientation`),
+`culture` (`locale`, `timezone`, `calendar`) and `app.app_start_time`, when the page started.
+
 An error's `cause`, and the `errors` of an `AggregateError`, are sent before it, 5 at most, each
 with `mechanism.source` (`cause` or `errors[<index>]`), `exception_id` and the `parent_id` of the
 error that holds it; an `AggregateError` is marked `is_exception_group`.

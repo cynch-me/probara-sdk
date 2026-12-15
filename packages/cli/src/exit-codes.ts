@@ -19,6 +19,8 @@ export const EXIT_USAGE = 2;
 export const EXIT_TESTS_FAILED = 3;
 /** The Snap build has changes its review did not accept, and `--fail-on-changes` was given. */
 export const EXIT_CHANGES = 4;
+/** The command `monitors run` wraps could not be started: not found or not executable. */
+export const EXIT_COMMAND_NOT_STARTED = 127;
 /** The commands that take `--fail-on-failed-tests`, so the only ones that exit 3. */
 export const FAILS_ON_TESTS: readonly CommandName[] = ['import junit', 'import cucumber'];
 
@@ -365,5 +367,22 @@ export const EXIT_CODES: readonly ExitCode[] = [
     commands: ['releases gate'],
     meaning:
       'Usage, configuration or network error (unknown option, no version, an unknown --period, not configured), or Probara refused the evaluation (such as 404 for an unknown release) or could not be reached after the retries. No gate was evaluated.',
+  },
+  {
+    code: EXIT_OK,
+    commands: ['monitors run'],
+    meaning:
+      'The command exited 0; or disabled by PROBARA_ENABLED=false and the command exited 0. Check-ins that could not be sent never change the exit code.',
+  },
+  {
+    code: EXIT_USAGE,
+    commands: ['monitors run'],
+    meaning:
+      'Usage or configuration error (no slug, no command after --, no or an invalid DSN, a monitor option without --schedule or --interval, an invalid --interval): the command was not run. A command that exits 2 exits 2 too.',
+  },
+  {
+    code: EXIT_COMMAND_NOT_STARTED,
+    commands: ['monitors run'],
+    meaning: 'The command could not be started (not found or not executable).',
   },
 ];

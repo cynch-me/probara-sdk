@@ -36,6 +36,7 @@
 | [`probara releases set-commits`](#probara-releases-set-commits)             | Tell Probara which commits a release contains              |
 | [`probara releases deploys new`](#probara-releases-deploys-new)             | Record a deploy of a release, resolving issues there       |
 | [`probara releases gate`](#probara-releases-gate)                           | Check a release against the gate of its project            |
+| [`probara monitors run`](#probara-monitors-run)                             | Run a cron job with check-ins to its monitor               |
 
 The help below is the real output of each `--help`: the docs tests check it byte for byte.
 
@@ -46,40 +47,43 @@ The help below is the real output of each `--help`: the docs tests check it byte
 ```text
 Usage: probara <command> [options]
 
-Report automated test results to Probara from any CI, manage Probara Vises, and upload the source maps and the release commits of error monitoring.
+Report automated test results to Probara from any CI, manage Probara Vises, upload the source maps and the release commits of error monitoring, and send the check-ins of cron jobs.
 
 Commands:
-  import junit <paths...>         Import JUnit XML files into one Probara run
-  import results <paths...>       Send results files: the results a reporter or an import could not
-                                  send
-  import cucumber <paths...>      Import Cucumber JSON reports as the results of their scenarios
-  run create                      Create a run for sharded CI and print its ULID
-  run close                       Close a run once every shard reported into it
-  sync gherkin <globs...>         Sync the Gherkin scenarios of .feature files with the synced cases
-                                  of a project
-  snap upload <dir>               Send every PNG under a directory as the screenshots of a Snap
-                                  build
-  snap finalize                   Finalize the Snap build the machines of a Cypress run sent
-  snap wait                       Wait until Probara has compared a Snap build, and exit with its
-                                  outcome
-  vis list                        List the organization's Vises, newest first
-  vis get <id>                    Show one Vis
-  vis create <file>               Upload a recording or a screenshot as a new Vis
-  vis update <id>                 Change the title, description, folder or visibility of a Vis
-  vis delete <id>                 Delete a Vis and all its media
-  vis record --cdp <endpoint>     Record a page of a browser over the Chrome DevTools Protocol as a
-                                  replay Vis
-  sourcemaps inject <dirs...>     Give the built JavaScript files and their source maps a debug ID
-  sourcemaps upload <dirs...>     Upload the source maps with a debug ID for a release
-  releases new <version>          Create a release before its events arrive
-  releases finalize <version>     Mark a release as released
-  releases archive <version>      Hide a release from the release list
-  releases restore <version>      Bring an archived release back to the release list
-  releases set-commits            Tell Probara which commits a release contains
-  releases deploys <version> new  Record a deploy of a release to an environment
-  releases gate <version>         Check a release against the gate of its project
-  vis recording-links <command>   Manage recording links: URLs anyone records their screen with, as
-                                  a Vis
+  import junit <paths...>              Import JUnit XML files into one Probara run
+  import results <paths...>            Send results files: the results a reporter or an import could
+                                       not send
+  import cucumber <paths...>           Import Cucumber JSON reports as the results of their
+                                       scenarios
+  run create                           Create a run for sharded CI and print its ULID
+  run close                            Close a run once every shard reported into it
+  sync gherkin <globs...>              Sync the Gherkin scenarios of .feature files with the synced
+                                       cases of a project
+  snap upload <dir>                    Send every PNG under a directory as the screenshots of a Snap
+                                       build
+  snap finalize                        Finalize the Snap build the machines of a Cypress run sent
+  snap wait                            Wait until Probara has compared a Snap build, and exit with
+                                       its outcome
+  vis list                             List the organization's Vises, newest first
+  vis get <id>                         Show one Vis
+  vis create <file>                    Upload a recording or a screenshot as a new Vis
+  vis update <id>                      Change the title, description, folder or visibility of a Vis
+  vis delete <id>                      Delete a Vis and all its media
+  vis record --cdp <endpoint>          Record a page of a browser over the Chrome DevTools Protocol
+                                       as a replay Vis
+  sourcemaps inject <dirs...>          Give the built JavaScript files and their source maps a debug
+                                       ID
+  sourcemaps upload <dirs...>          Upload the source maps with a debug ID for a release
+  releases new <version>               Create a release before its events arrive
+  releases finalize <version>          Mark a release as released
+  releases archive <version>           Hide a release from the release list
+  releases restore <version>           Bring an archived release back to the release list
+  releases set-commits                 Tell Probara which commits a release contains
+  releases deploys <version> new       Record a deploy of a release to an environment
+  releases gate <version>              Check a release against the gate of its project
+  monitors run <slug> -- <command...>  Run a cron job with check-ins to its monitor
+  vis recording-links <command>        Manage recording links: URLs anyone records their screen
+                                       with, as a Vis
 
 Options:
   -h, --help  Show the help (of a command, after its name)
@@ -2930,6 +2934,88 @@ Exit codes:
   2  Usage, configuration or network error (unknown option, no version, an unknown --period, not
      configured), or Probara refused the evaluation (such as 404 for an unknown release) or could
      not be reached after the retries. No gate was evaluated.
+```
+
+## Cron monitoring
+
+`probara monitors run` wraps the command of a cron job so its monitor knows when the job ran,
+how long it took and whether it failed. Put it in front of the command in the crontab, with the DSN
+of the project, the same one the error monitoring SDKs use:
+
+```crontab
+PROBARA_DSN=https://<key>@app.probara.net/1
+0 3 * * * probara monitors run nightly-backup -s "0 3 * * *" --timezone Europe/Madrid -- /usr/local/bin/backup.sh
+```
+
+With `--schedule` (or `--interval`), the first check-in creates the monitor and every check-in
+updates it; without it, create the monitor in Probara first. The command gets the slug in
+`PROBARA_MONITOR_SLUG`, and `probara` exits with the command's exit code.
+
+<!-- help: monitors -->
+
+```text
+Usage: probara monitors <command> [options]
+
+Commands:
+  run <slug> -- <command...>  Run a cron job with check-ins to its monitor
+
+Run "probara monitors <command> --help" for its options.
+```
+
+## `probara monitors run`
+
+<!-- help: monitors run -->
+
+```text
+Usage: probara monitors run <slug> [options] -- <command...>
+
+Run a cron job with check-ins to its monitor.
+
+Sends an in_progress check-in to the monitor <slug>, runs the command after -- with the same stdin,
+stdout and stderr and PROBARA_MONITOR_SLUG set, then sends ok when it exits 0 or error otherwise,
+with its duration. probara exits with the exit code of the command, or 128 plus the number of the
+signal that ended it; SIGINT and SIGTERM are passed on to it.
+
+With --schedule or --interval, each check-in creates or updates the monitor with that schedule and
+the other monitor options; without them, the monitor must exist. Check-ins that cannot be sent are
+logged and never stop the command.
+
+Example:
+  probara monitors run nightly-backup -s "0 3 * * *" --timezone Europe/Madrid -- ./backup.sh
+  probara monitors run cleanup --interval "6 hour" -e staging -- node cleanup.js
+
+Options:
+  -e, --environment <name>       Environment of the check-ins, as the error monitoring SDKs send it;
+                                 production unless given
+  --dsn <dsn>                    DSN of the project the check-ins go to, as the error monitoring
+                                 SDKs take it (https://<key>@app.probara.net/1); required
+                                 env: PROBARA_DSN
+  -s, --schedule <crontab>       Crontab of the monitor, such as "0 3 * * *": each check-in creates
+                                 or updates the monitor with it
+  --interval <interval>          Interval of the monitor instead of a crontab: a count and a unit
+                                 (year, month, week, day, hour, minute), such as "6 hour"
+  --check-in-margin <minutes>    Minutes after the expected time before a missing check-in counts as
+                                 missed; needs --schedule or --interval
+  --max-runtime <minutes>        Minutes the command may run before its check-in times out; needs
+                                 --schedule or --interval
+  --timezone <zone>              IANA time zone the crontab is read in, such as Europe/Madrid; needs
+                                 --schedule or --interval
+  --failure-issue-threshold <n>  Failed check-ins in a row before an issue opens; needs --schedule
+                                 or --interval
+  --recovery-threshold <n>       Successful check-ins in a row before the issue resolves; needs
+                                 --schedule or --interval
+  -h, --help                     Show this help
+
+Environment:
+  PROBARA_ENABLED  false runs the command without check-ins; the exit code is still the command's.
+
+Exit codes:
+  0    The command exited 0; or disabled by PROBARA_ENABLED=false and the command exited 0.
+       Check-ins that could not be sent never change the exit code.
+  2    Usage or configuration error (no slug, no command after --, no or an invalid DSN, a monitor
+       option without --schedule or --interval, an invalid --interval): the command was not run. A
+       command that exits 2 exits 2 too.
+  127  The command could not be started (not found or not executable).
 ```
 
 ## See also

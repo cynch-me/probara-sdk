@@ -45,7 +45,8 @@ export type CommandName =
   | 'releases restore'
   | 'releases set-commits'
   | 'releases deploys new'
-  | 'releases gate';
+  | 'releases gate'
+  | 'monitors run';
 
 /**
  * `list` options repeat and split their values at commas; `repeatable` ones repeat and keep each
@@ -158,6 +159,8 @@ const RELEASE_COMMANDS: readonly CommandName[] = ['sourcemaps upload', 'releases
 const DEPLOY: readonly CommandName[] = ['releases deploys new'];
 /** The command that evaluates the gate of a release: its version is a positional. */
 const GATE: readonly CommandName[] = ['releases gate'];
+/** The cron job wrapper: it reads a DSN, never the API token. */
+const MONITORS_RUN: readonly CommandName[] = ['monitors run'];
 /** The commands that create a release and change its state: its version is a positional. */
 const LIFECYCLE: readonly CommandName[] = [
   'releases new',
@@ -923,8 +926,10 @@ export const OPTIONS: readonly OptionSpec[] = [
     commandDescriptions: {
       'releases gate':
         'Evaluate the crash-free rates of the release in this environment only, as the error monitoring SDK sends it; every environment without it',
+      'monitors run':
+        'Environment of the check-ins, as the error monitoring SDKs send it; production unless given',
     },
-    commands: [...DEPLOY, ...GATE],
+    commands: [...DEPLOY, ...GATE, ...MONITORS_RUN],
   },
   {
     name: 'period',
@@ -1031,6 +1036,71 @@ export const OPTIONS: readonly OptionSpec[] = [
     commands: UPLOADS,
   },
   {
+    name: 'dsn',
+    type: 'string',
+    value: '<dsn>',
+    env: 'PROBARA_DSN',
+    description:
+      'DSN of the project the check-ins go to, as the error monitoring SDKs take it (https://<key>@app.probara.net/1); required',
+    commands: MONITORS_RUN,
+  },
+  {
+    name: 'schedule',
+    short: 's',
+    type: 'string',
+    value: '<crontab>',
+    description:
+      'Crontab of the monitor, such as "0 3 * * *": each check-in creates or updates the monitor with it',
+    commands: MONITORS_RUN,
+  },
+  {
+    name: 'interval',
+    type: 'string',
+    value: '<interval>',
+    description:
+      'Interval of the monitor instead of a crontab: a count and a unit (year, month, week, day, hour, minute), such as "6 hour"',
+    commands: MONITORS_RUN,
+  },
+  {
+    name: 'check-in-margin',
+    type: 'integer',
+    value: '<minutes>',
+    description:
+      'Minutes after the expected time before a missing check-in counts as missed; needs --schedule or --interval',
+    commands: MONITORS_RUN,
+  },
+  {
+    name: 'max-runtime',
+    type: 'integer',
+    value: '<minutes>',
+    description:
+      'Minutes the command may run before its check-in times out; needs --schedule or --interval',
+    commands: MONITORS_RUN,
+  },
+  {
+    name: 'timezone',
+    type: 'string',
+    value: '<zone>',
+    description:
+      'IANA time zone the crontab is read in, such as Europe/Madrid; needs --schedule or --interval',
+    commands: MONITORS_RUN,
+  },
+  {
+    name: 'failure-issue-threshold',
+    type: 'integer',
+    value: '<n>',
+    description: 'Failed check-ins in a row before an issue opens; needs --schedule or --interval',
+    commands: MONITORS_RUN,
+  },
+  {
+    name: 'recovery-threshold',
+    type: 'integer',
+    value: '<n>',
+    description:
+      'Successful check-ins in a row before the issue resolves; needs --schedule or --interval',
+    commands: MONITORS_RUN,
+  },
+  {
     name: 'json',
     type: 'boolean',
     description: 'Print a JSON summary on stdout',
@@ -1075,7 +1145,7 @@ export const OPTIONS: readonly OptionSpec[] = [
     short: 'h',
     type: 'boolean',
     description: 'Show this help',
-    commands: ALL_COMMANDS,
+    commands: [...ALL_COMMANDS, ...MONITORS_RUN],
   },
 ];
 

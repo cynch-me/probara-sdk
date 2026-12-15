@@ -5,6 +5,7 @@ import { importResults } from './commands/import-results.js';
 import { closeRunCommand, createRunCommand } from './commands/run.js';
 import { finalizeSnapCommand, uploadSnapCommand, waitSnapCommand } from './commands/snap.js';
 import { injectSourceMapsCommand, uploadSourceMapsCommand } from './commands/sourcemaps.js';
+import { monitorsRunCommand } from './commands/monitors-run.js';
 import { newDeployCommand } from './commands/release-deploys.js';
 import { releaseGateCommand } from './commands/release-gate.js';
 import { setCommitsCommand } from './commands/releases.js';
@@ -83,6 +84,7 @@ const COMMANDS: readonly CommandName[] = [
   'releases set-commits',
   'releases deploys new',
   'releases gate',
+  'monitors run',
 ];
 const GROUPS: Readonly<Record<string, readonly CommandName[]>> = {
   import: ['import junit', 'import results', 'import cucumber'],
@@ -100,6 +102,7 @@ const GROUPS: Readonly<Record<string, readonly CommandName[]>> = {
     'releases deploys new',
     'releases gate',
   ],
+  monitors: ['monitors run'],
 };
 /** The groups inside a group, such as `vis recording-links`: `[name, summary, commands]`. */
 const SUBGROUPS: Readonly<
@@ -123,6 +126,7 @@ type CommandHandler = (
   parsed: ParsedCommandLine,
   context: CommandContext,
   clientName: string,
+  args: readonly string[],
 ) => Promise<number>;
 
 /** One handler per command: a command without one is a type error. */
@@ -157,6 +161,7 @@ const HANDLERS: Readonly<Record<CommandName, CommandHandler>> = {
   'releases set-commits': setCommitsCommand,
   'releases deploys new': newDeployCommand,
   'releases gate': releaseGateCommand,
+  'monitors run': monitorsRunCommand,
 };
 
 async function runCommand(
@@ -168,7 +173,7 @@ async function runCommand(
     context.io.stdout.write(commandHelp(command));
     return EXIT_OK;
   }
-  return HANDLERS[command](parseCommandLine(command, args), context, CLIENT_NAME);
+  return HANDLERS[command](parseCommandLine(command, args), context, CLIENT_NAME, args);
 }
 
 async function dispatch(argv: readonly string[], context: CommandContext): Promise<number> {

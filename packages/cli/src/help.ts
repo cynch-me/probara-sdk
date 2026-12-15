@@ -359,6 +359,24 @@ export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
     ],
     environment: [TOKEN_VARIABLE, ENABLED_VARIABLE],
   },
+  'monitors run': {
+    usage: 'probara monitors run <slug> [options] -- <command...>',
+    summary: 'Run a cron job with check-ins to its monitor',
+    details: [
+      'Sends an in_progress check-in to the monitor <slug>, runs the command after -- with the same stdin, stdout and stderr and PROBARA_MONITOR_SLUG set, then sends ok when it exits 0 or error otherwise, with its duration. probara exits with the exit code of the command, or 128 plus the number of the signal that ended it; SIGINT and SIGTERM are passed on to it.',
+      'With --schedule or --interval, each check-in creates or updates the monitor with that schedule and the other monitor options; without them, the monitor must exist. Check-ins that cannot be sent are logged and never stop the command.',
+    ],
+    example: [
+      'probara monitors run nightly-backup -s "0 3 * * *" --timezone Europe/Madrid -- ./backup.sh',
+      'probara monitors run cleanup --interval "6 hour" -e staging -- node cleanup.js',
+    ],
+    environment: [
+      [
+        'PROBARA_ENABLED',
+        "false runs the command without check-ins; the exit code is still the command's.",
+      ],
+    ],
+  },
 };
 
 const WIDTH = 100;
@@ -486,7 +504,7 @@ export function rootHelp(
   return [
     'Usage: probara <command> [options]',
     '',
-    'Report automated test results to Probara from any CI, manage Probara Vises, and upload the source maps and the release commits of error monitoring.',
+    'Report automated test results to Probara from any CI, manage Probara Vises, upload the source maps and the release commits of error monitoring, and send the check-ins of cron jobs.',
     '',
     'Commands:',
     ...table([

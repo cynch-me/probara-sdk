@@ -49,7 +49,8 @@ export type FakeRoute =
   | 'snapUploadFile'
   | 'snapFinalizeShard'
   | 'snapFinalizeBuild'
-  | 'snapFinalizeBuildByNonce';
+  | 'snapFinalizeBuildByNonce'
+  | 'errorEnvelope';
 
 /** The body of a Snap file upload (`PUT .../snap/builds/{buildUlid}/files/{sha256}`), as it arrived. */
 export interface FakeSnapUpload {
@@ -127,6 +128,12 @@ export interface FakeStagedFile {
   size: number;
   /** The SHA-256 of the content, in hex: whether the bytes arrived intact. */
   sha256: string;
+}
+
+/** An envelope sent to the error ingest (`POST /api/v1/public/errors/envelope`). */
+export interface FakeEnvelope {
+  header: Record<string, unknown>;
+  items: { header: Record<string, unknown>; payload: Record<string, unknown> }[];
 }
 
 export interface FakeRequest {
@@ -1097,6 +1104,19 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
     };
   }
 
+  /** An envelope of the error ingest: its header, and each item's header and JSON payload. */
+  function envelopeOf(raw: Buffer): FakeEnvelope {
+    const [header = '{}', ...lines] = raw.toString('utf8').split('\n');
+    const items: FakeEnvelope['items'] = [];
+    for (let index = 0; index + 1 < lines.length; index += 2) {
+      items.push({
+        header: JSON.parse(lines[index] ?? '{}') as Record<string, unknown>,
+        payload: JSON.parse(lines[index + 1] ?? '{}') as Record<string, unknown>,
+      });
+    }
+    return { header: JSON.parse(header) as Record<string, unknown>, items };
+  }
+
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const method = request.method ?? 'GET';
     const url = new URL(request.url ?? '/', 'http://fake');
@@ -1244,6 +1264,8 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
         projectId,
         buildUlid,
       };
+    } else if (method === 'POST' && path === '/api/v1/public/errors/envelope') {
+      entry = { route: 'errorEnvelope', method, path, headers, body: envelopeOf(raw) };
     } else if (method === 'GET' && caseKeysPath !== null) {
       entry = {
         route: 'caseKeys',
@@ -1260,6 +1282,10 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
 
     if (entry.route === 'unknown') {
       send(response, { status: 404 });
+      return;
+    }
+    if (entry.route === 'errorEnvelope') {
+      send(response, scripted(entry.route) ?? { status: 200, body: {} });
       return;
     }
     const bearer = headers.authorization?.startsWith('Bearer ') === true;

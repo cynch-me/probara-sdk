@@ -340,6 +340,42 @@ A heartbeat sends `{ monitorSlug, status: 'ok' }` (or `'error'`) alone. Check-in
 `release` and `environment` of `init`, and are never sampled. While the SDK is off, `withMonitor`
 still runs the job and nothing is sent.
 
+### cron, node-cron and node-schedule
+
+`Probara.cron` wraps the job libraries so each run of a job is a `withMonitor` run, and the
+job's schedule creates or updates its monitor:
+
+```ts
+import * as Probara from '@probara/node';
+import { CronJob } from 'cron';
+import cron from 'node-cron';
+import schedule from 'node-schedule';
+
+const MonitoredCronJob = Probara.cron.instrumentCron(CronJob, 'cleanup');
+new MonitoredCronJob('0 */6 * * *', () => cleanUp(), null, true, 'Europe/Madrid');
+
+const monitoredCron = Probara.cron.instrumentNodeCron(cron);
+monitoredCron.schedule('*/5 * * * *', () => syncOrders(), { name: 'sync-orders' });
+
+const monitoredSchedule = Probara.cron.instrumentNodeSchedule(schedule);
+monitoredSchedule.scheduleJob('weekly-digest', '0 9 * * 1', () => sendDigest());
+```
+
+- `instrumentCron(CronJob, slug)` monitors one job, built with `new` or `CronJob.from`, as
+  `slug`. Its `cronTime` must be a crontab string; a second job with the same slug throws.
+- `instrumentNodeCron(cron, { isolateTrace? })` monitors every task `schedule` creates, as the
+  task's `name` option, which is required.
+- `instrumentNodeSchedule(schedule)` monitors `scheduleJob(name, crontab, callback)` as `name`;
+  other forms of `scheduleJob` throw.
+
+The expression is sent as five crontab fields: nicknames such as `@daily`, month and weekday
+names, and a fixed leading seconds value (`0 30 9 * * 1-5`) are converted. An expression a
+monitor would read otherwise than the library runs it is sent without a schedule, so the monitor
+must already exist: a seconds field that is not a fixed number, `?`, `W`, `L` and `#` (outside
+node-schedule), backward ranges such as `22-2`, a day that none of the months have, day fields
+the library matches otherwise, a `utcOffset` or a time zone given as an offset. The time zone is
+the job's, or the process's. Errors a job throws are captured and rethrown.
+
 ## Stack traces
 
 An error's `cause`, and the `errors` of an `AggregateError`, are sent before it, 5 at most, each

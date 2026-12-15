@@ -42,6 +42,8 @@ export type { NodeFeedback, NodeOptions } from './sdk.js';
 export type { Transport, TransportFactory, TransportOptions } from './transport.js';
 export { NEVER_CAPTURED_STATUSES } from './fetch.js';
 export { captureConsoleIntegration } from './console.js';
+export { cron } from './cron.js';
+export type { CronJobConstructor, CronJobParams, NodeCron, NodeSchedule } from './cron.js';
 export { childProcessIntegration, nodeSystemErrorIntegration } from './node-errors.js';
 export {
   DEFAULT_EVENT_LOOP_BLOCK_THRESHOLD_MS,

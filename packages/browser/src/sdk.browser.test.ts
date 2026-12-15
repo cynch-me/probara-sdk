@@ -17,6 +17,7 @@ import {
   VERSION,
   addAttachment,
   addBreadcrumb,
+  captureCheckIn,
   captureException,
   captureHttpError,
   captureMessage,
@@ -27,6 +28,7 @@ import {
   setExtra,
   setTag,
   setUser,
+  withMonitor,
   withScope,
   type BrowserOptions,
   type ProbaraEvent,
@@ -140,6 +142,31 @@ async function gunzip(bytes: Uint8Array): Promise<string> {
 }
 
 describe('@probara/browser', () => {
+  it('sends cron check-ins of withMonitor and captureCheckIn, with the release and environment of init', async () => {
+    start({ autoSessionTracking: false });
+    const value = await withMonitor('page-sync', () => Promise.resolve('synced'), {
+      schedule: { type: 'interval', value: 10, unit: 'minute' },
+    });
+    const heartbeat = captureCheckIn({ monitorSlug: 'page-heartbeat', status: 'ok' });
+    await flush();
+    const checkIns = sent
+      .filter((s) => s.envelope.items[0]?.header['type'] === 'check_in')
+      .map((s) => JSON.parse(new TextDecoder().decode(s.envelope.items[0]?.payload)) as Json);
+    expect(value).toBe('synced');
+    expect(
+      checkIns.map((c) => [c['monitor_slug'], c['status'], c['environment'], c['release']]),
+    ).toEqual([
+      ['page-sync', 'in_progress', 'staging', 'shop@2.0.0'],
+      ['page-sync', 'ok', 'staging', 'shop@2.0.0'],
+      ['page-heartbeat', 'ok', 'staging', 'shop@2.0.0'],
+    ]);
+    expect(checkIns[0]?.['monitor_config']).toEqual({
+      schedule: { type: 'interval', value: 10, unit: 'minute' },
+    });
+    expect(checkIns[1]?.['check_in_id']).toBe(checkIns[0]?.['check_in_id']);
+    expect(checkIns[2]?.['check_in_id']).toBe(heartbeat);
+  });
+
   it('sends a captured error to the DSN endpoint as text/plain, with the page, browser and session', async () => {
     start({ autoSessionTracking: false });
     const id = captureException(new TypeError('cart is undefined'));

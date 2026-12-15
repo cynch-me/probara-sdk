@@ -24,14 +24,18 @@ import {
   REPLAY_EVENT_HEADER,
   REPLAY_ID_HEADER,
   Scope,
+  checkInIdOf,
+  randomId,
   type Attachment,
   type Breadcrumb,
+  type CheckIn,
   type Client,
   type EventHint,
   type EventProcessor,
   type Integration,
   type IntegrationsOption,
   type Level,
+  type MonitorConfig,
   type Pattern,
   type ProbaraEvent,
   type ScopeData,
@@ -926,6 +930,32 @@ export function captureMessage(message: string, level?: Level): string {
     level,
     current.attachStacktrace ? { syntheticException: new Error(message) } : {},
   );
+}
+
+/**
+ * Sends a cron monitoring check-in, creating or updating the monitor when `monitorConfig` is
+ * given; returns its `check_in_id`, to close an `in_progress` check-in with. The release and
+ * environment are those of `init`.
+ */
+export function captureCheckIn(checkIn: CheckIn, monitorConfig?: MonitorConfig): string {
+  const current = active;
+  if (current === undefined) return checkInIdOf(checkIn) ?? randomId();
+  return current.client.captureCheckIn(checkIn, monitorConfig);
+}
+
+/**
+ * Runs `callback` as a run of the cron monitor `monitorSlug`: an `in_progress` check-in, then
+ * `ok` or `error` with its duration once it returns, or once the promise it returns settles.
+ * Returns what `callback` returns and rethrows what it throws.
+ */
+export function withMonitor<T>(
+  monitorSlug: string,
+  callback: () => T,
+  monitorConfig?: MonitorConfig,
+): T {
+  const current = active;
+  if (current === undefined) return callback();
+  return current.client.withMonitor(monitorSlug, callback, monitorConfig);
 }
 
 /**

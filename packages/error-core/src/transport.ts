@@ -1,6 +1,7 @@
 import { serializeEnvelope, type EnvelopeItem } from './envelope.js';
 
-export type DataCategory = 'error' | 'replay' | 'session' | 'feedback' | 'client_report';
+export type DataCategory =
+  'error' | 'replay' | 'session' | 'feedback' | 'client_report' | 'monitor';
 
 export type DiscardReason =
   | 'queue_overflow'
@@ -58,13 +59,21 @@ const CATEGORY_OF_ITEM: Record<string, DataCategory> = {
   sessions: 'session',
   feedback: 'feedback',
   client_report: 'client_report',
+  check_in: 'monitor',
 };
 
 export function categoryOf(itemType: string): DataCategory {
   return CATEGORY_OF_ITEM[itemType] ?? 'error';
 }
 
-const CATEGORIES: readonly string[] = ['error', 'replay', 'session', 'feedback', 'client_report'];
+const CATEGORIES: readonly string[] = [
+  'error',
+  'replay',
+  'session',
+  'feedback',
+  'client_report',
+  'monitor',
+];
 
 function isCategory(name: string): name is DataCategory {
   return CATEGORIES.includes(name);

@@ -54,6 +54,20 @@ export {
 export type { FeatureFlag } from './integrations.js';
 export type { EventProcessor, Integration, IntegrationsOption } from './integration.js';
 export { parseDsn } from './dsn.js';
+export { checkInIdOf } from './check-in.js';
+export type {
+  CheckIn,
+  CheckInPayload,
+  CheckInStatus,
+  CrontabSchedule,
+  FinishedCheckIn,
+  HeartbeatCheckIn,
+  InProgressCheckIn,
+  IntervalSchedule,
+  IntervalUnit,
+  MonitorConfig,
+  MonitorSchedule,
+} from './check-in.js';
 export {
   MAX_FEEDBACK_EMAIL_LENGTH,
   MAX_FEEDBACK_MESSAGE_LENGTH,

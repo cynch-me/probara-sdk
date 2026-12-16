@@ -301,6 +301,81 @@ the counts every minute, on `flush()` and on `close()`. Without the middleware, 
 release, or with `autoSessionTracking: false`, no session is sent. Sessions never count against
 your error events.
 
+## Cron monitoring
+
+Tell Probara when a scheduled job runs, so it opens an issue when the job fails, runs too long or
+does not run at all. `withMonitor` wraps the job: it sends an `in_progress` check-in, runs the
+callback, and sends `ok`, or `error` when it throws or its promise rejects, with the same
+`check_in_id` and the duration in seconds. It returns what the callback returns and rethrows
+what it throws.
+
+```ts
+import * as Probara from '@probara/node';
+
+await Probara.withMonitor('nightly-report', () => sendNightlyReport(), {
+  schedule: { type: 'crontab', value: '0 3 * * *' },
+  timezone: 'Europe/Madrid',
+  checkinMargin: 5,
+  maxRuntime: 30,
+});
+```
+
+The third argument creates the monitor on the first check-in and updates it on each one
+(`schedule` is `{ type: 'crontab', value }` or `{ type: 'interval', value, unit }` with `unit`
+one of `year`, `month`, `week`, `day`, `hour`, `minute`). Without it, the monitor
+`nightly-report` must already exist. `checkinMargin` and `maxRuntime` are minutes;
+`failureIssueThreshold` and `recoveryThreshold` are how many failed or ok check-ins in a row
+open and resolve the issue; `isolateTrace: true` runs the job in a new trace.
+
+`captureCheckIn` sends one check-in and returns its `check_in_id`; pass it back as `checkInId`
+to close an `in_progress` check-in, with `duration` in seconds:
+
+```ts
+const checkInId = Probara.captureCheckIn({ monitorSlug: 'import', status: 'in_progress' });
+// run the job
+Probara.captureCheckIn({ monitorSlug: 'import', status: 'ok', checkInId, duration: 12.5 });
+```
+
+A heartbeat sends `{ monitorSlug, status: 'ok' }` (or `'error'`) alone. Check-ins carry the
+`release` and `environment` of `init`, and are never sampled. While the SDK is off, `withMonitor`
+still runs the job and nothing is sent.
+
+### cron, node-cron and node-schedule
+
+`Probara.cron` wraps the job libraries so each run of a job is a `withMonitor` run, and the
+job's schedule creates or updates its monitor:
+
+```ts
+import * as Probara from '@probara/node';
+import { CronJob } from 'cron';
+import cron from 'node-cron';
+import schedule from 'node-schedule';
+
+const MonitoredCronJob = Probara.cron.instrumentCron(CronJob, 'cleanup');
+new MonitoredCronJob('0 */6 * * *', () => cleanUp(), null, true, 'Europe/Madrid');
+
+const monitoredCron = Probara.cron.instrumentNodeCron(cron);
+monitoredCron.schedule('*/5 * * * *', () => syncOrders(), { name: 'sync-orders' });
+
+const monitoredSchedule = Probara.cron.instrumentNodeSchedule(schedule);
+monitoredSchedule.scheduleJob('weekly-digest', '0 9 * * 1', () => sendDigest());
+```
+
+- `instrumentCron(CronJob, slug)` monitors one job, built with `new` or `CronJob.from`, as
+  `slug`. Its `cronTime` must be a crontab string; a second job with the same slug throws.
+- `instrumentNodeCron(cron, { isolateTrace? })` monitors every task `schedule` creates, as the
+  task's `name` option, which is required.
+- `instrumentNodeSchedule(schedule)` monitors `scheduleJob(name, crontab, callback)` as `name`;
+  other forms of `scheduleJob` throw.
+
+The expression is sent as five crontab fields: nicknames such as `@daily`, month and weekday
+names, and a fixed leading seconds value (`0 30 9 * * 1-5`) are converted. An expression a
+monitor would read otherwise than the library runs it is sent without a schedule, so the monitor
+must already exist: a seconds field that is not a fixed number, `?`, `W`, `L` and `#` (outside
+node-schedule), backward ranges such as `22-2`, a day that none of the months have, day fields
+the library matches otherwise, a `utcOffset` or a time zone given as an offset. The time zone is
+the job's, or the process's. Errors a job throws are captured and rethrown.
+
 ## Stack traces
 
 An error's `cause`, and the `errors` of an `AggregateError`, are sent before it, 5 at most, each

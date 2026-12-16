@@ -307,6 +307,45 @@ given to `setUser` (`id`, else `username`), so Probara can tell crash-free sessi
 crash-free users of each release apart. Without a release, or with `autoSessionTracking: false`,
 no session is sent. Sessions never count against your error events.
 
+## Cron monitoring
+
+Tell Probara when a scheduled job runs, so it opens an issue when the job fails, runs too long or
+does not run at all. `withMonitor` wraps the job: it sends an `in_progress` check-in, runs the
+callback, and sends `ok`, or `error` when it throws or its promise rejects, with the same
+`check_in_id` and the duration in seconds. It returns what the callback returns and rethrows
+what it throws.
+
+```ts
+import * as Probara from '@probara/browser';
+
+await Probara.withMonitor('nightly-report', () => sendNightlyReport(), {
+  schedule: { type: 'crontab', value: '0 3 * * *' },
+  timezone: 'Europe/Madrid',
+  checkinMargin: 5,
+  maxRuntime: 30,
+});
+```
+
+The third argument creates the monitor on the first check-in and updates it on each one
+(`schedule` is `{ type: 'crontab', value }` or `{ type: 'interval', value, unit }` with `unit`
+one of `year`, `month`, `week`, `day`, `hour`, `minute`). Without it, the monitor
+`nightly-report` must already exist. `checkinMargin` and `maxRuntime` are minutes;
+`failureIssueThreshold` and `recoveryThreshold` are how many failed or ok check-ins in a row
+open and resolve the issue; `isolateTrace: true` runs the job in a new trace.
+
+`captureCheckIn` sends one check-in and returns its `check_in_id`; pass it back as `checkInId`
+to close an `in_progress` check-in, with `duration` in seconds:
+
+```ts
+const checkInId = Probara.captureCheckIn({ monitorSlug: 'import', status: 'in_progress' });
+// run the job
+Probara.captureCheckIn({ monitorSlug: 'import', status: 'ok', checkInId, duration: 12.5 });
+```
+
+A heartbeat sends `{ monitorSlug, status: 'ok' }` (or `'error'`) alone. Check-ins carry the
+`release` and `environment` of `init`, and are never sampled. While the SDK is off, `withMonitor`
+still runs the job and nothing is sent.
+
 ## User feedback
 
 `captureFeedback` sends what a visitor tells you, with the page, the user given to `setUser` (`id`

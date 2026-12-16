@@ -32,6 +32,8 @@ describe('help blocks of the docs', () => {
         'import cucumber',
         'import junit',
         'import results',
+        'monitors',
+        'monitors run',
         'run',
         'run close',
         'releases',

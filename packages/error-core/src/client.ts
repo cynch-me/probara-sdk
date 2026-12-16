@@ -4,6 +4,13 @@
  * reaches the app. When the server asks for the replay of an event, the replay provider begins
  * uploading it continuously, in segments.
  */
+import {
+  checkInIdOf,
+  checkInPayload,
+  isThenable,
+  type CheckIn,
+  type MonitorConfig,
+} from './check-in.js';
 import { withDebugImages } from './debug-ids.js';
 import { parseDsn, type Dsn } from './dsn.js';
 import { utf8, type EnvelopeItem } from './envelope.js';
@@ -234,6 +241,16 @@ export interface Client {
   captureSessionAggregates(aggregates: readonly SessionAggregate[]): void;
   /** Sends the counts of dropped events as a client report, when there are any. */
   sendClientReport(): void;
+  /**
+   * Sends a cron monitoring check-in, creating or updating the monitor with `monitorConfig`;
+   * returns its `check_in_id`: `checkIn.checkInId` when it closes one, a new one otherwise.
+   */
+  captureCheckIn(checkIn: CheckIn, monitorConfig?: MonitorConfig): string;
+  /**
+   * Runs `callback` between an `in_progress` check-in and an `ok` or `error` one with its
+   * duration, awaiting it when it returns a promise; returns what it returns and rethrows.
+   */
+  withMonitor<T>(monitorSlug: string, callback: () => T, monitorConfig?: MonitorConfig): T;
   /** Sends the envelopes waiting for a retry now. */
   retryQueued(): Promise<void>;
   /** Stops retrying the envelopes waiting in the store; they stay there. */
@@ -837,6 +854,79 @@ export function createClient(options: ClientOptions): Client | null {
         payload: JSON.stringify({ timestamp: now() / 1000, discarded_events: discardedEvents }),
       };
       track(transport.send(envelopeHeader(), [item]));
+    },
+    captureCheckIn(checkIn, monitorConfig) {
+      const checkInId = checkInIdOf(checkIn) ?? randomId();
+      try {
+        const scoped = scopeNow().applyTo({});
+        const scopedTrace = scoped.contexts?.['trace'] as TraceContext | undefined;
+        const payload = checkInPayload(
+          checkIn,
+          checkInId,
+          {
+            release: options.release,
+            environment: options.environment,
+            trace: scopedTrace ?? { ...trace },
+          },
+          monitorConfig,
+        );
+        const header = {
+          ...envelopeHeader(),
+          trace: {
+            trace_id: payload.contexts?.trace.trace_id,
+            public_key: dsn.key,
+            ...(options.release === undefined ? {} : { release: options.release }),
+            ...(options.environment === undefined ? {} : { environment: options.environment }),
+          },
+        };
+        track(
+          transport.send(header, [
+            { header: { type: 'check_in' }, payload: JSON.stringify(payload) },
+          ]),
+        );
+      } catch {
+        record('internal_sdk_error', 'monitor');
+      }
+      return checkInId;
+    },
+    withMonitor(monitorSlug, callback, monitorConfig) {
+      return client.withIsolationScope((scope) => {
+        if (monitorConfig?.isolateTrace === true) scope.setContext('trace', { ...newTrace() });
+        const checkInId = client.captureCheckIn(
+          { monitorSlug, status: 'in_progress' },
+          monitorConfig,
+        );
+        const started = now();
+        const finish = (status: 'ok' | 'error'): void => {
+          client.captureCheckIn({
+            monitorSlug,
+            status,
+            checkInId,
+            duration: (now() - started) / 1000,
+          });
+        };
+        let result: ReturnType<typeof callback>;
+        try {
+          result = callback();
+        } catch (error) {
+          finish('error');
+          throw error;
+        }
+        if (!isThenable(result)) {
+          finish('ok');
+          return result;
+        }
+        return result.then(
+          (value) => {
+            finish('ok');
+            return value;
+          },
+          (error: unknown) => {
+            finish('error');
+            throw error;
+          },
+        ) as ReturnType<typeof callback>;
+      });
     },
     retryQueued: () => transport.drain(),
     stopRetries() {

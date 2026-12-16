@@ -17,6 +17,7 @@ export {
   captureEvent,
   captureException,
   captureFeedback,
+  captureCheckIn,
   captureMessage,
   close,
   createOpenFeatureHook,
@@ -34,12 +35,15 @@ export {
   setTag,
   setTags,
   setUser,
+  withMonitor,
   withScope,
 } from './sdk.js';
 export type { NodeFeedback, NodeOptions } from './sdk.js';
 export type { Transport, TransportFactory, TransportOptions } from './transport.js';
 export { NEVER_CAPTURED_STATUSES } from './fetch.js';
 export { captureConsoleIntegration } from './console.js';
+export { cron } from './cron.js';
+export type { CronJobConstructor, CronJobParams, NodeCron, NodeSchedule } from './cron.js';
 export { childProcessIntegration, nodeSystemErrorIntegration } from './node-errors.js';
 export {
   DEFAULT_EVENT_LOOP_BLOCK_THRESHOLD_MS,
@@ -69,14 +73,20 @@ export { VERSION } from './version.js';
 export type {
   Attachment,
   Breadcrumb,
+  CheckIn,
+  CrontabSchedule,
   EventHint,
   EventProcessor,
   ExceptionValue,
   FeatureFlag,
   Integration,
   IntegrationsOption,
+  IntervalSchedule,
+  IntervalUnit,
   Level,
   Mechanism,
+  MonitorConfig,
+  MonitorSchedule,
   Pattern,
   ProbaraEvent,
   RequestInfo,

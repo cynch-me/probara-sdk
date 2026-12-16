@@ -1,5 +1,11 @@
 # @probara/cli
 
+## 0.13.0
+
+### Minor Changes
+
+- [#57](https://github.com/cynch-me/probara-sdk/pull/57) [`b367b41`](https://github.com/cynch-me/probara-sdk/commit/b367b4191880c589e5685114be80bf86d5f76f88) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - `probara monitors run <slug> [options] -- <command...>` runs a cron job between an `in_progress` check-in and an `ok` or `error` one with its duration, and exits with the command's exit code. `--dsn` (`PROBARA_DSN`) names the project; `-e/--environment` (production unless given); `-s/--schedule` or `--interval`, with `--check-in-margin`, `--max-runtime`, `--timezone`, `--failure-issue-threshold` and `--recovery-threshold`, create or update the monitor.
+
 ## 0.12.0
 
 ### Minor Changes

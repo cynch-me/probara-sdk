@@ -1,5 +1,13 @@
 # @probara/node
 
+## 0.6.0
+
+### Minor Changes
+
+- [#57](https://github.com/cynch-me/probara-sdk/pull/57) [`b7fd906`](https://github.com/cynch-me/probara-sdk/commit/b7fd906cc3ec00478c87fe42189975bc4990e9eb) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - Cron monitoring: `captureCheckIn(checkIn, monitorConfig?)` sends a check-in (`in_progress`, `ok` or `error`) and returns its `check_in_id`, and `withMonitor(slug, callback, monitorConfig?)` wraps a sync or async job between an `in_progress` check-in and an `ok` or `error` one with its duration. `monitorConfig` creates or updates the monitor (crontab or interval schedule, check-in margin, max runtime, time zone, failure and recovery thresholds). Check-ins honor the `monitor` rate-limit category.
+
+- [#57](https://github.com/cynch-me/probara-sdk/pull/57) [`8281a42`](https://github.com/cynch-me/probara-sdk/commit/8281a4228441fd01e5d524f112979de61ba67192) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - `Probara.cron.instrumentCron`, `instrumentNodeCron` and `instrumentNodeSchedule` send cron monitoring check-ins for each run of a `cron`, `node-cron` or `node-schedule` job, with the job's schedule converted to a five-field crontab and time zone as the monitor config.
+
 ## 0.5.0
 
 ### Minor Changes

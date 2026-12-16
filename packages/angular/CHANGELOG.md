@@ -1,5 +1,12 @@
 # @probara/angular
 
+## 0.5.2
+
+### Patch Changes
+
+- Updated dependencies [[`b7fd906`](https://github.com/cynch-me/probara-sdk/commit/b7fd906cc3ec00478c87fe42189975bc4990e9eb)]:
+  - @probara/browser@0.7.0
+
 ## 0.5.1
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # @probara/browser
 
+## 0.7.0
+
+### Minor Changes
+
+- [#57](https://github.com/cynch-me/probara-sdk/pull/57) [`b7fd906`](https://github.com/cynch-me/probara-sdk/commit/b7fd906cc3ec00478c87fe42189975bc4990e9eb) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - Cron monitoring: `captureCheckIn(checkIn, monitorConfig?)` sends a check-in (`in_progress`, `ok` or `error`) and returns its `check_in_id`, and `withMonitor(slug, callback, monitorConfig?)` wraps a sync or async job between an `in_progress` check-in and an `ok` or `error` one with its duration. `monitorConfig` creates or updates the monitor (crontab or interval schedule, check-in margin, max runtime, time zone, failure and recovery thresholds). Check-ins honor the `monitor` rate-limit category.
+
 ## 0.6.0
 
 ### Minor Changes

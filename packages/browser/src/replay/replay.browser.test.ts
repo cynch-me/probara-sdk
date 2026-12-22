@@ -12,6 +12,7 @@ import {
   getReplay,
   init,
   logger,
+  openFeedback,
   replayCanvasIntegration,
   replayIntegration,
   setTag,
@@ -520,6 +521,15 @@ describe('what a replay links', () => {
     expect(feedbacks[0]?.contexts?.['feedback']).toMatchObject({ replay_id: id });
     expect(segment.event['replay_id']).toBe(id);
     expect(dataOf(crumbs(segment, 'sentry.feedback')[0])).toEqual({ feedbackId });
+  });
+
+  it('marks when the visitor opened the feedback form', async () => {
+    await start();
+    openFeedback();
+    await vi.waitFor(() => {
+      expect(document.querySelector('[data-probara-feedback]')).not.toBeNull();
+    });
+    expect(crumbs(await sendNow(), 'sentry.feedback.open')).toHaveLength(1);
   });
 
   it('marks where hydration failed', async () => {

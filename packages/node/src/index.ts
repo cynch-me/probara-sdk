@@ -169,6 +169,7 @@ export {
   probaraRequestHandler,
 } from './middleware.js';
 export type { ErrorHandlerOptions } from './middleware.js';
+export { openTelemetryIntegration } from './opentelemetry.js';
 export { SESSION_FLUSH_INTERVAL_MS } from './sessions.js';
 export { CONTEXT_LINES, MAX_SOURCE_FILE_BYTES } from './source.js';
 export { VERSION } from './version.js';
@@ -201,6 +202,7 @@ export type {
 export {
   continueTrace,
   getActiveSpan,
+  getOtlpTracesEndpoint,
   getRootSpan,
   getTraceData,
   getTraceMetaTags,
@@ -232,6 +234,7 @@ export type {
   Metric,
   MetricOptions,
   MetricType,
+  OtlpEndpoint,
   SamplingContext,
   Span,
   SpanJson,

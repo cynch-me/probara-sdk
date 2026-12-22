@@ -8,3 +8,5 @@ Session replay: `replayIntegration` records what the visitor saw, with `replaysS
 It replaces the `replay` option: remove `replay: { enabled: true }`, add `replayIntegration()` to `integrations` and set one of the two rates, which are 0 unless given. Requests no longer carry the `probara-replay-id` header. The replay id travels in `baggage` instead, so a failed request that `httpErrors` sends is no longer left out when `@probara/node` already sent the error of the server.
 
 These exports of `@probara/browser` are gone, as nothing outside the SDK needs them: `REPLAY_IDLE_MS`, `REPLAY_LOOKBACK_MS`, `REPLAY_MAX_DURATION_MS`, `REPLAY_SEGMENT_INTERVAL_MS`, `parseReplayLinkId`, `REPLAY_ID_HEADER` and `REPLAY_EVENT_HEADER`. Remove their imports.
+
+A replay marks when the visitor opened the feedback form.

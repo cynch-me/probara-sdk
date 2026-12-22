@@ -97,6 +97,7 @@ import { localVariablesIntegration } from './local-variables.js';
 import { childProcessIntegration, nodeSystemErrorIntegration } from './node-errors.js';
 import { createModuleNames, createModuleOfFile, type ModuleOfFile } from './module.js';
 import { createModules } from './modules.js';
+import { registerOpenTelemetry } from './opentelemetry.js';
 import {
   createRequestSessions,
   SESSION_FLUSH_INTERVAL_MS,
@@ -318,6 +319,11 @@ export interface NodeOptions extends TelemetryOptions {
    * the event loop blocks for `threshold` milliseconds (5000 unless given). Off unless given.
    */
   eventLoopBlock?: boolean | EventLoopBlockOptions;
+  /**
+   * Records as spans of this SDK those that libraries start through `@opentelemetry/api`, and hands
+   * them the trace. For an app without an OpenTelemetry SDK of its own. Off unless true.
+   */
+  enableOpenTelemetrySetup?: boolean;
 }
 
 interface Active {
@@ -607,6 +613,11 @@ export function init(given: NodeOptions = {}): void {
   };
   process.on('beforeExit', drain);
   setCurrentClient(client);
+  const unregister =
+    options.enableOpenTelemetrySetup === true ? registerOpenTelemetry() : () => undefined;
+  if (unregister === undefined) {
+    log?.('The app registered an OpenTelemetry SDK, so enableOpenTelemetrySetup does nothing.');
+  }
 
   active = {
     client,
@@ -614,13 +625,14 @@ export function init(given: NodeOptions = {}): void {
     sendDefaultPii: options.sendDefaultPii === true,
     attachStacktrace: options.attachStacktrace === true,
     ...bodySizes(options),
-    ingest: [transportOptions.url, dsn.endpoint],
+    ingest: [transportOptions.url, dsn.endpoint, dsn.otlpTraces],
     stop() {
       clearInterval(reportTimer);
       clearInterval(sessionTimer);
       process.off('beforeExit', drain);
       if (getCurrentClient() === client) setCurrentClient(undefined);
       restoreFetch();
+      unregister?.();
       stopInstrumentation(client);
       forgetMiddleware();
       uninstall();

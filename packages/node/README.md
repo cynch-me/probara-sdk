@@ -292,6 +292,27 @@ const order = await Probara.startSpan(
 - Spans follow your code across `await`s: a span started in the callback of `startSpan` is its child,
   whatever runs at the same time. Work outside a request gets a trace of its own.
 
+## OpenTelemetry
+
+Without an OpenTelemetry SDK in the app, `enableOpenTelemetrySetup: true` records what libraries start
+through `@opentelemetry/api` as spans of this SDK, and hands them the trace. Call `init` before they
+ask for their tracer. A library this SDK already follows and that also speaks OpenTelemetry is then
+recorded twice: leave out one of the two.
+
+With an OpenTelemetry SDK of its own, the app sends its spans with an exporter and
+`openTelemetryIntegration` links errors, logs, metrics and check-ins to the span active in it. Leave
+`tracesSampleRate` out:
+
+```ts
+import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
+import { BatchSpanProcessor, NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
+import * as Probara from '@probara/node';
+
+const exporter = new OTLPTraceExporter(Probara.getOtlpTracesEndpoint(dsn));
+new NodeTracerProvider({ spanProcessors: [new BatchSpanProcessor(exporter)] }).register();
+Probara.init({ dsn, integrations: [Probara.openTelemetryIntegration()] });
+```
+
 ## Logs
 
 ```ts
@@ -556,6 +577,7 @@ for email addresses, and one for any other personal data your error bodies can h
 | `integrations`               | Integrations added to the defaults, or `(defaults) => list` to choose them ([integrations](#integrations-and-event-processors)).                                                               |
 | `defaultIntegrations`        | `false` runs none of the built-in integrations.                                                                                                                                                |
 | `maxRequestBodySize`         | How much of a request body errors carry as `request.data`: `none`, `small` (1000 characters), `medium` (10,000) or `always`. Unless given, `medium` with the middleware and `none` without it. |
+| `enableOpenTelemetrySetup`   | `true` records the spans libraries start through `@opentelemetry/api` ([OpenTelemetry](#opentelemetry)). Off unless given.                                                                     |
 | `includeLocalVariables`      | `true` adds the local variables of the app's frames to the frames of thrown errors, as `vars` ([privacy](#privacy)).                                                                           |
 | `eventLoopBlock`             | `true` or `{ threshold }`: one `ApplicationNotResponding` event a process, with the main thread's stack, when the event loop blocks for `threshold` ms (5000 unless given). Off unless given.  |
 

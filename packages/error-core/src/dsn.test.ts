@@ -6,6 +6,7 @@ describe('parseDsn', () => {
     expect(parseDsn('https://pek_abc.def@ingest.probara.test/')).toEqual({
       key: 'pek_abc.def',
       origin: 'https://ingest.probara.test',
+      otlpTraces: 'https://ingest.probara.test/api/1/integration/otlp/v1/traces',
       endpoint: 'https://ingest.probara.test/api/v1/public/errors/envelope?key=pek_abc.def',
     });
   });

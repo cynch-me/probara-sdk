@@ -49,7 +49,8 @@ export {
 } from './integrations.js';
 export type { FeatureFlag } from './integrations.js';
 export type { EventProcessor, Integration, IntegrationsOption } from './integration.js';
-export { parseDsn } from './dsn.js';
+export { getOtlpTracesEndpoint, parseDsn } from './dsn.js';
+export type { OtlpEndpoint } from './dsn.js';
 export { checkInIdOf } from './check-in.js';
 export type {
   CheckIn,
@@ -139,7 +140,13 @@ export type {
 } from './data-collection.js';
 export { isTracingEnabled, optionsGiven, telemetryOptions } from './options.js';
 export type { SamplingContext, TelemetryOptions, TracesSampler } from './options.js';
-export { RecordingSpan, setHttpStatus, spanStatusOfHttp, spanToJSON } from './span.js';
+export {
+  NonRecordingSpan,
+  RecordingSpan,
+  setHttpStatus,
+  spanStatusOfHttp,
+  spanToJSON,
+} from './span.js';
 export type {
   IgnoreSpanRule,
   Span,

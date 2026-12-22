@@ -4,7 +4,7 @@ import { CONSOLE_LEVELS, breadcrumbOf } from '../breadcrumbs.js';
 
 const MAX_ARGUMENT_LENGTH = 5000;
 
-const OWN_CATEGORIES = /^(?:console|navigation|fetch|xhr|http|ui\.|sentry\.)/;
+const OWN_CATEGORIES = /^(?:console|navigation|fetch|xhr|http|ui\.|sentry\.(?!feedback\.open$))/;
 
 export function isOfTheApp({ category }: Breadcrumb): boolean {
   return category === undefined || !OWN_CATEGORIES.test(category);

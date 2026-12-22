@@ -40,6 +40,11 @@ export interface Scopes {
   rootPropagation(scope: Scope): PropagationContext;
   /** The trace of the scopes that set none. */
   setDefaultPropagation(context: PropagationContext): void;
+  /**
+   * Reads the trace of what is captured outside a span of this SDK from `source`, another tracer,
+   * when it names one, until the function returned is called.
+   */
+  followTrace(source: () => TraceContext | undefined): () => void;
   /** `contexts.trace` of what `scope` captures. */
   traceContext(scope: Scope): TraceContext;
   /** `contexts.trace` of an event, in a new trace each time outside a request, on a server. */
@@ -58,6 +63,7 @@ export function createScopes(options: {
   const isolations = new WeakMap<Scope, Scope>([[root, root]]);
   const outside = new WeakMap<Scope, Scope>();
   const held: ActiveSpan[] = [];
+  let followed: (() => TraceContext | undefined) | undefined;
   let current = root;
   let fallback = newPropagationContext(options.random);
 
@@ -74,6 +80,8 @@ export function createScopes(options: {
         ...(span.parentSpanId === undefined ? {} : { parent_span_id: span.parentSpanId }),
       };
     }
+    const elsewhere = span === undefined ? followed?.() : undefined;
+    if (elsewhere !== undefined) return elsewhere;
     const { traceId, spanId, parentSpanId } = propagation();
     return {
       trace_id: traceId,
@@ -147,6 +155,12 @@ export function createScopes(options: {
       (options.separateTraces ? newPropagationContext(options.random) : fallback),
     setDefaultPropagation(context) {
       fallback = context;
+    },
+    followTrace(source) {
+      followed = source;
+      return () => {
+        if (followed === source) followed = undefined;
+      };
     },
     traceContext: (scope) => traceOf(scope, () => scopes.propagationOf(scope)),
     eventTrace: (scope) =>

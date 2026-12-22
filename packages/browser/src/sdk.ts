@@ -723,6 +723,9 @@ function showForm(kind: 'feedback' | 'crash', locale?: FeedbackLocale, eventId?:
         },
       });
       current.form = form;
+      if (kind === 'feedback') {
+        current.client.addBreadcrumb({ category: 'sentry.feedback.open', level: 'info' });
+      }
     })
     .catch(() => undefined);
 }

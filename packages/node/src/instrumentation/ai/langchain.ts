@@ -3,6 +3,7 @@ import { currentClient } from '../../sdk.js';
 import { stopAll } from '../calls.js';
 import { attempt, instrumentation } from '../lifecycle.js';
 import { onCall } from '../load.js';
+import { observe } from '../promises.js';
 import { finishTool, settled, toolCall } from './agents.js';
 import { encodeContent } from './content.js';
 import { answerOfDecision, decisionCall } from './decide.js';
@@ -11,7 +12,6 @@ import {
   canTrace,
   inputAttributes,
   isInsideModelCall,
-  observe,
   openModelSpan,
   settingsOf,
   traceModelCall,

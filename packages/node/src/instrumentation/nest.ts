@@ -16,6 +16,7 @@ import {
 } from './framework.js';
 import { attempt, instrumentation } from './lifecycle.js';
 import { onCall, type AnyFunction } from './load.js';
+import { observe } from './promises.js';
 import { traceNestJobs } from './nest-jobs.js';
 import { insideRequest, stateOf } from './request.js';
 
@@ -62,28 +63,25 @@ function traceInterceptor(client: Client, instance: Interceptor, request: object
   return {
     intercept: (context, next) =>
       step(client, enhancer('interceptor', instance), request, undefined, (current) => {
-        const settle = (result: unknown): void => {
-          if (!(result instanceof Promise)) {
-            current.end();
-            return;
-          }
-          result.then(
-            () => {
-              current.end();
-            },
-            () => {
-              current.end('failed');
-            },
-          );
-        };
         const result = instance.intercept(context, {
           handle: () => {
             current.end();
             return client.telemetry.scopes.run(current.outside, () => next.handle());
           },
         });
-        settle(result);
-        return result;
+        if (!(result instanceof Promise)) {
+          current.end();
+          return result;
+        }
+        return observe(
+          result,
+          () => {
+            current.end();
+          },
+          () => {
+            current.end('failed');
+          },
+        );
       }),
   };
 }

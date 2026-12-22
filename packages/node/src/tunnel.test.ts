@@ -1,4 +1,5 @@
 /** The envelopes this server passes on for its pages, and those it shows in Spotlight. */
+import { Agent, request as ask } from 'node:http';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sdkFixture } from '../test/fixture.js';
 import { startIngest } from '../test/ingest.js';
@@ -70,6 +71,40 @@ describe('the tunnel', () => {
     expect((await send(origin, '')).status).toBe(400);
     expect(other.received).toEqual([]);
     expect(sdk.ingest.received).toEqual([]);
+  });
+
+  it.each([403, 400, 502])('serves the next request of a connection after a %i', async (status) => {
+    sdk.init({ integrations: [Probara.serveTunnelIntegration()] });
+    const origin = await serve();
+    const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+    sdk.after(() => {
+      agent.destroy();
+    });
+    const post = (path: string, body: string) =>
+      new Promise<number | undefined>((resolve, reject) => {
+        const sent = ask(`${origin}${path}`, { method: 'POST', agent, timeout: 2000 }, (answer) => {
+          answer.resume().on('end', () => {
+            resolve(answer.statusCode);
+          });
+        });
+        sent.on('timeout', () => sent.destroy(new Error('No answer')));
+        sent.on('error', reject);
+        sent.end(body);
+      });
+    const dsn = status === 502 ? sdk.ingest.dsn : 'http://other@127.0.0.1:1/1';
+    if (status === 502) await sdk.ingest.close();
+    const header = status === 400 ? 'no envelope' : JSON.stringify({ dsn });
+    for (const size of [300_000, 3_000_000]) {
+      expect(await post('/probara-tunnel', `${header}\n${'x'.repeat(size)}`)).toBe(status);
+      expect(await post('/', '')).toBe(200);
+    }
+  });
+
+  it.each([204, 304])('hands on an answer without a body: %i', async (status) => {
+    sdk.init({ integrations: [Probara.serveTunnelIntegration()] });
+    const origin = await serve();
+    sdk.ingest.answer(() => ({ status, body: '' }));
+    expect(await send(origin, envelope(sdk.ingest.dsn))).toEqual({ status, body: '' });
   });
 
   it('serves the DSN it is told to, and answers 502 when the ingest is gone', async () => {

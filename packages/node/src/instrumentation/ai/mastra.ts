@@ -5,6 +5,7 @@ import { currentClient } from '../../sdk.js';
 import { stopAll } from '../calls.js';
 import { attempt, instrumentation } from '../lifecycle.js';
 import { onCall, type AnyFunction } from '../load.js';
+import { observe } from '../promises.js';
 import { agentCall, finishTool, toolCall } from './agents.js';
 import { encodeContent } from './content.js';
 import { answerOfDecision, decisionCall } from './decide.js';
@@ -14,7 +15,6 @@ import {
   inputAttributes,
   inside,
   isAbort,
-  observe,
   openModelSpan,
   settingsOf,
   type Answer,

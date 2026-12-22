@@ -5,7 +5,6 @@ import { bedrockCall, type BedrockCall } from './ai/bedrock.js';
 import {
   canTrace,
   isInsideModelCall,
-  observe,
   traceModelCall,
   type GenAiOptions,
   type ModelSpan,
@@ -20,6 +19,7 @@ import {
 } from './calls.js';
 import { attempt, instrumentation } from './lifecycle.js';
 import { onCall, type AnyFunction } from './load.js';
+import { observe } from './promises.js';
 
 interface AwsClient {
   config?: { serviceId?: unknown; region?: unknown };

@@ -110,6 +110,9 @@ describe('Supabase', () => {
       ['insert taken', 'error'],
       ['auth.signInWithPassword', 'error'],
     ]);
+    expect(attribute(failed[0], 'error.type')).toBe('23505');
+    expect(attribute(failed[0], 'db.response.status_code')).toBe('23505');
+    expect(JSON.stringify(spans)).not.toContain('duplicate key value');
   });
 
   it('sends filters and bodies when asked', async () => {

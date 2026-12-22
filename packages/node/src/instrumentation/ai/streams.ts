@@ -1,5 +1,6 @@
 import { attempt } from '../lifecycle.js';
-import { observe, type Answer, type ModelSpan } from './model-call.js';
+import { observe } from '../promises.js';
+import { type Answer, type ModelSpan } from './model-call.js';
 import { methodOf, objectOf } from './values.js';
 
 export interface AnswerReader {

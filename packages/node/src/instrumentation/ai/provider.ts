@@ -3,10 +3,10 @@ import { currentClient } from '../../sdk.js';
 import { stopAll } from '../calls.js';
 import { attempt, instrumentation } from '../lifecycle.js';
 import { onCall, type AnyFunction } from '../load.js';
+import { observe } from '../promises.js';
 import {
   canTrace,
   isInsideModelCall,
-  observe,
   traceModelCall,
   type Answer,
   type GenAiOptions,
@@ -36,7 +36,7 @@ function followApiPromise(promise: object, call: ModelSpan, method: ProviderMeth
   const asResponse = methodOf(promise, 'asResponse');
   const unwrap = methodOf(promise, '_thenUnwrap');
   const sent = methodOf(promise, '_responseProps');
-  const seen = new WeakSet<object>();
+  const followed = new WeakMap<object, unknown>();
   let isParsed = false;
   const fail = (error: unknown): void => {
     call.fail(error);
@@ -45,15 +45,17 @@ function followApiPromise(promise: object, call: ModelSpan, method: ProviderMeth
     parse() {
       isParsed = true;
       const parsed = parse?.call(promise) as object;
-      if (seen.has(parsed)) return parsed;
-      seen.add(parsed);
-      return observe(
+      const known = followed.get(parsed);
+      if (known !== undefined) return known;
+      const given = observe(
         parsed,
         (value) => {
           settle(call, method, value);
         },
         fail,
       );
+      followed.set(parsed, given);
+      return given;
     },
     asResponse() {
       return observe(
@@ -116,14 +118,15 @@ function followLazyPromise(promise: object, call: ModelSpan, method: ProviderMet
   }
 }
 
-function followResult(result: unknown, call: ModelSpan, method: ProviderMethod): void {
-  if (!call.isOpen) return;
+/** Follows what a method returned; what to give the app. */
+function followResult(result: unknown, call: ModelSpan, method: ProviderMethod): unknown {
+  if (!call.isOpen) return result;
   if (methodOf(result, '_thenUnwrap') !== undefined) {
     followApiPromise(result as object, call, method);
   } else if (methodOf(result, 'asResponse') !== undefined) {
     followLazyPromise(result as object, call, method);
   } else if (methodOf(result, 'then') !== undefined) {
-    observe(
+    return observe(
       result,
       (value) => {
         settle(call, method, value);
@@ -133,6 +136,7 @@ function followResult(result: unknown, call: ModelSpan, method: ProviderMethod):
       },
     );
   } else settle(call, method, result);
+  return result;
 }
 
 export function callProvider(
@@ -148,10 +152,7 @@ export function callProvider(
   const described = attempt(() => method.describe(args[0], self));
   if (described === undefined) return run();
   const { call, result } = traceModelCall(client, described, options, run);
-  attempt(() => {
-    followResult(result, call, method);
-  });
-  return result;
+  return attempt(() => followResult(result, call, method)) ?? result;
 }
 
 export function providerIntegration(

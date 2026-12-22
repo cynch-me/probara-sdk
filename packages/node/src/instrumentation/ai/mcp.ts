@@ -15,6 +15,7 @@ import { currentClient } from '../../sdk.js';
 import { inside, stopAll } from '../calls.js';
 import { attempt, instrumentation, serverSpan } from '../lifecycle.js';
 import { onCall, type AnyFunction } from '../load.js';
+import { observe } from '../promises.js';
 import {
   connectionAttributes,
   messageAttributes,
@@ -22,7 +23,7 @@ import {
   spanNameOf,
   type Connection,
 } from './mcp-attributes.js';
-import { canTrace, observe, type Recording } from './model-call.js';
+import { canTrace, type Recording } from './model-call.js';
 import { replaceMethod } from './provider.js';
 import { methodOf, objectOf, stringOf, type Json } from './values.js';
 

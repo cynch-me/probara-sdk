@@ -10,13 +10,13 @@ import {
 import { currentClient } from '../../sdk.js';
 import { attempt, instrumentation } from '../lifecycle.js';
 import { onCall, type AnyFunction } from '../load.js';
+import { observe } from '../promises.js';
 import { agentCall, finishTool, settled, toolCall } from './agents.js';
 import { inConversation } from './conversation.js';
 import {
   canTrace,
   inside,
   isAbort,
-  observe,
   openModelSpan,
   traceModelCall,
   type GenAiOptions,

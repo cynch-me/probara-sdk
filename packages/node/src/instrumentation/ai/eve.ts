@@ -15,7 +15,13 @@ export interface EveConversationHookOptions {
   getConversationId?: (context: EveHookContext) => string | null | undefined;
 }
 
-type EveHook = (event: unknown, context: EveHookContext) => void;
+/** What `defineHook` of eve takes: what to run when a turn starts, and each of its steps. */
+export interface EveHooks {
+  events: {
+    'turn.started': (event: unknown, context: EveHookContext) => void;
+    'step.started': (event: unknown, context: EveHookContext) => void;
+  };
+}
 
 function followSession(options: EveConversationHookOptions, context: EveHookContext): void {
   const { getConversationId = ({ session }: EveHookContext) => session.id } = options;
@@ -30,19 +36,25 @@ function followSession(options: EveConversationHookOptions, context: EveHookCont
  * export default defineHook(Probara.eveConversationHook());
  * ```
  */
-export function eveConversationHook(options: EveConversationHookOptions = {}): {
-  events: Record<'turn.started' | 'step.started', EveHook>;
-} {
-  const start: EveHook = (_event, context) => {
-    followSession(options, context);
+export function eveConversationHook(settings?: EveConversationHookOptions): EveHooks {
+  const follow = (_event: unknown, context: EveHookContext): void => {
+    followSession(settings ?? {}, context);
   };
   // A turn that waited for an approval goes on in another request, which only tells of its steps.
-  return { events: { 'turn.started': start, 'step.started': start } };
+  return { events: { 'turn.started': follow, 'step.started': follow } };
 }
 
-/** What eve records of its model calls: all, since the SDK leaves out what it was not asked to send. */
-export function eveTracePolicy(): { emit: true; recordInputs: true; recordOutputs: true } {
-  return { emit: true, recordInputs: true, recordOutputs: true };
+/** What eve is told to record of a model call. */
+export interface EveTracePolicy {
+  emit: boolean;
+  recordInputs: boolean;
+  recordOutputs: boolean;
+}
+
+/** Eve tells all of its model calls to the SDK, which leaves out what it was not asked to send. */
+export function eveTracePolicy(): EveTracePolicy {
+  const isTold = true;
+  return { recordInputs: isTold, recordOutputs: isTold, emit: isTold };
 }
 
 export interface EveInstrumentationOptions extends NodeOptions, EveConversationHookOptions {}

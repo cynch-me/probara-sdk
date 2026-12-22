@@ -2,13 +2,13 @@ import type { Client, Integration } from '@probara/error-core';
 import { currentClient } from '../../sdk.js';
 import { attempt, instrumentation } from '../lifecycle.js';
 import { onCall, type AnyFunction } from '../load.js';
+import { observe } from '../promises.js';
 import { settled } from './agents.js';
 import { partsOf } from './messages.js';
 import {
   canTrace,
   inputAttributes,
   isInsideModelCall,
-  observe,
   settingsOf,
   traceModelCall,
   type Answer,
@@ -63,7 +63,7 @@ function followEvents(call: ModelSpan, stream: object): void {
     if (objectOf(args[0])['type'] !== 'start') call.chunk();
     return Reflect.apply(original, self, args);
   });
-  observe(
+  const result = observe(
     methodOf(stream, 'result')?.call(stream),
     (message) => {
       finish(call, message);
@@ -72,6 +72,7 @@ function followEvents(call: ModelSpan, stream: object): void {
       call.fail(error);
     },
   );
+  replaceMethod(stream, 'result', () => result);
 }
 
 function describe(model: Json, context: unknown, options: unknown): ModelCall {

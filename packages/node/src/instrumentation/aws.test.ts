@@ -73,7 +73,8 @@ async function config(asked: Asked[] = []) {
     elsewhere(
       createServer((request, response) => {
         let body = '';
-        request.on('data', (chunk: Buffer) => (body += chunk.toString()));
+        request.setEncoding('utf8');
+        request.on('data', (chunk: string) => (body += chunk));
         request.on('end', () => {
           const context = request.headers['x-amz-client-context'] as string | undefined;
           const answer = ANSWERS[String(request.headers['x-amz-target']).split('.').at(-1) ?? ''];
@@ -379,5 +380,178 @@ describe('AWS SDK', () => {
     expect(attribute(invoke, 'faas.invoked_provider')).toBe('aws');
     expect(attribute(invoke, 'faas.invoked_region')).toBe('eu-west-1');
     expect(attribute(invoke, 'faas.invocation_id')).toBe('request-1');
+  });
+
+  const LIMIT = 1_048_576;
+  const attributesOf = (body: string | undefined) =>
+    (JSON.parse(String(body)) as { MessageAttributes?: Record<string, unknown> }).MessageAttributes;
+
+  it.each([LIMIT, LIMIT - 300, 262_144, 262_044])(
+    'sends a message of %i bytes as it is, since the trace does not fit',
+    async (size) => {
+      sdk.init();
+      const asked: Asked[] = [];
+      const options = await config(asked);
+      const MessageBody = 'é'.repeat(size / 2);
+      await inRequest(() =>
+        new SQSClient(options)
+          .send(new SendMessageCommand({ QueueUrl: `${options.endpoint}/1/q`, MessageBody }))
+          .catch(() => undefined),
+      );
+      expect(JSON.parse(String(asked[0]?.body))).toMatchObject({ MessageBody });
+      expect(attributesOf(asked[0]?.body)).toBeUndefined();
+    },
+  );
+
+  it('keeps a batch and a topic under their limits', async () => {
+    sdk.init();
+    const asked: Asked[] = [];
+    const options = await config(asked);
+    const queues = new SQSClient(options);
+    const batch = (rest: number) => ({
+      QueueUrl: `${options.endpoint}/1/q`,
+      Entries: Array.from({ length: 8 }, (_, index) => ({
+        Id: String(index),
+        MessageBody: 'x'.repeat(LIMIT / 8 - rest),
+      })),
+    });
+    const topics = new SNSClient(options);
+    const news = { TopicArn: 'arn:aws:sns:eu-west-1:1:news', Message: 'x'.repeat(262_000) };
+    await inRequest(async () => {
+      await queues.send(new SendMessageBatchCommand(batch(0)));
+      await queues.send(new SendMessageBatchCommand(batch(100)));
+      await topics.send(new PublishCommand(news));
+      await topics.send(
+        new PublishBatchCommand({
+          TopicArn: news.TopicArn,
+          PublishBatchRequestEntries: [
+            { Id: '1', Message: 'x'.repeat(130_900) },
+            { Id: '2', Message: 'x'.repeat(130_900) },
+          ],
+        }),
+      );
+    });
+    const [full, spare, topic, topicBatch] = asked.map(({ body }) => body);
+    const { Entries } = JSON.parse(String(spare)) as {
+      Entries: { MessageAttributes?: Record<string, { StringValue: string }> }[];
+    };
+    const carrying = Entries.filter(({ MessageAttributes }) => MessageAttributes !== undefined);
+    expect(full).not.toContain('sentry-trace');
+    expect(carrying.length).toBeGreaterThan(0);
+    expect(carrying.length).toBeLessThan(8);
+    const sizeOf = (attributes: Record<string, { StringValue: string }> = {}) =>
+      Object.entries(attributes).reduce(
+        (size, [name, { StringValue }]) => size + `${name}String${StringValue}`.length,
+        0,
+      );
+    const added = Entries.reduce((size, entry) => size + sizeOf(entry.MessageAttributes), 0);
+    expect(added).toBeLessThanOrEqual(800);
+    expect(topic).not.toContain('sentry-trace');
+    expect(String(topicBatch).split('=sentry-trace&')).toHaveLength(2);
+  });
+
+  it('adds nothing without tracing, unless the request goes on with a trace', async () => {
+    Probara.init({ dsn: sdk.ingest.dsn });
+    const asked: Asked[] = [];
+    const options = await config(asked);
+    const queues = new SQSClient(options);
+    const functions = new LambdaClient(options);
+    const QueueUrl = `${options.endpoint}/1/q`;
+    const send = async () => {
+      await queues.send(new SendMessageCommand({ QueueUrl, MessageBody: 'secret-body' }));
+      await functions.send(new InvokeCommand({ FunctionName: 'f' }));
+    };
+    await send();
+    await queues.send(new ReceiveMessageCommand({ QueueUrl }));
+    expect(attributesOf(asked[0]?.body)).toBeUndefined();
+    expect(asked[1]?.context).toBeUndefined();
+    expect(JSON.parse(String(asked[2]?.body))).toEqual({ QueueUrl });
+    const traceId = 'c'.repeat(32);
+    await Probara.continueTrace({ sentryTrace: `${traceId}-${'d'.repeat(16)}-1` }, send);
+    expect(JSON.stringify(attributesOf(asked[3]?.body))).toContain(traceId);
+    expect(Buffer.from(String(asked[4]?.context), 'base64').toString()).toContain(traceId);
+  });
+
+  it('keeps an attribute of the app that has a name of the trace', async () => {
+    sdk.init();
+    const asked: Asked[] = [];
+    const options = await config(asked);
+    const baggage = { DataType: 'Binary', BinaryValue: new Uint8Array([1, 2, 3]) };
+    await inRequest(() =>
+      new SQSClient(options).send(
+        new SendMessageCommand({
+          QueueUrl: `${options.endpoint}/1/q`,
+          MessageBody: 'secret-body',
+          MessageAttributes: { baggage },
+        }),
+      ),
+    );
+    expect(attributesOf(asked[0]?.body)).toMatchObject({
+      baggage: { DataType: 'Binary', BinaryValue: 'AQID' },
+      'sentry-trace': { DataType: 'String' },
+    });
+  });
+
+  it('sends a batch without entries as the app wrote it', async () => {
+    sdk.init();
+    const asked: Asked[] = [];
+    const options = await config(asked);
+    const input = { QueueUrl: `${options.endpoint}/1/q` } as never;
+    // The client reads the entries once it is answered, and fails by itself.
+    await inRequest(() =>
+      new SQSClient(options).send(new SendMessageBatchCommand(input)).catch(() => undefined),
+    );
+    expect(JSON.parse(String(asked[0]?.body))).not.toHaveProperty('Entries');
+  });
+
+  const contextSent = async (ClientContext: string) => {
+    sdk.init();
+    const asked: Asked[] = [];
+    const lambda = new LambdaClient(await config(asked));
+    await inRequest(() => lambda.send(new InvokeCommand({ FunctionName: 'f', ClientContext })));
+    return asked[0]?.context;
+  };
+
+  it.each([
+    '"hello"',
+    '123',
+    'null',
+    '[1,2]',
+    'not json',
+    '{"custom":"text"}',
+    '{"custom":null}',
+    '{"custom":[1]}',
+    '{"custom":{"a":1},"custom":{}}',
+    '{"custom":{"sentry-trace":"own"}}',
+  ])('keeps the client context %s', async (text) => {
+    const given = Buffer.from(text).toString('base64');
+    expect(await contextSent(given)).toBe(given);
+  });
+
+  it('keeps a client context that is not text', async () => {
+    const given = Buffer.from('{"name":"\u00e9"}', 'latin1').toString('base64');
+    expect(await contextSent(given)).toBe(given);
+  });
+
+  it.each([
+    ['{"id":12345678901234567890, "n": 1.0}', '{', '"id":12345678901234567890, "n": 1.0}'],
+    ['{ }', '{', ' }'],
+    [
+      ' {"a":"\\"custom\\":{","b":[{"custom":{}}],\n"custom" : { "own":1e2 } }',
+      ' {"a":"\\"custom\\":{","b":[{"custom":{}}],\n"custom" : {',
+      ' "own":1e2 } }',
+    ],
+    ['{"c\\u0075stom":{}}', '{"c\\u0075stom":{', '}}'],
+    ['{"custom":{"baggage":"own=1"}}', '{"custom":{', '"baggage":"own=1"}}'],
+  ])('adds the trace to %s and changes nothing else', async (text, start, end) => {
+    const sent = await contextSent(Buffer.from(text).toString('base64'));
+    const written = Buffer.from(String(sent), 'base64').toString();
+    expect(written.startsWith(start)).toBe(true);
+    expect(written.endsWith(end)).toBe(true);
+    const { custom } = JSON.parse(written) as { custom: Record<string, unknown> };
+    expect(custom['sentry-trace']).toMatch(/^[0-9a-f]{32}-[0-9a-f]{16}-1$/);
+    expect(custom).toMatchObject(
+      (JSON.parse(text) as { custom?: Record<string, unknown> }).custom ?? {},
+    );
   });
 });

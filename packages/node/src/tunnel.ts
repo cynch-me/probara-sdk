@@ -17,7 +17,7 @@ export interface ServeTunnelOptions extends TunnelOptions {
 
 const PATH = '/probara-tunnel';
 
-/** A first line longer than this is not the header of an envelope. */
+/** How far the end of the first line is looked for: the DSN and its few neighbors are far shorter. */
 const MAX_HEADER_BYTES = 64 * 1024;
 
 const TIMEOUT_MS = 30_000;
@@ -77,6 +77,9 @@ function stream(first: Bytes, rest: AsyncIterator<Bytes>): ReadableStream<Bytes>
   });
 }
 
+/** The answers that `Response` takes no body for, not even an empty one. */
+const WITHOUT_BODY: ReadonlySet<number> = new Set([204, 205, 304]);
+
 const refuse = (status: number): Response => new Response(null, { status });
 
 /** Sends the envelope to the ingest of its DSN, only when that is one of `dsns`. */
@@ -113,7 +116,9 @@ async function passOn(
       const value = answer.headers.get(name);
       return value === null ? [] : [[name, value] as [string, string]];
     });
-    return new Response(await answer.arrayBuffer(), { status: answer.status, headers: kept });
+    const { status } = answer;
+    const sent = await answer.arrayBuffer();
+    return new Response(WITHOUT_BODY.has(status) ? null : sent, { status, headers: kept });
   } catch {
     return refuse(502);
   }
@@ -133,7 +138,7 @@ async function answer(
   response: ServedResponse & { writeHead: unknown; end: unknown },
   dsns: readonly string[],
 ): Promise<void> {
-  const chunks = (request as AsyncIterable<Bytes>)[Symbol.asyncIterator]();
+  const chunks = request.iterator({ destroyOnReturn: false }) as AsyncGenerator<Bytes>;
   const { headers } = request;
   const result = await passOn(
     chunks,
@@ -145,11 +150,15 @@ async function answer(
     writeHead(status: number, headers: Record<string, string>): void;
     end(body: Uint8Array): void;
   };
-  // What is left of a refused body would keep the connection from serving another request.
-  request.resume();
+  // What is left of a refused body would keep the connection from serving another request, and it
+  // only flows once nothing iterates it.
+  void chunks.return(undefined).then(
+    () => request.resume(),
+    () => undefined,
+  );
   target.writeHead(result.status, {
     ...Object.fromEntries(result.headers),
-    'content-length': String(body.length),
+    ...(WITHOUT_BODY.has(result.status) ? {} : { 'content-length': String(body.length) }),
   });
   target.end(body);
 }

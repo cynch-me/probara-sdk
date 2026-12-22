@@ -8,9 +8,10 @@ import { currentClient, scopeStorage } from '../../sdk.js';
 import { stopAll } from '../calls.js';
 import { attempt } from '../lifecycle.js';
 import { onCall, type AnyFunction } from '../load.js';
+import { observe } from '../promises.js';
 import { agentCall, finishTool, toolCall } from './agents.js';
 import { inConversation } from './conversation.js';
-import { inside, observe, openModelSpan, type GenAiOptions, type ModelSpan } from './model-call.js';
+import { inside, openModelSpan, type GenAiOptions, type ModelSpan } from './model-call.js';
 import { replaceMethod } from './provider.js';
 import { listOf, methodOf, objectOf, stringOf } from './values.js';
 

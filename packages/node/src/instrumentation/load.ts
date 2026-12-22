@@ -244,10 +244,12 @@ export async function load(url, context, next) {
   return { ...result, source: withVariables(code, found[3]) + withDeclared(found[1], code) };
 }`;
 
-/** Synchronous hooks work with every kind of module since 24.13 and 25.1. */
+/** The first minor version of each major whose synchronous hooks work with every kind of module. */
+const FIRST_WITH_HOOKS: Readonly<Record<number, number>> = { 24: 13, 25: 1 };
+
 function hasReliableHooks(): boolean {
   const [major = 0, minor = 0] = process.versions.node.split('.').map(Number);
-  return major > 25 || (major === 25 && minor >= 1) || (major === 24 && minor >= 13);
+  return major >= 24 && minor >= (FIRST_WITH_HOOKS[major] ?? 0);
 }
 
 function hookModules(): void {

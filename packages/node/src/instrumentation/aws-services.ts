@@ -2,7 +2,15 @@
  * What the commands of some services of AWS tell beyond their name: where they go, never what they
  * carry. Those that hand something to another program carry the trace to it.
  */
-import type { Attributes, Client, RecordingSpan } from '@probara/error-core';
+import {
+  BAGGAGE_HEADER,
+  TRACEPARENT_HEADER,
+  TRACE_HEADER,
+  isTracingEnabled,
+  type Attributes,
+  type Client,
+  type RecordingSpan,
+} from '@probara/error-core';
 import { linkTo, withTrace } from './messaging.js';
 
 type Input = Readonly<Record<string, unknown>>;
@@ -151,6 +159,15 @@ export function serviceCall(
 /** SQS takes ten attributes a message, those of the app among them. */
 const MAX_MESSAGE_ATTRIBUTES = 10;
 
+/**
+ * The bytes of a message, or of a batch, with its attributes. A queue of SQS may take 1 MiB or keep
+ * the limit it had before, which is still that of SNS: the trace never makes a message cross one.
+ */
+const MESSAGE_LIMITS: Readonly<Record<string, readonly number[]>> = {
+  SQS: [262_144, 1_048_576],
+  SNS: [262_144],
+};
+
 /** Lambda takes this many characters of context. */
 const MAX_CLIENT_CONTEXT = 3583;
 
@@ -165,39 +182,139 @@ function headersOf(attributes: unknown): Record<string, unknown> {
 
 type Carry = (value: Input) => Input;
 
-/** Adds the trace to the attributes of a message, when they have room for it. */
-function messageCarrier(client: Client, span: RecordingSpan | undefined): Carry {
-  return (message) => {
-    const own = fieldsOf(message['MessageAttributes']);
-    const given = headersOf(own);
-    const carried = Object.entries(withTrace(client, given, span)).flatMap(([name, value]) =>
-      value === given[name] ? [] : [[name, { DataType: 'String', StringValue: value }] as const],
-    );
-    const all = { ...own, ...Object.fromEntries(carried) };
-    const hasRoom = Object.keys(all).length <= MAX_MESSAGE_ATTRIBUTES;
-    return carried.length > 0 && hasRoom ? { ...message, MessageAttributes: all } : message;
-  };
+function bytesOf(value: unknown): number {
+  if (typeof value === 'string') return Buffer.byteLength(value);
+  return ArrayBuffer.isView(value) ? value.byteLength : 0;
+}
+
+function sizeOf(message: Input): number {
+  const attributes = Object.entries(fieldsOf(message['MessageAttributes']));
+  return attributes.reduce(
+    (size, [name, raw]) => {
+      const { DataType, StringValue, BinaryValue } = fieldsOf(raw);
+      return size + [name, DataType, StringValue, BinaryValue].map(bytesOf).reduce((a, b) => a + b);
+    },
+    bytesOf(message['MessageBody']) + bytesOf(message['Message']) + bytesOf(message['Subject']),
+  );
+}
+
+/** `message` with the trace in its attributes; nothing when they have no room for it. */
+function withAttributes(
+  client: Client,
+  span: RecordingSpan | undefined,
+  message: Input,
+): Input | undefined {
+  const own = fieldsOf(message['MessageAttributes']);
+  const given = headersOf(own);
+  if (own[TRACE_HEADER] !== undefined) return undefined;
+  const carried = Object.entries(withTrace(client, given, span)).flatMap(([name, value]) =>
+    value === given[name] || (own[name] !== undefined && given[name] === undefined)
+      ? []
+      : [[name, { DataType: 'String', ...fieldsOf(own[name]), StringValue: value }] as const],
+  );
+  const all = { ...own, ...Object.fromEntries(carried) };
+  const hasRoom = Object.keys(all).length <= MAX_MESSAGE_ATTRIBUTES;
+  return carried.length > 0 && hasRoom ? { ...message, MessageAttributes: all } : undefined;
+}
+
+/** Adds the trace to those of `messages`, sent at once, that stay within the limits of `service`. */
+function carryAll(
+  client: Client,
+  span: RecordingSpan | undefined,
+  service: string,
+  messages: readonly unknown[],
+): unknown[] {
+  const limits = MESSAGE_LIMITS[service] ?? [];
+  const crosses = (before: number, after: number): boolean =>
+    limits.some((limit) => before <= limit && after > limit);
+  let total = messages.reduce<number>((size, message) => size + sizeOf(fieldsOf(message)), 0);
+  return messages.map((raw) => {
+    const message = fieldsOf(raw);
+    const changed = withAttributes(client, span, message);
+    if (changed === undefined) return raw;
+    const [before, after] = [sizeOf(message), sizeOf(changed)];
+    const whole = total + after - before;
+    if (crosses(before, after) || crosses(total, whole)) return raw;
+    total = whole;
+    return changed;
+  });
+}
+
+const JSON_TOKEN = /"(?:[^"\\]|\\.)*"|[{}[\]:]/g;
+
+/** Where the value of each `custom` of the object written in `text` starts. */
+function customsIn(text: string): number[] {
+  const found: number[] = [];
+  let depth = 0;
+  let last = '';
+  for (const { 0: token, index } of text.matchAll(JSON_TOKEN)) {
+    if (token === '{' || token === '[') depth += 1;
+    else if (token === '}' || token === ']') depth -= 1;
+    else if (token === ':' && depth === 1 && JSON.parse(last) === 'custom') found.push(index + 1);
+    last = token;
+  }
+  return found;
+}
+
+const isObject = (value: unknown): value is Input =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** `text`, an object in JSON, with `fields` written at the start of the object that starts there. */
+function writtenInto(text: string, start: number, fields: string): string {
+  const open = text.indexOf('{', start) + 1;
+  const isEmpty = /^\s*\}/.test(text.slice(open));
+  return `${text.slice(0, open)}${fields}${isEmpty ? '' : ','}${text.slice(open)}`;
+}
+
+/**
+ * The client context `encoded` with the trace in its `custom`, and all the app wrote as it was, since
+ * parsing it could change a number. Nothing when it has no place for the trace.
+ */
+function withCustom(encoded: string, trace: (custom: Input) => Input): string | undefined {
+  const bytes = Buffer.from(encoded, 'base64');
+  const text = bytes.toString('utf8');
+  if (bytes.toString('base64') !== encoded || !Buffer.from(text).equals(bytes)) return undefined;
+  const context: unknown = JSON.parse(text);
+  if (!isObject(context)) return undefined;
+  const { custom = {} } = context;
+  const [start, ...others] = customsIn(text);
+  if (!isObject(custom) || others.length > 0 || custom[TRACE_HEADER] !== undefined)
+    return undefined;
+  const added = Object.entries(trace(custom)).filter(([name]) => custom[name] === undefined);
+  if (added.length === 0) return undefined;
+  const fields = JSON.stringify(Object.fromEntries(added));
+  const written =
+    start === undefined
+      ? writtenInto(text, 0, `"custom":${fields}`)
+      : writtenInto(text, start, fields.slice(1, -1));
+  return Buffer.from(written).toString('base64');
 }
 
 /** Adds the trace to what a function reads as `context.clientContext.custom`. */
 function contextCarrier(client: Client, span: RecordingSpan | undefined): Carry {
   return (input) => {
-    const encoded = textOf(input['ClientContext']);
-    const own =
-      encoded === undefined
-        ? {}
-        : fieldsOf(JSON.parse(Buffer.from(encoded, 'base64').toString('utf8')));
-    const custom = withTrace(client, fieldsOf(own['custom']), span);
-    const context = Buffer.from(JSON.stringify({ ...own, custom })).toString('base64');
-    return context.length > MAX_CLIENT_CONTEXT ? input : { ...input, ClientContext: context };
+    const given = input['ClientContext'] ?? Buffer.from('{}').toString('base64');
+    if (typeof given !== 'string') return input;
+    const context = withCustom(given, (custom) => withTrace(client, custom, span));
+    return context === undefined || context.length > MAX_CLIENT_CONTEXT
+      ? input
+      : { ...input, ClientContext: context };
   };
 }
 
 /** The attributes of a message that a command to receive asks for, with those of the trace. */
 function askForTrace(input: Input): Input {
   const asked = listOf(input['MessageAttributeNames']);
-  const names = new Set([...asked, 'sentry-trace', 'baggage', 'traceparent']);
+  const names = new Set([...asked, TRACE_HEADER, BAGGAGE_HEADER, TRACEPARENT_HEADER]);
   return { ...input, MessageAttributeNames: [...names] };
+}
+
+/** Whether there is a trace to tell of: one of this app, or one it was asked in. */
+function hasTrace({ scope, telemetry }: Client): boolean {
+  return (
+    isTracingEnabled(telemetry.options) ||
+    telemetry.scopes.propagationOf(scope).parentSpanId !== undefined
+  );
 }
 
 /** `input` with the trace of `span`, in a copy; nothing for a command that carries none. */
@@ -208,14 +325,16 @@ export function carryTrace(
   method: string,
   input: Input,
 ): Input | undefined {
-  const many = (key: string): Input => {
-    const carry = messageCarrier(client, span);
-    return { ...input, [key]: listOf(input[key]).map((entry) => carry(fieldsOf(entry))) };
+  if (!hasTrace(client)) return undefined;
+  const many = (key: string): Input | undefined => {
+    const entries = input[key];
+    if (!Array.isArray(entries)) return undefined;
+    return { ...input, [key]: carryAll(client, span, service, entries) };
   };
   switch (`${service}.${method}`) {
     case 'SQS.SendMessage':
     case 'SNS.Publish':
-      return messageCarrier(client, span)(input);
+      return carryAll(client, span, service, [input])[0] as Input;
     case 'SQS.SendMessageBatch':
       return many('Entries');
     case 'SNS.PublishBatch':

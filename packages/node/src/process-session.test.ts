@@ -51,6 +51,21 @@ describe('the session of the process', () => {
     expect(sessions()).toEqual([]);
   });
 
+  it('ends with the first request, when it was sent for an error before', async () => {
+    sdk.init();
+    Probara.captureException(new Error('at startup'));
+    const origin = await sdk.serve((_request, response) => response.end());
+    await getRaw(origin);
+    await getRaw(origin);
+    await endProcess();
+    const sent = sessions();
+    expect(sent).toMatchObject([
+      { init: true, status: 'ok', errors: 1 },
+      { init: false, status: 'exited', errors: 1 },
+    ]);
+    expect(new Set(sent.map(({ sid }) => sid)).size).toBe(1);
+  });
+
   it('is not sent with autoSessionTracking off, nor without its integration', async () => {
     sdk.init({ autoSessionTracking: false });
     await endProcess();

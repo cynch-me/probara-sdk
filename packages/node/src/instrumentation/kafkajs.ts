@@ -4,6 +4,7 @@ import { currentClient } from '../sdk.js';
 import { callSpan, failCall, followPromise, inside, isPromiseLike, stopAll } from './calls.js';
 import { instrumentation } from './lifecycle.js';
 import { onCall } from './load.js';
+import { observe } from './promises.js';
 import { handleBatch, handleMessage, messageCall, textOf, withTrace } from './messaging.js';
 
 interface Message {
@@ -83,11 +84,16 @@ function traceSend(
     settle(error);
     throw error;
   }
-  if (isPromiseLike(sent))
-    sent.then(() => {
-      settle();
-    }, settle);
-  else settle();
+  if (isPromiseLike(sent)) {
+    return observe(
+      sent,
+      () => {
+        settle();
+      },
+      settle,
+    );
+  }
+  settle();
   return sent;
 }
 

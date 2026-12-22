@@ -1,12 +1,12 @@
 import type { Attributes } from '@probara/error-core';
 import { currentClient } from '../../sdk.js';
+import { observe } from '../promises.js';
 import { encodeContent } from './content.js';
 import { inConversation } from './conversation.js';
 import { textPart } from './messages.js';
 import {
   canTrace,
   inputAttributes,
-  observe,
   traceModelCall,
   type GenAiOptions,
   type ModelCall,

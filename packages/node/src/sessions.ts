@@ -29,6 +29,8 @@ export interface RequestSessions {
 interface ProcessSession {
   captured(event: ProbaraEvent): void;
   end(): void;
+  /** Leaves the rest to the sessions of the requests: ends it when it was sent, else forgets it. */
+  giveWay(): void;
 }
 
 /** One session for the whole process, sent with its first error or once it ends. */
@@ -50,6 +52,13 @@ function createProcessSession(client: Client): ProcessSession {
     client.captureSession({ ...session, ...(did === undefined ? {} : { did }) });
     session.init = false;
   };
+  const end = (): void => {
+    if (isOver) return;
+    isOver = true;
+    session.status = 'exited';
+    session.duration = (Date.now() - started) / 1000;
+    send();
+  };
   return {
     captured(event) {
       const error = sessionErrorOf(event);
@@ -61,12 +70,9 @@ function createProcessSession(client: Client): ProcessSession {
       }
       send();
     },
-    end() {
-      if (isOver) return;
-      isOver = true;
-      session.status = 'exited';
-      session.duration = (Date.now() - started) / 1000;
-      send();
+    end,
+    giveWay() {
+      if (!session.init) end();
     },
   };
 }
@@ -77,6 +83,7 @@ export function createRequestSessions(client: Client, followsProcess = false): R
   const open = new WeakMap<Scope, { started: number; outcome: RequestOutcome }>();
   return {
     start(scope) {
+      ofProcess?.giveWay();
       ofProcess = undefined;
       open.set(scope, { started: Date.now(), outcome: 'exited' });
     },

@@ -307,24 +307,6 @@ export function traceModelCall<T>(
   });
 }
 
-export function observe<T>(
-  promise: T,
-  succeeded: (value: unknown) => void,
-  failed: (error: unknown) => void,
-): T {
-  (promise as PromiseLike<unknown>).then(
-    (value) =>
-      attempt(() => {
-        succeeded(value);
-      }),
-    (error: unknown) =>
-      attempt(() => {
-        failed(error);
-      }),
-  );
-  return promise;
-}
-
 export function usageOf(given: unknown): Usage {
   const usage: Json = objectOf(given);
   const input = objectOf(

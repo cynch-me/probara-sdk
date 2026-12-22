@@ -11,6 +11,7 @@ import {
 } from './calls.js';
 import { instrumentation } from './lifecycle.js';
 import { onCall, type AnyFunction } from './load.js';
+import { observe } from './promises.js';
 
 /** Records how long the resources of generic-pool are waited for. On by default while tracing is. */
 export function genericPoolIntegration(): Integration {
@@ -64,18 +65,19 @@ function traceLoads(client: Client): () => void {
       waiting.set(keys, links);
       links.push({ context: span.spanContext() });
     }
-    if (!isPromiseLike(loaded)) span.end();
-    else {
-      loaded.then(
-        () => {
-          span.end();
-        },
-        (error: unknown) => {
-          failCall(span, error);
-        },
-      );
+    if (!isPromiseLike(loaded)) {
+      span.end();
+      return loaded;
     }
-    return loaded;
+    return observe(
+      loaded,
+      () => {
+        span.end();
+      },
+      (error) => {
+        failCall(span, error);
+      },
+    );
   });
 }
 

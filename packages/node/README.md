@@ -153,8 +153,8 @@ With [tracing](#tracing) on, each call made inside a span is a span too, without
 - A message carries the trace in its headers: handling it is a trace segment of its own that goes on
   with the trace of who sent it. Its body is never sent. A batch of Kafka (`eachBatch`) starts a trace
   linked to each of its messages. The
-  trace also goes in the attributes of the messages of SQS and SNS, when they have room for it, and in the client
-  context of a Lambda function invoked; receiving messages of SQS links to who sent them.
+  trace also goes in the attributes of the messages of SQS and SNS, when it fits in their limits of attributes and
+  size, and in the client context of a Lambda function invoked, whose own fields are kept as they are; receiving messages of SQS links to who sent them.
 - In an app that runs as ES modules, `postgres` 3, `@neondatabase/serverless`, `@firebase/firestore` and
   `firebase-functions` need the register entry.
 - A bundler leaves the SDK no `postgres` 3 to see: give it your client, `Probara.instrumentPostgresJs(sql)`.
@@ -551,7 +551,9 @@ its stack and sends one `ApplicationNotResponding` event for the process, even i
 runs again. Code optimized by V8 shows the frame of the blocking function at its end.
 
 Before exiting, the SDK waits up to 2 seconds for the event to leave. Before your own shutdown,
-call `await Probara.close()` (or `flush(timeoutMs)`, which resolves `false` when time ran out).
+call `await Probara.close()` (or `flush(timeoutMs)`, which resolves `false` when time ran out). In a
+script that ends by itself call `flush()`, or nothing: `close()` stops the SDK before the end of the
+process, so its [session](#release-health) is not counted.
 
 ## Breadcrumbs and outgoing requests
 
@@ -753,8 +755,8 @@ when an error was captured while it ran, or crashed when an error escaped it. Th
 per minute and per user (the `id`, else `username`, given to `setUser` in the request) and sends
 the counts every minute, on `flush()` and on `close()`. Without a
 release, or with `autoSessionTracking: false`, no session is sent. A process that serves no request, such
-as a script, is a session itself, sent when it ends or with its first error. Sessions never count against
-your error events.
+as a script, is a session itself, sent when it ends or with its first error; the first request ends it.
+It is not sent after `close()` or `process.exit()`. Sessions never count against your error events.
 
 ## Cron monitoring
 

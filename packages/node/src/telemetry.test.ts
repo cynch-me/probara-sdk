@@ -319,9 +319,20 @@ describe('the trace of a request', () => {
     await fastify.close();
     await Probara.flush();
     const linked = { trace_id: TRACE, parent_span_id: PARENT };
-    expect(itemsOf('span')).toMatchObject(Array(3).fill({ ...linked, is_segment: true }));
+    const spans = itemsOf('span');
+    expect(spans.filter((span) => span['is_segment'] === true)).toMatchObject(
+      Array(3).fill(linked),
+    );
+    const route = spans.find((span) => span['name'] === '/');
+    expect(
+      spans.find((span) => span['name'] === 'handler' && span['is_segment'] !== true),
+    ).toMatchObject({ trace_id: TRACE, parent_span_id: route?.['span_id'] });
     const events = ingest.events().map((event) => event.contexts?.['trace']);
-    expect(events).toMatchObject(Array(3).fill(linked));
+    expect(events).toMatchObject([
+      { trace_id: TRACE, span_id: route?.['span_id'] },
+      linked,
+      linked,
+    ]);
     expect(itemsOf('log').map((log) => log['trace_id'])).toEqual([TRACE, TRACE, TRACE]);
     const sentHeader = envelopes().find((one) => one.items[0]?.header['type'] === 'span')?.header;
     expect(sentHeader?.['trace']).toEqual({
@@ -333,7 +344,7 @@ describe('the trace of a request', () => {
     });
   });
 
-  it('is passed on by fetch: the active span, or the trace alone without tracing', async () => {
+  it('is passed on by fetch: the span of the request, or the trace alone without tracing', async () => {
     init({ tracesSampleRate: 1, propagateTraceparent: true });
     const span = await Probara.startSpan({ name: 'sync' }, async (active) => {
       await fetch(`${upstream.origin}/one`, { headers: { baggage: 'vendor=1' } });
@@ -342,13 +353,15 @@ describe('the trace of a request', () => {
       return active.spanContext();
     });
     const [one, two, three] = upstream.seen.map((request) => request.headers);
-    const own = `${span.traceId}-${span.spanId}-1`;
+    await Probara.flush();
+    const requests = itemsOf('span').filter((sent) => sent['parent_span_id'] === span.spanId);
+    const [own, second] = requests.map((sent) => `${span.traceId}-${String(sent['span_id'])}-1`);
     expect([one?.['sentry-trace'], two?.['sentry-trace'], three?.['sentry-trace']]).toEqual([
       own,
-      own,
+      second,
       'mine',
     ]);
-    expect(one?.['traceparent']).toBe(`00-${span.traceId}-${span.spanId}-01`);
+    expect(one?.['traceparent']).toBe(`00-${String(own).slice(0, -2)}-01`);
     expect(one?.['baggage']).toMatch(/^vendor=1, ?sentry-trace_id=/);
     expect(two?.['x-own']).toBe('kept');
     expect(three?.['baggage']).toBeUndefined();

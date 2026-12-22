@@ -4,6 +4,7 @@
  */
 import {
   collects,
+  type Attributes,
   type CollectBehavior,
   type DataCollection,
   type RequestInfo,
@@ -85,7 +86,9 @@ function scrubCookies(header: string, collected: CollectBehavior): string {
 function scrubHeaders(
   headers: HeaderSource,
   { userInfo, cookies, httpHeaders }: RequestCollection,
+  direction: 'request' | 'response' = 'request',
 ): Record<string, string> {
+  const collected = httpHeaders[direction];
   const entries: [string, unknown][] =
     headers instanceof Headers ? [...headers.entries()] : Object.entries(headers);
   const out: Record<string, string> = {};
@@ -102,11 +105,58 @@ function scrubHeaders(
       if (cookies !== false) out[name] = scrubCookies(text, cookies);
     } else if (IP_HEADERS.has(name)) {
       if (userInfo) out[name] = text;
-    } else if (httpHeaders.request !== false && !SECRET_HEADER.test(name)) {
-      out[name] = collects(httpHeaders.request, name) ? text : FILTERED;
+    } else if (collected !== false && !SECRET_HEADER.test(name)) {
+      out[name] = collects(collected, name) ? text : FILTERED;
     }
   }
   return out;
+}
+
+/** The headers of a request or response as `http.<direction>.header.<name>`, scrubbed. */
+export function headerAttributes(
+  direction: 'request' | 'response',
+  headers: HeaderSource,
+  collection: RequestCollection,
+): Attributes {
+  const out: Attributes = {};
+  for (const [name, value] of Object.entries(scrubHeaders(headers, collection, direction))) {
+    if (!name.startsWith(':')) out[`http.${direction}.header.${name}`] = [value];
+  }
+  return out;
+}
+
+/** The address of the client the proxies in front of this server name, when they do. */
+export function clientAddress(
+  headers: Record<string, string | string[] | undefined>,
+): string | undefined {
+  for (const name of IP_HEADERS) {
+    const value = headers[name];
+    const text = Array.isArray(value) ? value[0] : value;
+    const first = text?.split(/[,;]/)[0]?.trim().replace(/^for=/i, '').replace(/"/g, '');
+    if (first !== undefined && first !== '') return first;
+  }
+  return undefined;
+}
+
+/** `url` as the `url.*` attributes of a span, scrubbed; `data:` URLs without their content. */
+export function urlAttributes(url: string, collected: CollectBehavior): Attributes {
+  if (url.startsWith('data:')) {
+    return { 'url.full': url.split(',')[0] ?? 'data:', 'url.scheme': 'data' };
+  }
+  const full = scrubUrl(url, collected);
+  let parsed: URL;
+  try {
+    parsed = new URL(full);
+  } catch {
+    return { 'url.full': full };
+  }
+  return {
+    'url.full': full,
+    'url.scheme': parsed.protocol.replace(':', ''),
+    'url.path': parsed.pathname,
+    'url.query': parsed.search === '' ? undefined : parsed.search.slice(1),
+    'url.fragment': parsed.hash === '' ? undefined : parsed.hash.slice(1),
+  };
 }
 
 /** `url` split into the URL without query string and fragment, and the query string. */

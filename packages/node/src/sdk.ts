@@ -14,10 +14,12 @@ import {
   telemetryOptions,
   openFeatureHook,
   injectedRelease,
+  isTracingEnabled,
   resolveIntegrations,
   parseDsn,
   Scope,
   checkInIdOf,
+  suppressTracing,
   randomId,
   type Attachment,
   type Attributes,
@@ -42,6 +44,18 @@ import {
 } from '@probara/error-core';
 import { processAttributes, withProcess } from './context.js';
 import { instrumentFetch, type HttpErrorRules } from './fetch.js';
+import { expressIntegration } from './instrumentation/express.js';
+import { fastifyIntegration } from './instrumentation/fastify.js';
+import { forgetMiddleware } from './instrumentation/framework.js';
+import { graphqlIntegration } from './instrumentation/graphql.js';
+import { hapiIntegration } from './instrumentation/hapi.js';
+import { honoIntegration } from './instrumentation/hono.js';
+import { httpIntegration, nodeFetchIntegration } from './instrumentation/http.js';
+import { koaIntegration } from './instrumentation/koa.js';
+import { attempt, stopInstrumentation } from './instrumentation/lifecycle.js';
+import { installLoadHooks, librariesLoadedEarly } from './instrumentation/load.js';
+import { nestIntegration } from './instrumentation/nest.js';
+import { orpcIntegration } from './instrumentation/orpc.js';
 import {
   installProcessHandlers,
   type UncaughtExceptionMode,
@@ -60,7 +74,7 @@ import {
 import type { RequestBodySize } from './privacy.js';
 import { replayEventSent } from './replay-link.js';
 import { createSourceContext } from './source.js';
-import { createNodeTransport, type TransportFactory } from './transport.js';
+import { INGEST_KEY_HEADER, createNodeTransport, type TransportFactory } from './transport.js';
 import { VERSION } from './version.js';
 
 /** The SDK name events carry. */
@@ -88,21 +102,39 @@ export const DEFAULT_INTEGRATION_NAMES: readonly string[] = Object.freeze([
   'NodeContext',
   'ContextLines',
   'Modules',
+  'Http',
   'NodeFetch',
+  'Express',
+  'Fastify',
+  'Hono',
+  'Koa',
+  'Hapi',
+  'Nest',
+  'GraphQL',
+  'ORPC',
   'NodeSystemError',
   'ChildProcess',
 ]);
 
 /** The default integrations, as `integrations: (defaults) => …` receives them. */
 export function getDefaultIntegrations(): Integration[] {
-  return DEFAULT_INTEGRATION_NAMES.map((name) =>
-    name === 'NodeSystemError'
-      ? nodeSystemErrorIntegration()
-      : name === 'ChildProcess'
-        ? childProcessIntegration()
-        : builtIn(name),
-  );
+  return DEFAULT_INTEGRATION_NAMES.map((name) => CREATE[name]?.() ?? builtIn(name));
 }
+
+const CREATE: Readonly<Partial<Record<string, () => Integration>>> = {
+  Http: httpIntegration,
+  NodeFetch: nodeFetchIntegration,
+  Express: expressIntegration,
+  Fastify: fastifyIntegration,
+  Hono: honoIntegration,
+  Koa: koaIntegration,
+  Hapi: hapiIntegration,
+  Nest: nestIntegration,
+  GraphQL: graphqlIntegration,
+  ORPC: orpcIntegration,
+  NodeSystemError: nodeSystemErrorIntegration,
+  ChildProcess: childProcessIntegration,
+};
 
 export interface NodeOptions extends TelemetryOptions {
   /** `https://<key>@<host>/1`: the project's public ingest key and the Probara API. */
@@ -132,7 +164,7 @@ export interface NodeOptions extends TelemetryOptions {
   /** Sends the counts of events the SDK dropped, and why: on unless false. */
   sendClientReports?: boolean;
   /**
-   * Counts each request run through the Express or Hono middleware as a release health session,
+   * Counts each request this process serves as a release health session,
    * sent every minute and on `flush` and `close`: on unless false. Never sent without a release.
    */
   autoSessionTracking?: boolean;
@@ -206,6 +238,7 @@ interface Active {
   sendDefaultPii: boolean;
   attachStacktrace: boolean;
   requestBodySize: RequestBodySize;
+  ingest: readonly string[];
   stop(): void;
 }
 
@@ -237,6 +270,31 @@ export function requestBodySize(): RequestBodySize {
   return active?.requestBodySize ?? 'none';
 }
 
+const warned = new Set<string>();
+
+/** Says once which libraries the SDK cannot record, as they loaded before it. */
+function warnOfEarlyLibraries(isOn: (integration: string) => boolean): void {
+  for (const library of attempt(() => librariesLoadedEarly(isOn)) ?? []) {
+    if (warned.has(library)) continue;
+    warned.add(library);
+    console.warn(
+      `[probara] ${library} was loaded before the SDK, which cannot see all it does. Start the app with: node --import @probara/node/register`,
+    );
+  }
+}
+
+let starting: AsyncLocalStorage<Scope> | undefined;
+
+/** Where the scope of what runs is kept, for the channels that carry it by themselves. */
+export function scopeStorage(): AsyncLocalStorage<Scope> | undefined {
+  return starting;
+}
+
+/** Where the SDK sends what it captures: its requests there are never recorded. */
+export function ingestUrls(): readonly string[] {
+  return active?.ingest ?? [];
+}
+
 function stop(): void {
   const current = active;
   active = undefined;
@@ -264,6 +322,7 @@ export function init(options: NodeOptions): void {
     log?.('The SDK is off: the DSN cannot be read.');
     return;
   }
+  installLoadHooks({ modules: false });
   const integrations = resolveIntegrations(getDefaultIntegrations(), options);
   const collection = resolveDataCollection(options.dataCollection, options.sendDefaultPii === true);
   const variables =
@@ -279,6 +338,7 @@ export function init(options: NodeOptions): void {
   const on = (name: string): boolean =>
     integrations.some((integration) => integration.name === name);
   const storage = new AsyncLocalStorage<Scope>();
+  starting = storage;
   const isolation: ScopeIsolation = {
     get: () => storage.getStore(),
     run: (scope, callback) => storage.run(scope, callback),
@@ -291,7 +351,7 @@ export function init(options: NodeOptions): void {
   const release = options.release ?? env('PROBARA_RELEASE') ?? injectedRelease();
   const transportOptions = {
     url: options.tunnel ?? dsn.endpoint,
-    headers: { 'probara-error-key': dsn.key },
+    headers: { [INGEST_KEY_HEADER]: dsn.key },
   };
   const transport =
     options.transport?.(transportOptions) ?? createNodeTransport(transportOptions, nativeFetch);
@@ -327,7 +387,7 @@ export function init(options: NodeOptions): void {
       packages: [{ name: 'npm:@probara/node', version: VERSION }],
     },
     integrations,
-    send: (body) => transport.send(body),
+    send: (body) => suppressTracing(() => transport.send(body)),
     enrich: (event) => {
       let out = on('NodeContext') ? withProcess(event, serverName) : event;
       if (on('ContextLines')) out = addSource(out);
@@ -370,14 +430,11 @@ export function init(options: NodeOptions): void {
     ...(options.initialScope === undefined ? {} : { initialScope: options.initialScope }),
   });
   if (client === null) return;
+  if (isTracingEnabled(client.telemetry.options)) warnOfEarlyLibraries(on);
   if (options.autoSessionTracking !== false) sessions = createRequestSessions(client);
 
   const restoreFetch = on('NodeFetch')
-    ? instrumentFetch(
-        () => (active?.client === client ? client : undefined),
-        options.httpErrors,
-        transportOptions.url,
-      )
+    ? instrumentFetch(() => (active?.client === client ? client : undefined), options.httpErrors)
     : () => undefined;
   const uninstall = installProcessHandlers(
     {
@@ -437,12 +494,15 @@ export function init(options: NodeOptions): void {
       options.dataCollection?.httpBodies?.includes('incomingRequest') === false
         ? 'none'
         : (options.maxRequestBodySize ?? 'medium'),
+    ingest: [transportOptions.url, dsn.endpoint],
     stop() {
       clearInterval(reportTimer);
       clearInterval(sessionTimer);
       process.off('beforeExit', drain);
       if (getCurrentClient() === client) setCurrentClient(undefined);
       restoreFetch();
+      stopInstrumentation(client);
+      forgetMiddleware();
       uninstall();
     },
   };

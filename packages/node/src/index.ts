@@ -48,6 +48,28 @@ export { NEVER_CAPTURED_STATUSES } from './fetch.js';
 export { captureConsoleIntegration } from './console.js';
 export { cron } from './cron.js';
 export type { CronJobConstructor, CronJobParams, NodeCron, NodeSchedule } from './cron.js';
+export { expressIntegration } from './instrumentation/express.js';
+export type { ExpressIntegrationOptions, ExpressLayerType } from './instrumentation/express.js';
+export { fastifyIntegration } from './instrumentation/fastify.js';
+export type { FastifyIntegrationOptions } from './instrumentation/fastify.js';
+export type { FrameworkErrorOptions } from './instrumentation/framework.js';
+export { graphqlIntegration } from './instrumentation/graphql.js';
+export type { GraphqlIntegrationOptions } from './instrumentation/graphql.js';
+export { hapiIntegration } from './instrumentation/hapi.js';
+export type { HapiIntegrationOptions } from './instrumentation/hapi.js';
+export { honoIntegration } from './instrumentation/hono.js';
+export type { HonoIntegrationOptions } from './instrumentation/hono.js';
+export { koaIntegration } from './instrumentation/koa.js';
+export type { KoaIntegrationOptions, KoaLayerType } from './instrumentation/koa.js';
+export { nestIntegration } from './instrumentation/nest.js';
+export type { NestIntegrationOptions } from './instrumentation/nest.js';
+export { orpcIntegration } from './instrumentation/orpc.js';
+export type { OrpcIntegrationOptions } from './instrumentation/orpc.js';
+export { httpIntegration, nodeFetchIntegration } from './instrumentation/http.js';
+export type {
+  HttpIntegrationOptions,
+  NodeFetchIntegrationOptions,
+} from './instrumentation/http.js';
 export { childProcessIntegration, nodeSystemErrorIntegration } from './node-errors.js';
 export {
   DEFAULT_EVENT_LOOP_BLOCK_THRESHOLD_MS,

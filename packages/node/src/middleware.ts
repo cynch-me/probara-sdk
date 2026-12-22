@@ -5,16 +5,27 @@
  */
 import { AsyncResource } from 'node:async_hooks';
 import {
-  parseTestContextHeader,
   REPLAY_EVENT_HEADER as REPLAY_EVENT_HEADER_NAME,
   REPLAY_ID_HEADER,
   TEST_CONTEXT_HEADER,
-  propagationContextOf,
   type Client,
-  type IncomingTrace,
   type Scope,
 } from '@probara/error-core';
-import { requestData, requestInfo } from './privacy.js';
+import { ownHandler, reportedByMiddleware } from './instrumentation/framework.js';
+import { honoBody } from './instrumentation/hono.js';
+import {
+  insideRequest,
+  isServerError,
+  nameRoute,
+  routeName,
+  setRequestData,
+  setTestContext,
+  setTrace,
+  stateOf,
+  traceOf,
+  trackRequest,
+} from './instrumentation/request.js';
+import { requestInfo } from './privacy.js';
 import {
   EXPOSE_HEADERS,
   answerHeaders,
@@ -22,23 +33,7 @@ import {
   exposedHeaders,
   linkReplay,
 } from './replay-link.js';
-import { currentClient, requestBodySize, requestSessions } from './sdk.js';
-
-/** The HTTP status an error asks for: `status`, `statusCode` or `status_code`. */
-function statusOf(error: unknown): number | undefined {
-  if (typeof error !== 'object' || error === null) return undefined;
-  const { status, statusCode, status_code } = error as Record<string, unknown>;
-  for (const value of [status, statusCode, status_code]) {
-    if (typeof value === 'number' && Number.isInteger(value)) return value;
-  }
-  return undefined;
-}
-
-/** Errors without a status, or with a 5xx status, are sent. */
-function isServerError(error: unknown): boolean {
-  const status = statusOf(error);
-  return status === undefined || status >= 500;
-}
+import { currentClient, requestSessions } from './sdk.js';
 
 interface ExpressRequestLike {
   method?: string;
@@ -59,13 +54,6 @@ function expressUrl(request: ExpressRequestLike): string {
   const host = request.headers['host'];
   const path = request.originalUrl ?? request.url ?? '/';
   return typeof host === 'string' ? `${request.protocol ?? 'http'}://${host}${path}` : path;
-}
-
-/** `<METHOD> <route>`: what a server error happened in. */
-function routeName(method: string | undefined, route: string | undefined): string | undefined {
-  return route === undefined || route === ''
-    ? undefined
-    : `${(method ?? 'GET').toUpperCase()} ${route}`;
 }
 
 /**
@@ -90,31 +78,33 @@ function expressRoute(request: ExpressRequestLike): string | undefined {
     : undefined;
 }
 
-/** Adds the request body to the request of `scope`, as much as `maxRequestBodySize` allows. */
-function setRequestData(scope: Scope, body: unknown): void {
-  const request = scope.getRequest();
-  const data = requestData(body, requestBodySize());
-  if (request !== undefined && data !== undefined) scope.setRequest({ ...request, data });
+/**
+ * Runs `callback` in the scope of a request: the one `httpIntegration` gave it, or else one of its
+ * own in the trace `isolate` sets, counted as a session by `isolate` too.
+ */
+function inRequest<T>(
+  client: Client,
+  request: unknown,
+  isolate: (scope: Scope) => void,
+  callback: (scope: Scope) => T,
+): T {
+  const state = stateOf(request);
+  if (state !== undefined) return insideRequest(state, () => callback(state.scope));
+  return client.withIsolationScope((scope) => {
+    try {
+      isolate(scope);
+    } catch {
+      // A request that cannot be read still runs.
+    }
+    return callback(scope);
+  });
 }
 
-/** Continues in the request's scope the trace of the service that made it, or starts a new one. */
-function setTrace(client: Client, scope: Scope, headers: IncomingTrace): void {
-  scope.setActiveSpan(null).setPropagationContext(propagationContextOf(client, headers));
-}
-
-/** The headers that name the trace of a Node request. */
-function traceOf(headers: Record<string, string | string[] | undefined>): IncomingTrace {
-  return {
-    sentryTrace: headers['sentry-trace'],
-    baggage: headers['baggage'],
-    traceparent: headers['traceparent'],
-  };
-}
-
-/** `contexts.probara_test` of the request's scope, from the header a Probara reporter adds. */
-function setTestContext(scope: Scope, header: unknown): void {
-  const context = parseTestContextHeader(header);
-  if (context !== undefined) scope.setContext('probara_test', { ...context });
+/** Sets the request of the next events of the current request. */
+function describeRequest(client: Client, request: ReturnType<typeof requestInfo>): void {
+  client.updateScope((scope) => {
+    scope.setRequest(request);
+  });
 }
 
 /** The first Express middleware: runs the rest of the request in a scope of its own. */
@@ -123,16 +113,24 @@ export function probaraRequestHandler(): (
   response: unknown,
   next: ExpressNext,
 ) => void {
-  return (request, response, next) => {
+  return ownHandler((request, response, next) => {
     const client = currentClient();
     if (client === undefined) {
       next();
       return;
     }
-    client.withIsolationScope((scope) => {
+    const isolate = (scope: Scope): void => {
       trackRequest(scope, response);
+      setTestContext(scope, request.headers[TEST_CONTEXT_HEADER]);
+      setTrace(client, scope, traceOf(request.headers));
+      linkReplay(scope, request.headers[REPLAY_ID_HEADER], (eventId) => {
+        answerResponse(response, eventId);
+      });
+    };
+    inRequest(client, request, isolate, () => {
       try {
-        scope.setRequest(
+        describeRequest(
+          client,
           requestInfo(
             request.method ?? 'GET',
             expressUrl(request),
@@ -140,41 +138,12 @@ export function probaraRequestHandler(): (
             client.telemetry.dataCollection,
           ),
         );
-        setTestContext(scope, request.headers[TEST_CONTEXT_HEADER]);
-        setTrace(client, scope, traceOf(request.headers));
-        linkReplay(scope, request.headers[REPLAY_ID_HEADER], (eventId) => {
-          answerResponse(response, eventId);
-        });
       } catch {
         // A request that cannot be read still runs.
       }
       next();
     });
-  };
-}
-
-interface ResponseLike {
-  once(event: 'finish' | 'close', listener: () => void): unknown;
-}
-
-function isResponse(response: unknown): response is ResponseLike {
-  return (
-    typeof response === 'object' &&
-    response !== null &&
-    typeof (response as { once?: unknown }).once === 'function'
-  );
-}
-
-/** Counts the request as a session once its response finished or its connection closed. */
-function trackRequest(scope: Scope, response: unknown): void {
-  const sessions = requestSessions();
-  if (sessions === undefined || !isResponse(response)) return;
-  sessions.start(scope);
-  const end = (): void => {
-    sessions.end(scope);
-  };
-  response.once('finish', end);
-  response.once('close', end);
+  });
 }
 
 export interface ErrorHandlerOptions {
@@ -187,6 +156,7 @@ export function probaraErrorHandler(
   options: ErrorHandlerOptions = {},
 ): (error: unknown, request: ExpressRequestLike, response: unknown, next: ExpressNext) => void {
   const shouldHandle = options.shouldHandleError ?? isServerError;
+  reportedByMiddleware('express');
   return (error, request, _response, next) => {
     const client = currentClient();
     if (client !== undefined && shouldHandle(error)) {
@@ -218,6 +188,8 @@ interface HonoContextLike {
   };
   res: Response;
   error?: Error | undefined;
+  /** What the server hands the app: the Node request, with `@hono/node-server`. */
+  env?: unknown;
 }
 
 function answerHono(context: HonoContextLike, eventId: string): void {
@@ -229,20 +201,21 @@ function answerHono(context: HonoContextLike, eventId: string): void {
   }
 }
 
-function honoRoute(context: HonoContextLike): string | undefined {
+function matchedRoute(context: HonoContextLike): string | undefined {
   const routes = context.req.matchedRoutes ?? [];
-  const route = [...routes].reverse().find((candidate) => candidate.method !== 'ALL');
-  return route === undefined ? undefined : routeName(context.req.raw.method, route.path);
+  return [...routes].reverse().find((candidate) => candidate.method !== 'ALL')?.path;
 }
 
-/** The body the handler read, from Hono's cache: the request stream is never read again. */
-async function honoBody(context: HonoContextLike): Promise<unknown> {
-  const cache = context.req.bodyCache;
-  if (cache === undefined) return undefined;
+function honoRoute(context: HonoContextLike): string | undefined {
+  return routeName(context.req.raw.method, matchedRoute(context));
+}
+
+function nameHono(client: Client, context: HonoContextLike): void {
   try {
-    return await (cache.json ?? cache.text);
+    const route = matchedRoute(context);
+    if (route !== undefined) nameRoute(client, context.req.raw.method, route);
   } catch {
-    return undefined;
+    // A request that cannot be named keeps its name.
   }
 }
 
@@ -251,26 +224,34 @@ export function probaraHono(
   options: ErrorHandlerOptions = {},
 ): (context: HonoContextLike, next: () => Promise<void>) => Promise<void> {
   const shouldHandle = options.shouldHandleError ?? isServerError;
-  return async (context, next) => {
+  reportedByMiddleware('hono');
+  return ownHandler(async (context, next) => {
     const client = currentClient();
     if (client === undefined) {
       await next();
       return;
     }
-    await client.withIsolationScope(async (scope) => {
-      const sessions = requestSessions();
-      sessions?.start(scope);
+    const { headers } = context.req.raw;
+    const incoming = (context.env as { incoming?: unknown } | undefined)?.incoming;
+    const isolated = stateOf(incoming) !== undefined;
+    const isolate = (scope: Scope): void => {
+      requestSessions()?.start(scope);
+      setTestContext(scope, headers.get(TEST_CONTEXT_HEADER));
+      setTrace(client, scope, {
+        sentryTrace: headers.get('sentry-trace'),
+        baggage: headers.get('baggage'),
+        traceparent: headers.get('traceparent'),
+      });
+    };
+    await inRequest(client, incoming, isolate, async (scope) => {
       let linkedEvent: string | undefined;
       try {
         try {
-          const { method, url, headers } = context.req.raw;
-          scope.setRequest(requestInfo(method, url, headers, client.telemetry.dataCollection));
-          setTestContext(scope, headers.get(TEST_CONTEXT_HEADER));
-          setTrace(client, scope, {
-            sentryTrace: headers.get('sentry-trace'),
-            baggage: headers.get('baggage'),
-            traceparent: headers.get('traceparent'),
-          });
+          const { method, url } = context.req.raw;
+          describeRequest(
+            client,
+            requestInfo(method, url, headers, client.telemetry.dataCollection),
+          );
           linkReplay(scope, headers.get(REPLAY_ID_HEADER), (eventId) => {
             linkedEvent = eventId;
           });
@@ -297,10 +278,11 @@ export function probaraHono(
         }
         if (linkedEvent !== undefined) answerHono(context, linkedEvent);
       } finally {
-        sessions?.end(scope);
+        nameHono(client, context);
+        if (!isolated) requestSessions()?.end(scope);
       }
     });
-  };
+  });
 }
 
 interface FastifyRequestLike {
@@ -308,6 +290,8 @@ interface FastifyRequestLike {
   url: string;
   protocol?: string;
   headers: Record<string, string | string[] | undefined>;
+  /** The Node request. */
+  readonly raw?: unknown;
   /** The route that matched: `url` is its path, such as `/orders/:id`. */
   readonly routeOptions?: { readonly url?: string | undefined };
   body?: unknown;
@@ -369,17 +353,23 @@ function fastifyPlugin(
   done: (error?: Error) => void,
 ): void {
   const shouldHandle = options?.shouldHandleError ?? isServerError;
+  reportedByMiddleware('fastify');
   instance.addHook('onRequest', (request, reply, next) => {
     const client = currentClient();
     if (client === undefined) {
       next();
       return;
     }
-    client.withIsolationScope((scope) => {
-      fastifyRequests.set(request, { resource: new AsyncResource('probara.request') });
+    const isolate = (scope: Scope): void => {
       trackRequest(scope, reply.raw);
+      setTestContext(scope, request.headers[TEST_CONTEXT_HEADER]);
+      setTrace(client, scope, traceOf(request.headers));
+    };
+    inRequest(client, request.raw, isolate, (scope) => {
+      fastifyRequests.set(request, { resource: new AsyncResource('probara.request') });
       try {
-        scope.setRequest(
+        describeRequest(
+          client,
           requestInfo(
             request.method,
             fastifyUrl(request),
@@ -387,10 +377,7 @@ function fastifyPlugin(
             client.telemetry.dataCollection,
           ),
         );
-        const transaction = routeName(request.method, request.routeOptions?.url);
-        if (transaction !== undefined) scope.setTransactionName(transaction);
-        setTestContext(scope, request.headers[TEST_CONTEXT_HEADER]);
-        setTrace(client, scope, traceOf(request.headers));
+        nameRoute(client, request.method, request.routeOptions?.url);
         linkReplay(scope, request.headers[REPLAY_ID_HEADER], (eventId) => {
           answerFastify(reply, eventId);
         });
@@ -410,7 +397,9 @@ function fastifyPlugin(
       const client = currentClient();
       if (client !== undefined) {
         try {
-          setRequestData(client.isolationScope, request.body);
+          client.updateScope((scope) => {
+            setRequestData(scope, request.body);
+          });
         } catch {
           next();
           return;

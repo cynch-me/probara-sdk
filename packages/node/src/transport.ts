@@ -4,6 +4,9 @@
  */
 import type { TransportResponse } from '@probara/error-core';
 
+/** Carries the project's ingest key: a server that forwards envelopes to itself never records them. */
+export const INGEST_KEY_HEADER = 'probara-error-key';
+
 const CONTENT_TYPE = 'text/plain;charset=UTF-8';
 
 /** How long one envelope may take to send. */

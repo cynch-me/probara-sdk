@@ -3,8 +3,8 @@
 Error monitoring for Node.js with [Probara](https://probara.net): uncaught exceptions, unhandled
 promise rejections and the errors your server captures are sent with their stack trace, the source
 lines around your own frames, the breadcrumbs of what led to them, and the runtime, OS and host
-they happened on. Each request handled through the Express or Hono middleware or the Fastify
-plugin keeps a scope of its own.
+they happened on. Each request your server answers keeps a scope of its own, and with tracing on it
+is recorded with the middleware, handlers and outgoing requests it runs through.
 
 Requires Node.js 20 or later. Works with `import` and `require`.
 
@@ -29,6 +29,46 @@ Probara.init({
 `release` comes from `PROBARA_RELEASE`, `environment` from `PROBARA_ENVIRONMENT` or `NODE_ENV`,
 and `serverName` from the host name, unless you pass them. A DSN that cannot be read leaves the SDK
 off; nothing it does throws into your app.
+
+When your app runs as ES modules (`"type": "module"` or `.mjs`), start it with the register entry,
+which lets the SDK see inside the libraries your app imports:
+
+```sh
+node --import @probara/node/register app.js
+```
+
+A CommonJS app does not need it, as long as `init` runs before it requires them. With tracing on, the
+SDK warns once about each library that loaded before it and that it cannot fully see.
+
+## Frameworks
+
+The SDK names each request by the route that matched, sends the errors no code of yours handled, and
+with [tracing](#tracing) on records a span for each step, without any code:
+
+| Framework       | What gets a span                                                      | Needs the register entry in ES modules |
+| --------------- | --------------------------------------------------------------------- | -------------------------------------- |
+| Express 4 and 5 | Middleware, routers and route handlers                                | No                                     |
+| Fastify 4 and 5 | Hooks and route handlers                                              | No                                     |
+| Koa 2 and 3     | Middleware and the handlers of `@koa/router`                          | No                                     |
+| Hapi 21         | Request extensions and route handlers                                 | No                                     |
+| Hono 4          | Middleware and handlers                                               | Yes                                    |
+| Nest 12         | Guards, pipes, interceptors, exception filters and controller methods | Yes                                    |
+| GraphQL 16      | Parsing, validating and executing; resolvers when asked for           | Yes                                    |
+| GraphQL 17      | The same                                                              | No                                     |
+| oRPC 1          | Procedures                                                            | Yes                                    |
+
+Only errors without a status or with a 5xx status are sent. To choose which, add the integration of
+the framework with `shouldHandleError`, a function of the error, or `false` to send none:
+
+```ts
+Probara.init({
+  dsn,
+  integrations: [Probara.koaIntegration({ shouldHandleError: (error) => error.status !== 503 })],
+});
+```
+
+The middleware below does the same for Express, Hono and Fastify. An app that already uses it keeps
+working: each request still has one span, and the middleware is the one that sends the errors.
 
 ## Express
 
@@ -100,9 +140,10 @@ the server error to the browser's events, and spans follow its sampling decision
 a valid header gets a new trace. When the page calls your API from another origin, allow the
 headers: `Access-Control-Allow-Headers: sentry-trace, baggage`.
 
-Outgoing `fetch` requests carry the trace on, to every URL unless `tracePropagationTargets` names
+Outgoing requests, with `fetch`, `undici`, `node:http` or `node:https`, carry the trace on, to every URL unless `tracePropagationTargets` names
 them: strings match any part of the URL, ignoring case. A request whose code sets `sentry-trace` is
-left as it is, and the entries your code puts in `baggage` are kept.
+left as it is, and the entries your code puts in `baggage` are kept. The requests of the SDK itself
+carry nothing and get no span.
 
 ## Tracing
 
@@ -133,6 +174,9 @@ const order = await Probara.startSpan(
 - `continueTrace({ sentryTrace, baggage }, callback)` runs the callback in the trace a message or a
   request carries, `getTraceData()` returns the headers to pass it on, `startNewTrace` starts another
   trace and `suppressTracing` records nothing.
+- Each request your server answers over HTTP, HTTPS or HTTP/2 is a trace, or continues the one of its
+  caller, and ends with its response. `OPTIONS` and `HEAD` requests and static files get no span.
+- Each outgoing request made inside a span is a span too.
 - An error captured inside a span is linked to it, and its trace.
 - Spans follow your code across `await`s: a span started in the callback of `startSpan` is its child,
   whatever runs at the same time. Work outside a request gets a trace of its own.
@@ -228,9 +272,9 @@ call `await Probara.close()` (or `flush(timeoutMs)`, which resolves `false` when
 
 ## Breadcrumbs and outgoing requests
 
-Every outgoing `fetch` request is a breadcrumb with its method, URL (secret query parameters
-redacted) and status. An HTTP 5xx is a breadcrumb, not an event, unless its URL starts with one of
-`httpErrors.targets`:
+Every request made with `fetch`, `node:http` or `node:https` is a breadcrumb with its method, URL
+(secret query parameters redacted) and status. An HTTP 5xx is a breadcrumb, not an event, unless it
+is a `fetch` request whose URL starts with one of `httpErrors.targets`:
 
 ```ts
 Probara.init({
@@ -270,7 +314,7 @@ for email addresses, and one for any other personal data your error bodies can h
 | `maxValueLength`             | Truncates messages, exception values, breadcrumb messages and request URLs.                                                                                                                   |
 | `attachStacktrace`           | Adds the stack of the call to messages and to values that are not errors.                                                                                                                     |
 | `sendClientReports`          | Sends the counts of dropped events, by reason, every minute and on `close()`. On unless false.                                                                                                |
-| `autoSessionTracking`        | Counts each request through the middleware as a release health session. On unless false.                                                                                                      |
+| `autoSessionTracking`        | Counts each request your server answers as a release health session. On unless false.                                                                                                         |
 | `allowUrls`                  | Only errors thrown from these files are sent.                                                                                                                                                 |
 | `denyUrls`                   | Errors thrown from these files are never sent.                                                                                                                                                |
 | `environment`                | `PROBARA_ENVIRONMENT`, then `NODE_ENV`, unless given.                                                                                                                                         |
@@ -279,7 +323,7 @@ for email addresses, and one for any other personal data your error bodies can h
 | `sampleRate`                 | The share of error events sent, from 0 to 1. All of them unless given.                                                                                                                        |
 | `tracesSampleRate`           | The share of traces sent, from 0 to 1. Tracing is off without this nor `tracesSampler` ([tracing](#tracing)).                                                                                 |
 | `tracesSampler`              | Decides on each trace, with a rate or a boolean, instead of `tracesSampleRate`.                                                                                                               |
-| `tracePropagationTargets`    | The URLs whose `fetch` requests carry the trace ([trace](#trace-of-requests)). All of them unless given.                                                                                      |
+| `tracePropagationTargets`    | The URLs whose requests carry the trace ([trace](#trace-of-requests)). All of them unless given.                                                                                              |
 | `propagateTraceparent`       | Adds the W3C `traceparent` header beside `sentry-trace`. Off unless true.                                                                                                                     |
 | `strictTraceContinuation`    | Starts a new trace for a request that does not name the same organization. Off unless true.                                                                                                   |
 | `orgId`                      | The organization your traces belong to. The one the DSN's host names (`o<id>.`) unless given.                                                                                                 |
@@ -323,7 +367,9 @@ Each part of the SDK is an integration, listed by name in every event's `sdk.int
 `InboundFilters` (the default
 `ignoreErrors`), `Dedupe`, `LinkedErrors` (causes and `AggregateError`), `OnUncaughtException`,
 `OnUnhandledRejection`, `NodeContext` (the runtime, OS, device, culture, app and cloud contexts),
-`ContextLines`, `Modules`, `NodeFetch` (outgoing request breadcrumbs and `httpErrors`),
+`ContextLines`, `Modules`, `Http` (requests served, and those made with `node:http`), `NodeFetch`
+(requests made with `fetch` and `undici`, and `httpErrors`), `Express`, `Fastify`, `Hono`, `Koa`, `Hapi`,
+`Nest`, `GraphQL`, `ORPC`,
 `NodeSystemError` (`contexts.node_system_error`: the `code`, `errno` and `syscall` of a Node system
 error, its `path` and `dest` only with `sendDefaultPii`) and `ChildProcess` (a `child_process`
 breadcrumb for each child process that fails, without its arguments). Leave one out, or add your own, with `integrations`; `defaultIntegrations: false`
@@ -351,6 +397,18 @@ client. An event a processor returns `null` for is dropped and counted in the cl
 With `debug: true`, the SDK logs when it starts, with its integrations, each event it sends and
 the status Probara answered, and each event it drops, with the reason.
 
+Add a built-in integration yourself to configure it; it replaces the default one:
+
+| Integration                                                                | Options                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `httpIntegration`                                                          | `ignoreIncomingRequests(path, request)` and `ignoreOutgoingRequests(url, request)` leave requests out, `ignoreStaticAssets: false` records static files, `disableIncomingRequestSpans: true` keeps only the scope of each request, `spans: false` records no outgoing request, `tracePropagation: false` sends no trace headers, and `onSpanCreated` and `onSpanEnd` receive the span, the request and the response of each request served. |
+| `nodeFetchIntegration`                                                     | `ignoreOutgoingRequests`, `spans` and `tracePropagation`, as above.                                                                                                                                                                                                                                                                                                                                                                         |
+| `expressIntegration`                                                       | `ignoreLayers` (names or patterns), `ignoreLayersType` (`middleware`, `router`, `request_handler`) and `shouldHandleError`.                                                                                                                                                                                                                                                                                                                 |
+| `fastifyIntegration`                                                       | `instrumentHooks` (`false`, or the names of the hooks that get a span) and `shouldHandleError`.                                                                                                                                                                                                                                                                                                                                             |
+| `koaIntegration`                                                           | `ignoreLayersType` (`middleware`, `router`) and `shouldHandleError`.                                                                                                                                                                                                                                                                                                                                                                        |
+| `honoIntegration`, `hapiIntegration`, `nestIntegration`, `orpcIntegration` | `shouldHandleError`.                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `graphqlIntegration`                                                       | `ignoreResolveSpans: false` records the resolvers, `ignoreTrivialResolveSpans: false` those that only read a property too, and `useOperationNameForRootSpan: false` leaves the operation out of the span of the request.                                                                                                                                                                                                                    |
+
 ## Optional integrations
 
 Add them with `integrations: [...]`:
@@ -372,11 +430,11 @@ records every boolean flag evaluated, its default value when the evaluation fail
 
 ## Release health
 
-With a `release` and the Express or Hono middleware or the Fastify plugin, each request is a
+With a `release`, each request your server answers is a
 session: exited, errored
 when an error was captured while it ran, or crashed when an error escaped it. The SDK counts them
 per minute and per user (the `id`, else `username`, given to `setUser` in the request) and sends
-the counts every minute, on `flush()` and on `close()`. Without the middleware, without a
+the counts every minute, on `flush()` and on `close()`. Without a
 release, or with `autoSessionTracking: false`, no session is sent. Sessions never count against
 your error events.
 
@@ -487,7 +545,8 @@ it loads, and each event lists the debug IDs of the files its frames are in.
   `{ allow: [...] }` or `{ deny: [...] }`, whose terms match any part of a name, ignoring case; the
   values left out by a list are replaced by `[Filtered]`, and credentials always are left out.
   `userInfo` sends the user's email and IP address, `httpBodies` without `incomingRequest` sends no
-  request body, and `frameContextLines` sets how many source lines go around a frame (5 unless
+  request body, `graphQL: { document, variables }` adds the text of each GraphQL operation, without the
+  literals written in it, and its variables to its span, and `frameContextLines` sets how many source lines go around a frame (5 unless
   given). `sendDefaultPii: true` turns `userInfo` and `cookies` on.
 
   ```ts

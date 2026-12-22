@@ -1,7 +1,7 @@
 {
   "name": "@probara/node",
   "version": "0.6.0",
-  "description": "Probara error monitoring for Node.js: uncaught exceptions, unhandled rejections and captured errors with breadcrumbs, source context and per-request scope, with Express and Hono middleware.",
+  "description": "Probara error monitoring for Node.js: uncaught exceptions, unhandled rejections and captured errors with breadcrumbs, source context and per-request scope, with tracing of its servers, outgoing requests and web frameworks.",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -17,6 +17,16 @@
         "default": "./dist/index.cjs"
       }
     },
+    "./register": {
+      "import": {
+        "types": "./dist/register.d.mts",
+        "default": "./dist/register.mjs"
+      },
+      "require": {
+        "types": "./dist/register.d.cts",
+        "default": "./dist/register.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -24,7 +34,10 @@
     "CHANGELOG.md",
     "LICENSE"
   ],
-  "sideEffects": false,
+  "sideEffects": [
+    "./dist/register.mjs",
+    "./dist/register.cjs"
+  ],
   "engines": {
     "node": ">=20"
   },
@@ -42,8 +55,14 @@
     "errors",
     "crash-reporting",
     "node",
+    "tracing",
     "express",
+    "fastify",
     "hono",
+    "koa",
+    "hapi",
+    "nestjs",
+    "graphql",
     "sdk"
   ],
   "scripts": {
@@ -54,17 +73,34 @@
     "test": "vitest run"
   },
   "devDependencies": {
+    "@hapi/hapi": "^21.4.15",
+    "@hono/node-server": "^2.1.13",
+    "@koa/router": "^16.0.0",
+    "@nestjs/common": "^12.7.4",
+    "@nestjs/core": "^12.7.4",
+    "@nestjs/platform-express": "^12.7.4",
+    "@orpc/server": "^1.17.4",
     "@probara/error-core": "workspace:*",
     "@types/express": "^5.0.6",
+    "@types/koa": "^3.0.6",
     "@types/node-schedule": "^2.1.8",
     "cron": "^4.4.2",
     "express": "^5.3.0",
+    "express4": "npm:express@^4.22.3",
     "fastify": "^5.12.8",
+    "fastify4": "npm:fastify@^4.29.1",
+    "graphql": "^17.1.0",
+    "graphql16": "npm:graphql@^16.15.0",
     "hono": "^4.13.23",
+    "koa": "^3.3.1",
+    "koa2": "npm:koa@^2.16.4",
     "node-cron": "^4.6.0",
     "node-schedule": "^2.1.2",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
     "tsdown": "^0.23.7",
     "typescript": "~5.9.3",
+    "undici": "^8.14.1",
     "vitest": "^5.0.2"
   }
 }

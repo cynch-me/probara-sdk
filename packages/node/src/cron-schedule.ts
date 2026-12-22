@@ -1,271 +1,406 @@
 /**
- * The monitor schedule of a cron library's expression: five crontab fields and a time zone, only
- * when the monitor reads the expression as the library runs it. Monitors read the day fields as
- * standard cron does: when either one starts with `*`, a day must match both; otherwise either.
+ * The schedule of a job as the crontab of its monitor. A monitor reads five fields as crontab(5)
+ * does; each scheduler has a language of its own, so a schedule is sent only when both run on the
+ * same days of every calendar: a wrong one would report runs as missed.
  */
 import type { MonitorConfig } from '@probara/error-core';
 
-/** The parser of a library: `node-cron`, `cron`, or `cron-parser` (behind `node-schedule`). */
-export type CronDialect = 'node-cron' | 'cron' | 'cron-parser';
+/** Whose expression it is: `cron-parser` 4 is what node-schedule reads with. */
+export type CronDialect = 'cron' | 'cron-parser' | 'node-cron';
 
-const SHARED_NICKNAMES: Readonly<Record<string, string>> = {
-  '@yearly': '0 0 1 1 *',
-  '@monthly': '0 0 1 * *',
-  '@weekly': '0 0 * * 0',
-  '@daily': '0 0 * * *',
-  '@hourly': '0 * * * *',
+interface Unit {
+  low: number;
+  high: number;
+  names?: readonly string[];
+}
+
+const MONTHS =
+  'january february march april may june july august september october november december';
+const WEEKDAYS = 'sunday monday tuesday wednesday thursday friday saturday';
+
+const SECOND: Unit = { low: 0, high: 59 };
+const MINUTE: Unit = { low: 0, high: 59 };
+const HOUR: Unit = { low: 0, high: 23 };
+const DATE: Unit = { low: 1, high: 31 };
+const MONTH: Unit = { low: 1, high: 12, names: MONTHS.split(' ') };
+/** Sunday is both ends. */
+const WEEKDAY: Unit = { low: 0, high: 7, names: WEEKDAYS.split(' ') };
+
+/** `from`, and each `step` after it up to `to`. */
+interface Stretch {
+  from: number;
+  to: number;
+  step: number;
+  /** Written with an asterisk. */
+  star: boolean;
+}
+
+/** A day counted within its month: the `nth` or last `weekday`, or the last day of all. */
+interface Counted {
+  weekday?: number;
+  nth: number | 'last';
+}
+
+type Item = Stretch | Counted;
+
+/** An expression, without its seconds. */
+interface Plan {
+  minutes: Stretch[];
+  hours: Stretch[];
+  dates: Item[];
+  months: Stretch[];
+  weekdays: Item[];
+}
+
+interface Day {
+  date: number;
+  month: number;
+  weekday: number;
+  /** How many days its month has. */
+  monthLength: number;
+}
+
+/** Every day there can be: each date of each month, on each day of the week. */
+const CALENDAR: readonly Day[] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31].flatMap(
+  (length, index) =>
+    (index === 1 ? [28, 29] : [length]).flatMap((monthLength) =>
+      Array.from({ length: monthLength * 7 }, (_, slot) => ({
+        date: Math.floor(slot / 7) + 1,
+        month: index + 1,
+        weekday: slot % 7,
+        monthLength,
+      })),
+    ),
+);
+
+/** The most days the month of a day can have. */
+const longestLength = ({ month, monthLength }: Day): number => (month === 2 ? 29 : monthLength);
+
+const isCounted = (item: Item): item is Counted => 'nth' in item;
+
+const covers = ({ from, to, step }: Stretch, value: number): boolean =>
+  value >= from && value <= to && (value - from) % step === 0;
+
+const occurrence = (day: Day): number => Math.ceil(day.date / 7);
+
+function isCountedDay({ weekday, nth }: Counted, day: Day): boolean {
+  if (weekday === undefined) return day.date === day.monthLength;
+  if (weekday !== day.weekday) return false;
+  return nth === 'last' ? day.date + 7 > day.monthLength : nth === occurrence(day);
+}
+
+const inDates = ({ dates }: Plan, day: Day): boolean =>
+  dates.some((item) => (isCounted(item) ? isCountedDay(item, day) : covers(item, day.date)));
+
+const inWeek = ({ weekdays }: Plan, day: Day): boolean =>
+  weekdays.some((item) =>
+    isCounted(item)
+      ? isCountedDay(item, day)
+      : covers(item, day.weekday) || (day.weekday === 0 && covers(item, 7)),
+  );
+
+const inMonths = ({ months }: Plan, day: Day): boolean =>
+  months.some((item) => covers(item, day.month));
+
+const startsWithStar = ([first]: Item[]): boolean =>
+  first !== undefined && !isCounted(first) && first.star;
+
+/** The days a plan runs on, among those of its months. */
+type Rule = (plan: Plan) => (day: Day) => boolean;
+
+const bothFields: Rule = (plan) => (day) => inDates(plan, day) && inWeek(plan, day);
+
+/** crontab(5): the days of either field, unless one starts with an asterisk; then those of both. */
+const crontabRule: Rule = (plan) =>
+  startsWithStar(plan.dates) || startsWithStar(plan.weekdays)
+    ? bothFields(plan)
+    : (day) => inDates(plan, day) || inWeek(plan, day);
+
+const upTo = (count: number): number[] => Array.from({ length: count }, (_, index) => index);
+
+/**
+ * The `cron` library: the days of either field, unless one has all of them; then those of the
+ * other.
+ */
+const cronRule: Rule = (plan) => {
+  const everyDate = CALENDAR.every((day) => inDates(plan, day));
+  const everyWeekday = CALENDAR.every((day) => inWeek(plan, day));
+  if (everyWeekday) return (day) => inDates(plan, day);
+  if (everyDate) return (day) => inWeek(plan, day);
+  return (day) => inDates(plan, day) || inWeek(plan, day);
 };
 
-const NICKNAMES_OF: Readonly<Record<CronDialect, Readonly<Record<string, string>>>> = {
-  'node-cron': { ...SHARED_NICKNAMES, '@annually': '0 0 1 1 *', '@midnight': '0 0 * * *' },
+/** How many values a field lists up to `last`, repeated ones too. */
+const listed = (items: Item[], last: number): number =>
+  items.flatMap((item) =>
+    isCounted(item) ? [0] : upTo(last + 1).filter((value) => covers(item, value)),
+  ).length;
+
+/**
+ * cron-parser 4, as the `cron` library but that it takes a field for full by how many values it
+ * lists: as many dates as the month has, or 8 days of the week, as Sunday is at both ends. A range
+ * up to 7 has Sunday even when its step skips it, and an nth weekday narrows the dates too.
+ */
+const cronParserRule: Rule = (plan) => {
+  const dateCount = listed(plan.dates, 31);
+  const extraSundays = plan.weekdays.filter(
+    (item) => !isCounted(item) && item.to === 7 && item.from > 0 && item.from < 7,
+  ).length;
+  const everyWeekday = listed(plan.weekdays, 7) + extraSundays === 8;
+  const [nth] = plan.weekdays.flatMap((item) =>
+    isCounted(item) && item.nth !== 'last' ? [item.nth] : [],
+  );
+  return (day) => {
+    if (nth !== undefined && nth !== occurrence(day)) return false;
+    const onDate = inDates(plan, day);
+    if (everyWeekday) return onDate;
+    const onWeekday = inWeek(plan, day) || (day.weekday === 0 && extraSundays > 0);
+    return dateCount >= longestLength(day) ? onWeekday : onDate || onWeekday;
+  };
+};
+
+/** What sets the language of a scheduler apart. */
+interface Language {
+  /** Expressions with a name. */
+  macros: ReadonlyMap<string, string>;
+  /** Reads macros in any case. */
+  macrosInAnyCase: boolean;
+  /** Reads `monday`, not just `mon`. */
+  fullNames: boolean;
+  /** Reads `5/10` as from 5 on. */
+  openSteps: boolean;
+  /** Reads `?`, `L`, `5L` and `5#2` in the fields of days. */
+  countedDays: boolean;
+  /** What a range that goes down is: nothing it runs unless given. */
+  downwards?: (range: Stretch, unit: Unit) => Stretch | undefined;
+  rule: Rule;
+}
+
+const COMMON_MACROS: readonly [string, string][] = [
+  ['@hourly', '0 * * * *'],
+  ['@daily', '0 0 * * *'],
+  ['@weekly', '0 0 * * 0'],
+  ['@monthly', '0 0 1 * *'],
+  ['@yearly', '0 0 1 1 *'],
+];
+
+const LANGUAGES: Readonly<Record<CronDialect, Language>> = {
   cron: {
-    ...SHARED_NICKNAMES,
-    '@minutely': '* * * * *',
-    '@weekdays': '0 0 * * 1-5',
-    '@weekends': '0 0 * * 0,6',
+    macros: new Map([
+      ...COMMON_MACROS,
+      ['@minutely', '* * * * *'],
+      ['@weekdays', '0 0 * * 1-5'],
+      ['@weekends', '0 0 * * 0,6'],
+    ]),
+    macrosInAnyCase: true,
+    fullNames: false,
+    openSteps: true,
+    countedDays: false,
+    rule: cronRule,
   },
-  'cron-parser': SHARED_NICKNAMES,
+  'cron-parser': {
+    macros: new Map(COMMON_MACROS),
+    macrosInAnyCase: false,
+    fullNames: false,
+    openSteps: true,
+    countedDays: true,
+    rule: cronParserRule,
+  },
+  'node-cron': {
+    macros: new Map([...COMMON_MACROS, ['@midnight', '0 0 * * *'], ['@annually', '0 0 1 1 *']]),
+    macrosInAnyCase: true,
+    fullNames: true,
+    openSteps: false,
+    countedDays: false,
+    /** It goes on past the end of the field; a crontab only can when that is a Sunday. */
+    downwards: (range, unit) =>
+      unit === WEEKDAY && range.to === 0 ? { ...range, to: 7 } : undefined,
+    rule: bothFields,
+  },
 };
 
-const MONTH_NAMES = [
-  'january',
-  'february',
-  'march',
-  'april',
-  'may',
-  'june',
-  'july',
-  'august',
-  'september',
-  'october',
-  'november',
-  'december',
-];
-const WEEKDAY_NAMES = [
-  'sunday',
-  'monday',
-  'tuesday',
-  'wednesday',
-  'thursday',
-  'friday',
-  'saturday',
-];
-const LONGEST_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-const FIELD_CHARACTERS = /^[\d*,/a-z#-]+$/i;
-const LAST_OR_NTH_DAY = /^(?:L|[0-7](?:L|#[1-5]))$/;
-const CRON_PARSER_DAY_OF_MONTH_TOKEN = /^L$/;
-const CRON_PARSER_DAY_OF_WEEK_TOKEN = /^[0-7](?:L|#[1-5])$/;
-const OFFSET_TIME_ZONE = /^(?:utc|gmt)?[+-]/i;
+const wholeNumber = (text: string): number | undefined =>
+  /^\d+$/.test(text) ? Number(text) : undefined;
 
-interface DaySet {
-  days: Set<number>;
-  /** How many values cron-parser counts, duplicates, `L` and `#` days included. */
-  listed: number;
-  /** A weekday range ending on 7 that cron-parser starts with a Sunday it does not list. */
-  extraSunday: boolean;
+function readValue(text: string, unit: Unit, { fullNames }: Language): number | undefined {
+  const word = text.toLowerCase();
+  const named = unit.names?.findIndex(
+    (name) => word === name.slice(0, 3) || (fullNames && word === name),
+  );
+  if (named !== undefined && named >= 0) return named + unit.low;
+  const value = wholeNumber(text);
+  return value !== undefined && value >= unit.low && value <= unit.high ? value : undefined;
 }
 
-function readDays(field: string, first: number, last: number): DaySet | undefined {
-  const days = new Set<number>();
-  let listed = 0;
-  let endsOnSeven = false;
-  for (const part of field.split(',')) {
-    if (LAST_OR_NTH_DAY.test(part)) {
-      listed += 1;
-      continue;
-    }
-    const match = /^(?:(\*)|(\d+)(?:-(\d+))?)(?:\/(\d+))?$/.exec(part);
-    if (match === null) return undefined;
-    const [, star, from, to, step] = match;
-    const low = star === undefined ? Number(from) : first;
-    const high =
-      star !== undefined || (step !== undefined && to === undefined) ? last : Number(to ?? from);
-    const stride = step === undefined ? 1 : Number(step);
-    if (stride === 0 || low < first || high > last || low > high) return undefined;
-    if (last === 7 && high === 7 && low !== 0 && (to !== undefined || step !== undefined)) {
-      listed += 1;
-      endsOnSeven = true;
-    }
-    for (let day = low; day <= high; day += stride) {
-      days.add(last === 7 && day === 7 ? 0 : day);
-      listed += 1;
-    }
+function readStretch(text: string, unit: Unit, language: Language): Stretch | undefined {
+  const [range = '', stepText, ...extra] = text.split('/');
+  const step = stepText === undefined ? 1 : wholeNumber(stepText);
+  if (step === undefined || step === 0 || extra.length > 0) return undefined;
+  if (range === '*') return { from: unit.low, to: unit.high, step, star: true };
+
+  const ends = range.split('-').map((end) => readValue(end, unit, language));
+  const [from, end] = ends;
+  if (from === undefined || ends.length > 2 || ends.includes(undefined)) return undefined;
+  if (end === undefined && stepText !== undefined && !language.openSteps) return undefined;
+  const to = end ?? (stepText === undefined ? from : unit.high);
+  /** Steps from a value to itself: a slip, which node-cron 3 may never run. */
+  if (from === end && stepText !== undefined) return undefined;
+  const stretch = { from, to, step, star: false };
+  return from <= to ? stretch : language.downwards?.(stretch, unit);
+}
+
+function readCounted(text: string, unit: Unit, language: Language): Counted | undefined {
+  if (unit === DATE) return text === 'L' ? { nth: 'last' } : undefined;
+  const [, day = '', order = ''] = /^([^#]+?)(L|#[1-5])$/.exec(text) ?? [];
+  const weekday = readValue(day, unit, language);
+  if (weekday === undefined) return undefined;
+  return { weekday: weekday % 7, nth: order === 'L' ? 'last' : Number(order.slice(1)) };
+}
+
+/** Each item of a list, when all of them can be read. */
+function readList<T>(text: string, read: (item: string) => T | undefined): T[] | undefined {
+  const items = text.split(',').map(read);
+  return items.includes(undefined) ? undefined : (items as T[]);
+}
+
+function readDays(text: string, unit: Unit, language: Language): Item[] | undefined {
+  if (!language.countedDays) return readList(text, (item) => readStretch(item, unit, language));
+  const items = readList(
+    text === '?' ? '*' : text,
+    (item) => readStretch(item, unit, language) ?? readCounted(item, unit, language),
+  );
+  /** `5#2` stands alone. */
+  const mixed = text.includes('#') && text.includes(',');
+  return mixed ? undefined : items;
+}
+
+/** The six fields of an expression, with the macros and the seconds it leaves out filled in. */
+function fieldsOf(expression: string, { macros, macrosInAnyCase }: Language): string[] {
+  const text = expression.trim();
+  const written = macros.get(macrosInAnyCase ? text.toLowerCase() : text) ?? text;
+  const fields = written.split(/\s+/);
+  return fields.length === 5 ? ['0', ...fields] : fields;
+}
+
+function readPlan(fields: string[], language: Language): Plan | undefined {
+  if (fields.length !== 6) return undefined;
+  const [second = '', minute = '', hour = '', date = '', month = '', weekday = ''] = fields;
+  const read = (text: string, unit: Unit): Stretch[] | undefined =>
+    readList(text, (item) => readStretch(item, unit, language));
+  /** A crontab has no seconds: only a job that runs in one of each minute is one. */
+  if (readValue(second, SECOND, language) === undefined) return undefined;
+  const minutes = read(minute, MINUTE);
+  const hours = read(hour, HOUR);
+  const dates = readDays(date, DATE, language);
+  const months = read(month, MONTH);
+  const weekdays = readDays(weekday, WEEKDAY, language);
+  return minutes && hours && dates && months && weekdays
+    ? { minutes, hours, dates, months, weekdays }
+    : undefined;
+}
+
+function printItem(item: Item): string {
+  if (isCounted(item)) {
+    return `${item.weekday ?? ''}${item.nth === 'last' ? 'L' : `#${String(item.nth)}`}`;
   }
-  return { days, listed, extraSunday: endsOnSeven && !days.has(0) };
+  const { from, to, step, star } = item;
+  if (from === to) return String(from);
+  const range = star ? '*' : `${String(from)}-${String(to)}`;
+  return step === 1 ? range : `${range}/${String(step)}`;
 }
 
-function withNumbers(
-  field: string,
-  names: readonly string[],
-  base: number,
-  dialect: CronDialect,
-): string {
-  return field.replace(/[a-z]+/gi, (word) => {
-    const lower = word.toLowerCase();
-    const index = names.findIndex(
-      (name) => name.slice(0, 3) === lower || (dialect === 'node-cron' && name === lower),
-    );
-    return index === -1 ? word : String(index + base);
-  });
-}
+const printPlan = ({ minutes, hours, dates, months, weekdays }: Plan): string =>
+  [minutes, hours, dates, months, weekdays]
+    .map((items: Item[]) => items.map(printItem).join(','))
+    .join(' ');
 
-function sundayRangesAsSeven(field: string): string {
-  return field
-    .split(',')
-    .map((part) => {
-      const range = /^(\d+)-0(?!\d)/.exec(part);
-      return range === null || Number(range[1]) === 0
-        ? part
-        : `${range[1] ?? ''}-7${part.slice(range[0].length)}`;
-    })
-    .join(',');
-}
-
-function hasUnreadableToken(field: string, allowed: RegExp | undefined): boolean {
-  return field.split(',').some((part) => /[a-z#]/i.test(part) && allowed?.test(part) !== true);
-}
-
-function hasBackwardRange(field: string): boolean {
-  return field.split(',').some((part) => {
-    const range = /^(\d+)-(\d+)/.exec(part);
-    return range !== null && Number(range[1]) > Number(range[2]);
-  });
-}
-
-function hasSteppedSingleValue(field: string): boolean {
-  return field.split(',').some((part) => {
-    const range = /^(\d+)-(\d+)\//.exec(part);
-    return range !== null && range[1] !== undefined && Number(range[1]) === Number(range[2]);
-  });
-}
-
-function cronParserMatchesDays(
-  dayOfMonth: string,
-  dayOfWeek: string,
-  monthDays: DaySet,
-  weekdays: DaySet,
-  monitorNeedsBoth: boolean,
-): boolean {
-  const nthWeekday = dayOfWeek.includes('#');
-  if (weekdays.extraSunday || (nthWeekday && (dayOfMonth !== '*' || dayOfWeek.includes(',')))) {
-    return false;
-  }
-  if (dayOfWeek === '*') return true;
-  if (dayOfMonth === '*') return weekdays.listed !== 8 || weekdays.days.size === 7;
-  return !monitorNeedsBoth && monthDays.listed < 29 && weekdays.listed !== 8;
-}
-
-function matchesDaysAlike(dayOfMonth: string, dayOfWeek: string, dialect: CronDialect): boolean {
-  const monthDays = readDays(dayOfMonth, 1, 31);
-  const weekdays = readDays(dayOfWeek, 0, 7);
-  if (monthDays === undefined || weekdays === undefined) return false;
-  const monitorNeedsBoth = dayOfMonth.startsWith('*') || dayOfWeek.startsWith('*');
-  if (dialect === 'cron-parser') {
-    return cronParserMatchesDays(dayOfMonth, dayOfWeek, monthDays, weekdays, monitorNeedsBoth);
-  }
-  const everyMonthDay = monthDays.days.size === 31;
-  const everyWeekday = weekdays.days.size === 7;
-  if (everyMonthDay && everyWeekday) return true;
-  const libraryNeedsBoth = dialect === 'node-cron' || everyMonthDay || everyWeekday;
-  return libraryNeedsBoth === monitorNeedsBoth;
-}
-
-function someMonthHasDay(dayOfMonth: string, month: string): boolean {
-  const days = readDays(dayOfMonth, 1, 31)?.days;
-  const months = readDays(month, 1, 12)?.days;
-  if (days === undefined || months === undefined) return false;
-  if (days.size === 0) return true;
-  const longest = Math.max(...[...months].map((value) => LONGEST_MONTH[value - 1] ?? 0));
-  return Math.min(...days) <= longest;
-}
-
-function canonicalTimeZone(timezone: string | undefined): string | undefined {
-  if (timezone !== undefined && OFFSET_TIME_ZONE.test(timezone)) return undefined;
+/** The canonical name of a time zone, or of that of the process; none for a fixed offset. */
+function timeZoneName(timeZone: unknown): string | undefined {
   try {
-    const resolved = new Intl.DateTimeFormat('en-US', { timeZone: timezone }).resolvedOptions()
-      .timeZone;
-    return resolved === '' || resolved === 'Etc/Unknown' ? undefined : resolved;
+    const { timeZone: name } = Intl.DateTimeFormat(undefined, {
+      timeZone: (timeZone === null || timeZone === '' ? undefined : timeZone) as string | undefined,
+    }).resolvedOptions();
+    return /^[+-]/.test(name) ? undefined : name;
   } catch {
     return undefined;
   }
 }
 
-/**
- * The monitor config of `expression` in `dialect`: its crontab and time zone (the process's
- * without one); `undefined` when a monitor would read it otherwise than the library runs it.
- */
+/** The schedule and time zone of a monitor that expects the runs of a job, when a crontab can. */
 export function cronMonitorConfig(
   expression: string,
-  timezone: unknown,
+  timeZone: unknown,
   dialect: CronDialect,
 ): MonitorConfig | undefined {
-  const trimmed = expression.trim();
-  const nicknames = NICKNAMES_OF[dialect];
-  const nickname = trimmed.toLowerCase();
-  const fields = (
-    Object.hasOwn(nicknames, nickname) ? (nicknames[nickname] ?? trimmed) : trimmed
-  ).split(/\s+/);
-  if (fields.length === 6 && /^\d+$/.test(fields[0] ?? '')) fields.shift();
-  if (fields.length !== 5 || !fields.every((field) => FIELD_CHARACTERS.test(field)))
-    return undefined;
-  const [minute = '', hour = '', dayOfMonth = '', monthNames = '', weekdayNames = ''] = fields;
-  const month = withNumbers(monthNames, MONTH_NAMES, 1, dialect);
-  const namedWeekdays = withNumbers(weekdayNames, WEEKDAY_NAMES, 0, dialect);
-  const dayOfWeek = dialect === 'node-cron' ? sundayRangesAsSeven(namedWeekdays) : namedWeekdays;
-  const crontab = [minute, hour, dayOfMonth, month, dayOfWeek];
-  const tokens =
-    dialect === 'cron-parser'
-      ? [
-          undefined,
-          undefined,
-          CRON_PARSER_DAY_OF_MONTH_TOKEN,
-          undefined,
-          CRON_PARSER_DAY_OF_WEEK_TOKEN,
-        ]
-      : [];
-  const unreadable = crontab.some(
-    (field, index) =>
-      hasUnreadableToken(field, tokens[index]) ||
-      hasBackwardRange(field) ||
-      hasSteppedSingleValue(field),
-  );
-  if (unreadable) return undefined;
-  if (!matchesDaysAlike(dayOfMonth, dayOfWeek, dialect)) return undefined;
-  if (!someMonthHasDay(dayOfMonth, month)) return undefined;
-  const zone = canonicalTimeZone(
-    typeof timezone === 'string' && timezone !== '' ? timezone : undefined,
-  );
-  if (zone === undefined) return undefined;
-  return { schedule: { type: 'crontab', value: crontab.join(' ') }, timezone: zone };
+  const language = LANGUAGES[dialect];
+  const plan = readPlan(fieldsOf(expression, language), language);
+  const timezone = timeZoneName(timeZone);
+  if (plan === undefined || timezone === undefined) return undefined;
+  const days = CALENDAR.filter((day) => inMonths(plan, day));
+  const datesExist = days.some((day) => inDates(plan, day));
+  const [runs, expected] = [language.rule(plan), crontabRule(plan)];
+  const runAlike = days.every((day) => runs(day) === expected(day));
+  if (!datesExist || !runAlike) return undefined;
+  return { schedule: { type: 'crontab', value: printPlan(plan) }, timezone };
 }
 
-/**
- * Whether node-cron before 4.6 runs `expression` as 4.6 does: it reads a weekday 7 as 0, swaps a
- * backward range, and starts a step without a range at its value.
- */
-export function readsLikeNodeCron4(expression: string): boolean {
-  const fields = expression.trim().split(/\s+/);
-  const weekday = fields.at(-1) ?? '';
-  const weekdayRangeOnSunday =
-    weekday.includes('-') && (weekday.includes('7') || /-(?:0|sun)/i.test(weekday));
-  const bareStep = fields.some((field) =>
-    field.split(',').some((part) => /^[a-z\d]+\//i.test(part)),
+const NODE_CRON = LANGUAGES['node-cron'];
+
+/** Before 4.6, node-cron runs a range that goes down from its end up. */
+const OLDER_NODE_CRON: Language = {
+  ...NODE_CRON,
+  downwards: (range) => ({ ...range, from: range.to, to: range.from }),
+};
+
+type Values = (items: Stretch[], unit: Unit) => number[];
+
+/** The values of a field, in order. */
+const valuesOf: Values = (items, unit) => {
+  const days = unit === WEEKDAY ? 7 : unit.high + 1;
+  const values = items.flatMap((item) =>
+    upTo(unit.high + 1)
+      .filter((value) => covers(item, value))
+      .map((value) => value % days),
   );
-  return !weekdayRangeOnSunday && !bareStep;
+  return upTo(days).filter((value) => values.includes(value));
+};
+
+/** Whether an older node-cron, whose `values` those are, runs an expression as 4.6 does. */
+function readsLikeOlder(expression: string, values: Values): boolean {
+  const fields = fieldsOf(expression, NODE_CRON);
+  const plan = readPlan(fields, NODE_CRON);
+  /** It makes the first 7 of the days of the week a 0 before it reads them. */
+  const older = readPlan(
+    fields.map((field, index) => (index === 5 ? field.replace('7', '0') : field)),
+    OLDER_NODE_CRON,
+  );
+  if (plan === undefined || older === undefined) return false;
+  const units: [keyof Plan, Unit][] = [
+    ['minutes', MINUTE],
+    ['hours', HOUR],
+    ['dates', DATE],
+    ['months', MONTH],
+    ['weekdays', WEEKDAY],
+  ];
+  return units.every(
+    ([field, unit]) =>
+      String(valuesOf(plan[field] as Stretch[], unit)) ===
+      String(values(older[field] as Stretch[], unit)),
+  );
 }
 
-const NODE_CRON_3_FIELD_START = [0, 0, 1, 1, 0];
+/** Whether node-cron 4 before 4.6 runs an expression as 4.6 does. */
+export const readsLikeNodeCron4 = (expression: string): boolean =>
+  readsLikeOlder(expression, valuesOf);
 
-/** Whether node-cron 3 runs `expression` as 4.6 does: it keeps only the multiples of a step. */
-export function readsLikeNodeCron3(expression: string): boolean {
-  if (!readsLikeNodeCron4(expression)) return false;
-  const fields = expression.trim().split(/\s+/);
-  const starts = fields.length === 6 ? [0, ...NODE_CRON_3_FIELD_START] : NODE_CRON_3_FIELD_START;
-  return fields.every((field, index) => {
-    if (!field.includes('/')) return true;
-    const stepped = /^(?:\*|(\d+)-\d+)\/(\d+)$/.exec(field);
-    if (stepped === null) return false;
-    const start = stepped[1] === undefined ? (starts[index] ?? 0) : Number(stepped[1]);
-    return start % Number(stepped[2]) === 0;
-  });
-}
+/** node-cron 3 reads one step per field, at its end, as the multiples of it among all its values. */
+const multiplesOf: Values = (items, unit) => {
+  const last = items.at(-1);
+  if (last === undefined || items.slice(0, -1).some(({ step }) => step > 1)) return [];
+  const unstepped = items.map((item) => ({ ...item, step: 1 }));
+  return valuesOf(unstepped, unit).filter((value) => value % last.step === 0);
+};
+
+/** Whether node-cron 3 runs an expression as 4.6 does. */
+export const readsLikeNodeCron3 = (expression: string): boolean =>
+  readsLikeOlder(expression, multiplesOf);

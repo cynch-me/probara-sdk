@@ -27,21 +27,21 @@ export interface WinstonTransportOptions {
   customLevelMap?: Readonly<Record<string, LogLevel>>;
 }
 
-/** The levels of npm and syslog, which Winston has. */
-const WINSTON_LEVELS: Readonly<Record<string, LogLevel>> = {
-  silly: 'trace',
-  debug: 'debug',
-  verbose: 'debug',
-  http: 'debug',
-  info: 'info',
-  notice: 'info',
-  warn: 'warn',
-  warning: 'warn',
-  error: 'error',
-  emerg: 'fatal',
-  alert: 'fatal',
-  crit: 'fatal',
-};
+/**
+ * The levels of syslog and npm, which Winston has, by the severity it numbers them with: from the
+ * most severe down, each run of them under the one of ours it stands for.
+ */
+const WINSTON_SEVERITIES: readonly [ours: LogLevel, theirs: readonly string[]][] = [
+  ['fatal', ['emerg', 'alert', 'crit']],
+  ['error', ['error']],
+  ['warn', ['warning', 'warn']],
+  ['info', ['notice', 'info']],
+  ['debug', ['http', 'verbose', 'debug']],
+  ['trace', ['silly']],
+];
+
+const winstonLevel = (name: string): LogLevel =>
+  WINSTON_SEVERITIES.find(([, theirs]) => theirs.includes(name))?.[0] ?? 'info';
 
 /** Where Winston keeps the level of a log, whatever its format makes of it. */
 const LEVEL = Symbol.for('level');
@@ -67,7 +67,7 @@ export function createProbaraWinstonTransport<T extends new (options?: never) =>
       sendLibraryLog(() => {
         const { message } = info;
         const own = String(info[LEVEL]);
-        const level = options.customLevelMap?.[own] ?? WINSTON_LEVELS[own] ?? 'info';
+        const level = options.customLevelMap?.[own] ?? winstonLevel(own);
         if (!levels.includes(level)) return undefined;
         return {
           level,

@@ -49,6 +49,7 @@ describe('node-cron expressions as a monitor schedule', () => {
     '0 22-2 * * *',
     '31 9 13-13/3 * *',
     '5-5/2 9 * * *',
+    '5/10 * * * *',
     '0 9 * nov-feb *',
     '0 9 32 * *',
     '0 9 * * 8',
@@ -69,6 +70,7 @@ describe('cron expressions as a monitor schedule', () => {
     ['0 9 15 * sun-fri', '0 9 15 * 0-5'],
     ['0 0 1 */3 *', '0 0 1 */3 *'],
     ['@weekdays', '0 0 * * 1-5'],
+    ['5/10 9 * 12/7 *', '5-59/10 9 * 12 *'],
   ])('sends %s as %s', (expression, crontab) => {
     expect(crontabOf(expression, 'cron')).toEqual({ type: 'crontab', value: crontab });
   });
@@ -101,6 +103,8 @@ describe('node-schedule (cron-parser) expressions as a monitor schedule', () => 
     ['0 9 * * 5L', '0 9 * * 5L'],
     ['0 9 * * FRI#2', '0 9 * * 5#2'],
     ['0 9 L * 1-5', '0 9 L * 1-5'],
+    ['0 9 ? * 1', '0 9 * * 1'],
+    ['0 9 */2 * 0-7', '0 9 */2 * 0-7'],
   ])('sends %s as %s', (expression, crontab) => {
     expect(crontabOf(expression, 'cron-parser')).toEqual({ type: 'crontab', value: crontab });
   });
@@ -109,6 +113,7 @@ describe('node-schedule (cron-parser) expressions as a monitor schedule', () => 
     '0 9 */2 * 1',
     '0 9 1-29 * 1',
     '0 9 15 * 0-7',
+    '0 9 15 * 1-7',
     '0 9 * * 2-7/2',
     '0 9 * * monday',
     '@annually',

@@ -70,8 +70,8 @@ Probara.init({
 });
 ```
 
-Pin the version you tested in the URL. With `replay: { enabled: true }`, the script-tag build loads
-the replay recorder, from `https://cdn.jsdelivr.net`, only once the replay is on: allow it in your
+Pin the version you tested in the URL. With a [replay](#replay), the script-tag build loads the
+replay recorder, from `https://cdn.jsdelivr.net`, only once the replay is on: allow it in your
 Content Security Policy's `script-src`. The [feedback widget](#user-feedback) loads the same way,
 from `https://cdn.jsdelivr.net`, the first time it is shown.
 
@@ -440,7 +440,8 @@ An app that never imports `browserProfilingIntegration` does not carry its code.
 | `beforeBreadcrumb`           | Changes a breadcrumb before it is kept, or drops it by returning `null`.                                                                                                  |
 | `maxBreadcrumbs`             | Breadcrumbs per event. 100 unless given.                                                                                                                                  |
 | `initialScope`               | The user, tags, contexts and extra every event starts with.                                                                                                               |
-| `replay`                     | `{ enabled: true, propagationTargets, sessionSampleRate, onErrorSampleRate }`: a rolling replay, uploaded continuously once asked ([replay](#replay)).                    |
+| `replaysSessionSampleRate`   | The share of sessions whose replay is sent from their start, from 0 to 1. 0 unless given ([replay](#replay)).                                                             |
+| `replaysOnErrorSampleRate`   | The share of errors that send the replay of the minute before them, from 0 to 1. 0 unless given ([replay](#replay)).                                                      |
 | `feedback`                   | `{ enabled: true, autoInject, position, locale, enableScreenshot }`: the feedback widget ([user feedback](#user-feedback)). Off unless given.                             |
 | `httpErrors`                 | `{ targets, statuses, captureResponseBody }`: failed requests sent as events ([breadcrumbs](#breadcrumbs)).                                                               |
 | `maxEventsPerMinute`         | The most error events sent a minute; the others are dropped and counted in the client report. 10 unless given.                                                            |
@@ -614,7 +615,7 @@ tab, the widget hides itself and sends one frame as `screenshot.png` (a JPEG whe
 for an image instead. `enableScreenshot: false` removes the button. `captureFeedback` sends the
 files in `attachments` with the feedback, each at most 2 MiB.
 
-With the replay on, every feedback carries the replay of the last minute in the same envelope.
+With a [replay](#replay) recording, every feedback links to it and sends the minute held.
 Feedback never counts against your error events; `X-Probara-Rate-Limits` stops it under the
 `feedback` category.
 
@@ -637,53 +638,125 @@ frames are in, so no URL has to match.
 
 ## Replay
 
-With `replay: { enabled: true }`, the SDK keeps a rolling replay of the last minute of the page in
-memory, and uploads nothing until Probara asks for the replay of an error. Then it uploads that
-minute and keeps recording: every 5 seconds it uploads what happened since, also when the page is
-hidden, and after a reload of the tab the same replay goes on. Every later error of the tab, from
-the browser or from your server, links to that replay, and the player opens it at the moment of
-each one. The replay ends after an hour, after 15 minutes without anything the user does on the
-page, or when Probara stops it (when your plan's replay room or storage runs out); the next error
-Probara asks a replay for starts a new one. Every event the SDK sends while the replay records
-carries its id as `contexts.replay.replay_id`.
-
-Two rates choose which page loads record, each decided when the page loads:
-`replay.sessionSampleRate` (0 unless given) is the share whose replay is uploaded from their
-first error on, with the minute before it, without waiting for Probara to ask, and
-`replay.onErrorSampleRate` (1 unless given) is the share of the other page loads that keep the
-rolling replay for Probara to ask for. The rest record nothing. A tab already uploading a replay
-keeps recording after a reload.
-
-Every input is masked, password fields are never recorded, and the privacy markers of other
-session replay tools are blocked. On a page where Probara Vis already records its instant replay,
-the SDK reads that one: nothing is recorded twice. The replay carries the console, the network
-requests (without their bodies) and the user events, redacted as Probara Vis redacts them, so they
-play in step with the page.
-
-Errors your server sends with `@probara/node` can show this replay too. While the replay records,
-`fetch` and `XMLHttpRequest` requests to `replay.propagationTargets` (`httpErrors.targets` unless
-given; strings match the start of the URL) carry the header `probara-replay-id`; it is never sent
-to Probara, and a header of that name your code sets is kept. When the server answers with
-`probara-replay-event`, the event it sent, the SDK offers its replay for that event, unless it is
-already uploading one, and `httpErrors` does not send that failed response again: it stays one
-event.
+`replayIntegration` records what the visitor saw as a session replay: the page as it changes, the
+clicks, the console, the requests, the navigations, the web vitals and the memory used. An app that
+does not import it does not carry its code, and the recorder loads only once a replay records.
 
 ```js
+import * as Probara from '@probara/browser';
+
 Probara.init({
   dsn,
-  replay: { enabled: true, propagationTargets: ['https://api.shop.example/'] },
+  replaysSessionSampleRate: 0.1,
+  replaysOnErrorSampleRate: 1,
+  integrations: [Probara.replayIntegration()],
 });
 ```
 
-A target on another origin must allow the header (`Access-Control-Allow-Headers: probara-replay-id`)
-and expose the answer (`@probara/node` adds `Access-Control-Expose-Headers: probara-replay-event`).
-Deploy the server first: until it allows the header, the browser's preflight for those requests
-fails.
+`replaysSessionSampleRate` is the share of sessions whose replay is sent from their start. In the
+others, `replaysOnErrorSampleRate` is the share of errors that send the replay: the SDK holds the
+last minute of the page in memory, sends it with the first error drawn, and goes on recording. Both
+are 0 unless given. Feedback sends the minute held too.
 
-On its own, the SDK keeps only what an event needs: the replay of the last minute plus the
-snapshot it starts from, the last 100 console lines and requests, and no request or response
-bodies. When Probara Vis starts on the page later, the capture grows to what Vis keeps (five
-minutes, with bodies), keeping what it already held.
+The replay is sent every 5 seconds, and when the page is hidden. It goes on after a reload of the
+tab. It ends after an hour, or after 15 minutes without anything the visitor does, and another one
+starts when they come back.
+
+With the script-tag build there is no integration to import: give `init` one of the two rates, or
+add `Probara.replayIntegration(options)` to `integrations` to change its options.
+
+Errors, spans, logs and feedback carry the id of the replay. A session replay also travels in the
+`baggage` header of the requests that [carry the trace](#trace). On a page where Probara Vis records
+its instant replay, both read the same recording: nothing is recorded twice.
+
+### What is hidden
+
+Every text and every input is replaced with `*`, and images, videos and other media with an empty
+box, before anything is sent. Password fields are never recorded, whatever the options say, and
+secrets in URLs, console lines and bodies are redacted.
+
+| Option           | Meaning                                                                                                      |
+| ---------------- | ------------------------------------------------------------------------------------------------------------ |
+| `maskAllText`    | `false` shows the texts of the page.                                                                         |
+| `maskAllInputs`  | `false` shows what is typed or chosen.                                                                       |
+| `blockAllMedia`  | `false` shows images, videos and other media.                                                                |
+| `mask`           | CSS selectors of what is always masked. `.sentry-mask` and `[data-sentry-mask]` always are.                  |
+| `unmask`         | CSS selectors of what is shown. `.sentry-unmask` and `[data-sentry-unmask]` always are.                      |
+| `block`          | CSS selectors of what becomes an empty box, besides `.sentry-block` and `[data-sentry-block]`.               |
+| `unblock`        | CSS selectors of media that is shown, besides `.sentry-unblock` and `[data-sentry-unblock]`.                 |
+| `ignore`         | CSS selectors of fields whose changes are not recorded, besides `.sentry-ignore` and `[data-sentry-ignore]`. |
+| `maskAttributes` | The attributes masked. `title`, `placeholder` and `aria-label` unless given.                                 |
+| `maskFn`         | Masks a text its own way.                                                                                    |
+
+### Requests
+
+Each request is recorded with its method, URL, status and duration. Its headers and bodies are
+recorded only for the URLs you allow:
+
+```js
+Probara.replayIntegration({
+  networkDetailAllowUrls: ['https://api.shop.example/'],
+  networkDetailDenyUrls: [/\/payments\//],
+  networkRequestHeaders: ['x-request-id'],
+  networkResponseHeaders: ['x-request-id'],
+});
+```
+
+`content-length`, `content-type` and `accept` are recorded without naming them. A body is kept up to
+64 KiB, and `networkCaptureBodies: false` leaves bodies out.
+
+### Dead and rage clicks
+
+A click on a button or link that changes nothing on the page within 7 seconds (`slowClickTimeout`,
+which can only be shorter) is a dead click, and repeated clicks on it are a rage click. List in
+`slowClickIgnoreSelectors` what may be clicked without the page changing, such as a download button.
+
+### Start, send and stop by code
+
+`getReplay()` returns the integration of the SDK that runs:
+
+- `start()` starts a replay sent from now on, whatever the rates;
+- `startBuffering()` starts holding the last minute;
+- `flush()` sends what was recorded. A replay that waited for an error goes on recording, unless
+  `continueRecording` is `false`;
+- `stop()` ends the replay and sends what was left, unless `flush` is `false` or it waited for an
+  error;
+- `getReplayId()` and `getRecordingMode()` (`session` or `buffer`) tell what records now.
+
+### Other options
+
+| Option                    | Meaning                                                                                                   |
+| ------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `stickySession`           | `false` starts another replay on each page load.                                                          |
+| `minReplayDuration`       | How long a replay lasts before it is sent, in ms. 4999 unless given, at most 50,000.                      |
+| `maxReplayDuration`       | How long a replay may last, in ms. An hour unless given, and at most that.                                |
+| `flushMinDelay`           | How long the page is recorded before each part is sent, in ms. 5000 unless given.                         |
+| `flushMaxDelay`           | The longest that wait may be, in ms. 5500 unless given.                                                   |
+| `useCompression`          | `false` sends the replay uncompressed.                                                                    |
+| `workerUrl`               | Where your site serves the compression worker ([below](#content-security-policy)).                        |
+| `mutationBreadcrumbLimit` | Marks in the replay a change of more nodes than this at once. 750 unless given.                           |
+| `mutationLimit`           | Stops the replay at a change of more nodes than this at once, to keep the page fast. 10,000 unless given. |
+| `beforeAddRecordingEvent` | Changes what the SDK adds to the recording, such as console lines and requests, or drops it with `null`.  |
+| `beforeErrorSampling`     | Returns `false` for an error that must not send the replay.                                               |
+| `onError`                 | Called with what fails inside the replay.                                                                 |
+
+### Canvas
+
+`replayCanvasIntegration`, beside `replayIntegration`, records the canvases of the page as images: 1,
+2 or 4 a second with `quality` `low`, `medium` (unless given) or `high`, of at most 1280 by 1280
+pixels (`maxCanvasSize`). What a canvas draws cannot be masked: `block` those that show something
+private. For a WebGL canvas that comes out empty, set `enableManualSnapshot: true` and call
+`snapshot(canvas)` of the integration right after drawing.
+
+### Content Security Policy
+
+The replay is compressed in a web worker made from a `blob:` URL. When your policy refuses it, the
+replay is sent uncompressed. To compress it there too, serve the file `@probara/browser/replay-worker`
+(`dist/replay-worker.js`) from your own site and give its address:
+
+```js
+Probara.replayIntegration({ workerUrl: '/assets/replay-worker.js' });
+```
 
 ## Privacy
 

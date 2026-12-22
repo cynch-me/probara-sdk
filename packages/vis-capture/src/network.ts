@@ -42,7 +42,7 @@ export interface NetworkCaptureOptions extends Partial<BodyLimits> {
    * Whether the request and response bodies of a request starting now are read; always unless
    * given. Without them, both are `null` and the response is never cloned.
    */
-  captureBodies?: () => boolean;
+  captureBodies?: (url: string) => boolean;
   /**
    * Whether the response body of a failed request (status 400 or more) is read even while
    * `captureBodies` is off; never unless given.
@@ -528,7 +528,7 @@ export function createNetworkCapture(
     requestBody: () => Promise<NetworkBody | null>,
   ): Pending | undefined {
     if (matchesUrl(url, ignoreUrls)) return undefined;
-    const bodies = captureBodies();
+    const bodies = captureBodies(url);
     const body = bodies
       ? requestBody().catch(() => omittedBody('unsupported', null))
       : Promise.resolve(null);
@@ -643,7 +643,7 @@ export function createNetworkCapture(
       request !== undefined &&
       request.body !== null &&
       !request.bodyUsed &&
-      captureBodies()
+      captureBodies(url)
     ) {
       // Cloned now, before `fetch` consumes the request's body.
       const clone = request.clone();

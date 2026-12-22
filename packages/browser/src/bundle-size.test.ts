@@ -1,6 +1,6 @@
 /**
  * What each entry of `@probara/browser` weighs in a page, gzipped, bundled with the real tsdown. An
- * app that only reports errors carries nothing of tracing, logs nor metrics. When a budget fails,
+ * app that only reports errors carries nothing of tracing, logs, metrics nor replays. When a budget fails,
  * look for what the change drags in before raising it.
  */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -105,24 +105,32 @@ init({ dsn: 'https://k@h/', integrations: [browserProfilingIntegration()] });`,
       telemetry: true,
     },
     {
+      entry: 'an app that also records replays',
+      code: `import { init, replayIntegration } from '${source('index.ts')}';
+init({ dsn: 'https://k@h/', replaysSessionSampleRate: 1, integrations: [replayIntegration()] });`,
+      format: ESM,
+      budget: 27_000,
+      telemetry: false,
+    },
+    {
       entry: 'the whole npm entry',
       code: `export * from '${source('index.ts')}';`,
       format: ESM,
-      budget: 40_000,
+      budget: 45_500,
       telemetry: true,
     },
     {
       entry: 'probara.browser.min.js',
       code: `export * from '${source('script.ts')}';`,
       format: IIFE,
-      budget: 38_500,
+      budget: 46_000,
       telemetry: false,
     },
     {
       entry: 'probara.browser.telemetry.min.js',
       code: `export * from '${source('script-telemetry.ts')}';`,
       format: IIFE,
-      budget: 56_000,
+      budget: 61_500,
       telemetry: true,
     },
     {

@@ -8,7 +8,6 @@ import type { IncomingHttpHeaders, IncomingMessage, OutgoingHttpHeaders } from '
 import http2 from 'node:http2';
 import { syncBuiltinESMExports } from 'node:module';
 import {
-  REPLAY_ID_HEADER,
   RecordingSpan,
   TEST_CONTEXT_HEADER,
   isTracingEnabled,
@@ -26,7 +25,6 @@ import {
   requestInfo,
   urlAttributes,
 } from '../privacy.js';
-import { answerResponse, linkReplay } from '../replay-link.js';
 import { currentClient, requestBodySize } from '../sdk.js';
 import { INGEST_KEY_HEADER } from '../transport.js';
 import { attempt, markServerSpan } from './lifecycle.js';
@@ -231,9 +229,6 @@ function serve(
     );
     setTestContext(scope, headers[TEST_CONTEXT_HEADER]);
     setTrace(client, scope, traceOf(headers));
-    linkReplay(scope, headers[REPLAY_ID_HEADER], (eventId) => {
-      answerResponse(response, eventId);
-    });
     const traced = isTracingEnabled(client.telemetry.options) && !isIgnored(options, request);
     if (!traced) {
       watch(request, state, () => undefined);

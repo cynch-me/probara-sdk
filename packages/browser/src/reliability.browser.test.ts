@@ -41,11 +41,11 @@ interface Sent {
 
 const originalFetch = globalThis.fetch;
 let sent: Sent[] = [];
-let respond: (sent: Sent) => Response | 'network-error' = () => Response.json({ replay: 'skip' });
+let respond: (sent: Sent) => Response | 'network-error' = () => Response.json({});
 
 beforeEach(() => {
   sent = [];
-  respond = () => Response.json({ replay: 'skip' });
+  respond = () => Response.json({});
   globalThis.fetch = (input: RequestInfo | URL, requestInit: RequestInit = {}) => {
     const url = input instanceof Request ? input.url : String(input);
     const entry = { url, envelope: decode(requestInit.body as Uint8Array) };
@@ -531,10 +531,7 @@ describe('the instrumentation of @probara/browser', () => {
 describe('the transport of @probara/browser', () => {
   it('reads X-Probara-Rate-Limits and stops sending the limited categories', async () => {
     respond = () =>
-      Response.json(
-        { replay: 'skip' },
-        { headers: { 'x-probara-rate-limits': '60:error:key:quota_exceeded' } },
-      );
+      Response.json({}, { headers: { 'x-probara-rate-limits': '60:error:key:quota_exceeded' } });
     start();
     Probara.captureMessage('first');
     await Probara.flush();
@@ -548,7 +545,7 @@ describe('the transport of @probara/browser', () => {
     start();
     Probara.captureMessage('offline');
     await Probara.flush();
-    respond = () => Response.json({ replay: 'skip' });
+    respond = () => Response.json({});
     window.dispatchEvent(new Event('online'));
     await vi.waitFor(
       () => {
@@ -564,7 +561,7 @@ describe('the transport of @probara/browser', () => {
     Probara.captureMessage('from the last page');
     await Probara.flush();
     await Probara.close();
-    respond = () => Response.json({ replay: 'skip' });
+    respond = () => Response.json({});
     start();
     await vi.waitFor(
       () => {

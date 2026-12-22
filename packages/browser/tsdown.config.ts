@@ -5,7 +5,7 @@ import { defineConfig, type UserConfig } from 'tsdown';
 //   (`@probara/error-core`) is bundled in, its types too, so it is never a dependency. The capture
 //   engine, `@probara/vis-capture`, stays a dependency, resolved by the user's bundler, so a page
 //   that also runs Probara Vis shares one copy; its replay entry (`@probara/vis-capture/replay`)
-//   is imported lazily, only when the replay is on;
+//   is imported lazily, only when a replay records;
 // - `dist/probara.browser.min.js`: one self-contained minified file for a script tag, the engine
 //   and the error core bundled in, which sets the global `Probara` and makes the calls the
 //   README's loader queued. The replay entry stays out of it (an IIFE cannot split code): it loads
@@ -14,11 +14,12 @@ import { defineConfig, type UserConfig } from 'tsdown';
 // - `dist/probara.browser.telemetry.min.js`: the same with tracing, logs and metrics, which the
 //   first leaves out so that a page that only reports errors does not load them;
 // - `dist/probara.feedback.min.js`: the feedback widget for the script-tag build, which sets the
-//   global `ProbaraFeedback`; loaded only when the widget is shown.
+//   global `ProbaraFeedback`; loaded only when the widget is shown;
+// - `dist/replay-worker.js`: the worker that compresses replays, for `workerUrl` on pages whose
+//   policy refuses workers from `blob:` URLs.
 
-const scriptTag = {
+const script = {
   format: 'iife',
-  globalName: 'Probara',
   platform: 'browser',
   target: 'es2022',
   tsconfig: 'tsconfig.build.json',
@@ -34,6 +35,8 @@ const scriptTag = {
     neverBundle: ['@probara/vis-capture/replay', /feedback-widget\.js$/],
   },
 } satisfies UserConfig;
+
+const scriptTag = { ...script, globalName: 'Probara' } satisfies UserConfig;
 
 export default defineConfig([
   {
@@ -53,17 +56,9 @@ export default defineConfig([
   { ...scriptTag, entry: { 'probara.browser.min': 'src/script.ts' } },
   { ...scriptTag, entry: { 'probara.browser.telemetry.min': 'src/script-telemetry.ts' } },
   {
+    ...scriptTag,
     entry: { 'probara.feedback.min': 'src/feedback-widget.ts' },
-    format: 'iife',
     globalName: 'ProbaraFeedback',
-    platform: 'browser',
-    target: 'es2022',
-    tsconfig: 'tsconfig.build.json',
-    dts: false,
-    minify: true,
-    sourcemap: true,
-    outDir: 'dist',
-    clean: false,
-    outputOptions: { entryFileNames: '[name].js' },
   },
+  { ...script, entry: { 'replay-worker': 'src/replay/worker.ts' } },
 ]);

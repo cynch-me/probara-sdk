@@ -14,6 +14,7 @@ import {
   browserTracingIntegration,
   consoleLoggingIntegration,
   provideProbara,
+  replayIntegration,
   startSpan,
 } from './index.js';
 
@@ -49,8 +50,12 @@ it('renders the app with the SDK, its tracing and its components, and starts not
             provideProbara({
               dsn: 'https://pek_angular@ingest.probara.test/',
               tracesSampleRate: 1,
-              integrations: [browserTracingIntegration(), consoleLoggingIntegration()],
-              replay: { enabled: true },
+              integrations: [
+                browserTracingIntegration(),
+                consoleLoggingIntegration(),
+                replayIntegration(),
+              ],
+              replaysSessionSampleRate: 1,
             }),
             provideRouter([{ path: 'cart/:id', component: Page }]),
           ],

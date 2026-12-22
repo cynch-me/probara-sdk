@@ -102,7 +102,6 @@ import {
   type RequestSessions,
 } from './sessions.js';
 import type { RequestBodySize } from './privacy.js';
-import { replayEventSent } from './replay-link.js';
 import { createSourceContext } from './source.js';
 import { INGEST_KEY_HEADER, createNodeTransport, type TransportFactory } from './transport.js';
 import { VERSION } from './version.js';
@@ -494,7 +493,6 @@ export function init(options: NodeOptions): void {
     onCaptured: (event) => {
       sessions?.captured(event);
     },
-    onSent: replayEventSent,
     telemetryAttributes: () => (serverName === undefined ? {} : { 'server.address': serverName }),
     segmentAttributes: () => (on('NodeContext') ? hostAttributes : {}),
     ...telemetryOptions(options),

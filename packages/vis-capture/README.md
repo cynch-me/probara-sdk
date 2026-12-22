@@ -157,6 +157,12 @@ const held = capture.snapshot({ lookbackMs: 60_000 });
   an SDK that uploads the replay piece by piece; `gap` says some of it was dropped, and what
   follows then starts with a full snapshot. `checkout()` takes a full snapshot now. A capture an
   older copy of this package registered has neither.
+- **Reads as it records.** `watchReplay(module, watcher)` hands each replay event to `watcher.event`
+  as it is recorded, with the nodes its ids name, from a new full snapshot on; `mutated` tells the
+  size of each batch of DOM changes, and `dropped` that what was handed over may show what is hidden
+  from now on. It returns `null` where the page cannot be recorded.
+- **Bodies of chosen requests.** With `retention: 'errors'`, `bodies(url)` hands over the bodies of
+  the requests it returns `true` for. User event records carry the `element` they happened on.
 - **Every SDK's privacy settings apply.** The sanitizers, ignored URLs, ignored elements and blur
   selectors of every attached SDK apply to everything captured, on top of the built-in redaction.
   The replay blurs the privacy markers of other session replay tools (`PRIVACY_SELECTORS`) and the

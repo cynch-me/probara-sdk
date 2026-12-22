@@ -5,7 +5,7 @@
 import { SHARED_CAPTURE_KEY } from '@probara/vis-capture';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { commands } from 'vitest/browser';
-import type { ProbaraEvent } from './index.js';
+import type { IntegrationsOption, ProbaraEvent } from './index.js';
 
 type ProbaraGlobal = Record<string, (...args: unknown[]) => unknown>;
 
@@ -82,6 +82,28 @@ describe('the script-tag build', () => {
       .flatMap((body) => body.split('\n'))
       .filter((line) => line.includes('"type":"attachment"'));
     expect(attachments).toEqual(Array(3).fill(expect.stringContaining('"filename":"state.json"')));
+  });
+
+  it('records a replay for the sample rates alone, with the recorder of its own script', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(Response.json({})));
+    const recorder = await import('@probara/vis-capture/replay');
+    Object.assign(globalThis, { ProbaraVisCaptureReplay: recorder });
+    const script = await import('./script.js');
+    const options = { dsn: 'https://pek_script@ingest.probara.test/', autoSessionTracking: false };
+    const kept: IntegrationsOption = (defaults) => [...defaults];
+    for (const integrations of [undefined, kept]) {
+      script.init({
+        ...options,
+        replaysOnErrorSampleRate: 1,
+        ...(integrations === undefined ? {} : { integrations }),
+      });
+      expect(script.getReplay()?.getRecordingMode()).toBe('buffer');
+    }
+    script.init(options);
+    expect(script.getReplay()).toBeUndefined();
+    await script.close();
+    Reflect.deleteProperty(globalThis, 'ProbaraVisCaptureReplay');
+    sessionStorage.clear();
   });
 
   it('carries tracing, logs and metrics in its telemetry build alone', async () => {

@@ -3,10 +3,6 @@ export {
   DEFAULT_INTEGRATION_NAMES,
   DEFAULT_MAX_EVENTS_PER_MINUTE,
   NEVER_CAPTURED_STATUSES,
-  REPLAY_IDLE_MS,
-  REPLAY_LOOKBACK_MS,
-  REPLAY_MAX_DURATION_MS,
-  REPLAY_SEGMENT_INTERVAL_MS,
   SDK_NAME,
   addAttachment,
   addBreadcrumb,
@@ -50,6 +46,12 @@ export type {
   ReportType,
 } from './sdk.js';
 export { contextLinesIntegration } from './context-lines.js';
+export { getReplay, replayIntegration } from './replay/integration.js';
+export type { ReplayIntegration } from './replay/integration.js';
+export type { ReplayOptions, ReplayRecordingEvent } from './replay/options.js';
+export type { ReplayRecordingMode } from './replay/replay.js';
+export { replayCanvasIntegration } from './replay/canvas.js';
+export type { ReplayCanvasIntegration, ReplayCanvasOptions } from './replay/canvas.js';
 export {
   MAX_FEATURE_FLAGS,
   extraErrorDataIntegration,
@@ -57,13 +59,7 @@ export {
   thirdPartyErrorFilterIntegration,
   zodErrorsIntegration,
 } from '@probara/error-core';
-export {
-  BAGGAGE_HEADER,
-  REPLAY_EVENT_HEADER,
-  REPLAY_ID_HEADER,
-  TRACE_HEADER,
-  parseReplayLinkId,
-} from '@probara/error-core';
+export { BAGGAGE_HEADER, TRACE_HEADER } from '@probara/error-core';
 export type { FeedbackLocale } from './feedback-i18n.js';
 export type { FeedbackPosition } from './feedback-widget.js';
 export type { Transport, TransportFactory, TransportOptions } from './transport.js';

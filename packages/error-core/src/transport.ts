@@ -92,8 +92,7 @@ export const MAX_QUEUED_BYTES = 5 * 1024 * 1024;
 
 const CATEGORIES_OF_ITEM: Record<string, readonly DataCategory[]> = {
   event: ['error'],
-  replay: ['replay'],
-  replay_offer: ['replay'],
+  replay_event: ['replay'],
   session: ['session'],
   sessions: ['session'],
   feedback: ['feedback'],

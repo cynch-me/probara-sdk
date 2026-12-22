@@ -2,7 +2,7 @@
  * The browser SDK: `init` once, then the window's uncaught errors and unhandled rejections are
  * sent as events, with the breadcrumbs of what led to them, and the page can capture its own. The
  * console, network and user events come from the page's shared capture, which Probara Vis uses
- * too, so a page running both records them once; the replay, when on, comes from the same capture.
+ * too, so a page running both records them once.
  */
 import {
   builtIn,
@@ -26,9 +26,6 @@ import {
   traceHeaders,
   TRACE_HEADER,
   parseDsn,
-  parseReplayLinkId,
-  REPLAY_EVENT_HEADER,
-  REPLAY_ID_HEADER,
   Scope,
   checkInIdOf,
   randomId,
@@ -58,7 +55,6 @@ import {
 } from '@probara/error-core';
 import {
   attachSharedCapture,
-  gzipNdjson,
   matchesUrl,
   propagateHeader,
   redactString,
@@ -75,28 +71,13 @@ import { loadFeedbackWidget } from './feedback-loader.js';
 import type { FeedbackPosition, FeedbackUi } from './feedback-widget.js';
 import { TELEMETRY_DATABASE, createOfflineStore } from './offline-store.js';
 import { tellPage } from './page-listeners.js';
-import { loadReplayModule } from './replay-loader.js';
-import { replayLines } from './replay-payload.js';
-import {
-  REPLAY_LOOKBACK_MS,
-  REPLAY_SEGMENT_INTERVAL_MS,
-  createReplayUploader,
-  type ReplayUploader,
-} from './replay-uploader.js';
-import { tabSession } from './session.js';
+import { tabSessionId } from './session.js';
 import {
   createBrowserTransport,
   type BrowserTransport,
   type TransportFactory,
 } from './transport.js';
 import { VERSION } from './version.js';
-
-export {
-  REPLAY_IDLE_MS,
-  REPLAY_LOOKBACK_MS,
-  REPLAY_MAX_DURATION_MS,
-  REPLAY_SEGMENT_INTERVAL_MS,
-} from './replay-uploader.js';
 
 /** HTTP statuses never sent as events, whatever `httpErrors` says. */
 export const NEVER_CAPTURED_STATUSES: readonly number[] = Object.freeze([400, 401, 404]);
@@ -183,30 +164,8 @@ export interface BrowserOptions extends TelemetryOptions {
   /** How many breadcrumbs an event carries at most: 100 unless given. */
   maxBreadcrumbs?: number;
   initialScope?: ScopeData;
-  /**
-   * Records a rolling replay of the page. Off unless enabled. When the server asks for the replay of
-   * an event, uploads its last minute, then keeps uploading the tab's replay every few seconds, also
-   * after a reload, for up to an hour (`REPLAY_MAX_DURATION_MS`), until 15 minutes pass without
-   * user activity (`REPLAY_IDLE_MS`) or the server stops it; the next events of the tab link to
-   * it. While it records, every event carries `contexts.replay.replay_id`, and requests to
-   * `propagationTargets` (the `httpErrors` targets unless given) carry the `probara-replay-id`
-   * header, so a server error they cause, sent by `@probara/node`, shows this replay; a
-   * cross-origin server must allow that header.
-   */
-  replay?: {
-    enabled: boolean;
-    propagationTargets?: readonly UrlPattern[];
-    /**
-     * The share of page loads, from 0 to 1, whose replay is uploaded from their first event on,
-     * with the minute before it, without waiting for the server to ask. 0 unless given.
-     */
-    sessionSampleRate?: number;
-    /**
-     * The share of the other page loads, from 0 to 1, that record a replay for the server to ask
-     * for when an event happens; the rest record none. 1 unless given.
-     */
-    onErrorSampleRate?: number;
-  };
+  replaysSessionSampleRate?: number;
+  replaysOnErrorSampleRate?: number;
   /**
    * Sends failed requests to these URLs as events. HTTP 5xx are only breadcrumbs unless their URL
    * is one of `targets`; `statuses` are the statuses or ranges sent, 500–599 unless given; 400,
@@ -277,6 +236,8 @@ const CLIENT_OPTIONS = [
   'maxValueLength',
   'attachStacktrace',
   'sendClientReports',
+  'replaysSessionSampleRate',
+  'replaysOnErrorSampleRate',
 ] as const satisfies readonly (keyof BrowserOptions)[];
 
 /** The SDK events report: `sdk` when a framework SDK gives one, listing this package last. */
@@ -307,12 +268,9 @@ interface Active {
   client: Client;
   /** The trace headers to append to a request to `url`; none when it is not a target. */
   headersFor(url: string, current: CurrentHeaders): TraceData;
-  uploader: ReplayUploader | undefined;
   feedback: { position: FeedbackPosition; locale?: FeedbackLocale; screenshot: boolean };
   launcher?: FeedbackUi;
   form?: FeedbackUi;
-  capture: SharedCapture | undefined;
-  replayLoad: Promise<void>;
   attachStacktrace: boolean;
   stop(): void;
 }
@@ -327,10 +285,6 @@ function statusMatches(
   return statuses.some((rule) =>
     typeof rule === 'number' ? rule === status : status >= rule[0] && status <= rule[1],
   );
-}
-
-function canCompress(): boolean {
-  return typeof CompressionStream === 'function' && typeof MutationObserver === 'function';
 }
 
 function debugLog(message: string): void {
@@ -390,20 +344,6 @@ function observeReports(client: Client, types: readonly ReportType[]): () => voi
   };
 }
 
-/**
- * Starts error monitoring on this page. A second call replaces the first. A DSN that cannot be read
- * leaves the SDK off; nothing here throws into the page.
- */
-type ReplayMode = 'off' | 'session' | 'error';
-
-/** How a page load records its replay; a continuing replay keeps recording. */
-function replayModeOf(replay: BrowserOptions['replay'], continuing: boolean): ReplayMode {
-  if (replay?.enabled !== true) return 'off';
-  if (Math.random() < (replay.sessionSampleRate ?? 0)) return 'session';
-  if (continuing || Math.random() < (replay.onErrorSampleRate ?? 1)) return 'error';
-  return 'off';
-}
-
 /** Whether requests to the absolute `url` carry the trace: the page's origin, or `targets`. */
 function carriesTrace(url: string, targets: readonly Pattern[] | undefined): boolean {
   let path: string | undefined;
@@ -420,6 +360,10 @@ function carriesTrace(url: string, targets: readonly Pattern[] | undefined): boo
   );
 }
 
+/**
+ * Starts error monitoring on this page. A second call replaces the first. A DSN that cannot be read
+ * leaves the SDK off; nothing here throws into the page.
+ */
 export function init(options: BrowserOptions): void {
   void close();
   const log = options.debug === true ? debugLog : undefined;
@@ -435,10 +379,9 @@ export function init(options: BrowserOptions): void {
   const integrations = resolveIntegrations(getDefaultIntegrations(), options);
   const on = (name: string): boolean =>
     integrations.some((integration) => integration.name === name);
-  const session = tabSession();
   const contexts = {
     ...(on('BrowserContext') ? browserContexts() : {}),
-    session: { id: session.id },
+    session: { id: tabSessionId() },
   };
   const withContext = (event: ProbaraEvent): ProbaraEvent =>
     on('HttpContext')
@@ -453,16 +396,6 @@ export function init(options: BrowserOptions): void {
   if (sender === undefined) return;
   let capture: SharedCapture | undefined;
   let sessions: SessionTracker | undefined;
-  const replayMode = replayModeOf(options.replay, session.continuous() !== undefined);
-  const replayOn = replayMode !== 'off';
-  let recording = false;
-  let replayStarting = false;
-  let uploader: ReplayUploader | undefined;
-  /** The replay id events and requests carry: a reload continuing a replay links before rrweb loads. */
-  const linkedReplayId = (): string | undefined =>
-    recording || (replayStarting && uploader?.continuous() === true)
-      ? session.replayId()
-      : undefined;
   const client = createClient({
     dsn: options.dsn,
     platform: 'browser',
@@ -484,37 +417,12 @@ export function init(options: BrowserOptions): void {
     ...(log === undefined ? {} : { log }),
     ...optionsGiven(options, CLIENT_OPTIONS),
     ...(release === undefined ? {} : { release }),
-    ...(replayOn
-      ? {
-          replay: {
-            replayId: linkedReplayId,
-            continuous: () => uploader?.continuous() === true,
-            eager: () => replayMode === 'session',
-            begin: (eventId: string) => {
-              if (recording) uploader?.begin(eventId);
-            },
-            take: async () => {
-              const held = capture?.snapshot({ lookbackMs: REPLAY_LOOKBACK_MS }) ?? null;
-              return held === null ? null : gzipNdjson(replayLines(held));
-            },
-          },
-        }
-      : {}),
   });
   if (client === null) {
     transport?.close();
     return;
   }
   setCurrentClient(client);
-  if (replayOn) {
-    uploader = createReplayUploader({
-      session,
-      capture: () => capture,
-      send: (segment, persist) => client.sendReplaySegment(segment, { persist }),
-      now: () => Date.now(),
-    });
-    uploader.resume();
-  }
   if (options.autoSessionTracking !== false) {
     sessions = createSessionTracker({
       send: (session) => {
@@ -564,12 +472,10 @@ export function init(options: BrowserOptions): void {
       previousUrl = record.entry.url;
     }
     if (crumb !== null && breadcrumbs) client.addBreadcrumb(crumb);
-    uploader?.record(record);
     onConsole(record);
     const rules = options.httpErrors;
     if (rules === undefined || !isRequest(record)) return;
     const { status, url: requestUrl, method } = record.entry;
-    if (parseReplayLinkId(record.entry.responseHeaders[REPLAY_EVENT_HEADER]) !== undefined) return;
     if (status === null || !statusMatches(status, rules.statuses ?? [[500, 599]])) return;
     if (!matchesUrl(requestUrl, rules.targets)) return;
     const body = record.entry.responseBody;
@@ -598,36 +504,6 @@ export function init(options: BrowserOptions): void {
   } catch {
     capture = undefined;
   }
-
-  let replayLoad: Promise<void> = Promise.resolve();
-  if (replayOn && capture !== undefined && canCompress()) {
-    const target = capture;
-    replayStarting = true;
-    replayLoad = loadReplayModule()
-      .then((module) => {
-        target.startReplay(module);
-        recording = true;
-      })
-      .catch(() => undefined);
-  }
-  const propagationTargets =
-    options.replay?.propagationTargets ?? options.httpErrors?.targets ?? [];
-  const stopPropagation =
-    replayOn && propagationTargets.length > 0
-      ? propagateHeader({
-          header: REPLAY_ID_HEADER,
-          value: linkedReplayId,
-          targets: propagationTargets,
-          ignoreUrls: ignoredUrls,
-          responseHeader: REPLAY_EVENT_HEADER,
-          onResponseHeader: (value) => {
-            const eventId = parseReplayLinkId(value);
-            if (eventId !== undefined && active?.client === client) {
-              client.offerReplay(eventId, session.replayId());
-            }
-          },
-        })
-      : () => undefined;
 
   const headersFor = (url: string, currentHeader: CurrentHeaders, span?: ActiveSpan): TraceData =>
     matchesUrl(url, ignoredUrls) || !carriesTrace(url, options.tracePropagationTargets)
@@ -700,20 +576,11 @@ export function init(options: BrowserOptions): void {
     tellPage(client, (listener) => listener.hidden?.(false));
     void client.flush();
     client.sendClientReport();
-    uploader?.upload(true);
   };
   const onPageHide = (): void => {
     tellPage(client, (listener) => listener.hidden?.(true));
     void client.flush();
-    uploader?.upload(true);
   };
-  const segments = uploader;
-  const segmentTimer =
-    segments === undefined
-      ? undefined
-      : setInterval(() => {
-          segments.upload(false);
-        }, REPLAY_SEGMENT_INTERVAL_MS);
   const globalHandlers = on('GlobalHandlers');
   if (globalHandlers) {
     window.addEventListener('error', onError);
@@ -748,14 +615,11 @@ export function init(options: BrowserOptions): void {
   const current: Active = {
     client,
     headersFor,
-    uploader,
     feedback: {
       position: options.feedback?.position ?? 'bottom-right',
       screenshot: options.feedback?.enableScreenshot !== false,
       ...(options.feedback?.locale === undefined ? {} : { locale: options.feedback.locale }),
     },
-    capture,
-    replayLoad,
     attachStacktrace: options.attachStacktrace === true,
     stop() {
       window.removeEventListener('error', onError);
@@ -763,10 +627,8 @@ export function init(options: BrowserOptions): void {
       window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', onPageHide);
-      if (segmentTimer !== undefined) clearInterval(segmentTimer);
       instrumentBrowserApis(undefined);
       stopReports();
-      stopPropagation();
       stopTracePropagation();
       tellPage(client, (listener) => listener.stop?.());
       if (getCurrentClient() === client) setCurrentClient(undefined);
@@ -811,7 +673,6 @@ function sendFeedback(
   return current.client.captureFeedback({
     message,
     source,
-    withReplay: true,
     ...(name === undefined ? {} : { name }),
     ...(email === undefined ? {} : { email }),
     ...(associatedEventId === undefined ? {} : { associatedEventId }),
@@ -822,9 +683,9 @@ function sendFeedback(
 }
 
 /**
- * Sends user feedback with the page, the scope's tags and opaque user, and the last minute of the
- * replay when the replay is on. Never counted as an error event. Returns its id, empty for an empty
- * message or while the SDK is off.
+ * Sends user feedback with the page, the scope's tags and opaque user, and the id of the replay
+ * while one records. Never counted as an error event. Returns its id, empty for an empty message or
+ * while the SDK is off.
  */
 export function captureFeedback(feedback: BrowserFeedback): string {
   const current = active;
@@ -906,12 +767,7 @@ export async function close(): Promise<void> {
 
 /** Resolves once everything captured so far was sent or dropped. */
 export async function flush(): Promise<void> {
-  const current = active;
-  if (current === undefined) return;
-  await current.replayLoad;
-  await current.client.flush();
-  await current.uploader?.idle();
-  await current.client.flush();
+  await active?.client.flush();
 }
 
 /** A failed HTTP request, as `captureHttpError` reads it. */

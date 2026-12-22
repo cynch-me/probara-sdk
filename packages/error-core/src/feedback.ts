@@ -24,8 +24,6 @@ export interface FeedbackInput {
   tags?: Record<string, string>;
   /** `api` unless given. */
   source?: FeedbackSource;
-  /** Uploads the replay of the session with the feedback, when one is held and allowed. */
-  withReplay?: boolean;
   /** Files sent with the feedback, such as a screenshot; those over the size caps are left out. */
   attachments?: readonly Attachment[];
 }

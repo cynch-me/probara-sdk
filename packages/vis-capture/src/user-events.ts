@@ -73,6 +73,12 @@ const MAX_TEXT_READ_LENGTH = 1000;
 /** The most nodes visited to read the text of a target. */
 const MAX_TEXT_NODES = 2000;
 
+const elements = new WeakMap<object, Element>();
+
+export function elementOf(entry: object): Element | undefined {
+  return elements.get(entry);
+}
+
 /** What a click is about: the closest clickable element around what was hit. */
 const CLICKABLE =
   'a, button, input, select, textarea, label, summary, [role="button"], [role="link"], [role="menuitem"], [role="tab"], [role="checkbox"], [role="option"]';
@@ -284,6 +290,7 @@ export function createUserEventCapture(
     type: UserEventType,
     build: () => Omit<UserEventEntry, 'type' | 'url' | 't' | 'ts'>,
     stamp?: EntryTime,
+    element?: Element,
   ): void {
     if (session.state !== 'recording') return;
     try {
@@ -293,6 +300,7 @@ export function createUserEventCapture(
         url: redactString(target.location.href),
         ...build(),
       };
+      if (element !== undefined) elements.set(entry, element);
       session.record('events', entry);
     } catch {
       // Capture never breaks the page.
@@ -348,6 +356,7 @@ export function createUserEventCapture(
         return entry;
       },
       stamp,
+      element,
     );
   }
 
@@ -366,11 +375,16 @@ export function createUserEventCapture(
       if (!isElement(hit)) return;
       const element = hit.closest(CLICKABLE) ?? hit;
       const mouse = event as MouseEvent;
-      record('click', () => ({
-        target: describe(element, true),
-        x: Math.round(mouse.clientX),
-        y: Math.round(mouse.clientY),
-      }));
+      record(
+        'click',
+        () => ({
+          target: describe(element, true),
+          x: Math.round(mouse.clientX),
+          y: Math.round(mouse.clientY),
+        }),
+        undefined,
+        element,
+      );
     } catch {
       // Never throw into the page.
     }
@@ -426,8 +440,11 @@ export function createUserEventCapture(
       const key = keyOf(event as KeyboardEvent);
       if (key === undefined || ignored(event)) return;
       const element = event.composedPath()[0] ?? event.target;
-      record('keypress', () =>
-        isElement(element) ? { target: describe(element), value: key } : { value: key },
+      record(
+        'keypress',
+        () => (isElement(element) ? { target: describe(element), value: key } : { value: key }),
+        undefined,
+        isElement(element) ? element : undefined,
       );
     } catch {
       // Never throw into the page.

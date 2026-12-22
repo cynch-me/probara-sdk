@@ -2,6 +2,7 @@ import type { ClientOptions } from './client.js';
 import type { DataCollection } from './data-collection.js';
 import type { EnvelopeItem } from './envelope.js';
 import type { DynamicSamplingContext } from './propagation.js';
+import type { ReplayLink } from './replay.js';
 import type { Scope } from './scope.js';
 import type { Scopes } from './scopes.js';
 import type { DataCategory, DiscardReason, Schedule } from './transport.js';
@@ -20,6 +21,8 @@ export interface TelemetryHost {
   /** `text` without secrets nor broken characters. */
   clean: (text: string) => string;
   integrations(): string[];
+  replay(): ReplayLink | undefined;
+  segmentEnded(segment: { traceId: string; name: string }): void;
   /** What any service of the trace `traceId` can know from here. */
   traceInfo(traceId: string): DynamicSamplingContext;
   /** The trace header of what `scope` sends. */

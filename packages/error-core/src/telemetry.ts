@@ -21,7 +21,7 @@ export function commonAttributes(host: TelemetryHost, scope: Scope): Attributes 
   const { options, scopes } = host;
   const user = scope.getUser() ?? scopes.isolationOf(scope).getUser() ?? scopes.global.getUser();
   const personal = host.dataCollection.userInfo;
-  const replayId = options.replay?.replayId();
+  const replayId = host.replay()?.replayId();
   return {
     'sentry.sdk.name': options.sdk.name,
     'sentry.sdk.version': options.sdk.version,
@@ -33,7 +33,7 @@ export function commonAttributes(host: TelemetryHost, scope: Scope): Attributes 
     'user.ip_address': personal ? user?.ip_address : undefined,
     'sentry.replay_id': replayId,
     'sentry._internal.replay_is_buffering':
-      replayId === undefined || options.replay?.continuous() === true ? undefined : true,
+      replayId !== undefined && host.replay()?.buffering() === true ? true : undefined,
     ...scopeAttributes(host, scope),
   };
 }

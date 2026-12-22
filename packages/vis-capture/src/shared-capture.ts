@@ -32,6 +32,7 @@ import {
   type ResizableRecordingSession,
   type StreamEntries,
 } from './session.js';
+import { elementOf } from './user-events.js';
 
 /** Where the shared capture is registered on the page. */
 export const SHARED_CAPTURE_KEY = Symbol.for('probara.capture');
@@ -118,6 +119,23 @@ export interface CaptureReplayRecorder {
   readonly sequence?: number;
   /** The events recorded after `sequence` (`ReplayRecorder.eventsSince`). */
   eventsSince?(sequence: number): CaptureReplaySince;
+  watch?(watcher: CaptureReplayWatcher): () => void;
+}
+
+export interface CaptureReplayNodes {
+  nodeOf(id: number): Node | null;
+  idOf(node: Node): number;
+}
+
+export interface CaptureReplayWatcher {
+  event(event: CaptureReplayEvent, nodes: CaptureReplayNodes): void;
+  mutated?(records: number): void;
+  dropped?(): void;
+}
+
+export interface CaptureReplayWatch {
+  checkout(): void;
+  stop(): void;
 }
 
 /**
@@ -160,13 +178,14 @@ export interface SharedCaptureOptions extends Sanitizers {
    * are not kept; what the capture holds keeps them only under `full` retention.
    */
   failedResponseBodies?: boolean;
+  bodies?: (url: string) => boolean;
 }
 
 /** One entry the shared capture recorded, as it is handed to subscribers. */
 export type CaptureRecord =
   | { stream: 'console'; entry: ConsoleEntry }
   | { stream: 'network'; entry: NetworkEntry | WebSocketMessageEntry }
-  | { stream: 'events'; entry: UserEventEntry };
+  | { stream: 'events'; entry: UserEventEntry; element?: Element };
 
 export type CaptureListener = (record: CaptureRecord) => void;
 
@@ -210,6 +229,10 @@ export interface SharedCapture {
   replaySince?(sequence: number): CaptureReplaySince | null;
   /** Makes the replay take a full snapshot now, unless it is paused. Absent from an older capture. */
   checkout?(): void;
+  watchReplay?(
+    module: CaptureReplayModule,
+    watcher: CaptureReplayWatcher,
+  ): CaptureReplayWatch | null;
   /** Calls `listener` with each entry captured from now on; returns the unsubscribe function. */
   subscribe(listener: CaptureListener): () => void;
   /** Detaches this SDK; the last one to release stops the capture and puts the page back. */
@@ -226,6 +249,8 @@ interface Participant {
   options: SharedCaptureOptions;
   ignoreUrls: readonly UrlPattern[];
   listeners: Set<CaptureListener>;
+  reads: boolean;
+  watches: Set<() => void>;
   /** Epoch milliseconds this participant's view starts at. */
   since: number;
   /** The entries held when the view last started over, left out of it. */
@@ -335,8 +360,10 @@ function createSharedCapture(onStopped: () => void): SharedCaptureRegistry {
   function held(stream: string, entry: unknown): unknown {
     if (retention === 'full' || stream !== 'network') return entry;
     const network = entry as Partial<NetworkEntry>;
-    if (network.responseBody === undefined || network.responseBody === null) return entry;
-    return { ...network, responseBody: null };
+    if ((network.requestBody ?? null) === null && (network.responseBody ?? null) === null) {
+      return entry;
+    }
+    return { ...network, requestBody: null, responseBody: null };
   }
 
   function tap(inner: RecordingSession): RecordingSession {
@@ -353,7 +380,14 @@ function createSharedCapture(onStopped: () => void): SharedCaptureRegistry {
       stamp: () => inner.stamp(),
       record(stream, entry) {
         const kept = inner.record(stream, held(stream, entry) as typeof entry);
-        if (inner.state === 'recording') notify({ stream, entry } as CaptureRecord);
+        if (inner.state === 'recording') {
+          const element = stream === 'events' ? elementOf(entry) : undefined;
+          notify({
+            stream,
+            entry,
+            ...(element === undefined ? {} : { element }),
+          } as CaptureRecord);
+        }
         return kept;
       },
       entries: (stream) => inner.entries(stream),
@@ -379,7 +413,10 @@ function createSharedCapture(onStopped: () => void): SharedCaptureRegistry {
       webSocketSanitizer: chain((options) => options.webSocketSanitizer),
       ignoreUrls,
       blur,
-      captureBodies: () => retention === 'full',
+      captureBodies: (url) =>
+        retention === 'full' ||
+        (url !== undefined &&
+          [...participants].some((participant) => participant.options.bodies?.(url) === true)),
       captureFailedResponseBodies: () =>
         [...participants].some((participant) => participant.options.failedResponseBodies === true),
       ignore: (element) =>
@@ -387,7 +424,48 @@ function createSharedCapture(onStopped: () => void): SharedCaptureRegistry {
     });
   }
 
-  function startReplay(module: CaptureReplayModule): void {
+  function stopReplayUnlessNeeded(): void {
+    if ([...participants].some(({ reads, watches }) => reads || watches.size > 0)) return;
+    try {
+      replay?.recorder.stop();
+    } catch {
+      replay = undefined;
+    }
+    replay = undefined;
+  }
+
+  function watchReplay(
+    participant: Participant,
+    module: CaptureReplayModule,
+    watcher: CaptureReplayWatcher,
+  ): CaptureReplayWatch | null {
+    let unwatch: (() => void) | undefined;
+    const running = replay !== undefined;
+    startReplay(module, (recorder) => {
+      unwatch = recorder.watch?.(watcher);
+    });
+    const recorder = replay?.recorder;
+    if (running) unwatch = recorder?.watch?.(watcher);
+    if (recorder === undefined || unwatch === undefined) return null;
+    const stop = (): void => {
+      if (!participant.watches.delete(stop)) return;
+      unwatch?.();
+      stopReplayUnlessNeeded();
+    };
+    participant.watches.add(stop);
+    if (running) recorder.checkout();
+    return {
+      checkout() {
+        recorder.checkout();
+      },
+      stop,
+    };
+  }
+
+  function startReplay(
+    module: CaptureReplayModule,
+    prepare?: (recorder: CaptureReplayRecorder) => void,
+  ): void {
     if (replay !== undefined || blur === undefined) return;
     try {
       const recorder = module.createReplayRecorder({
@@ -396,6 +474,7 @@ function createSharedCapture(onStopped: () => void): SharedCaptureRegistry {
         blur,
         budget: module.REPLAY_BUDGET,
       });
+      prepare?.(recorder);
       recorder.start();
       replay = { module, recorder };
     } catch {
@@ -470,6 +549,8 @@ function createSharedCapture(onStopped: () => void): SharedCaptureRegistry {
       options,
       ignoreUrls: options.ignoreUrls ?? [],
       listeners: new Set(),
+      reads: options.replay !== undefined,
+      watches: new Set(),
       since: 0,
       before: new WeakSet(),
     };
@@ -490,7 +571,9 @@ function createSharedCapture(onStopped: () => void): SharedCaptureRegistry {
       },
       blur: controller,
       startReplay(module) {
-        if (!released) startReplay(module);
+        if (released) return;
+        participant.reads = true;
+        startReplay(module);
       },
       snapshot(read) {
         return released ? null : snapshot(participant, read?.lookbackMs);
@@ -501,6 +584,8 @@ function createSharedCapture(onStopped: () => void): SharedCaptureRegistry {
       checkout() {
         if (!released) replay?.recorder.checkout();
       },
+      watchReplay: (module, watcher) =>
+        released ? null : watchReplay(participant, module, watcher),
       restart() {
         if (released) return;
         participant.since = Date.now();
@@ -518,6 +603,7 @@ function createSharedCapture(onStopped: () => void): SharedCaptureRegistry {
       },
       release() {
         if (released) return;
+        for (const stopWatching of [...participant.watches]) stopWatching();
         released = true;
         participants.delete(participant);
         participant.listeners.clear();
@@ -525,8 +611,12 @@ function createSharedCapture(onStopped: () => void): SharedCaptureRegistry {
           const index = ignoreUrls.indexOf(pattern);
           if (index !== -1) ignoreUrls.splice(index, 1);
         }
-        if (participants.size === 0) stop();
-        else resize();
+        if (participants.size === 0) {
+          stop();
+          return;
+        }
+        resize();
+        if (participant.reads) stopReplayUnlessNeeded();
       },
     };
   }

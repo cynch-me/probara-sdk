@@ -22,9 +22,6 @@ export interface EnvelopeItem {
     content_type?: string;
     filename?: string;
     attachment_type?: string;
-    segment_id?: number;
-    timestamp_start?: number;
-    timestamp_end?: number;
     /** How many entries the payload of a span, log or metric item holds. */
     item_count?: number;
     /** What the profile of a profile item ran on. */

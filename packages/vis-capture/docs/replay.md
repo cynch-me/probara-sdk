@@ -146,3 +146,18 @@ const events = [
   held before the element was blurred stays in them;
 - HTML comments, such as the anchors frameworks leave around templates: a node inserted next to
   one still replays in its place.
+
+## Hide more of a replay
+
+`createReplayPrivacy(options, nodes)` hides what a reader of the shared capture may not send, without
+changing what the others read. `nodes` is what `watchReplay` hands over
+([the shared capture](../README.md#the-shared-capture)).
+
+- `event(event)` returns the event with its texts, inputs and media masked or blocked, or `null` when
+  it must be left out;
+- `describe(node)` describes an element with its text masked as in the replay, for a click on it;
+- `hides(element)` tells whether an element is blocked, or inside one that is.
+
+`maskAllText`, `maskAllInputs` and `blockAllMedia` are required. `mask`, `unmask`, `block`, `unblock`
+and `ignore` are CSS selectors, `maskAttributes` names the attributes masked, and `maskFn` masks a
+text its own way.

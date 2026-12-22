@@ -13,6 +13,7 @@ import {
   type CaptureRecord,
   type CaptureReplayEvent,
   type CaptureReplayModule,
+  type CaptureReplayNodes,
   type SharedCapture,
 } from './shared-capture.js';
 
@@ -405,5 +406,120 @@ describe('incremental replay reads', () => {
     expect(capture.replaySince?.(0)?.events.length).toBeGreaterThan(0);
     capture.release();
     expect(capture.replaySince?.(0)).toBeNull();
+  });
+});
+
+describe('the replay an SDK watches as it is recorded', () => {
+  const FULL_SNAPSHOT = 2;
+  const types = (events: readonly CaptureReplayEvent[]) => events.map((event) => event.type);
+
+  it('hands over every event from a full snapshot on, the DOM changes and the nodes behind the ids', async () => {
+    const capture = attach({ retention: 'errors' });
+    const events: CaptureReplayEvent[] = [];
+    let changes = 0;
+    let nodes: CaptureReplayNodes | undefined;
+    const watch = capture.watchReplay?.(replayEntry, {
+      event(event, known) {
+        events.push(event);
+        nodes = known;
+      },
+      mutated: (records) => {
+        changes += records;
+      },
+    });
+    expect(types(events)).toEqual([4, FULL_SNAPSHOT]);
+    const line = document.createElement('p');
+    document.body.append(line);
+    await sleep(30);
+    expect(events).toHaveLength(3);
+    expect(changes).toBe(1);
+    expect(nodes?.nodeOf(nodes.idOf(line))).toBe(line);
+    watch?.checkout();
+    expect(types(events).slice(-2)).toEqual([4, FULL_SNAPSHOT]);
+    watch?.stop();
+    line.remove();
+    await sleep(30);
+    expect(events).toHaveLength(5);
+  });
+
+  it('shares the recorder of Vis, and stops it only once no SDK on the page needs a replay', async () => {
+    const counted = countedReplay();
+    const vis = attach({ replay: counted.module });
+    const errors = attach({ retention: 'errors' });
+    const events: CaptureReplayEvent[] = [];
+    const watch = errors.watchReplay?.(replayEntry, { event: (event) => events.push(event) });
+    expect(counted.created()).toBe(1);
+    expect(types(events)).toEqual([4, FULL_SNAPSHOT]);
+    watch?.stop();
+    expect(vis.available).toBe(true);
+    const again = errors.watchReplay?.(replayEntry, { event: () => undefined });
+    vis.release();
+    expect(errors.available).toBe(true);
+    again?.stop();
+    expect(errors.available).toBe(false);
+    await sleep(0);
+  });
+
+  it('says when what is blurred changed, so nothing recorded before it is kept', () => {
+    const capture = attach();
+    const seen: string[] = [];
+    capture.watchReplay?.(replayEntry, {
+      event: (event) => seen.push(String(event.type)),
+      dropped: () => seen.push('dropped'),
+    });
+    attach({ blur: ['.secret-later'] });
+    expect(seen).toEqual(['4', '2', 'dropped', '4', '2']);
+  });
+
+  it('watches nothing with a recorder that cannot be watched, nor once released', () => {
+    const old = attach({ replay: replayCheckedOutAt([Date.now()]) });
+    expect(old.watchReplay?.(replayEntry, { event: () => undefined })).toBeNull();
+    old.release();
+    expect(old.watchReplay?.(replayEntry, { event: () => undefined })).toBeNull();
+  });
+
+  it('hands over the element of a user event, and the bodies of the requests an SDK names, holding neither', async () => {
+    const original = globalThis.fetch;
+    globalThis.fetch = () =>
+      Promise.resolve(new Response('answer', { headers: { 'content-type': 'text/plain' } }));
+    const button = document.createElement('button');
+    document.body.append(button);
+    try {
+      const capture = attach({
+        retention: 'errors',
+        bodies: (url) => url.endsWith('/orders'),
+        replay: replayEntry,
+      });
+      const records: CaptureRecord[] = [];
+      capture.subscribe((record) => records.push(record));
+      button.click();
+      await fetch('https://api.test/orders', { method: 'POST', body: 'question' });
+      await fetch('https://api.test/other', { method: 'POST', body: 'question' });
+      await sleep(50);
+      const click = records.find((record) => record.stream === 'events');
+      expect(click?.stream === 'events' ? click.element : undefined).toBe(button);
+      const bodies = (entries: readonly object[]) =>
+        entries.flatMap((entry) =>
+          'requestBody' in entry
+            ? [[entry.requestBody, (entry as { responseBody?: unknown }).responseBody]]
+            : [],
+        );
+      expect(
+        bodies(records.flatMap((record) => (record.stream === 'network' ? [record.entry] : []))),
+      ).toEqual([
+        [
+          expect.objectContaining({ text: 'question' }),
+          expect.objectContaining({ text: 'answer' }),
+        ],
+        [null, null],
+      ]);
+      expect(bodies(capture.snapshot()?.network ?? [])).toEqual([
+        [null, null],
+        [null, null],
+      ]);
+    } finally {
+      button.remove();
+      globalThis.fetch = original;
+    }
   });
 });

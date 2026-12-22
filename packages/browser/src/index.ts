@@ -1,7 +1,7 @@
 /**
  * `@probara/browser`: Probara error monitoring for the browser. `init({ dsn })` once; uncaught
- * errors and unhandled rejections are then sent with breadcrumbs, context and, when enabled, a
- * replay of the last minute. `startSpan`, `logger` and `metrics` send traces, logs and metrics; an
+ * errors and unhandled rejections are then sent with breadcrumbs and context. `replayIntegration`
+ * sends session replays, and `startSpan`, `logger` and `metrics` send traces, logs and metrics; an
  * app that does not import them does not carry their code. Importing it does nothing by itself.
  */
 export * from './errors.js';

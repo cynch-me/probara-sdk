@@ -20,7 +20,15 @@ import { createApplication } from '@angular/platform-browser';
 import { provideLocationMocks } from '@angular/common/testing';
 import { Router, provideRouter } from '@angular/router';
 import { afterEach, expect, it, vi } from 'vitest';
-import { TraceMethod, browserTracingIntegration, close, flush, provideProbara } from './index.js';
+import {
+  TraceMethod,
+  browserTracingIntegration,
+  close,
+  flush,
+  getReplay,
+  provideProbara,
+  replayIntegration,
+} from './index.js';
 
 const DSN = 'https://pek_angular@ingest.probara.test/';
 /** Bounds the checks a page that never rests would run, so the test ends either way. */
@@ -101,7 +109,8 @@ it('never makes Angular check the app again, with the replay on, when the page c
         dsn: DSN,
         beforeSend: () => null,
         httpErrors: { targets: ['https://api.probara.test/'] },
-        replay: { enabled: true },
+        replaysSessionSampleRate: 1,
+        integrations: [replayIntegration({ flushMinDelay: 20, minReplayDuration: 0 })],
       }),
     ],
   });
@@ -113,6 +122,7 @@ it('never makes Angular check the app again, with the replay on, when the page c
   document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   window.dispatchEvent(new Event('scroll'));
   await wait(100);
+  expect(getReplay()?.getRecordingMode()).toBe('session');
   expect(bootstrapped).toBeGreaterThan(0);
   expect(checks).toBe(bootstrapped);
 });

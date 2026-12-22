@@ -3,6 +3,7 @@
  * a busy page, and what a handed-over replay ends with.
  */
 import {
+  createReplayPrivacy,
   REPLAY_BUDGET,
   REPLAY_CHECKOUT_MS,
   REPLAY_HEALTH_TAG,
@@ -60,6 +61,9 @@ function pausedReplay(pausedAt: number): ReplayModule {
     setLookback: () => undefined,
     sequence: events.length,
     eventsSince: () => ({ events: [...events], sequence: events.length, gap: false }),
+    watch: () => () => undefined,
+    nodeOf: () => null,
+    idOf: () => -1,
   };
   return {
     REPLAY_BUDGET,
@@ -68,6 +72,7 @@ function pausedReplay(pausedAt: number): ReplayModule {
     REPLAY_MAX_SIZE,
     REPLAY_PAUSED_TAG,
     replayHealthEvent,
+    createReplayPrivacy,
     createReplayRecorder: () => recorder,
   };
 }

@@ -13,13 +13,7 @@ import {
   type HttpRequest,
 } from '@angular/common/http';
 import { InjectionToken, inject } from '@angular/core';
-import {
-  REPLAY_EVENT_HEADER,
-  TRACE_HEADER,
-  captureHttpError,
-  parseReplayLinkId,
-  traceHeadersFor,
-} from '@probara/browser';
+import { TRACE_HEADER, captureHttpError, traceHeadersFor } from '@probara/browser';
 import { tap, type Observable } from 'rxjs';
 import { markReported } from './errors.js';
 
@@ -107,10 +101,6 @@ export function probaraHttpInterceptor(
     tap({
       error: (error: unknown) => {
         if (!(error instanceof HttpErrorResponse)) return;
-        if (parseReplayLinkId(error.headers.get(REPLAY_EVENT_HEADER)) !== undefined) {
-          markReported(error);
-          return;
-        }
         if (rules === null) return;
         const url = error.url ?? request.urlWithParams;
         if (!statusMatches(error.status, rules.statuses ?? [[500, 599]])) return;

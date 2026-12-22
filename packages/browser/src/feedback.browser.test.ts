@@ -249,25 +249,6 @@ describe('user feedback in the browser', () => {
     });
   });
 
-  it('uploads the last minute of the replay with every feedback, in the same envelope, linked by replay_id', async () => {
-    start({ replay: { enabled: true } });
-    await flush();
-    document.body.append(Object.assign(document.createElement('p'), { textContent: 'cart' }));
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    const ids = [
-      captureFeedback({ message: 'The page froze' }),
-      captureFeedback({ message: 'It froze again' }),
-    ];
-    await flush();
-    for (const id of ids) {
-      const envelope = sent.find((candidate) => candidate.header['event_id'] === id);
-      expect(envelope?.items.map((item) => item.header['type'])).toEqual(['feedback', 'replay']);
-    }
-    const replayIds = feedbackItems().map((item) => item.contexts.feedback['replay_id']);
-    expect(replayIds).toHaveLength(2);
-    for (const replayId of replayIds) expect(replayId).toMatch(/^[0-9a-f]{32}$/);
-  });
-
   it('sends the files given to captureFeedback after the feedback item, in the same envelope', async () => {
     start();
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);

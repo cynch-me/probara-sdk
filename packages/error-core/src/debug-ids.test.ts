@@ -12,7 +12,7 @@ function setUp() {
     sdk: { name: 'probara.javascript.test', version: '1.2.3' },
     send: (body) => {
       payloads.push(new TextDecoder().decode(body));
-      return Promise.resolve({ status: 200, body: { id: 'x', replay: 'skip' } });
+      return Promise.resolve({ status: 200, body: { id: 'x' } });
     },
   });
   if (client === null) throw new Error('no client');

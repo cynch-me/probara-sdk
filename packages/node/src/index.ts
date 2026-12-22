@@ -168,7 +168,6 @@ export {
   probaraHono,
   probaraRequestHandler,
 } from './middleware.js';
-export { REPLAY_EVENT_HEADER, REPLAY_ID_HEADER } from '@probara/error-core';
 export type { ErrorHandlerOptions } from './middleware.js';
 export { SESSION_FLUSH_INTERVAL_MS } from './sessions.js';
 export { CONTEXT_LINES, MAX_SOURCE_FILE_BYTES } from './source.js';

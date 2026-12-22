@@ -1,27 +1,39 @@
 /**
  * The web vitals known only once the visitor is done with a page: the largest paint (LCP), the
- * layout shifts (CLS) and the slowest interaction (INP), as Google defines them. Each is one span,
- * a child of the page load or navigation it belongs to.
+ * layout shifts (CLS) and the slowest interaction (INP), as Google defines them.
  */
-import { spanToJSON, type Attributes, type Client, type Span } from '@probara/error-core';
-import {
-  activationStart,
-  attempt,
-  milliseconds,
-  navigationEntry,
-  observeEntries,
-  selectorOf,
-  timedChild,
-  urlAttributes,
-} from './timing.js';
+import { activationStart, attempt, observeEntries, selectorOf } from './timing.js';
 
 export type FinalWebVital = 'cls' | 'inp' | 'lcp';
 
-/** The page load or navigation the visitor is in. */
-export interface VitalView {
-  span: Span;
-  pageLoad: Span | undefined;
+interface Measured {
+  value: number;
+  at: number;
+  nodeIds: number[];
 }
+
+export interface LargestPaintVital extends Measured {
+  vital: 'lcp';
+  entry?: LargestPaint;
+  element?: string | undefined;
+}
+
+export interface LayoutShiftVital extends Measured {
+  vital: 'cls';
+  entry?: LayoutShift;
+  elements: string[];
+}
+
+export interface InteractionVital extends Measured {
+  vital: 'inp';
+  entry: PerformanceEventTiming;
+  /** When the handlers of the events painted with it ran, the first and the last. */
+  processingStart: number;
+  processingEnd: number;
+  element: string | undefined;
+}
+
+export type MeasuredVital = LargestPaintVital | LayoutShiftVital | InteractionVital;
 
 export interface WebVitals {
   /** When the page was first hidden: what is painted later was not waited for. */
@@ -40,7 +52,7 @@ interface Vital {
   stop: () => void;
 }
 
-interface LargestPaint extends PerformanceEntry {
+export interface LargestPaint extends PerformanceEntry {
   element?: Element | null;
   id?: string;
   url?: string;
@@ -55,11 +67,20 @@ interface LayoutShift extends PerformanceEntry {
   sources?: readonly { node?: Node | null }[];
 }
 
+export interface MeasureOptions<View> {
+  /** The page load or navigation the visitor is in. */
+  view: () => View | undefined;
+  report: (vital: MeasuredVital, view: View | undefined) => void;
+  measures?: (vital: FinalWebVital) => boolean;
+  nodeId?: (node: Node) => number;
+}
+
 /** What each vital reads of the page it measures. */
-interface Page {
-  client: Client;
-  view: () => VitalView | undefined;
+interface Page<View> {
+  view: () => View | undefined;
+  report: (vital: MeasuredVital, view: View | undefined) => void;
   hiddenAt: () => number;
+  idsOf: (nodes: readonly unknown[]) => number[];
 }
 
 const MAX_SHIFT_GAP_MS = 1000;
@@ -73,49 +94,9 @@ const INTERACTIONS_PER_OUTLIER = 50;
 const INTERACTION_ID_STEP = 7;
 const MAX_KNOWN_TARGETS = 50;
 
-function send(
-  client: Client,
-  view: VitalView | undefined,
-  { entry, ...timed }: Parameters<typeof timedChild>[2] & { entry: PerformanceEntry | undefined },
-): void {
-  timedChild(client, view?.span ?? null, {
-    ...timed,
-    attributes: {
-      'sentry.exclusive_time': 0,
-      'sentry.transaction': view === undefined ? undefined : spanToJSON(view.span).description,
-      'sentry.pageload.span_id': view?.pageLoad?.spanContext().spanId,
-      'user_agent.original': navigator.userAgent,
-      'browser.navigation.id': (entry as { navigationId?: string } | undefined)?.navigationId,
-      ...timed.attributes,
-    },
-  });
-}
-
-/** How the wait for `entry` splits between the server, its resource and its rendering. */
-function waitedFor(entry: LargestPaint, value: number): Attributes {
-  const activated = activationStart();
-  const since = (ms: number): number => Math.min(Math.max(ms - activated, 0), value);
-  const firstByte = since(navigationEntry()?.responseStart ?? 0);
-  const [resource] = performance.getEntriesByName(
-    entry.url ?? '',
-    'resource',
-  ) as PerformanceResourceTiming[];
-  const asked =
-    resource === undefined
-      ? firstByte
-      : Math.max(firstByte, since(resource.requestStart || resource.startTime));
-  const loaded = resource === undefined ? asked : Math.max(asked, since(resource.responseEnd));
-  return {
-    'browser.web_vital.lcp.resource_load_delay': milliseconds(asked - firstByte),
-    'browser.web_vital.lcp.resource_load_duration': milliseconds(loaded - asked),
-    'browser.web_vital.lcp.element_render_delay': milliseconds(value - loaded),
-  };
-}
-
-function largestPaint({ client, view, hiddenAt }: Page): Vital {
-  let found:
-    { value: number; at: number; entry?: LargestPaint; element?: string | undefined } | undefined;
-  let of: VitalView | undefined;
+function largestPaint<View>({ view, report: tell, hiddenAt, idsOf }: Page<View>): Vital {
+  let found: LargestPaintVital | undefined;
+  let of: View | undefined;
   let done = false;
 
   const observer = observeEntries('largest-contentful-paint', (entries: LargestPaint[]) => {
@@ -125,7 +106,15 @@ function largestPaint({ client, view, hiddenAt }: Page): Vital {
       if (at >= hiddenAt()) continue;
       of ??= view();
       const value = Math.max(at - activationStart(), 0);
-      found = { value, at, entry, element: selectorOf(entry.element) };
+      const { element } = entry;
+      found = {
+        vital: 'lcp',
+        value,
+        at,
+        entry,
+        element: selectorOf(element),
+        nodeIds: idsOf([element]),
+      };
     }
   });
 
@@ -133,33 +122,7 @@ function largestPaint({ client, view, hiddenAt }: Page): Vital {
     observer.take();
     if (done) return;
     done = true;
-    if (found === undefined) return;
-    const { value, at, entry, element } = found;
-    send(client, of, {
-      name: 'Largest contentful paint',
-      op: 'ui.webvital.lcp',
-      start: at - value,
-      end: at,
-      entry,
-      attributes: {
-        'sentry.origin': 'auto.ui.browser.lcp',
-        'browser.web_vital.lcp.value': milliseconds(value),
-        ...(entry === undefined
-          ? {}
-          : {
-              'browser.web_vital.lcp.element': element,
-              'browser.web_vital.lcp.id': entry.id === '' ? undefined : entry.id,
-              'browser.web_vital.lcp.url':
-                entry.url === undefined || entry.url === ''
-                  ? undefined
-                  : urlAttributes(client, entry.url)['url.full'],
-              'browser.web_vital.lcp.size': entry.size,
-              'browser.web_vital.lcp.load_time': milliseconds(entry.loadTime ?? 0),
-              'browser.web_vital.lcp.render_time': milliseconds(entry.renderTime ?? 0),
-              ...waitedFor(entry, value),
-            }),
-      },
-    });
+    if (found !== undefined) tell(found, of);
   }
 
   /** The browser looks for a larger paint until the visitor does something. */
@@ -177,7 +140,7 @@ function largestPaint({ client, view, hiddenAt }: Page): Vital {
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
           const now = performance.now();
-          if (!done) found ??= { value: now - at, at: now };
+          if (!done) found ??= { vital: 'lcp', value: now - at, at: now, nodeIds: [] };
         });
       });
     },
@@ -189,17 +152,18 @@ function largestPaint({ client, view, hiddenAt }: Page): Vital {
 }
 
 /** The worst burst of layout shifts: less than a second between two, and 5 seconds in all. */
-function layoutShifts({ client, view }: Page): Vital {
+function layoutShifts<View>({ view, report: tell, idsOf }: Page<View>): Vital {
   interface Burst {
     value: number;
     first: number;
     last: number;
     largest?: LayoutShift;
-    sources: string[];
+    elements: string[];
+    nodeIds: number[];
   }
   let burst: Burst | undefined;
   let worst: Burst | undefined;
-  let of: VitalView | undefined;
+  let of: View | undefined;
   let done = false;
 
   const observer = observeEntries('layout-shift', (entries: LayoutShift[]) => {
@@ -213,13 +177,15 @@ function layoutShifts({ client, view }: Page): Vital {
         at - burst.last >= MAX_SHIFT_GAP_MS ||
         at - burst.first >= MAX_SHIFT_WINDOW_MS
       ) {
-        burst = { value: 0, first: at, last: at, sources: [] };
+        burst = { value: 0, first: at, last: at, elements: [], nodeIds: [] };
       }
       burst.value += value;
       burst.last = at;
       if (value > (burst.largest?.value ?? 0)) {
         burst.largest = entry;
-        burst.sources = (entry.sources ?? []).flatMap(({ node }) => selectorOf(node) ?? []);
+        const nodes = (entry.sources ?? []).map(({ node }) => node);
+        burst.elements = nodes.flatMap((node) => selectorOf(node) ?? []);
+        burst.nodeIds = idsOf(nodes);
       }
       if (worst === undefined || burst.value > worst.value) worst = burst;
     }
@@ -232,24 +198,18 @@ function layoutShifts({ client, view }: Page): Vital {
       done = true;
       const painted = performance.getEntriesByName('first-contentful-paint').length > 0;
       if (!observer.active || (worst === undefined && !painted)) return;
-      const at = worst?.largest?.startTime ?? 0;
-      send(client, of ?? view(), {
-        name: 'Cumulative layout shift',
-        op: 'ui.webvital.cls',
-        start: at,
-        end: at,
-        entry: worst?.largest,
-        attributes: {
-          'sentry.origin': 'auto.ui.browser.cls',
-          'browser.web_vital.cls.value': worst?.value ?? 0,
-          ...Object.fromEntries(
-            (worst?.sources ?? []).map((source, index) => [
-              `browser.web_vital.cls.source.${String(index + 1)}`,
-              source,
-            ]),
-          ),
+      const { largest: entry, value = 0, elements = [], nodeIds = [] } = worst ?? {};
+      tell(
+        {
+          vital: 'cls',
+          value,
+          at: entry?.startTime ?? 0,
+          elements,
+          nodeIds,
+          ...(entry === undefined ? {} : { entry }),
         },
-      });
+        of ?? view(),
+      );
     },
     restored() {
       burst = undefined;
@@ -263,22 +223,9 @@ function layoutShifts({ client, view }: Page): Vital {
   };
 }
 
-const INTERACTION_TYPES: readonly [type: string, events: RegExp][] = [
-  ['drag', /^(?:drag|drop)/],
-  ['hover', /^(?:mouse|pointer)(?:over|out|enter|leave)$/],
-  ['press', /^(?:key|input|beforeinput|composition)/],
-];
-
-interface Interaction {
+interface Interaction<View> extends InteractionVital {
   id: number;
-  duration: number;
-  /** The longest of its events. */
-  entry: PerformanceEventTiming;
-  /** When the handlers of the events painted with it ran, the first and the last. */
-  processingStart: number;
-  processingEnd: number;
-  target: string | undefined;
-  view: VitalView | undefined;
+  view: View | undefined;
 }
 
 type EventTiming = PerformanceEventTiming & { interactionId?: number };
@@ -290,9 +237,9 @@ const paintedTogether = (a: PerformanceEntry, b: PerformanceEntry): boolean =>
   Math.abs(a.startTime + a.duration - b.startTime - b.duration) <= PAINT_SLACK_MS;
 
 /** The slowest interaction of the page, but for one in 50. */
-function slowestInteraction({ client, view }: Page): Vital {
-  const targets = new Map<number, string | undefined>();
-  let slowest: Interaction[] = [];
+function slowestInteraction<View>({ view, report: tell, idsOf }: Page<View>): Vital {
+  const targets = new Map<number, { element: string | undefined; nodeIds: number[] }>();
+  let slowest: Interaction<View>[] = [];
   let done = false;
   let ids = { first: Infinity, last: 0 };
   let before = 0;
@@ -306,7 +253,8 @@ function slowestInteraction({ client, view }: Page): Vital {
   /** Its handlers may remove the element before the browser reports the event. */
   const onInput = (event: Event): void => {
     attempt(() => {
-      targets.set(event.timeStamp, selectorOf(event.composedPath()[0]));
+      const target = event.composedPath()[0];
+      targets.set(event.timeStamp, { element: selectorOf(target), nodeIds: idsOf([target]) });
       const [oldest] = targets.keys();
       if (targets.size > MAX_KNOWN_TARGETS && oldest !== undefined) targets.delete(oldest);
     });
@@ -327,21 +275,24 @@ function slowestInteraction({ client, view }: Page): Vital {
         processingEnd = Math.max(known.processingEnd, processingEnd);
         Object.assign(known, { processingStart, processingEnd });
       }
-      if (known !== undefined && known.duration >= duration) continue;
-      const target = targets.get(startTime) ?? selectorOf(entry.target) ?? known?.target;
+      if (known !== undefined && known.value >= duration) continue;
+      const target = targets.get(startTime);
       slowest = [
         ...slowest.filter((interaction) => interaction !== known),
         {
+          vital: 'inp' as const,
           id,
-          duration,
+          value: duration,
+          at: startTime,
           entry,
           processingStart,
           processingEnd,
-          target,
+          element: target?.element ?? selectorOf(entry.target) ?? known?.element,
+          nodeIds: target?.nodeIds ?? idsOf([entry.target]),
           view: known?.view ?? view(),
         },
       ]
-        .sort((a, b) => b.duration - a.duration)
+        .sort((a, b) => b.value - a.value)
         .slice(0, MAX_INTERACTIONS);
     }
   };
@@ -360,32 +311,7 @@ function slowestInteraction({ client, view }: Page): Vital {
       const found = slowest[Math.min(slowest.length - 1, outliers)];
       if (found === undefined) return;
       done = true;
-      const { entry, duration, target } = found;
-      const { startTime } = entry;
-      const processingStart = Math.max(found.processingStart, startTime);
-      const processingEnd = Math.min(found.processingEnd, startTime + duration);
-      const type = INTERACTION_TYPES.find(([, events]) => events.test(entry.name))?.[0] ?? 'click';
-      send(client, found.view, {
-        name: 'Interaction to next paint',
-        op: `ui.interaction.${type}`,
-        start: startTime,
-        end: startTime + duration,
-        entry,
-        attributes: {
-          'sentry.origin': 'auto.ui.browser.inp',
-          'sentry.exclusive_time': duration,
-          'browser.web_vital.inp.value': milliseconds(duration),
-          'browser.web_vital.inp.target': target,
-          'browser.web_vital.inp.interaction_type': type,
-          'browser.web_vital.inp.input_delay': milliseconds(processingStart - startTime),
-          'browser.web_vital.inp.processing_duration': milliseconds(
-            processingEnd - processingStart,
-          ),
-          'browser.web_vital.inp.presentation_delay': milliseconds(
-            Math.max(startTime + duration - processingEnd, 0),
-          ),
-        },
-      });
+      tell(found, found.view);
     },
     restored() {
       slowest = [];
@@ -413,13 +339,22 @@ function firstHidden(): number {
   return document.visibilityState === 'hidden' && prerendering !== true ? 0 : Infinity;
 }
 
-export function measureWebVitals(
-  client: Client,
-  view: () => VitalView | undefined,
-  measures: (vital: FinalWebVital) => boolean,
-): WebVitals {
+export function measureWebVitals<View>({
+  view,
+  report,
+  measures = () => true,
+  nodeId,
+}: MeasureOptions<View>): WebVitals {
   let hiddenAt = firstHidden();
-  const page: Page = { client, view, hiddenAt: () => hiddenAt };
+  const page: Page<View> = {
+    view,
+    report,
+    hiddenAt: () => hiddenAt,
+    idsOf: (nodes) =>
+      nodeId === undefined
+        ? []
+        : nodes.map((node) => (node instanceof Node ? nodeId(node) : -1)).filter((id) => id > 0),
+  };
   const paint = measures('lcp') ? [largestPaint(page)] : [];
   const shifts = measures('cls') ? [layoutShifts(page)] : [];
   const interaction = measures('inp') ? [slowestInteraction(page)] : [];

@@ -8,7 +8,6 @@ import {
   startSpan,
   type Log,
   type Metric,
-  type ReplayProvider,
 } from './index.js';
 import { SDK, asyncIsolation, startClient, type Json } from '../test/ingest.js';
 
@@ -19,13 +18,6 @@ const integer = (value: number) => ({ value, type: 'integer' });
 const valueOf = (item: Json | undefined, key: string): unknown =>
   (item?.['attributes'] as Record<string, Json> | undefined)?.[key]?.['value'];
 
-const replay = (continuous: boolean): ReplayProvider => ({
-  replayId: () => 'c'.repeat(32),
-  continuous: () => continuous,
-  begin: () => undefined,
-  take: () => Promise.resolve(null),
-});
-
 describe('logs', () => {
   it('sends them as one log item with their trace, severity and default attributes', async () => {
     const { client, sent, advance } = startClient({
@@ -34,8 +26,8 @@ describe('logs', () => {
       tracesSampleRate: 1,
       telemetryAttributes: () => ({ 'server.address': 'web-1' }),
       initialScope: { user: { id: 'u-1', email: 'ada@example.com', username: 'ada' } },
-      replay: replay(false),
     });
+    client.linkReplay({ replayId: () => 'c'.repeat(32), buffering: () => true });
     client.scope.setAttribute('tenant', 'acme');
     logger.info('ready');
     logger.warn(logger.fmt`order ${7} took ${1.5}s`, { slow: true });

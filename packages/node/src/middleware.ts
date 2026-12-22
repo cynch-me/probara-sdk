@@ -1,16 +1,10 @@
 /**
  * Request middleware for Express, Hono and Fastify: each request runs in a scope of its own,
- * carrying the request (scrubbed), the trace (`sentry-trace`, `baggage`) and the replay id of the browser that made it, and the errors it
- * throws are sent unless their status is below 500. The response names the first event sent.
+ * carrying the request (scrubbed) and the trace (`sentry-trace`, `baggage`) of the browser that made
+ * it, and the errors it throws are sent unless their status is below 500.
  */
 import { AsyncResource } from 'node:async_hooks';
-import {
-  REPLAY_EVENT_HEADER as REPLAY_EVENT_HEADER_NAME,
-  REPLAY_ID_HEADER,
-  TEST_CONTEXT_HEADER,
-  type Client,
-  type Scope,
-} from '@probara/error-core';
+import { TEST_CONTEXT_HEADER, type Client, type Scope } from '@probara/error-core';
 import { ownHandler, reportedByMiddleware } from './instrumentation/framework.js';
 import { honoBody } from './instrumentation/hono.js';
 import {
@@ -26,13 +20,6 @@ import {
   trackRequest,
 } from './instrumentation/request.js';
 import { requestInfo } from './privacy.js';
-import {
-  EXPOSE_HEADERS,
-  answerHeaders,
-  answerResponse,
-  exposedHeaders,
-  linkReplay,
-} from './replay-link.js';
 import { currentClient, requestSessions } from './sdk.js';
 
 interface ExpressRequestLike {
@@ -123,9 +110,6 @@ export function probaraRequestHandler(): (
       trackRequest(scope, response);
       setTestContext(scope, request.headers[TEST_CONTEXT_HEADER]);
       setTrace(client, scope, traceOf(request.headers));
-      linkReplay(scope, request.headers[REPLAY_ID_HEADER], (eventId) => {
-        answerResponse(response, eventId);
-      });
     };
     inRequest(client, request, isolate, () => {
       try {
@@ -192,15 +176,6 @@ interface HonoContextLike {
   env?: unknown;
 }
 
-function answerHono(context: HonoContextLike, eventId: string): void {
-  try {
-    answerHeaders(context.res.headers, eventId);
-  } catch {
-    context.res = new Response(context.res.body, context.res);
-    answerHeaders(context.res.headers, eventId);
-  }
-}
-
 function matchedRoute(context: HonoContextLike): string | undefined {
   const routes = context.req.matchedRoutes ?? [];
   return [...routes].reverse().find((candidate) => candidate.method !== 'ALL')?.path;
@@ -244,7 +219,6 @@ export function probaraHono(
       });
     };
     await inRequest(client, incoming, isolate, async (scope) => {
-      let linkedEvent: string | undefined;
       try {
         try {
           const { method, url } = context.req.raw;
@@ -252,9 +226,6 @@ export function probaraHono(
             client,
             requestInfo(method, url, headers, client.telemetry.dataCollection),
           );
-          linkReplay(scope, headers.get(REPLAY_ID_HEADER), (eventId) => {
-            linkedEvent = eventId;
-          });
         } catch {
           // A request that cannot be read still runs.
         }
@@ -276,7 +247,6 @@ export function probaraHono(
         if (context.error !== undefined && shouldHandle(context.error)) {
           await capture(context.error);
         }
-        if (linkedEvent !== undefined) answerHono(context, linkedEvent);
       } finally {
         nameHono(client, context);
         if (!isolated) requestSessions()?.end(scope);
@@ -337,16 +307,6 @@ function fastifyUrl(request: FastifyRequestLike): string {
     : request.url;
 }
 
-function answerFastify(reply: FastifyReplyLike, eventId: string): void {
-  if (reply.sent) {
-    answerResponse(reply.raw, eventId);
-    return;
-  }
-  if ((reply.raw as { headersSent?: unknown }).headersSent === true) return;
-  reply.header(REPLAY_EVENT_HEADER_NAME, eventId);
-  reply.header(EXPOSE_HEADERS, exposedHeaders(reply.getHeader(EXPOSE_HEADERS)));
-}
-
 function fastifyPlugin(
   instance: FastifyInstanceLike,
   options: ErrorHandlerOptions | undefined,
@@ -365,7 +325,7 @@ function fastifyPlugin(
       setTestContext(scope, request.headers[TEST_CONTEXT_HEADER]);
       setTrace(client, scope, traceOf(request.headers));
     };
-    inRequest(client, request.raw, isolate, (scope) => {
+    inRequest(client, request.raw, isolate, () => {
       fastifyRequests.set(request, { resource: new AsyncResource('probara.request') });
       try {
         describeRequest(
@@ -378,9 +338,6 @@ function fastifyPlugin(
           ),
         );
         nameRoute(client, request.method, request.routeOptions?.url);
-        linkReplay(scope, request.headers[REPLAY_ID_HEADER], (eventId) => {
-          answerFastify(reply, eventId);
-        });
       } catch {
         // A request that cannot be read still runs.
       }

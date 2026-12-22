@@ -9,16 +9,10 @@ export {
   MAX_EVENT_ATTACHMENT_BYTES,
   RATE_LIMIT_EVENTS,
   RATE_LIMIT_WINDOW_MS,
-  REPLAY_OFFER_RETRY_DELAYS_MS,
   createClient,
 } from './client.js';
-export type {
-  Client,
-  ClientOptions,
-  ReplayProvider,
-  ReplaySegment,
-  ReplaySegmentOutcome,
-} from './client.js';
+export type { Client, ClientListener, ClientOptions } from './client.js';
+export type { ReplayEvent, ReplayLink, ReplayOutcome } from './replay.js';
 export type { ScopeIsolation, Scopes } from './scopes.js';
 export type { TelemetryHost } from './telemetry-host.js';
 export { getCurrentClient, setCurrentClient } from './current.js';
@@ -80,7 +74,7 @@ export type { Dsn } from './dsn.js';
 export { serializeEnvelope, utf8 } from './envelope.js';
 export type { EnvelopeItem } from './envelope.js';
 export { MAX_EXCEPTION_CAUSES, exceptionValues } from './exception.js';
-export { DEFAULT_DENY_URLS, DEFAULT_IGNORE_ERRORS, matches } from './filters.js';
+export { DEFAULT_DENY_URLS, DEFAULT_IGNORE_ERRORS, matches, messagesOf } from './filters.js';
 export type { Pattern } from './filters.js';
 export { randomId, randomUuid } from './ids.js';
 export { injectedRelease } from './release.js';
@@ -187,7 +181,6 @@ export { metrics } from './metrics.js';
 export type { Metric, MetricOptions, MetricType } from './metrics.js';
 export { PROFILE_CHUNK_MS, linkToProfile, profiler, startProfiling } from './profiling.js';
 export type { Measurement, Profile, ProfileFrame, ProfilerEngine, Profiling } from './profiling.js';
-export { REPLAY_EVENT_HEADER, REPLAY_ID_HEADER, parseReplayLinkId } from './replay-link.js';
 export { createSessionAggregator, createSessionTracker, sessionErrorOf } from './session.js';
 export type {
   RequestOutcome,

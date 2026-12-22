@@ -4,7 +4,9 @@
  */
 import * as Probara from './index.js';
 import { installScript } from './script-api.js';
+import { init } from './script-replay.js';
 
 export * from './index.js';
+export { init };
 
-installScript(Probara);
+installScript({ ...Probara, init });

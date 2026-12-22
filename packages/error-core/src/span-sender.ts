@@ -158,6 +158,9 @@ function createSpanSender(host: TelemetryHost): SpanSender {
         if (span.segment === span) buffer.drainWithin(SEGMENT_DELAY_MS);
       }
       notify('end', span);
+      if (span.segment === span) {
+        host.segmentEnded({ traceId: span.spanContext().traceId, name: host.clean(span.name) });
+      }
     },
     discard(span) {
       const buffer = traces.get(span.spanContext().traceId);

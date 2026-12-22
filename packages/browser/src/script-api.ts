@@ -8,9 +8,10 @@ import { loadFeedbackScript } from './feedback-script.js';
 import { setFeedbackLoader } from './feedback-loader.js';
 import { setReplayLoader } from './replay-loader.js';
 import { loadReplayScript } from './replay-script.js';
-import type { captureException } from './sdk.js';
+import type { captureException, init } from './sdk.js';
 
 export interface ScriptApi {
+  init: typeof init;
   captureException: typeof captureException;
 }
 

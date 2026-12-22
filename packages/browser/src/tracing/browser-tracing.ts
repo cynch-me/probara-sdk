@@ -22,6 +22,7 @@ import { addNavigationTimings, addPaints, addResources, deviceAttributes } from 
 import { previousTrace, type LinkPreviousTrace } from './previous-trace.js';
 import { traceRequests, type RequestTracingOptions } from './requests.js';
 import { attempt, epochSeconds, navigationEntry, urlAttributes } from './timing.js';
+import { sendVitalSpan } from './web-vital-spans.js';
 import { measureWebVitals, type FinalWebVital, type WebVitals } from './web-vitals.js';
 
 export interface BrowserTracingOptions
@@ -306,11 +307,14 @@ function createPageTracing(
         }),
       );
       const ignored = options.webVitals?.ignore ?? [];
-      vitals = measureWebVitals(
-        client,
-        () => (current === undefined ? undefined : { span: current.idle.span, pageLoad }),
-        (vital) => !ignored.includes(vital) && (vital !== 'inp' || options.enableInp !== false),
-      );
+      vitals = measureWebVitals({
+        view: () => (current === undefined ? undefined : { span: current.idle.span, pageLoad }),
+        report: (vital, view) => {
+          sendVitalSpan(client, vital, view);
+        },
+        measures: (vital) =>
+          !ignored.includes(vital) && (vital !== 'inp' || options.enableInp !== false),
+      });
       stops.push(vitals.stop);
     },
     navigated() {

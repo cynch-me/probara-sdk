@@ -54,7 +54,7 @@ function setUp(options: Partial<ClientOptions> = {}, respond?: (sent: Sent) => A
     send: (body) => {
       const envelope = decode(body);
       sent.push(envelope);
-      const answer = respond?.(envelope) ?? { status: 200, body: { id: 'x', replay: 'skip' } };
+      const answer = respond?.(envelope) ?? { status: 200, body: { id: 'x' } };
       return answer === 'network-error'
         ? Promise.reject(new TypeError('Failed to fetch'))
         : Promise.resolve(answer);

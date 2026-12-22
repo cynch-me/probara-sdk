@@ -233,19 +233,9 @@ tools; `getOAuthClientName` names the client from its `authInfo`.
 
 ## Replays of server errors
 
-When `@probara/browser` records a replay, the requests it makes to your API carry the header
-`probara-replay-id`. The Express and Hono middleware and the Fastify plugin read it, and every event
-captured within that request carries it as `contexts.replay.replay_id`. The first event of the
-request that is actually sent (after `ignoreErrors`, `sampleRate` and `beforeSend`) is named in
-the response header `probara-replay-event`, also added to `Access-Control-Expose-Headers`, so the
-browser uploads its replay for that event: the server error shows the replay of the page that
-caused it, as one event. Every server error of the same browser tab links to the same replay
-while the browser keeps uploading it, and opens at the moment it happened. Once the response headers are sent, including after Fastify's
-`reply.hijack()` when you write them yourself, nothing is added. A malformed header is ignored.
-
-When the page calls your API from another origin, your CORS configuration must allow the request
-header: `Access-Control-Allow-Headers: probara-replay-id`. Deploy the server with that header
-allowed before you turn the replay on in the browser, or its preflight requests fail.
+When `@probara/browser` records a replay of the whole session, its requests to your API carry the
+replay id in `baggage`, with the trace. Every error captured within that request links to the replay
+of the page that caused it. There is nothing to set up beyond the trace headers below.
 
 ## Trace of requests
 

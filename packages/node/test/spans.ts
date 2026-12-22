@@ -51,6 +51,47 @@ export function eventsSent(ingest: FakeIngest, count = 1): Promise<ProbaraEvent[
   return until(() => ingest.events(), count, 'events');
 }
 
+export interface SentLog {
+  level: string;
+  severity_number: number;
+  body: string;
+  trace_id: string;
+  attributes: Record<string, { value: unknown; type: string } | undefined>;
+}
+
+export interface SentMetric {
+  name: string;
+  type: string;
+  value: number;
+  unit?: string;
+  attributes: Record<string, { value: unknown; type: string } | undefined>;
+}
+
+function entriesOf(ingest: FakeIngest, type: string): unknown[] {
+  return ingest.received
+    .flatMap(({ items }) => items)
+    .filter((item) => item.header['type'] === type)
+    .flatMap((item) => (JSON.parse(item.payload.toString('utf8')) as { items: unknown[] }).items);
+}
+
+export function logsSent(ingest: FakeIngest, count: number): Promise<SentLog[]> {
+  return until(() => entriesOf(ingest, 'log') as SentLog[], count, 'logs');
+}
+
+export function metricsSent(ingest: FakeIngest, count: number): Promise<SentMetric[]> {
+  return until(() => entriesOf(ingest, 'trace_metric') as SentMetric[], count, 'metrics');
+}
+
+/** The attributes of `log` that no other log carries: those of the library and of the app. */
+export function ownAttributes(log: SentLog | undefined): Record<string, unknown> {
+  const common = /^(?:sentry\.(?:sdk|release|environment|timestamp|trace)|server\.)/;
+  return Object.fromEntries(
+    Object.entries(log?.attributes ?? {})
+      .filter(([key]) => !common.test(key))
+      .map(([key, attribute]) => [key, attribute?.value]),
+  );
+}
+
 export type SentCheckIn = Record<string, unknown> & { status: string };
 
 export function checkInsSent(ingest: FakeIngest, count: number): Promise<SentCheckIn[]> {

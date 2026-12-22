@@ -9,6 +9,7 @@ export { getGlobalScope, setAttribute, setAttributes } from './sdk.js';
 export {
   browserTracingIntegration,
   reportPageLoaded,
+  setBrowserTracingRoute,
   startBrowserTracingNavigationSpan,
   startBrowserTracingPageLoadSpan,
 } from './tracing/browser-tracing.js';
@@ -16,6 +17,15 @@ export type { BrowserTracingOptions } from './tracing/browser-tracing.js';
 export type { LinkPreviousTrace } from './tracing/previous-trace.js';
 export type { RequestTracingOptions } from './tracing/requests.js';
 export type { FinalWebVital } from './tracing/web-vitals.js';
+export { consoleLoggingIntegration } from './console-logs.js';
+export type { ConsoleLoggingOptions } from './console-logs.js';
+export { createConsolaReporter } from '@probara/error-core';
+export type {
+  ConsolaLog,
+  ConsolaReporter,
+  ConsolaReporterOptions,
+  ConsoleLogLevel,
+} from '@probara/error-core';
 export { elementTimingIntegration } from './tracing/element-timing.js';
 export { interactionsIntegration } from './tracing/interactions.js';
 export { userTimingIntegration } from './tracing/user-timing.js';

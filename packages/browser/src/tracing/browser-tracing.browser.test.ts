@@ -15,6 +15,7 @@ import {
   init,
   interactionsIntegration,
   reportPageLoaded,
+  setBrowserTracingRoute,
   startBrowserTracingNavigationSpan,
   startBrowserTracingPageLoadSpan,
   startSpan,
@@ -390,6 +391,32 @@ describe('a navigation', () => {
       parent_span_id: PARENT,
       attributes: { 'sentry.origin': { value: 'auto.pageload.router' } },
     });
+  });
+
+  it('takes the route a router tells once it started, but not over a name of the app', async () => {
+    setBrowserTracingRoute('/early');
+    start({ instrumentNavigation: false, idleTimeout: 100 });
+    setBrowserTracingRoute('/orders/:id', { url: '/orders/7?token=s3cr3t-value', router: 'shop' });
+    captureMessage('routed');
+    const [load] = await sent('pageload');
+    expect(load).toMatchObject({
+      name: '/orders/:id',
+      attributes: {
+        'sentry.origin': { value: 'auto.pageload.shop' },
+        'sentry.segment.name.source': { value: 'route' },
+        'url.template': { value: '/orders/:id' },
+        'url.path': { value: '/orders/7' },
+      },
+    });
+    expect(attr(load, 'url.full')).not.toContain('s3cr3t-value');
+    const event = items.find(({ type }) => type === 'event');
+    expect(event?.payload['transaction']).toBe('/orders/:id');
+    startBrowserTracingNavigationSpan({
+      name: 'mine',
+      attributes: { 'sentry.segment.name.source': 'custom' },
+    });
+    setBrowserTracingRoute('/cart');
+    expect((await sent('navigation'))[0]?.name).toBe('mine');
   });
 
   it('keeps the link through a reload, and its decision, with session storage and consistent sampling', async () => {

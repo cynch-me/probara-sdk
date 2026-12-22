@@ -483,7 +483,9 @@ export function init(options: NodeOptions): void {
     ...(options.initialScope === undefined ? {} : { initialScope: options.initialScope }),
   });
   if (client === null) return;
-  if (isTracingEnabled(client.telemetry.options)) warnOfEarlyLibraries(on);
+  const traces = isTracingEnabled(client.telemetry.options);
+  // The logs of Pino are sent without tracing too.
+  warnOfEarlyLibraries((integration) => (traces || integration === 'Pino') && on(integration));
   if (options.autoSessionTracking !== false) sessions = createRequestSessions(client);
 
   setHttpErrorRules(client, options.httpErrors);

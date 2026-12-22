@@ -89,10 +89,18 @@ startSpan({ name: 'x' }, () => 1);`,
       telemetry: true,
     },
     {
+      entry: 'an app that also sends its console as logs',
+      code: `import { init, consoleLoggingIntegration } from '${source('index.ts')}';
+init({ dsn: 'https://k@h/', integrations: [consoleLoggingIntegration()] });`,
+      format: ESM,
+      budget: 23_000,
+      telemetry: true,
+    },
+    {
       entry: 'the whole npm entry',
       code: `export * from '${source('index.ts')}';`,
       format: ESM,
-      budget: 37_500,
+      budget: 38_500,
       telemetry: true,
     },
     {
@@ -106,7 +114,7 @@ startSpan({ name: 'x' }, () => 1);`,
       entry: 'probara.browser.telemetry.min.js',
       code: `export * from '${source('script-telemetry.ts')}';`,
       format: IIFE,
-      budget: 53_500,
+      budget: 54_500,
       telemetry: true,
     },
     {

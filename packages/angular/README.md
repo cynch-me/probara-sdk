@@ -71,13 +71,52 @@ detection; your `beforeSend` runs outside the zone too.
   Probara links it to the server error `@probara/node` sent. A target on another origin must
   allow the headers (`Access-Control-Allow-Headers: sentry-trace, baggage`)
   ([how it works](../browser/README.md#trace)).
-- **Tracing, logs and metrics.** `startSpan`, `logger` and `metrics` work as in `@probara/browser`
+- **Tracing, logs and metrics.** [Pages, components and methods](#tracing) can be traced by
+  themselves. `startSpan`, `logger` and `metrics` work as in `@probara/browser`
   ([tracing](../browser/README.md#tracing), [logs](../browser/README.md#logs),
   [metrics](../browser/README.md#metrics)).
 - **Replays.** With `replay: { enabled: true }`, once Probara asks for the replay of an error, the
   tab keeps uploading its replay, and every later error of the tab links to it. Requests to
   `httpErrors.targets` (or `replay.propagationTargets`) carry `probara-replay-id`, so the server
   errors they cause show that replay too ([how it works](../browser/README.md#replay)).
+
+## Tracing
+
+`browserTracingIntegration` records the page load, its navigations and its requests, as in
+[`@probara/browser`](../browser/README.md#what-a-page-does-by-itself). Under `provideProbara`, in an app
+with a router, they are named after their route, such as `/projects/:projectId`, and hold a span for
+the work of the router: its guards, resolvers and lazy routes.
+
+```ts
+provideProbara({
+  dsn,
+  tracesSampleRate: 0.2,
+  integrations: [browserTracingIntegration()],
+});
+```
+
+Inside those spans, or one of yours, a part of the app is one too:
+
+```ts
+@TraceClass({ name: 'CartComponent' }) // the mount of the component
+@Component({
+  selector: 'app-cart',
+  imports: [TraceDirective, PriceList],
+  template: `<app-price-list trace="price-list" />`, // the mount of an element of the template
+})
+export class CartComponent {
+  @TraceMethod({ name: 'CartComponent.save' }) // each call, as a point in time
+  save(): void {}
+}
+```
+
+Give the decorators a `name`: a production build shortens those of classes. An app of NgModules imports
+`TraceModule` for the directive. None of them makes Angular check the app again.
+
+## Server rendering
+
+On a server that renders the app, `provideProbara` starts nothing and the traced components render as
+they are. Use [`@probara/node`](../node/README.md) for the errors and spans of the server.
 
 ## Use your own ErrorHandler
 

@@ -26,6 +26,8 @@ export interface LibraryFile {
   replaces?: boolean;
   /** A file beside this one that only versions which publish their work by themselves have. */
   unlessBeside?: string;
+  /** The first version that publishes its work by itself, when no file tells it. */
+  publishesSince?: readonly [major: number, minor: number];
 }
 
 /** The path a router layer was mounted on, as written. */
@@ -283,6 +285,20 @@ const orpc: LibraryFile[] = [
   },
 ];
 
+const pino: LibraryFile = {
+  library: 'pino',
+  integration: 'Pino',
+  file: /\/pino\/lib\/tools\.js$/,
+  bindings: ['asJson'],
+  replaces: true,
+  publishesSince: [9, 10],
+  change({ asJson }, { interceptable }) {
+    return typeof asJson === 'function'
+      ? { asJson: interceptable(asJson as AnyFunction, 'pino.asJson') }
+      : undefined;
+  },
+};
+
 export const LIBRARIES: readonly LibraryFile[] = [
   ...express,
   ...koa,
@@ -291,5 +307,6 @@ export const LIBRARIES: readonly LibraryFile[] = [
   ...nest,
   ...graphql,
   ...orpc,
+  pino,
   ...DATA_LIBRARIES,
 ];

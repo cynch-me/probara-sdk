@@ -98,6 +98,22 @@ export type {
   HttpIntegrationOptions,
   NodeFetchIntegrationOptions,
 } from './instrumentation/http.js';
+export {
+  consoleLoggingIntegration,
+  createProbaraWinstonTransport,
+} from './instrumentation/loggers.js';
+export type { ConsoleLoggingOptions, WinstonTransportOptions } from './instrumentation/loggers.js';
+export { pinoIntegration } from './instrumentation/pino.js';
+export type { PinoIntegrationOptions } from './instrumentation/pino.js';
+export { nodeRuntimeMetricsIntegration } from './runtime-metrics.js';
+export type { NodeRuntimeMetricsOptions } from './runtime-metrics.js';
+export { createConsolaReporter } from '@probara/error-core';
+export type {
+  ConsolaLog,
+  ConsolaReporter,
+  ConsolaReporterOptions,
+  ConsoleLogLevel,
+} from '@probara/error-core';
 export { childProcessIntegration, nodeSystemErrorIntegration } from './node-errors.js';
 export {
   DEFAULT_EVENT_LOOP_BLOCK_THRESHOLD_MS,

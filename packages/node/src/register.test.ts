@@ -11,7 +11,7 @@ import { build } from 'tsdown';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startIngest, type FakeIngest } from '../test/ingest.js';
 import { startPostgres } from '../test/servers/postgres.js';
-import { spansOf, tree } from '../test/spans.js';
+import { logsSent, spansOf, tree } from '../test/spans.js';
 
 const PACKAGE = dirname(dirname(fileURLToPath(import.meta.url)));
 const LIBRARIES = [
@@ -22,6 +22,7 @@ const LIBRARIES = [
   '@hono/node-server',
   'postgres3',
   '@neondatabase/serverless',
+  'pino',
 ];
 let app: string;
 let ingest: FakeIngest;
@@ -42,6 +43,8 @@ beforeAll(async () => {
   for (const library of LIBRARIES) {
     symlinkSync(join(PACKAGE, 'node_modules', library), join(app, 'node_modules', library), 'dir');
   }
+  mkdirSync(join(app, 'old/node_modules'), { recursive: true });
+  symlinkSync(join(PACKAGE, 'node_modules/pino8'), join(app, 'old/node_modules/pino'), 'dir');
 }, 60_000);
 
 afterAll(() => {
@@ -167,6 +170,25 @@ describe('without the register entry', () => {
     expect(output).toContain('[probara] hono was loaded before the SDK');
     expect(output).toContain('node --import @probara/node/register');
     expect(spans).toEqual(['http.server GET']);
+  });
+
+  it('sees Pino once it publishes its logs, and warns about one before that, traced or not', async () => {
+    const code = `
+      import pino from 'pino';
+      import * as Probara from '@probara/node';
+      Probara.init({ OPTIONS });
+      pino({ base: null, timestamp: false }).info('paid');
+      await Probara.close();
+    `;
+    const options = 'integrations: [Probara.pinoIntegration()]';
+    const { output } = await run('pino.mjs', code, [], options);
+    expect(output).toBe('{"level":30,"msg":"paid"}\n');
+    expect((await logsSent(ingest, 1)).map(({ body }) => body)).toEqual(['paid']);
+    const old = await run('old/pino.mjs', code, [], options);
+    expect(old.output).toContain('[probara] pino was loaded before the SDK');
+    const registered = await run('old/pino.mjs', code, REGISTER, options);
+    expect(registered.output).toBe(output);
+    expect(await logsSent(ingest, 2)).toHaveLength(2);
   });
 
   it('says nothing when it does not trace, or when the integration is off', async () => {

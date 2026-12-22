@@ -8,6 +8,7 @@ import {
   NavigationEnd,
   NavigationError,
   type ActivatedRouteSnapshot,
+  type Event,
   type Router,
 } from '@angular/router';
 import { addBreadcrumb, setTag } from '@probara/browser';
@@ -29,10 +30,15 @@ function messageOf(error: unknown): string {
   return typeof error === 'string' ? error : 'unknown error';
 }
 
-export function watchRouter(router: Router, destroyRef: DestroyRef): void {
+export function watchRouter(
+  router: Router,
+  destroyRef: DestroyRef,
+  trace?: (event: Event) => void,
+): void {
   let previous = '/';
   const subscription = router.events.subscribe((event) => {
     try {
+      trace?.(event);
       if (event instanceof NavigationEnd) {
         const route = routePath(router.routerState.snapshot.root);
         addBreadcrumb({

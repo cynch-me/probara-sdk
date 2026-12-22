@@ -5,6 +5,7 @@
 import {
   getCurrentClient,
   propagationContextOf,
+  spanToJSON,
   startIdleSpan,
   startInactiveSpan,
   type Client,
@@ -67,6 +68,8 @@ export type PageSpanFinisher = (span: Span, since: number) => void;
 export interface PageTracing {
   startPageLoad(options: StartSpanOptions, trace?: IncomingTrace): Span;
   startNavigation(options: StartSpanOptions, url?: string): Span;
+  /** Names the open page load or navigation after its route, unless the app named it. */
+  setRoute(route: string, url: string, router: string): void;
   /** Starts a span for what a click does; none during a page load or navigation. */
   startInteraction(options: StartSpanOptions): void;
   reportPageLoaded(): void;
@@ -346,6 +349,21 @@ function createPageTracing(
     listener,
     startPageLoad,
     startNavigation,
+    setRoute(route, url, router) {
+      const view = running();
+      if (view === undefined || view.kind === 'interaction') return;
+      const { span } = view.idle;
+      const source = spanToJSON(span).data['sentry.segment.name.source'];
+      if (source !== undefined && source !== 'url') return;
+      const { 'url.path': path, 'url.full': full } = urlAttributes(client, url);
+      span.updateName(route).setAttributes({
+        'sentry.origin': `auto.${view.kind}.${router}`,
+        'sentry.segment.name.source': 'route',
+        'url.template': route,
+        'url.path': path,
+        'url.full': full,
+      });
+    },
     startInteraction(given) {
       const view = running();
       if (view !== undefined && view.kind !== 'interaction') return;
@@ -398,6 +416,27 @@ export function startBrowserTracingNavigationSpan(
   { url }: { url?: string } = {},
 ): Span | undefined {
   return attempt(() => pageTracingOf(getCurrentClient())?.startNavigation(options, url));
+}
+
+/**
+ * Names the page load or navigation that is open after its `route`, such as `/orders/:id`, and the
+ * events that follow, for a router that knows the route only once it started. A name the app gave
+ * stays. `router` tells which one in the origin of the span. Nothing without
+ * `browserTracingIntegration`.
+ */
+export function setBrowserTracingRoute(
+  route: string,
+  { url = location.href, router = 'browser' }: { url?: string; router?: string } = {},
+): void {
+  attempt(() => {
+    const client = getCurrentClient();
+    const tracing = pageTracingOf(client);
+    if (client === undefined || tracing === undefined) return;
+    client.updateScope((scope) => {
+      scope.setTransactionName(route);
+    });
+    tracing.setRoute(route, url, router);
+  });
 }
 
 /** Ends the span of the page load, with `enableReportPageLoaded`. */

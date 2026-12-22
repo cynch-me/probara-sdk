@@ -3,10 +3,12 @@
  * its listeners, timers and replay never run change detection, sends what Angular's ErrorHandler
  * gets, tags events with their route, and hands `probaraHttpInterceptor` its rules.
  */
+import { Location, isPlatformBrowser } from '@angular/common';
 import {
   DestroyRef,
   ErrorHandler,
   NgZone,
+  PLATFORM_ID,
   inject,
   makeEnvironmentProviders,
   provideAppInitializer,
@@ -17,6 +19,7 @@ import { init, type BrowserOptions } from '@probara/browser';
 import { ProbaraErrorHandler } from './error-handler.js';
 import { PROBARA_HTTP_ERRORS, type AngularHttpErrors } from './http.js';
 import { watchRouter } from './router.js';
+import { startWithRouter, traceRouter } from './tracing.js';
 import { VERSION } from './version.js';
 
 /** The SDK name Angular events carry. */
@@ -42,6 +45,8 @@ export function provideProbara(options: ProbaraAngularOptions): EnvironmentProvi
     },
     { provide: PROBARA_HTTP_ERRORS, useValue: httpErrors ?? null },
     provideAppInitializer(() => {
+      // A server that renders the app has no page to watch.
+      if (!isPlatformBrowser(inject(PLATFORM_ID))) return;
       const options = {
         ...browserOptions,
         ...(replay === undefined
@@ -58,11 +63,23 @@ export function provideProbara(options: ProbaraAngularOptions): EnvironmentProvi
           packages: [{ name: 'npm:@probara/angular', version: VERSION }],
         },
       };
-      inject(NgZone).runOutsideAngular(() => {
-        init(options);
-      });
-      if (inject(ROUTES, { optional: true }) === null) return;
-      watchRouter(inject(Router), inject(DestroyRef));
+      const zone = inject(NgZone);
+      const start = (): void => {
+        zone.runOutsideAngular(() => {
+          init(options);
+        });
+      };
+      if (inject(ROUTES, { optional: true }) === null) {
+        start();
+        return;
+      }
+      const traced = startWithRouter(start);
+      const location = inject(Location);
+      watchRouter(
+        inject(Router),
+        inject(DestroyRef),
+        traced ? traceRouter((url) => location.prepareExternalUrl(url)) : undefined,
+      );
     }),
   ]);
 }

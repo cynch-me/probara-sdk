@@ -106,6 +106,7 @@
     "@types/pg": "^8.23.1",
     "amqplib": "^2.4.4",
     "bullmq": "^6.9.0",
+    "consola": "^3.4.2",
     "cron": "^4.4.2",
     "dataloader": "^2.2.3",
     "express": "^5.3.0",
@@ -136,6 +137,8 @@
     "nodecron3": "npm:node-cron@3.0.3",
     "pg": "^8.23.1",
     "pg-pool": "^3.14.0",
+    "pino": "^10.4.0",
+    "pino8": "npm:pino@^8.21.0",
     "postgres": "^4.3.0",
     "postgres3": "npm:postgres@3.4.5",
     "redis": "^6.4.0",
@@ -147,6 +150,8 @@
     "tsdown": "^0.23.7",
     "typescript": "~5.9.3",
     "undici": "^8.14.1",
-    "vitest": "^5.0.2"
+    "vitest": "^5.0.2",
+    "winston": "^3.19.0",
+    "winston-transport": "^4.9.0"
   }
 }

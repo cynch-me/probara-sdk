@@ -3,7 +3,7 @@
  * and the interceptors of the running SDK live on `globalThis`, as the register entry, the ES module
  * and the CommonJS builds of this package each have their own copy of this file.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { Session } from 'node:inspector';
 import Module from 'node:module';
 import { dirname, join } from 'node:path';
@@ -115,18 +115,34 @@ LIBRARIES.forEach(({ library, folder = library }, index) => {
 
 const IN_MODULES = '/node_modules/';
 
+/** Whether the version of the package in `folder` publishes its work by itself. */
+function publishes(folder: string, { publishesSince: since }: LibraryFile): boolean {
+  if (since === undefined) return false;
+  try {
+    const manifest = readFileSync(join(folder, 'package.json'), 'utf8');
+    const { version } = JSON.parse(manifest) as { version: string };
+    const [major = 0, minor = 0] = version.split('.').map(Number);
+    return major > since[0] || (major === since[0] && minor >= since[1]);
+  } catch {
+    return false;
+  }
+}
+
 function indexOf(path: string): number {
   const normal = path.replaceAll('\\', '/');
   const at = normal.lastIndexOf(IN_MODULES);
   if (at === -1) return -1;
   const [scope = '', name = ''] = normal.slice(at + IN_MODULES.length).split('/', 2);
-  const indexes = BY_FOLDER.get(scope.startsWith('@') ? `${scope}/${name}` : scope) ?? [];
+  const folder = scope.startsWith('@') ? `${scope}/${name}` : scope;
+  const indexes = BY_FOLDER.get(folder) ?? [];
   return (
     indexes.find((index) => {
-      const { file, unlessBeside } = LIBRARIES[index] as LibraryFile;
+      const library = LIBRARIES[index] as LibraryFile;
+      const { file, unlessBeside } = library;
       return (
         file.test(normal) &&
-        (unlessBeside === undefined || !existsSync(join(dirname(path), unlessBeside)))
+        (unlessBeside === undefined || !existsSync(join(dirname(path), unlessBeside))) &&
+        !publishes(`${normal.slice(0, at)}${IN_MODULES}${folder}`, library)
       );
     }) ?? -1
   );
@@ -267,14 +283,16 @@ export function installLoadHooks({ modules }: { modules: boolean }): void {
 const SOURCE_FOLDERS = ['lib', 'built', 'src', 'dist/lib/client'];
 
 /** Whether the app has a version of the library that has to be changed to be seen. */
-function isInstalled({ library, unlessBeside }: LibraryFile): boolean {
+function isInstalled(file: LibraryFile): boolean {
+  const { library, unlessBeside } = file;
   let from = dirname(process.argv[1] ?? process.cwd());
   for (;;) {
     const folder = join(from, 'node_modules', library);
     if (existsSync(folder)) {
       return (
-        unlessBeside === undefined ||
-        !SOURCE_FOLDERS.some((sources) => existsSync(join(folder, sources, unlessBeside)))
+        !publishes(folder, file) &&
+        (unlessBeside === undefined ||
+          !SOURCE_FOLDERS.some((sources) => existsSync(join(folder, sources, unlessBeside))))
       );
     }
     if (dirname(from) === from) return false;

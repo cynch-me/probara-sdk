@@ -10,14 +10,17 @@ import {
   ChangeDetectionStrategy,
   Component,
   ElementRef,
+  NgZone,
   inject,
   provideZoneChangeDetection,
   type AfterViewChecked,
   type ApplicationRef,
 } from '@angular/core';
 import { createApplication } from '@angular/platform-browser';
-import { afterEach, expect, it } from 'vitest';
-import { close, flush, provideProbara } from './index.js';
+import { provideLocationMocks } from '@angular/common/testing';
+import { Router, provideRouter } from '@angular/router';
+import { afterEach, expect, it, vi } from 'vitest';
+import { TraceMethod, browserTracingIntegration, close, flush, provideProbara } from './index.js';
 
 const DSN = 'https://pek_angular@ingest.probara.test/';
 /** Bounds the checks a page that never rests would run, so the test ends either way. */
@@ -49,6 +52,41 @@ afterEach(async () => {
   host = undefined;
   checks = 0;
   await close();
+});
+
+it('never makes Angular check the app again with the tracing of the page, its router and its components', async () => {
+  host = document.createElement('probara-asset-page');
+  document.body.append(host);
+  app = await createApplication({
+    providers: [
+      provideZoneChangeDetection(),
+      provideProbara({
+        dsn: DSN,
+        tracesSampleRate: 1,
+        integrations: [browserTracingIntegration({ idleTimeout: 30 })],
+      }),
+      provideRouter([
+        { path: '', pathMatch: 'full', children: [] },
+        { path: 'next', children: [] },
+      ]),
+      provideLocationMocks(),
+    ],
+  });
+  app.bootstrap(AssetPage, host);
+  const method = TraceMethod()({}, 'save', { value: () => undefined });
+  const zone = app.injector.get(NgZone);
+  const router = app.injector.get(Router);
+  await vi.waitFor(() => {
+    expect(router.navigated).toBe(true);
+  });
+  await zone.run(() => router.navigateByUrl('/next'));
+  zone.run(() => {
+    (method.value as () => void)();
+  });
+  const rested = checks;
+  await wait(200);
+  expect(checks).toBe(rested);
+  expect(zone.hasPendingMacrotasks).toBe(false);
 });
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

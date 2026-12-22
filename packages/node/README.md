@@ -233,6 +233,64 @@ active trace, the release, the environment and the user of the scope. With `logg
 and its values are sent too, so that the same message groups whatever its values.
 `beforeSendLog` changes a log, or drops it by returning `null`.
 
+### From the console and logging libraries
+
+`consoleLoggingIntegration({ levels })` sends the calls of the console as logs, with their values as
+attributes. They are still printed, and still breadcrumbs. `levels` takes `log`, `trace`, `debug`,
+`info`, `warn`, `error` and `assert` (a failed one only); all of them unless given. What the SDK
+prints itself is never sent.
+
+```ts
+Probara.init({
+  dsn,
+  integrations: [Probara.consoleLoggingIntegration({ levels: ['warn', 'error'] })],
+});
+```
+
+`pinoIntegration()` sends what [Pino](https://getpino.io) 8 and later logs, with the fields it writes:
+those `redact` hides stay hidden.
+
+```ts
+Probara.init({
+  dsn,
+  integrations: [
+    Probara.pinoIntegration({
+      log: { levels: ['warn', 'error', 'fatal'] },
+      error: { levels: ['fatal'] },
+    }),
+  ],
+});
+```
+
+`log.levels` are all unless given. A log of `error.levels` (none unless given) is also an error event,
+of the error in its `err` field or else its message; `error.handled: false` counts it as unhandled.
+With `autoInstrument: false` only the loggers of `Probara.pinoIntegration.trackLogger(logger)` are
+followed, with their children; `untrackLogger(logger)` leaves one out. Before Pino 9.10 it must load
+after the SDK, as the [databases](#databases-caches-and-queues) do.
+
+[Winston](https://github.com/winstonjs/winston) 3 sends its logs through a transport, made of the
+`winston-transport` package you install:
+
+```ts
+import Transport from 'winston-transport';
+
+const ProbaraTransport = Probara.createProbaraWinstonTransport(Transport, {
+  levels: ['info', 'warn', 'error', 'fatal'],
+  customLevelMap: { disaster: 'fatal' },
+});
+const log = winston.createLogger({ transports: [new ProbaraTransport()] });
+```
+
+The levels of npm and syslog have one of ours each; `customLevelMap` gives one to those of your own,
+`info` otherwise.
+
+A [Consola](https://github.com/unjs/consola) 3 instance sends its logs through a reporter, beside
+those it has:
+
+```ts
+consola.addReporter(Probara.createConsolaReporter({ levels: ['warn', 'error', 'fatal'] }));
+```
+
 ## Metrics
 
 ```ts
@@ -242,6 +300,21 @@ Probara.metrics.distribution('checkout.duration', 187, { unit: 'millisecond' });
 ```
 
 `beforeSendMetric` changes a metric, or drops it by returning `null`.
+
+`nodeRuntimeMetricsIntegration()` sends how the process does every 30 seconds, as `node.runtime.*`
+metrics: `cpu.utilization`, `mem.rss`, `mem.heap_used`, `mem.heap_total`, `event_loop.delay.p50` and
+`p99`, `event_loop.utilization` and `process.uptime`.
+
+```ts
+Probara.nodeRuntimeMetricsIntegration({
+  collectionIntervalMs: 10_000, // 1000 at least
+  collect: { memExternal: true, uptime: false },
+});
+```
+
+`collect` turns each off (`cpuUtilization`, `memRss`, `memHeapUsed`, `memHeapTotal`,
+`eventLoopDelayP50`, `eventLoopDelayP99`, `eventLoopUtilization`, `uptime`) or on (`cpuTime`,
+`memExternal`, `eventLoopDelayP90`, `eventLoopDelayMin`, `eventLoopDelayMax`, `eventLoopDelayMean`).
 
 `setAttribute` and `setAttributes` add attributes to the spans, logs and metrics that follow in the
 current scope, and `getGlobalScope().setAttribute(…)` to all of them. Spans, logs and metrics are sent in
@@ -464,6 +537,8 @@ Add them with `integrations: [...]`:
 | `zodErrorsIntegration({ limit })`                                         | Titles a Zod error `Failed to validate keys: email, items.0.qty` and lists its first `limit` issues (10) in `extra.zoderror_issues`.                                                                                                                                           |
 | `thirdPartyErrorFilterIntegration({ filterKeys, behaviour })`             | Drops (`drop-error-if-contains-third-party-frames`, `drop-error-if-exclusively-contains-third-party-frames`) or tags `third_party_code: true` (`apply-tag-if-…`) errors whose frames are not in files built with one of `filterKeys` as the bundler plugin's `applicationKey`. |
 | `captureConsoleIntegration({ levels })`                                   | Sends console calls of `levels` (all unless given) as message events with `logger: 'console'` and the arguments in `extra.arguments`; a failed `console.assert` only.                                                                                                          |
+| `consoleLoggingIntegration`, `pinoIntegration`                            | Send the [logs of the console and of Pino](#from-the-console-and-logging-libraries).                                                                                                                                                                                           |
+| `nodeRuntimeMetricsIntegration`                                           | Sends the CPU, memory and event loop of the process as [metrics](#metrics).                                                                                                                                                                                                    |
 | `bullmqIntegration()`                                                     | Records the jobs added to a queue of BullMQ and processed by its workers, in one trace.                                                                                                                                                                                        |
 | `knexIntegration()`                                                       | Records the queries made with Knex, around those of its driver.                                                                                                                                                                                                                |
 | `cronIntegration()`, `nodeCronIntegration()`, `nodeScheduleIntegration()` | Record each run of a scheduled job and [check in](#cron-node-cron-and-node-schedule) those with a name.                                                                                                                                                                        |

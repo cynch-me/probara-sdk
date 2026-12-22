@@ -320,6 +320,9 @@ router.beforeEach((to) => {
 });
 ```
 
+One that learns the route only later names the open span then, and the events that follow, with
+`setBrowserTracingRoute('/orders/:id', { url })`. It does not replace a name you gave.
+
 Three more integrations go with it:
 
 - `userTimingIntegration({ ignore })` records `performance.mark` and `performance.measure`.
@@ -339,6 +342,27 @@ logger.error('Payment refused', { 'payment.attempt': 2 });
 active trace, the release, the environment and the user of the scope. With `logger.fmt`, the template
 and its values are sent too, so that the same message groups whatever its values.
 `beforeSendLog` changes a log, or drops it by returning `null`.
+
+### From the console and logging libraries
+
+`consoleLoggingIntegration({ levels })` sends the calls of the console as logs, with their values as
+attributes. They are still printed, and still breadcrumbs. `levels` takes `log`, `trace`, `debug`,
+`info`, `warn`, `error` and `assert` (a failed one only); all of them unless given. What the SDK
+prints itself is never sent.
+
+```ts
+Probara.init({
+  dsn,
+  integrations: [Probara.consoleLoggingIntegration({ levels: ['warn', 'error'] })],
+});
+```
+
+A [Consola](https://github.com/unjs/consola) 3 instance sends its logs through a reporter, beside
+those it has:
+
+```ts
+consola.addReporter(Probara.createConsolaReporter({ levels: ['warn', 'error', 'fatal'] }));
+```
 
 ## Metrics
 

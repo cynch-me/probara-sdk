@@ -54,6 +54,7 @@
   "devDependencies": {
     "@probara/error-core": "workspace:*",
     "@vitest/browser-playwright": "5.0.2",
+    "consola": "^3.4.2",
     "playwright": "1.63.0",
     "tsdown": "^0.23.7",
     "typescript": "~5.9.3",

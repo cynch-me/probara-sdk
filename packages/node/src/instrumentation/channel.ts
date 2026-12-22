@@ -11,6 +11,8 @@ export interface Outcome {
   result?: unknown;
 }
 
+export const KEEP_OPEN = Symbol('the span ends later');
+
 /**
  * Follows `channel`: `open` starts the span of what is about to run and `close` ends it. The callback
  * of the work runs in the scope of who started it, not in that of the socket that answered.
@@ -19,27 +21,28 @@ export function followChannel(
   client: Client,
   name: string,
   open: (context: object) => RecordingSpan | undefined,
-  close: (span: RecordingSpan, context: Outcome) => void,
+  close: (span: RecordingSpan, context: Outcome) => unknown,
+  isRecording: () => boolean = () => recordingClient() === client,
 ): () => void {
   const channel = tracingChannel<object, object>(name);
   const storage = scopeStorage();
   const spans = new WeakMap<object, RecordingSpan>();
   const callers = new WeakMap<object, Scope>();
-  const finish = (context: object): void => {
+  const settle = (context: object): void => {
     const span = spans.get(context);
-    if (span === undefined || !('result' in context || 'error' in context)) return;
+    if (span === undefined) return;
     spans.delete(context);
-    attempt(() => {
-      close(span, context);
-    });
-    span.end();
+    if (attempt(() => close(span, context)) !== KEEP_OPEN) span.end();
+  };
+  const finish = (context: object): void => {
+    if ('result' in context || 'error' in context) settle(context);
   };
   const ignore = (): void => undefined;
   if (storage !== undefined) {
     channel.start.bindStore(storage, (context) => {
       const caller = storage.getStore();
       if (currentClient() === client) callers.set(context, client.scope);
-      const span = recordingClient() === client ? attempt(() => open(context)) : undefined;
+      const span = isRecording() ? attempt(() => open(context)) : undefined;
       if (span === undefined) return caller as Scope;
       spans.set(context, span);
       return client.telemetry.scopes.forkThrough().setActiveSpan(span);
@@ -53,7 +56,7 @@ export function followChannel(
     start: ignore,
     end: finish,
     asyncStart: finish,
-    asyncEnd: ignore,
+    asyncEnd: settle,
     error: ignore,
   };
   channel.subscribe(listeners);

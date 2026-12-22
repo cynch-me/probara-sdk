@@ -153,6 +153,84 @@ Probara.init({
 
 Only the prefix is sent, as `session:*`, unless `dataCollection.databaseQueryData` is on.
 
+## AI agents and MCP servers
+
+With [tracing](#tracing) on, the calls your code makes to models, its agents and tools, and the
+requests your MCP servers answer are spans too. The SDK only observes your code: it never calls a
+model.
+
+| Library                                                                      | What gets a span                                                                   |
+| ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `openai` 4 and later, `groq-sdk`, `together-ai`                              | Chat completions and embeddings; the responses of `openai` too                     |
+| `@anthropic-ai/sdk`, `@google/genai`, `@mistralai/mistralai`                 | Messages and content generated, and embeddings where there are                     |
+| `ai` 5 and later                                                             | Text and objects generated as an agent, with its model calls, tools and embeddings |
+| `@langchain/core`, `@langchain/langgraph`                                    | Chat models and tools; each run of a graph as an agent                             |
+| `@modelcontextprotocol/sdk` 1, `@modelcontextprotocol/server` and `client` 2 | Requests and notifications of a server, in the trace of the client that sent them  |
+
+- A span carries the provider, the model asked for and the one that answered, the tokens used
+  (cached and reasoning ones included), why the model stopped and the type of the error, if any. That of
+  a stream ends when the stream ends, fails or is left early.
+- When a framework calls the library of a provider, only one of them records the call.
+- A tool, resource or prompt handler that throws in an MCP server is sent as an error, although the
+  library answers the client with it.
+- In an app that runs as ES modules, all of them but `ai` 7 need the register entry.
+- The usage of a chat stream of `openai` is known only when you ask for it, with
+  `stream_options: { include_usage: true }`.
+
+**Prompts, answers, tool arguments and results are not sent unless you ask**, as they often hold
+personal data. Ask for all with `dataCollection`, or choose for each integration, with a boolean or
+a function of the operation and the model:
+
+```ts
+Probara.init({
+  dsn,
+  tracesSampleRate: 0.2,
+  dataCollection: { genAI: { inputs: true, outputs: true }, mcp: { inputs: true } },
+  integrations: [Probara.openAiIntegration({ recordOutputs: false })],
+});
+```
+
+What is sent is cut at 100,000 characters a field, with a mark of how much is missing, and images,
+audio and files are replaced by their type and size.
+
+### Your own agents and tools
+
+```ts
+Probara.setConversationId(session.id);
+
+const answer = await Probara.traceAgent({ name: 'support', model: 'gpt-5' }, async () => {
+  const order = await Probara.traceTool({ name: 'find_order', input: { id } }, () => findOrder(id));
+  return reply(order);
+});
+```
+
+`setConversationId` names the conversation of the AI spans of the current request, until it is given
+`null`; `traceAgent` takes a `conversationId` for those inside it only.
+
+### Bundled servers
+
+A bundler leaves the SDK no library to see. Instrument what you create instead; doing it twice, or
+when the SDK already sees the library, changes nothing:
+
+```ts
+const openai = Probara.instrumentOpenAiClient(new OpenAI(), { recordInputs: true });
+const server = Probara.wrapMcpServer(new McpServer({ name: 'orders', version: '1.0.0' }));
+
+await generateText({ model, prompt, experimental_telemetry: Probara.vercelAiTelemetry() });
+await chain.invoke(input, { callbacks: [Probara.createLangChainCallbackHandler()] });
+```
+
+`ai` 7 needs nothing: it publishes its work by itself. There are also `instrumentAnthropicClient`, `instrumentGoogleGenAiClient`,
+`instrumentMistralClient`, `instrumentGroqClient`, `instrumentTogetherClient`,
+`instrumentLangChainEmbeddings` and `instrumentLangGraph`. Wrap an MCP server before you register its
+tools; `getOAuthClientName` names the client from its `authInfo`.
+
+### Coming from Sentry
+
+- Prompts and answers are off unless asked for, where Sentry may send them by default: set
+  `dataCollection.genAI` and `dataCollection.mcp` to keep them.
+- The spans follow the same conventions for their names, operations and attributes.
+
 ## Replays of server errors
 
 When `@probara/browser` records a replay, the requests it makes to your API carry the header
@@ -716,7 +794,8 @@ it loads, and each event lists the debug IDs of the files its frames are in.
   values left out by a list are replaced by `[Filtered]`, and credentials always are left out.
   `userInfo` sends the user's email and IP address, `httpBodies` without `incomingRequest` sends no
   request body, `graphQL: { document, variables }` adds the text of each GraphQL operation, without the
-  literals written in it, and its variables to its span, `databaseQueryData` the keys of your
+  literals written in it, and its variables to its span, `genAI` and `mcp` (`{ inputs, outputs }`)
+  what [models, tools and MCP servers](#ai-agents-and-mcp-servers) are given and answer, `databaseQueryData` the keys of your
   [cache](#cache), `queues` the keys of Kafka messages, and `frameContextLines` sets how many source lines go around a frame (5 unless
   given). `sendDefaultPii: true` turns `userInfo` and `cookies` on.
 

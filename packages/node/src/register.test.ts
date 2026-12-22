@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'tsdown';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startIngest, type FakeIngest } from '../test/ingest.js';
+import { startModels } from '../test/servers/models.js';
 import { startPostgres } from '../test/servers/postgres.js';
 import { logsSent, spansOf, tree } from '../test/spans.js';
 
@@ -23,6 +24,11 @@ const LIBRARIES = [
   'postgres3',
   '@neondatabase/serverless',
   'pino',
+  'openai',
+  'ai5',
+  '@modelcontextprotocol/sdk',
+  '@langchain/core',
+  'zod',
 ];
 let app: string;
 let ingest: FakeIngest;
@@ -38,8 +44,15 @@ beforeAll(async () => {
     dts: false,
     logLevel: 'silent',
   });
-  mkdirSync(join(app, 'node_modules/@hono'));
-  mkdirSync(join(app, 'node_modules/@neondatabase'));
+  for (const scope of [
+    '@hono',
+    '@neondatabase',
+    '@ai-sdk',
+    '@modelcontextprotocol',
+    '@langchain',
+  ]) {
+    mkdirSync(join(app, 'node_modules', scope));
+  }
   for (const library of LIBRARIES) {
     symlinkSync(join(PACKAGE, 'node_modules', library), join(app, 'node_modules', library), 'dir');
   }
@@ -142,6 +155,75 @@ describe('the register entry', () => {
     expect(output).toBe('1\n');
     expect(spans).toContain('  db SELECT users');
     expect(spans).toContain('  db DELETE carts');
+  });
+
+  it('sees the libraries of AI agents and MCP servers, as ES modules and with require', async () => {
+    const server = await startModels();
+    const body = `
+      Probara.init({ OPTIONS });
+      const client = new OpenAI({ apiKey: 'test', baseURL: '${server.origin}/v1', maxRetries: 0 });
+      const model = 'gpt-test';
+      const local = {
+        specificationVersion: 'v2',
+        provider: 'local.chat',
+        modelId: 'small',
+        supportedUrls: {},
+        doGenerate: async () => ({
+          content: [{ type: 'text', text: 'hi' }],
+          finishReason: 'stop',
+          usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+          warnings: [],
+        }),
+      };
+      const say = tool(async () => 'said', { name: 'say', schema: z.object({}) });
+      const server = new McpServer({ name: 'notes', version: '1.0.0' });
+      server.registerTool('ping', {}, async () => ({ content: [] }));
+      const caller = new Client({ name: 'tester', version: '1.0.0' });
+      const [near, far] = InMemoryTransport.createLinkedPair();
+      (async () => {
+        await Promise.all([server.connect(far), caller.connect(near)]);
+        await Probara.startSpan({ name: 'request', op: 'test' }, async () => {
+          await client.chat.completions.create({ model, messages: [{ role: 'user', content: 'hi' }] });
+          await generateText({ model: local, prompt: 'hi' });
+          await say.invoke({});
+          await caller.callTool({ name: 'ping' });
+        });
+        await caller.close();
+        await Probara.close();
+      })();
+    `;
+    const names: [string, string][] = [
+      ['* as Probara', '@probara/node'],
+      ['OpenAI', 'openai'],
+      ['{ generateText }', 'ai5'],
+      ['{ tool }', '@langchain/core/tools'],
+      ['{ z }', 'zod'],
+      ['{ Client }', '@modelcontextprotocol/sdk/client/index.js'],
+      ['{ InMemoryTransport }', '@modelcontextprotocol/sdk/inMemory.js'],
+      ['{ McpServer }', '@modelcontextprotocol/sdk/server/mcp.js'],
+    ];
+    const imports = names.map(([what, from]) => `import ${what} from '${from}';`).join('\n');
+    const requires = names
+      .map(([what, from]) => `const ${what.replace('* as ', '')} = require('${from}');`)
+      .join('\n');
+    for (const [file, code] of [
+      ['agents.mjs', imports],
+      ['agents.cjs', requires],
+    ] as const) {
+      ingest.received.length = 0;
+      const { output, spans } = await run(file, `${code}\n${body}`, REGISTER);
+      expect(output).toBe('');
+      for (const span of [
+        '  gen_ai.chat chat gpt-test',
+        '  gen_ai.invoke_agent invoke_agent',
+        '    gen_ai.chat chat small',
+        '  gen_ai.execute_tool execute_tool say',
+        '  mcp.server tools/call ping',
+      ]) {
+        expect(spans).toContain(span);
+      }
+    }
+    server.close();
   });
 
   it('works with require too', async () => {

@@ -2,6 +2,7 @@
  * Which files of which libraries are changed as they load, and how: each method or function named
  * here asks the running SDK first, through the interceptor of its point, and is itself when there is none.
  */
+import { AI_LIBRARIES } from './ai-libraries.js';
 import { DATA_LIBRARIES, prototypeOf } from './data-libraries.js';
 import type { AnyFunction, Interceptable, Tools } from './load.js';
 
@@ -309,4 +310,5 @@ export const LIBRARIES: readonly LibraryFile[] = [
   ...orpc,
   pino,
   ...DATA_LIBRARIES,
+  ...AI_LIBRARIES,
 ];

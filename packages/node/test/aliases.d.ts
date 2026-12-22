@@ -3,6 +3,14 @@ declare module 'express4' {
   export { default } from 'express';
 }
 
+declare module 'openai4' {
+  export { default } from 'openai';
+}
+
+declare module 'anthropic0' {
+  export { default } from '@anthropic-ai/sdk';
+}
+
 declare module 'koa2' {
   export { default } from 'koa';
 }

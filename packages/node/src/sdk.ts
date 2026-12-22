@@ -73,6 +73,19 @@ import { kafkajsIntegration } from './instrumentation/kafkajs.js';
 import { awsIntegration } from './instrumentation/aws.js';
 import { firebaseIntegration } from './instrumentation/firebase.js';
 import { orpcIntegration } from './instrumentation/orpc.js';
+import { anthropicIntegration } from './instrumentation/ai/anthropic.js';
+import { googleGenAiIntegration } from './instrumentation/ai/google-genai.js';
+import { conversationIdIntegration } from './instrumentation/ai/conversation.js';
+import { langChainIntegration } from './instrumentation/ai/langchain.js';
+import { langGraphIntegration } from './instrumentation/ai/langgraph.js';
+import { mcpIntegration } from './instrumentation/ai/mcp.js';
+import { vercelAiIntegration } from './instrumentation/ai/vercel-ai.js';
+import { mistralIntegration } from './instrumentation/ai/mistral.js';
+import {
+  groqIntegration,
+  openAiIntegration,
+  togetherIntegration,
+} from './instrumentation/ai/openai.js';
 import {
   installProcessHandlers,
   type UncaughtExceptionMode,
@@ -147,6 +160,17 @@ export const DEFAULT_INTEGRATION_NAMES: readonly string[] = Object.freeze([
   'Kafkajs',
   'Aws',
   'Firebase',
+  'OpenAI',
+  'Anthropic',
+  'GoogleGenAI',
+  'Mistral',
+  'Groq',
+  'Together',
+  'VercelAI',
+  'LangChain',
+  'LangGraph',
+  'Mcp',
+  'ConversationId',
   'NodeSystemError',
   'ChildProcess',
 ]);
@@ -185,6 +209,17 @@ const CREATE: Readonly<Partial<Record<string, () => Integration>>> = {
   Kafkajs: kafkajsIntegration,
   Aws: awsIntegration,
   Firebase: firebaseIntegration,
+  OpenAI: openAiIntegration,
+  Anthropic: anthropicIntegration,
+  GoogleGenAI: googleGenAiIntegration,
+  Mistral: mistralIntegration,
+  Groq: groqIntegration,
+  Together: togetherIntegration,
+  VercelAI: vercelAiIntegration,
+  LangChain: langChainIntegration,
+  LangGraph: langGraphIntegration,
+  Mcp: mcpIntegration,
+  ConversationId: conversationIdIntegration,
   NodeSystemError: nodeSystemErrorIntegration,
   ChildProcess: childProcessIntegration,
 };

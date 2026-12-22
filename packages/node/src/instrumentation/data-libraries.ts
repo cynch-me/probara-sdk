@@ -19,7 +19,7 @@ type Place = Pick<LibraryFile, 'library' | 'integration' | 'file'> &
   Partial<Pick<LibraryFile, 'bindings' | 'minified' | 'unlessBeside'>>;
 
 /** The class each file declares, with the methods that ask a point first. */
-function methods(place: Place, points: Readonly<Record<string, string>>): LibraryFile {
+export function methods(place: Place, points: Readonly<Record<string, string>>): LibraryFile {
   const { bindings = ['default'] } = place;
   return {
     ...place,

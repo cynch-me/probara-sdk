@@ -93,6 +93,38 @@ export {
 } from './instrumentation/schedules.js';
 export { awsIntegration } from './instrumentation/aws.js';
 export { firebaseIntegration } from './instrumentation/firebase.js';
+export type { GenAiOptions, RecordContent } from './instrumentation/ai/model-call.js';
+export {
+  groqIntegration,
+  instrumentGroqClient,
+  instrumentOpenAiClient,
+  instrumentTogetherClient,
+  openAiIntegration,
+  togetherIntegration,
+} from './instrumentation/ai/openai.js';
+export { anthropicIntegration, instrumentAnthropicClient } from './instrumentation/ai/anthropic.js';
+export {
+  googleGenAiIntegration,
+  instrumentGoogleGenAiClient,
+} from './instrumentation/ai/google-genai.js';
+export { traceAgent, traceTool } from './instrumentation/ai/agents.js';
+export type { AgentOptions, ToolOptions } from './instrumentation/ai/agents.js';
+export { conversationIdIntegration, setConversationId } from './instrumentation/ai/conversation.js';
+export { vercelAiIntegration, vercelAiTelemetry } from './instrumentation/ai/vercel-ai.js';
+export type {
+  VercelAiTelemetry,
+  VercelAiTelemetryOptions,
+} from './instrumentation/ai/vercel-ai.js';
+export {
+  createLangChainCallbackHandler,
+  instrumentLangChainEmbeddings,
+  langChainIntegration,
+} from './instrumentation/ai/langchain.js';
+export type { LangChainCallbackHandler } from './instrumentation/ai/langchain.js';
+export { instrumentLangGraph, langGraphIntegration } from './instrumentation/ai/langgraph.js';
+export { mcpIntegration, wrapMcpServer } from './instrumentation/ai/mcp.js';
+export type { McpServerOptions } from './instrumentation/ai/mcp.js';
+export { instrumentMistralClient, mistralIntegration } from './instrumentation/ai/mistral.js';
 export { httpIntegration, nodeFetchIntegration } from './instrumentation/http.js';
 export type {
   HttpIntegrationOptions,

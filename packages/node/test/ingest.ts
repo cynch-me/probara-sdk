@@ -2,6 +2,7 @@
  * A fake Probara ingest for the tests: a real HTTP server that keeps the envelopes it gets and
  * answers as the test says.
  */
+import './offline.js';
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { ProbaraEvent } from '@probara/error-core';

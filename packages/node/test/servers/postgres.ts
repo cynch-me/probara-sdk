@@ -50,6 +50,8 @@ function failure(sql: string): Buffer {
 
 const isBroken = (sql: string): boolean => sql.includes('broken');
 
+const tagOf = (sql: string): string => (/^commit/i.test(sql) ? 'COMMIT' : 'SELECT 1');
+
 export interface FakePostgres extends FakeServer {
   queries: string[];
 }
@@ -67,7 +69,7 @@ export async function startPostgres(): Promise<FakePostgres> {
         queries.push(sql);
         return isBroken(sql)
           ? [failure(sql), READY]
-          : [COLUMNS, message('D', ...ROW), message('C', text('SELECT 1')), READY];
+          : [COLUMNS, message('D', ...ROW), message('C', text(tagOf(sql))), READY];
       },
       P(body) {
         const [name = '', sql = ''] = body.toString('utf8').split('\0', 2);
@@ -88,7 +90,7 @@ export async function startPostgres(): Promise<FakePostgres> {
         const types = Array.from({ length: count }, () => int32(TEXT));
         return [message('t', int16(count), ...types), COLUMNS];
       },
-      E: () => [message('D', ...ROW), message('C', text('SELECT 1'))],
+      E: () => [message('D', ...ROW), message('C', text(tagOf(current)))],
       C: () => [message('3')],
       S() {
         failed = false;

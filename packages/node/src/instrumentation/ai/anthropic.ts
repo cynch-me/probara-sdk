@@ -1,4 +1,9 @@
 import type { Integration } from '@probara/error-core';
+import { currentClient } from '../../sdk.js';
+import { stopAll } from '../calls.js';
+import { instrumentation } from '../lifecycle.js';
+import { onCall, type AnyFunction } from '../load.js';
+import { followRunner, followRunners, followSessionRunner } from './anthropic-tools.js';
 import {
   inputAttributes,
   settingsOf,
@@ -8,7 +13,15 @@ import {
 } from './model-call.js';
 import { partsOf, textPart } from './messages.js';
 import { StreamedOutput } from './output.js';
-import { instrumentMethods, providerIntegration, type ProviderMethod } from './provider.js';
+import {
+  callProvider,
+  changeMethods,
+  providerChanges,
+  providerIntegration,
+  replaceMethod,
+  type MethodChange,
+  type ProviderMethod,
+} from './provider.js';
 import type { AnswerReader } from './streams.js';
 import { numberOf, objectOf, stringOf, type Json } from './values.js';
 
@@ -24,7 +37,7 @@ function usageOf(given: Json): Usage {
   };
 }
 
-function answerOf(given: unknown): Answer {
+export function answerOf(given: unknown): Answer {
   const message = objectOf(given);
   const reason = stringOf(message['stop_reason']);
   return {
@@ -36,7 +49,7 @@ function answerOf(given: unknown): Answer {
   };
 }
 
-function readMessage(outputs: boolean): AnswerReader {
+export function readMessage(outputs: boolean): AnswerReader {
   const output = new StreamedOutput(outputs);
   let message: Json = {};
   let usage: Json = {};
@@ -129,25 +142,78 @@ const completions: ProviderMethod = {
   },
 };
 
+/**
+ * A thread streams its turns through a request of its own making, whose answer only the stream
+ * reads: `_start` is given what makes it.
+ */
+const startStream =
+  (options: GenAiOptions): MethodChange =>
+  (original, self, [create, ...rest]) => {
+    const recorded = (...args: unknown[]): unknown =>
+      callProvider(currentClient(), options, messages, create as AnyFunction, undefined, args);
+    return Reflect.apply(original, self, [recorded, ...rest]);
+  };
+
 export function anthropicIntegration(options: GenAiOptions = {}): Integration {
-  return providerIntegration(
+  const methods = providerIntegration(
     'Anthropic',
     { 'anthropic.messages': messages, 'anthropic.completions': completions },
     options,
   );
+  const loops = instrumentation('Anthropic', () =>
+    stopAll([onCall('anthropic.stream', startStream(options)), followRunners(options)]),
+  );
+  return {
+    name: 'Anthropic',
+    setup(client) {
+      methods.setup?.(client);
+      loops.setup?.(client);
+    },
+  };
 }
 
 export function instrumentAnthropicClient<T extends object>(
   client: T,
   options: GenAiOptions = {},
 ): T {
-  return instrumentMethods(
-    client,
-    {
-      'messages.create': messages,
-      'beta.messages.create': messages,
-      'completions.create': completions,
-    },
-    options,
-  );
+  const made =
+    (follow: (made: unknown) => void): MethodChange =>
+    (original, self, args) => {
+      const result: unknown = Reflect.apply(original, self, args);
+      follow(result);
+      return result;
+    };
+  const followThread = (thread: unknown): void => {
+    replaceMethod(thread, '_stream', (original, self, args) => {
+      replaceMethod(args[0], '_start', startStream(options));
+      return Reflect.apply(original, self, args);
+    });
+    replaceMethod(
+      thread,
+      'toolRunner',
+      made((runner) => {
+        followRunner(runner, options);
+      }),
+    );
+  };
+  return changeMethods(client, {
+    ...providerChanges(
+      {
+        'messages.create': messages,
+        'beta.messages.create': messages,
+        'completions.create': completions,
+      },
+      options,
+    ),
+    'beta.messages.thread': made(followThread),
+    'beta.messages._toolRunnerThread': made((runs) => {
+      followThread(objectOf(runs)['thread']);
+    }),
+    'beta.messages.toolRunner': made((runner) => {
+      followRunner(runner, options);
+    }),
+    'beta.sessions.events.toolRunner': made((runner) => {
+      followSessionRunner(runner, options);
+    }),
+  });
 }

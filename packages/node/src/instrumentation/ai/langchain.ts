@@ -4,6 +4,8 @@ import { stopAll } from '../calls.js';
 import { attempt, instrumentation } from '../lifecycle.js';
 import { onCall } from '../load.js';
 import { finishTool, settled, toolCall } from './agents.js';
+import { encodeContent } from './content.js';
+import { answerOfDecision, decisionCall } from './decide.js';
 import { messageOf } from './messages.js';
 import {
   canTrace,
@@ -246,6 +248,20 @@ export function langChainIntegration(options: GenAiOptions = {}): Integration {
       onCall('langchain.tool', (original, self, args) =>
         inWork(() => Reflect.apply(original, self, args)),
       ),
+      onCall('langchain.decide', (original, self, args) => {
+        const run = (): unknown => Reflect.apply(original, self, args);
+        if (!canTrace(client) || isInsideModelCall()) return run();
+        const { _provider: provider, model } = self as { _provider?: unknown; model?: unknown };
+        const { state, questions } = objectOf(args[0]);
+        const place = { provider: stringOf(provider) ?? 'langchain', origin: ORIGIN };
+        const described = decisionCall(place, stringOf(model), encodeContent(state), questions);
+        const { call, result } = traceModelCall(client, described, options, run);
+        return settled(call, result, (answered) => {
+          call.finish(() =>
+            answerOfDecision(answered, usageOf(objectOf(answered)['usage_metadata'])),
+          );
+        });
+      }),
       onCall('langchain.stream', (original, self, args) => {
         const iterator = Reflect.apply(original, self, args) as object;
         return canTrace(client) ? streamed(client, iterator) : iterator;

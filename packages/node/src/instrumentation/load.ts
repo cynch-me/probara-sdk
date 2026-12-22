@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { LIBRARIES, type LibraryFile } from './libraries.js';
 
 export type AnyFunction = (this: unknown, ...args: unknown[]) => unknown;
-export type Interceptable = Record<string, unknown>;
+export type Interceptable = Record<PropertyKey, unknown>;
 
 /** Runs in place of a call of the library: `original` runs it. */
 export type Interceptor = (original: AnyFunction, self: unknown, args: unknown[]) => unknown;
@@ -19,7 +19,7 @@ export type Interceptor = (original: AnyFunction, self: unknown, args: unknown[]
 /** What the changes of `libraries.ts` are made with. */
 export interface Tools {
   /** Makes `target[name]` ask the interceptor of `point` first. */
-  intercept: (target: Interceptable | undefined, name: string, point: string) => void;
+  intercept: (target: Interceptable | undefined, name: PropertyKey, point: string) => void;
   /** `original`, asking the interceptor of `point` first while there is one. */
   interceptable: (original: AnyFunction, point: string) => AnyFunction;
   /** Runs the interceptor of `point`, or `original` when there is none. */

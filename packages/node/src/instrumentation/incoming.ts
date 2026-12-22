@@ -26,7 +26,8 @@ import {
   requestInfo,
   urlAttributes,
 } from '../privacy.js';
-import { currentClient, requestBodySize } from '../sdk.js';
+import { currentClient, requestBodySize, servedTunnel } from '../sdk.js';
+import { serveTunnel } from '../tunnel.js';
 import { INGEST_KEY_HEADER } from '../transport.js';
 import { attempt, markServerSpan } from './lifecycle.js';
 import { traceInServerTiming } from './server-timing.js';
@@ -235,6 +236,7 @@ function serve(
     if (!traced) {
       watch(request, state, () => undefined);
       watch(response, state, () => undefined);
+      tellServed(client, request, response, undefined);
       return run();
     }
     return startSpanManual(
@@ -250,6 +252,7 @@ function serve(
           client.telemetry.scopes.run(state.inside, () => traceHeaders(client)),
         );
         record(client, options, span, request, response, state);
+        tellServed(client, request, response, span instanceof RecordingSpan ? span : undefined);
         return run();
       },
     );
@@ -298,6 +301,30 @@ function record(
   if (recorded !== undefined) attempt(() => options.onSpanCreated?.(recorded, request, response));
 }
 
+export type ServedListener = (
+  request: IncomingMessage,
+  response: ServedResponse,
+  span: RecordingSpan | undefined,
+) => void;
+
+const servedListeners = new WeakMap<Client, Set<ServedListener>>();
+
+/** Calls `listener` in the scope of each request served, before its handler runs. */
+export function onServed(client: Client, listener: ServedListener): () => void {
+  const listeners = servedListeners.get(client) ?? new Set();
+  servedListeners.set(client, listeners);
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function tellServed(client: Client, ...served: Parameters<ServedListener>): void {
+  for (const listener of servedListeners.get(client) ?? []) {
+    attempt(() => {
+      listener(...served);
+    });
+  }
+}
+
 const isolated = new WeakMap<object, Emit>();
 
 /** Starts recording the requests of every server, those already listening included. */
@@ -308,6 +335,18 @@ export function instrumentIncoming(client: Client, options: IncomingOptions): ()
     const wrapped: Emit = (event, ...args) => {
       const current = currentClient();
       const [request, response] = args;
+      const passing = event === 'request' ? servedTunnel() : undefined;
+      if (
+        passing !== undefined &&
+        serveTunnel(
+          passing.tunnel,
+          passing.dsn,
+          request as IncomingMessage,
+          response as ServedResponse,
+        )
+      ) {
+        return true;
+      }
       if (
         event !== 'request' ||
         current === undefined ||

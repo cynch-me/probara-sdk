@@ -36,6 +36,11 @@ export function attempt<T>(read: () => T): T | undefined {
   }
 }
 
+/** `context` without what is not known, which an event would tell as `[undefined]`. */
+export function known(context: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(context).filter(([, value]) => value !== undefined));
+}
+
 const servedSpans = new WeakSet<Span>();
 
 /** Says that `span` is the segment of a request being served. */

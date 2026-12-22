@@ -28,6 +28,7 @@ import {
   type StartSpanOptions,
   type TraceContext,
 } from '@probara/error-core';
+import { isInsideModelCall } from './instrumentation/ai/model-call.js';
 import { attempt, instrumentation } from './instrumentation/lifecycle.js';
 import { scopeStorage } from './sdk.js';
 
@@ -67,6 +68,31 @@ type Callback = (...given: unknown[]) => unknown;
 
 const global = globalThis as unknown as Record<symbol, Registered | undefined>;
 
+/** The libraries that record the calls to a model which an integration of this SDK records too. */
+const SELF_RECORDED = /^com\.anthropic\.sdk\b/;
+
+/** The spans that stand for one of this SDK, by what a library was given to write to. */
+const standIns = new WeakMap<object, Span>();
+
+/** A span that writes nothing to `span`, which stays the parent of what runs inside. */
+function standIn(span: Span): Span {
+  const inert: Span = {
+    spanContext: () => span.spanContext(),
+    isRecording: () => false,
+    end: () => undefined,
+    recordException: () => undefined,
+    setAttribute: () => inert,
+    setAttributes: () => inert,
+    setStatus: () => inert,
+    updateName: () => inert,
+    addLink: () => inert,
+    addLinks: () => inert,
+    addEvent: () => inert,
+  };
+  standIns.set(inert, span);
+  return inert;
+}
+
 /** The traces that came from another service, by the span that stands for its caller. */
 const remotes = new WeakMap<object, IncomingTrace>();
 
@@ -87,6 +113,8 @@ const EMPTY = contextOf(new Map());
 
 function ownSpan(value: unknown): Span | undefined {
   if (typeof value !== 'object' || value === null || remotes.has(value)) return undefined;
+  const stoodFor = standIns.get(value);
+  if (stoodFor !== undefined) return stoodFor;
   return value instanceof RecordingSpan || value instanceof NonRecordingSpan ? value : undefined;
 }
 
@@ -135,7 +163,7 @@ function contextManager() {
       if (active === undefined) {
         return ownSpan(kept) === undefined ? context : context.deleteValue(SPAN);
       }
-      return active === kept ? context : context.setValue(SPAN, active);
+      return active === ownSpan(kept) ? context : context.setValue(SPAN, active);
     },
     with(context: Context, callback: Callback, self?: unknown, ...given: unknown[]): unknown {
       const run = (): unknown => stored.run(context, () => Reflect.apply(callback, self, given));
@@ -187,6 +215,9 @@ function tracerOf(contexts: ContextManager, name: unknown, version: unknown) {
       options: OtelSpanOptions = {},
       context: Context = contexts.active(),
     ): Span {
+      const parent = ownSpan(context.getValue(SPAN));
+      const isRecorded = typeof name === 'string' && SELF_RECORDED.test(name);
+      if (isRecorded && parent !== undefined && isInsideModelCall()) return standIn(parent);
       const kind = KINDS[options.kind ?? 0];
       const start = (parentSpan: Span | null): Span => {
         const asked: StartSpanOptions = {
@@ -204,9 +235,9 @@ function tracerOf(contexts: ContextManager, name: unknown, version: unknown) {
       };
       const started = (): Span => {
         if (options.root === true) return startNewTrace(() => start(null));
-        const parent = context.getValue(SPAN);
-        const own = ownSpan(parent);
-        return own === undefined ? inTraceOf(parent, () => start(null)) : start(own);
+        return parent === undefined
+          ? inTraceOf(context.getValue(SPAN), () => start(null))
+          : start(parent);
       };
       return context.getValue(SUPPRESSED) === true ? suppressTracing(started) : started();
     },

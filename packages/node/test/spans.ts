@@ -1,4 +1,5 @@
 /** What the instrumentation tests share: servers on real sockets, and the spans the ingest got. */
+import './offline.js';
 import type { EventEmitter } from 'node:events';
 import { connect, type AddressInfo } from 'node:net';
 import type { ProbaraEvent } from '@probara/error-core';

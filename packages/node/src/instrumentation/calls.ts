@@ -59,7 +59,7 @@ const NAMED_ERROR = /^\w{1,64}$/;
 
 /** Ends the span of a call that failed; what the error says stays out, as it may quote values. */
 export function failCall(span: RecordingSpan, error: unknown): void {
-  const { number, code, errno, name, $metadata } = (error ?? {}) as Partial<
+  const { number, code, errno, name, syscall, $metadata } = (error ?? {}) as Partial<
     Record<string, unknown>
   >;
   const httpStatus = ($metadata as { httpStatusCode?: number } | undefined)?.httpStatusCode;
@@ -67,10 +67,12 @@ export function failCall(span: RecordingSpan, error: unknown): void {
     (value): value is string | number =>
       typeof value === 'number' || (typeof value === 'string' && NAMED_ERROR.test(value)),
   );
+  const isOfFile = span.attributes['sentry.op'] === 'file' && typeof syscall === 'string';
+  const type = isOfFile ? code : name;
   span
     .setAttributes({
       'http.response.status_code': httpStatus,
-      'error.type': typeof name === 'string' && name !== '' ? name : 'Error',
+      'error.type': typeof type === 'string' && type !== '' ? type : 'Error',
       'db.response.status_code':
         span.attributes['db.system.name'] === undefined || status === undefined
           ? undefined

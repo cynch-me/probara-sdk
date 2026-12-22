@@ -3,7 +3,9 @@ import type { Client, Integration, RecordingSpan } from '@probara/error-core';
 import { callSpan, endCall, failCall, inside, stopAll } from './calls.js';
 import { followChannel } from './channel.js';
 import { databaseAttributes, databaseCall, setRows, sqlCall, type Database } from './database.js';
-import { instrumentation } from './lifecycle.js';
+import { currentClient } from '../sdk.js';
+import { methodOf } from './ai/values.js';
+import { attempt, instrumentation } from './lifecycle.js';
 import { onCall, type AnyFunction } from './load.js';
 
 export interface PostgresJsIntegrationOptions {
@@ -61,11 +63,15 @@ interface LazyQuery {
   statement?: { string?: unknown } | null;
 }
 
+const traced = new WeakSet<object>();
+
 function traceLazyQuery(client: Client, original: AnyFunction, self: unknown): unknown {
   const query = self as LazyQuery;
   const run = (): unknown => Reflect.apply(original, query, []);
-  const span = query.executed ? undefined : callSpan(client, () => queryCall({}));
+  const span =
+    query.executed || traced.has(query) ? undefined : callSpan(client, () => queryCall({}));
   if (span === undefined) return run();
+  traced.add(query);
   const name = (): void => {
     const call = queryCall({ query: query.statement?.string });
     span.updateName(call.name).setAttributes(call.attributes);
@@ -85,6 +91,31 @@ function traceLazyQuery(client: Client, original: AnyFunction, self: unknown): u
   });
   query.reject = settling(query.reject, failCall);
   return inside(client, span, run);
+}
+
+const instrumented = new WeakSet<object>();
+
+/**
+ * Records the queries of a client of postgres.js 3 in a bundled server, where the SDK does not see
+ * the library. Version 4 publishes its work, and needs nothing. Returns the same client.
+ */
+export function instrumentPostgresJs<T>(sql: T): T {
+  attempt(() => {
+    // A query is only sent once it is awaited: this one never is.
+    const query = methodOf(sql, 'unsafe')?.call(sql, '') as object;
+    const prototype = Object.getPrototypeOf(query) as { handle?: unknown };
+    const { handle } = prototype;
+    if ('trace' in query || typeof handle !== 'function' || instrumented.has(prototype)) return;
+    instrumented.add(prototype);
+    prototype.handle = function (this: unknown) {
+      const client = currentClient();
+      const original = handle as AnyFunction;
+      return client === undefined
+        ? Reflect.apply(original, this, [])
+        : traceLazyQuery(client, original, this);
+    };
+  });
+  return sql;
 }
 
 /** Records the queries made with postgres.js, without their values. On by default while tracing is. */

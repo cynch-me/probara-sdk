@@ -58,6 +58,8 @@ with [tracing](#tracing) on records a span for each step, without any code:
 | GraphQL 16      | Parsing, validating and executing; resolvers when asked for                                                                                                                           | Yes                                    |
 | GraphQL 17      | The same                                                                                                                                                                              | No                                     |
 | oRPC 1          | Procedures                                                                                                                                                                            | Yes                                    |
+| Nitro 3, h3 2   | Middleware, handlers and storage, with `tracingChannel: true` in the configuration of Nitro, or the tracing plugin of h3, srvx and unstorage                                          | No                                     |
+| tRPC 10 and 11  | Procedures, with [its middleware](#trpc)                                                                                                                                              | No                                     |
 
 Only errors without a status or with a 5xx status are sent. To choose which, add the integration of
 the framework with `shouldHandleError`, a function of the error, or `false` to send none:
@@ -116,29 +118,46 @@ Each request keeps its own scope, also after its body is read. Errors without a 
 `app.register(Probara.probaraFastify, { shouldHandleError })`. Fastify is not a dependency of
 `@probara/node`.
 
+## tRPC
+
+```ts
+const t = initTRPC.create();
+export const procedure = t.procedure.use(Probara.trpcMiddleware());
+```
+
+Each procedure is a span and runs in a scope of its own, and the errors it fails with are sent, all of
+them unless `shouldHandleError` says which. `attachRpcInput: true` sends the input with them (it is
+sent without asking only with `dataCollection.httpBodies: ['incomingRequest']`), and
+`forceTransaction: true` makes each procedure a segment.
+
 ## Databases, caches and queues
 
 With [tracing](#tracing) on, each call made inside a span is a span too, without any code:
 
-| Library                                                             | What gets a span                                                                          |
-| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `pg`, `pg-pool`, `postgres`, `@neondatabase/serverless`             | Queries, named by their operation and tables (`SELECT users`), and connections            |
-| `mysql`, `mysql2`, `tedious`, `@clickhouse/client`                  | Queries                                                                                   |
-| `mongodb`, `mongoose`                                               | Commands (`find users`), and the operations of Mongoose                                   |
-| `@prisma/client`                                                    | Operations and the queries they send                                                      |
-| `ioredis`, `redis`                                                  | Commands, and the reads and writes of your [cache](#cache)                                |
-| `kafkajs`, `amqplib`, `bullmq` ([optional](#optional-integrations)) | Messages sent and handled, in one trace                                                   |
-| `@aws-sdk/client-*` 3                                               | Commands (`S3.PutObject`); those of DynamoDB as queries, those of SQS and SNS as messages |
-| `@firebase/firestore`, `firebase-functions`                         | Reads and writes of Firestore, and the runs of functions, whose errors are sent           |
-| `generic-pool`, `dataloader`                                        | Taking a resource of the pool; loads, and the batches that answer them                    |
+| Library                                                             | What gets a span                                                                                                                                         |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pg`, `pg-pool`, `postgres`, `@neondatabase/serverless`             | Queries, named by their operation and tables (`SELECT users`), and connections                                                                           |
+| `mysql`, `mysql2`, `tedious`, `@clickhouse/client`                  | Queries                                                                                                                                                  |
+| `mongodb`, `mongoose`                                               | Commands (`find users`), and the operations of Mongoose                                                                                                  |
+| `@prisma/client`                                                    | Operations and the queries they send                                                                                                                     |
+| `ioredis`, `redis`                                                  | Commands, and the reads and writes of your [cache](#cache)                                                                                               |
+| `kafkajs`, `amqplib`, `bullmq` ([optional](#optional-integrations)) | Messages sent and handled, in one trace                                                                                                                  |
+| `@aws-sdk/client-*` 3                                               | Commands (`S3.PutObject`); those of DynamoDB as queries, those of SQS and SNS as messages, those of Bedrock as [model calls](#ai-agents-and-mcp-servers) |
+| `@supabase/supabase-js` ([optional](#optional-integrations))        | Queries (`select orders`) and the calls of its authentication, whose errors are sent                                                                     |
+| `node:fs` ([optional](#optional-integrations))                      | Reading and writing files                                                                                                                                |
+| `@firebase/firestore`, `firebase-functions`                         | Reads and writes of Firestore, and the runs of functions, whose errors are sent                                                                          |
+| `generic-pool`, `dataloader`                                        | Taking a resource of the pool; loads, and the batches that answer them                                                                                   |
 
 - The text of a query is sent with its literals replaced by `?`. The values bound to it, the rows it
   returns and the credentials of a connection never are.
 - A message carries the trace in its headers: handling it is a trace segment of its own that goes on
   with the trace of who sent it. Its body is never sent. A batch of Kafka (`eachBatch`) starts a trace
-  linked to each of its messages. The clients of SQS and SNS do not pass the trace on.
+  linked to each of its messages. The
+  trace also goes in the attributes of the messages of SQS and SNS, when they have room for it, and in the client
+  context of a Lambda function invoked; receiving messages of SQS links to who sent them.
 - In an app that runs as ES modules, `postgres` 3, `@neondatabase/serverless`, `@firebase/firestore` and
   `firebase-functions` need the register entry.
+- A bundler leaves the SDK no `postgres` 3 to see: give it your client, `Probara.instrumentPostgresJs(sql)`.
 
 ### Cache
 
@@ -161,18 +180,19 @@ With [tracing](#tracing) on, the calls your code makes to models, its agents and
 requests your MCP servers answer are spans too. The SDK only observes your code: it never calls a
 model.
 
-| Library                                                                      | What gets a span                                                                                                                                                      |
-| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `openai` 4 and later, `groq-sdk`, `together-ai`                              | Chat completions and embeddings; the responses, conversations and decisions of `openai` too                                                                           |
-| `@anthropic-ai/sdk`, `@google/genai`, `@mistralai/mistralai`                 | Messages and content generated, and embeddings where there are; the text completions of Anthropic, the interactions and decisions of Google and the agents of Mistral |
-| `@typesafe-ai/sdk`                                                           | Decisions                                                                                                                                                             |
-| `@earendil-works/pi-ai`                                                      | Requests to a model, whatever its provider                                                                                                                            |
-| `ai` 5 and later                                                             | Text and objects generated as an agent, with its model calls, tools and embeddings                                                                                    |
-| `@tanstack/ai`                                                               | Each `chat` as an agent, with its model calls and tools; embeddings, decisions, summaries, images, speech, transcriptions and audio                                   |
-| `@mastra/core` 1.63 and later                                                | Agents and workflows, with their model calls, tools, embeddings and classifiers                                                                                       |
-| `@earendil-works/pi-durable`                                                 | Each run of a conversation as an agent, with its model calls and tools, in the trace of who asked for it                                                              |
-| `@langchain/core`, `@langchain/langgraph`                                    | Chat models and tools; each run of a graph as an agent                                                                                                                |
-| `@modelcontextprotocol/sdk` 1, `@modelcontextprotocol/server` and `client` 2 | Requests and notifications of a server, in the trace of the client that sent them                                                                                     |
+| Library                                                                      | What gets a span                                                                                                                                                                                             |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `openai` 4 and later, `groq-sdk`, `together-ai`                              | Chat completions and embeddings; the responses, conversations and decisions of `openai` too                                                                                                                  |
+| `@anthropic-ai/sdk`, `@google/genai`, `@mistralai/mistralai`                 | Messages and content generated, and embeddings where there are; the text completions and the tool runners of Anthropic, with their tools, the interactions and decisions of Google and the agents of Mistral |
+| `@aws-sdk/client-bedrock-runtime`                                            | Conversations and invocations, streamed or not                                                                                                                                                               |
+| `@typesafe-ai/sdk`                                                           | Decisions                                                                                                                                                                                                    |
+| `@earendil-works/pi-ai`                                                      | Requests to a model, whatever its provider                                                                                                                                                                   |
+| `ai` 5 and later                                                             | Text and objects generated as an agent, with its model calls, tools and embeddings                                                                                                                           |
+| `@tanstack/ai`                                                               | Each `chat` as an agent, with its model calls and tools; embeddings, decisions, summaries, images, speech, transcriptions and audio                                                                          |
+| `@mastra/core` 1.63 and later                                                | Agents and workflows, with their model calls, tools, embeddings and classifiers                                                                                                                              |
+| `@earendil-works/pi-durable`                                                 | Each run of a conversation as an agent, with its model calls and tools, in the trace of who asked for it                                                                                                     |
+| `@langchain/core`, `@langchain/langgraph`                                    | Chat models, decision models and tools; each run of a graph as an agent                                                                                                                                      |
+| `@modelcontextprotocol/sdk` 1, `@modelcontextprotocol/server` and `client` 2 | Requests and notifications of a server, in the trace of the client that sent them                                                                                                                            |
 
 - A span carries the provider, the model asked for and the one that answered, the tokens used
   (cached and reasoning ones included), why the model stopped and the type of the error, if any. That of
@@ -183,6 +203,7 @@ model.
   AI, Mastra or pi-durable, which hand its failure to the model, and what pi-durable tells `onReport`.
 - Mastra reports its work through `@mastra/observability`. When the app has that package and configures no
   observability, the SDK sets it up; `mastraIntegration({ bootstrapObservability: false })` leaves it out.
+- Bedrock tells no tokens for some models: those of their span are then an estimate from the length of the text.
 - In an app that runs as ES modules, all of them but `ai` 7 need the register entry.
 - The usage of a chat stream of `openai` is known only when you ask for it, with
   `stream_options: { include_usage: true }`.
@@ -242,6 +263,19 @@ Probara.instrumentMastra(mastra);
 The binding of Workers AI is never a library to see: give it to `instrumentWorkersAiClient(env.AI)`
 wherever your app holds it. Wrap an MCP server before you register its
 tools; `getOAuthClientName` names the client from its `authInfo`.
+
+### Flue and eve
+
+```ts
+import { instrument } from '@flue/runtime';
+
+instrument(Probara.createFlueInstrumentation());
+```
+
+records the agents, workflows, model calls and tools of Flue. For eve, whose model calls `ai` publishes,
+`export default defineInstrumentation(Probara.eveInstrumentation({ dsn }))` in a file of
+`agent/instrumentation` starts the SDK and groups the turns of a session in one conversation. An app that starts it by itself uses
+`defineHook(Probara.eveConversationHook())` in a file of `agent/hooks`; both take `getConversationId`.
 
 ### Coming from Sentry
 
@@ -499,7 +533,8 @@ that event only; a file over 2 MB, and the files past 5 MB for one event, are le
 keeps them only when the project's **Store attachments** setting is on, and does not scrub them.
 `setExtras`, `setLevel` and `setFingerprint` set the current scope, `lastEventId()` returns the
 id of the last event captured, `getCurrentScope()` the scope the next events get and
-`getIsolationScope()` the scope of the request the middleware runs.
+`getIsolationScope()` the scope of the request the middleware runs. `withIsolationScope(callback)` runs
+other work, such as a message of a queue of your own, in a scope of its own, as a request gets.
 
 ## Uncaught errors
 
@@ -556,6 +591,7 @@ for email addresses, and one for any other personal data your error bodies can h
 | `enabled`                    | `false` leaves the SDK off.                                                                                                                                                                    |
 | `debug`                      | Logs what the SDK does with events to the console, prefixed `[probara]`.                                                                                                                       |
 | `tunnel`                     | A URL that forwards envelopes to Probara; the envelope header carries the DSN.                                                                                                                 |
+| `spotlight`                  | For development: sends a copy of everything to Spotlight, at its usual address with `true` or at a URL. `PROBARA_SPOTLIGHT` unless given.                                                      |
 | `transport`                  | `({ url, headers }) => ({ send(body) })`: sends envelopes your way.                                                                                                                            |
 | `sendDefaultPii`             | Sends the user's `email` and `ip_address`, and request cookies and client IP headers. Off unless true.                                                                                         |
 | `normalizeDepth`             | How deep extra, contexts, user and breadcrumb data are kept. 3 unless given.                                                                                                                   |
@@ -620,12 +656,13 @@ Each part of the SDK is an integration, listed by name in every event's `sdk.int
 `OnUnhandledRejection`, `NodeContext` (the runtime, OS, device, culture, app and cloud contexts),
 `ContextLines`, `Modules`, `Http` (requests served, and those made with `node:http`), `NodeFetch`
 (requests made with `fetch` and `undici`), `Express`, `Fastify`, `Hono`, `Koa`, `Hapi`,
-`Nest`, `GraphQL`, `ORPC`, `Postgres`, `PostgresJs`, `Neon`, `Mysql`, `Mysql2`, `Tedious`, `ClickHouse`,
+`Nest`, `Nitro`, `GraphQL`, `ORPC`, `Postgres`, `PostgresJs`, `Neon`, `Mysql`, `Mysql2`, `Tedious`, `ClickHouse`,
 `Mongo`, `Mongoose`, `Prisma`, `Redis`, `Kafkajs`, `Amqplib`, `Aws`, `Firebase`, `GenericPool`, `Dataloader`,
 `LruMemoizer` (what waits on a memoized call goes on in its own trace),
 `NodeSystemError` (`contexts.node_system_error`: the `code`, `errno` and `syscall` of a Node system
-error, its `path` and `dest` only with `sendDefaultPii`) and `ChildProcess` (a `child_process`
-breadcrumb for each child process that fails, without its arguments). Leave one out, or add your own, with `integrations`; `defaultIntegrations: false`
+error, its `path` and `dest` only with `sendDefaultPii`), `ChildProcess` (a `child_process`
+breadcrumb for each child process that fails, without its arguments), `WorkerThreads` (the errors that end a
+worker), `AwsLambdaWeb` (`contexts['aws.lambda']` in an AWS Lambda web function) and `ProcessSession`. Leave one out, or add your own, with `integrations`; `defaultIntegrations: false`
 runs none of them:
 
 ```ts
@@ -681,7 +718,25 @@ Add them with `integrations: [...]`:
 | `nodeProfilingIntegration()`                                              | Samples what the process runs ([profiling](#profiling)).                                                                                                                                                                                                                       |
 | `bullmqIntegration()`                                                     | Records the jobs added to a queue of BullMQ and processed by its workers, in one trace.                                                                                                                                                                                        |
 | `knexIntegration()`                                                       | Records the queries made with Knex, around those of its driver.                                                                                                                                                                                                                |
+| `supabaseIntegration({ supabaseClient })`                                 | Records the queries of your client and its authentication, and sends the errors they answer with; filters and bodies with `sendOperationData: true`.                                                                                                                           |
+| `fileSystemIntegration({ recordFilePaths })`                              | Records the calls to `node:fs` inside a span, with their paths when asked. Each call costs a little: measure an app that reads many files.                                                                                                                                     |
+| `serveTunnelIntegration({ path, allowedDsns })`                           | Passes on what your pages send: see [Tunnel](#tunnel).                                                                                                                                                                                                                         |
+| `spotlightIntegration({ sidecarUrl })`                                    | Sends a copy of everything to Spotlight, as the `spotlight` option.                                                                                                                                                                                                            |
+| `vercelCronsIntegration({ crons })`                                       | [Checks in](#cron-monitoring) each run of the `crons` of `vercel.json`, as the monitor whose slug is its path.                                                                                                                                                                 |
 | `cronIntegration()`, `nodeCronIntegration()`, `nodeScheduleIntegration()` | Record each run of a scheduled job and [check in](#cron-node-cron-and-node-schedule) those with a name.                                                                                                                                                                        |
+
+## Tunnel
+
+An ad blocker may stop what the SDK of a page sends to another host. Let your server pass it on:
+
+```ts
+Probara.init({ dsn, integrations: [Probara.serveTunnelIntegration()] }); // the server
+Probara.init({ dsn, tunnel: '/probara-tunnel' }); // the page, with `@probara/browser`
+```
+
+The server answers the `POST` requests to `path` before your app sees them, and only passes on the
+envelopes of its own DSN, or of `allowedDsns`. In a framework that serves `Request` and `Response`,
+return `Probara.handleTunnelRequest(request)` from a route instead.
 
 ## Feature flags
 
@@ -697,7 +752,8 @@ session: exited, errored
 when an error was captured while it ran, or crashed when an error escaped it. The SDK counts them
 per minute and per user (the `id`, else `username`, given to `setUser` in the request) and sends
 the counts every minute, on `flush()` and on `close()`. Without a
-release, or with `autoSessionTracking: false`, no session is sent. Sessions never count against
+release, or with `autoSessionTracking: false`, no session is sent. A process that serves no request, such
+as a script, is a session itself, sent when it ends or with its first error. Sessions never count against
 your error events.
 
 ## Cron monitoring

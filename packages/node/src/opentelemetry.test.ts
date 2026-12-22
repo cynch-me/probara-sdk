@@ -1,4 +1,6 @@
 /** OpenTelemetry beside this SDK, with its real API, its real SDK and an old copy of the API. */
+import './register.js';
+import Anthropic from '@anthropic-ai/sdk';
 import {
   context,
   createContextKey,
@@ -11,6 +13,7 @@ import {
 import { suppressTracing } from '@opentelemetry/core';
 import { NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
 import { afterEach, describe, expect, it } from 'vitest';
+import { models } from '../test/ai.js';
 import { sdkFixture } from '../test/fixture.js';
 import { attribute, eventsSent, logsSent, segmentsSent, spansOf, tree } from '../test/spans.js';
 import * as Probara from './index.js';
@@ -170,6 +173,27 @@ describe('enableOpenTelemetrySetup', () => {
     expect(spans.map((span) => span.name).sort()).toEqual(['after', 'attached', 'job', 'parse']);
     expect(named('parse')?.parent_span_id).toBe(named('attached')?.span_id);
     expect(named('after')?.parent_span_id).toBe(named('job')?.span_id);
+  });
+});
+
+describe('a library that records its own calls', () => {
+  it('counts a call to Anthropic once, with its request under it', async () => {
+    sdk.init({ enableOpenTelemetrySetup: true });
+    const server = await models(sdk);
+    const client = new Anthropic({ baseURL: server.origin, apiKey: 'test', maxRetries: 0 });
+    await Probara.startSpan({ name: 'request', op: 'test' }, () =>
+      client.messages.create({
+        model: 'claude-test',
+        max_tokens: 50,
+        messages: [{ role: 'user', content: 'hello' }],
+      }),
+    );
+    const spans = await segmentsSent(sdk.ingest);
+    expect(tree(spans)).toEqual([
+      'test request',
+      '  gen_ai.chat chat claude-test',
+      '    http.client POST 127.0.0.1',
+    ]);
   });
 });
 

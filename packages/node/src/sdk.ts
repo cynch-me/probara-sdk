@@ -53,9 +53,11 @@ import { hapiIntegration } from './instrumentation/hapi.js';
 import { honoIntegration } from './instrumentation/hono.js';
 import { httpIntegration, nodeFetchIntegration } from './instrumentation/http.js';
 import { koaIntegration } from './instrumentation/koa.js';
+import { awsLambdaWebIntegration } from './instrumentation/lambda-web.js';
 import { attempt, stopInstrumentation } from './instrumentation/lifecycle.js';
 import { installLoadHooks, librariesLoadedEarly } from './instrumentation/load.js';
 import { nestIntegration } from './instrumentation/nest.js';
+import { nitroIntegration } from './instrumentation/nitro.js';
 import { postgresIntegration, neonIntegration } from './instrumentation/postgres.js';
 import { mysqlIntegration, mysql2Integration } from './instrumentation/mysql.js';
 import { postgresJsIntegration } from './instrumentation/postgres-js.js';
@@ -99,7 +101,11 @@ import {
 } from './process.js';
 import { eventLoopBlockIntegration, type EventLoopBlockOptions } from './event-loop-block.js';
 import { localVariablesIntegration } from './local-variables.js';
-import { childProcessIntegration, nodeSystemErrorIntegration } from './node-errors.js';
+import {
+  childProcessIntegration,
+  nodeSystemErrorIntegration,
+  workerThreadsIntegration,
+} from './node-errors.js';
 import { createModuleNames, createModuleOfFile, type ModuleOfFile } from './module.js';
 import { createModules } from './modules.js';
 import { registerOpenTelemetry } from './opentelemetry.js';
@@ -110,6 +116,8 @@ import {
 } from './sessions.js';
 import type { RequestBodySize } from './privacy.js';
 import { createSourceContext } from './source.js';
+import { spotlightIntegration, spotlightUrl, type SpotlightIntegration } from './spotlight.js';
+import { forwardRequest, tunnelAmong, type ServedTunnel, type TunnelOptions } from './tunnel.js';
 import { INGEST_KEY_HEADER, createNodeTransport, type TransportFactory } from './transport.js';
 import { VERSION } from './version.js';
 
@@ -148,6 +156,7 @@ export const DEFAULT_INTEGRATION_NAMES: readonly string[] = Object.freeze([
   'Nest',
   'GraphQL',
   'ORPC',
+  'Nitro',
   'Postgres',
   'Mysql',
   'Mysql2',
@@ -184,6 +193,9 @@ export const DEFAULT_INTEGRATION_NAMES: readonly string[] = Object.freeze([
   'ConversationId',
   'NodeSystemError',
   'ChildProcess',
+  'WorkerThreads',
+  'AwsLambdaWeb',
+  'ProcessSession',
 ]);
 
 /** The default integrations, as `integrations: (defaults) => …` receives them. */
@@ -202,6 +214,7 @@ const CREATE: Readonly<Partial<Record<string, () => Integration>>> = {
   Nest: nestIntegration,
   GraphQL: graphqlIntegration,
   ORPC: orpcIntegration,
+  Nitro: nitroIntegration,
   Postgres: postgresIntegration,
   Mysql: mysqlIntegration,
   Mysql2: mysql2Integration,
@@ -238,6 +251,8 @@ const CREATE: Readonly<Partial<Record<string, () => Integration>>> = {
   ConversationId: conversationIdIntegration,
   NodeSystemError: nodeSystemErrorIntegration,
   ChildProcess: childProcessIntegration,
+  WorkerThreads: workerThreadsIntegration,
+  AwsLambdaWeb: awsLambdaWebIntegration,
 };
 
 export interface NodeOptions extends TelemetryOptions {
@@ -255,6 +270,11 @@ export interface NodeOptions extends TelemetryOptions {
   environment?: string;
   /** A URL that forwards envelopes to Probara instead of the DSN's. */
   tunnel?: string;
+  /**
+   * Sends a copy of everything to Spotlight, the local viewer: true, or its URL. For development
+   * only. `PROBARA_SPOTLIGHT` unless given.
+   */
+  spotlight?: boolean | string;
   /** Sends envelopes your way: called once with the URL and headers to send them with. */
   transport?: TransportFactory;
   /** Sends the user's email and IP address, and request cookies and client IP headers; off unless true. */
@@ -269,7 +289,8 @@ export interface NodeOptions extends TelemetryOptions {
   sendClientReports?: boolean;
   /**
    * Counts each request this process serves as a release health session,
-   * sent every minute and on `flush` and `close`: on unless false. Never sent without a release.
+   * sent every minute and on `flush` and `close`, or the process itself when it serves none: on
+   * unless false. Never sent without a release.
    */
   autoSessionTracking?: boolean;
   /** Only errors thrown from these files are sent, when given. */
@@ -349,6 +370,8 @@ interface Active {
   requestBodySize: RequestBodySize;
   automaticBodySize: RequestBodySize;
   ingest: readonly string[];
+  dsn: string;
+  tunnel: ServedTunnel | undefined;
   stop(): void;
 }
 
@@ -423,6 +446,24 @@ export function scopeStorage(): AsyncLocalStorage<Scope> | undefined {
   return starting;
 }
 
+/** The tunnel this server answers, if any, and the DSN it sends to. */
+export function servedTunnel(): { tunnel: ServedTunnel; dsn: string } | undefined {
+  const { tunnel, dsn } = active ?? {};
+  return tunnel === undefined || dsn === undefined ? undefined : { tunnel, dsn };
+}
+
+/**
+ * Passes on the envelope a page sent to `request`, for a framework that serves `Request` and
+ * `Response`: only for the DSN of this SDK unless `allowedDsns` tells which.
+ */
+export function handleTunnelRequest(
+  request: Request,
+  options: TunnelOptions = {},
+): Promise<Response> {
+  const own = active === undefined ? [] : [active.dsn];
+  return forwardRequest(request, options.allowedDsns ?? active?.tunnel?.allowedDsns ?? own);
+}
+
 /** Where the SDK sends what it captures: its requests there are never recorded. */
 export function ingestUrls(): readonly string[] {
   return active?.ingest ?? [];
@@ -469,6 +510,10 @@ export function init(given: NodeOptions = {}): void {
   ) {
     integrations.push(localVariablesIntegration(variables));
   }
+  const sidecarUrl = spotlightUrl(options.spotlight, env('PROBARA_SPOTLIGHT'));
+  if (sidecarUrl !== undefined && !integrations.some(({ name }) => name === 'Spotlight')) {
+    integrations.push(spotlightIntegration({ sidecarUrl }));
+  }
   const on = (name: string): boolean =>
     integrations.some((integration) => integration.name === name);
   const storage = new AsyncLocalStorage<Scope>();
@@ -511,6 +556,8 @@ export function init(given: NodeOptions = {}): void {
       }),
     );
   }
+  const spotlight = integrations.find((integration) => integration.name === 'Spotlight') as
+    SpotlightIntegration | undefined;
   const hostAttributes: Attributes = processAttributes();
   let sessions: RequestSessions | undefined;
   const client = createClient({
@@ -522,10 +569,14 @@ export function init(given: NodeOptions = {}): void {
       packages: [{ name: 'npm:@probara/node', version: VERSION }],
     },
     integrations,
-    send: (body) => suppressTracing(() => transport.send(body)),
+    send: (body) =>
+      suppressTracing(() => {
+        spotlight?.forward(body, nativeFetch);
+        return transport.send(body);
+      }),
     enrich: (event) => {
       let out = on('NodeContext') ? withProcess(event, serverName) : event;
-      if (on('ContextLines')) out = addSource(out);
+      if (on('ContextLines')) out = suppressTracing(() => addSource(out));
       out = nameModules(out);
       return on('Modules') ? addModules(out) : out;
     },
@@ -574,7 +625,9 @@ export function init(given: NodeOptions = {}): void {
   const traces = isTracingEnabled(client.telemetry.options);
   // The logs of Pino are sent without tracing too.
   warnOfEarlyLibraries((integration) => (traces || integration === 'Pino') && on(integration));
-  if (options.autoSessionTracking !== false) sessions = createRequestSessions(client);
+  if (options.autoSessionTracking !== false) {
+    sessions = createRequestSessions(client, on('ProcessSession'));
+  }
 
   setHttpErrorRules(client, options.httpErrors);
   const restoreFetch = on('NodeFetch')
@@ -624,6 +677,7 @@ export function init(given: NodeOptions = {}): void {
   sessionTimer?.unref();
 
   const drain = (): void => {
+    sessions?.endProcess();
     void client.flush();
   };
   process.on('beforeExit', drain);
@@ -641,6 +695,8 @@ export function init(given: NodeOptions = {}): void {
     attachStacktrace: options.attachStacktrace === true,
     ...bodySizes(options),
     ingest: [transportOptions.url, dsn.endpoint, dsn.otlpTraces],
+    dsn: options.dsn,
+    tunnel: tunnelAmong(integrations),
     stop() {
       clearInterval(reportTimer);
       clearInterval(sessionTimer);
@@ -921,4 +977,14 @@ export function addBreadcrumb(breadcrumb: Breadcrumb): void {
  */
 export function withScope<T>(callback: (scope: Scope) => T): T {
   return active === undefined ? callback(new Scope()) : active.client.withScope(callback);
+}
+
+/**
+ * Runs `callback` with a scope of its own, as a request gets: what is set inside, after its
+ * `await`s too, reaches nothing outside. For the work of a queue, a schedule or a socket.
+ */
+export function withIsolationScope<T>(callback: (scope: Scope) => T): T {
+  if (active === undefined) return callback(new Scope());
+  const { client } = active;
+  return client.withIsolationScope(() => callback(client.isolationScope));
 }

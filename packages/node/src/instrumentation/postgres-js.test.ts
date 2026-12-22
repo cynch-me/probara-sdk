@@ -78,6 +78,41 @@ describe.each([
   });
 });
 
+describe('a client of a bundled server', () => {
+  const ask = async (library: typeof postgres) => {
+    const sql = Probara.instrumentPostgresJs(
+      library({
+        host: '127.0.0.1',
+        port: server.port,
+        user: 'app',
+        database: 'shop',
+        max: 1,
+        fetch_types: false,
+      }),
+    );
+    sdk.after(() => sql.end({ timeout: 0 }));
+    expect(Probara.instrumentPostgresJs(sql)).toBe(sql);
+    await inRequest(async () => {
+      expect([...(await sql`SELECT * FROM users WHERE id = ${7}`)]).toEqual([{ id: 1 }]);
+      await sql.begin(async (transaction) => transaction`SELECT * FROM teams`);
+    });
+    return tree(await segmentsSent(sdk.ingest)).filter((line) => line.includes('SELECT'));
+  };
+
+  it('records its queries when the SDK did not see the library', async () => {
+    sdk.init({ integrations: (all) => all.filter(({ name }) => name !== 'PostgresJs') });
+    expect(await ask(postgres3)).toEqual(['  db SELECT users', '  db SELECT teams']);
+  });
+
+  it.each([
+    ['postgres.js', postgres],
+    ['postgres.js before it published its work', postgres3],
+  ])('records its queries once when it did: %s', async (_name, library) => {
+    sdk.init({ integrations: [Probara.postgresJsIntegration({ ignoreConnectSpans: true })] });
+    expect(await ask(library)).toEqual(['  db SELECT users', '  db SELECT teams']);
+  });
+});
+
 /** A WebSocket as the driver of Neon opens it, which goes straight to the server. */
 class Tunnel extends EventTarget {
   binaryType = 'arraybuffer';

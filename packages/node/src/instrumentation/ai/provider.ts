@@ -35,6 +35,7 @@ function followApiPromise(promise: object, call: ModelSpan, method: ProviderMeth
   const parse = methodOf(promise, 'parse');
   const asResponse = methodOf(promise, 'asResponse');
   const unwrap = methodOf(promise, '_thenUnwrap');
+  const sent = methodOf(promise, '_responseProps');
   const seen = new WeakSet<object>();
   let isParsed = false;
   const fail = (error: unknown): void => {
@@ -68,6 +69,9 @@ function followApiPromise(promise: object, call: ModelSpan, method: ProviderMeth
       followApiPromise(unwrapped, call, method);
       return unwrapped;
     },
+    ...(sent === undefined
+      ? {}
+      : { _responseProps: () => observe(sent.call(promise), () => undefined, fail) }),
   });
 }
 
@@ -168,11 +172,7 @@ export function providerIntegration(
 
 const instrumented = new WeakSet<object>();
 
-export function replaceMethod(
-  holder: unknown,
-  name: string,
-  change: (original: AnyFunction, self: unknown, args: unknown[]) => unknown,
-): void {
+export function replaceMethod(holder: unknown, name: string, change: MethodChange): void {
   const original = methodOf(holder, name);
   if (original === undefined || instrumented.has(original)) return;
   const changed = function (this: unknown, ...args: unknown[]): unknown {
@@ -216,18 +216,18 @@ function whenRead(api: object, name: string, change: (value: unknown) => void): 
   });
 }
 
-export function instrumentMethods<T extends object>(
+export type MethodChange = (original: AnyFunction, self: unknown, args: unknown[]) => unknown;
+
+/** Changes the methods of `api` at each path, and those of the copies `withOptions` makes. */
+export function changeMethods<T extends object>(
   api: T,
-  methods: Readonly<Record<string, ProviderMethod>>,
-  options: GenAiOptions,
+  changes: Readonly<Record<string, MethodChange>>,
 ): T {
-  for (const [path, method] of Object.entries(methods)) {
+  for (const [path, changeCall] of Object.entries(changes)) {
     const [first = '', ...others] = path.split('.');
     const name = others.pop();
     const change = (holder: unknown, own: string): void => {
-      replaceMethod(holder, own, (original, self, args) =>
-        callProvider(currentClient(), options, method, original, self, args),
-      );
+      replaceMethod(holder, own, changeCall);
     };
     attempt(() => {
       if (name === undefined) change(api, first);
@@ -244,10 +244,30 @@ export function instrumentMethods<T extends object>(
   attempt(() => {
     replaceMethod(api, 'withOptions', (original, self, args) => {
       const made = Reflect.apply(original, self, args);
-      return typeof made === 'object' && made !== null
-        ? instrumentMethods(made, methods, options)
-        : made;
+      return typeof made === 'object' && made !== null ? changeMethods(made, changes) : made;
     });
   });
   return api;
+}
+
+/** Records the calls of the methods of `api` at each path, as the integration of its provider does. */
+export function providerChanges(
+  methods: Readonly<Record<string, ProviderMethod>>,
+  options: GenAiOptions,
+): Record<string, MethodChange> {
+  return Object.fromEntries(
+    Object.entries(methods).map(([path, method]) => [
+      path,
+      (original, self, args) =>
+        callProvider(currentClient(), options, method, original, self, args),
+    ]),
+  );
+}
+
+export function instrumentMethods<T extends object>(
+  api: T,
+  methods: Readonly<Record<string, ProviderMethod>>,
+  options: GenAiOptions,
+): T {
+  return changeMethods(api, providerChanges(methods, options));
 }

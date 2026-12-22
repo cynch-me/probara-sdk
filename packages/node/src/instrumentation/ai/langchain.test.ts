@@ -4,6 +4,7 @@ import { tool } from '@langchain/core/tools';
 import { MessagesAnnotation, StateGraph } from '@langchain/langgraph';
 import { ToolNode } from '@langchain/langgraph/prebuilt';
 import { ChatOpenAI, OpenAIEmbeddings } from '@langchain/openai';
+import { TypeSafeClassifier } from '@langchain/typesafe';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { RECORD, aiSpans, genAi, inRequest, models, parsed } from '../../../test/ai.js';
@@ -103,6 +104,32 @@ describe('LangChain', () => {
     expect(attribute(failed, 'error.type')).toBe('BadRequestError');
     expect(attribute(left, 'sentry.status.message')).toBe('cancelled');
     expect(JSON.stringify(spans)).not.toMatch(/Lisbon|break|refused/);
+  });
+
+  it('records the decisions of a classifier', async () => {
+    sdk.init(RECORD);
+    const { origin } = await models(sdk);
+    const classifier = new TypeSafeClassifier({ apiKey: 'test', baseUrl: origin, maxRetries: 0 });
+    await inRequest(async () => {
+      const { answers } = await classifier.invoke({
+        state: 'it is down',
+        questions: { urgent: { type: 'noul', instructions: 'Is it urgent?' } },
+      });
+      expect(answers.urgent.noul).toBe(0.9);
+    });
+    const [span, ...others] = await aiSpans(sdk.ingest);
+    expect(others).toEqual([]);
+    expect(span?.name).toBe('decide jev-latest');
+    expect(attribute(span, 'sentry.origin')).toBe('auto.ai.langchain');
+    expect(genAi(span)).toMatchObject({
+      'provider.name': 'typesafe',
+      'response.model': 'jev-latest-001',
+      'usage.input_tokens': 12,
+      'usage.output_tokens': 3,
+    });
+    expect(parsed(span, 'gen_ai.output.messages')).toMatchObject([
+      { parts: [{ type: 'answers', answers: { urgent: { noul: 0.9 } } }] },
+    ]);
   });
 
   it('records through the handler of a bundled app', async () => {

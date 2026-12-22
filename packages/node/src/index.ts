@@ -25,6 +25,7 @@ export {
   flush,
   getCurrentScope,
   getDefaultIntegrations,
+  handleTunnelRequest,
   getGlobalScope,
   getIsolationScope,
   init,
@@ -39,6 +40,7 @@ export {
   setTag,
   setTags,
   setUser,
+  withIsolationScope,
   withMonitor,
   withScope,
 } from './sdk.js';
@@ -68,7 +70,7 @@ export type { OrpcIntegrationOptions } from './instrumentation/orpc.js';
 export { neonIntegration, postgresIntegration } from './instrumentation/postgres.js';
 export type { PostgresIntegrationOptions } from './instrumentation/postgres.js';
 export { mysqlIntegration, mysql2Integration } from './instrumentation/mysql.js';
-export { postgresJsIntegration } from './instrumentation/postgres-js.js';
+export { instrumentPostgresJs, postgresJsIntegration } from './instrumentation/postgres-js.js';
 export type { PostgresJsIntegrationOptions } from './instrumentation/postgres-js.js';
 export { redisIntegration } from './instrumentation/redis.js';
 export type { RedisIntegrationOptions } from './instrumentation/redis.js';
@@ -92,6 +94,18 @@ export {
   nodeScheduleIntegration,
 } from './instrumentation/schedules.js';
 export { awsIntegration } from './instrumentation/aws.js';
+export type { AwsOptions } from './instrumentation/aws.js';
+export { awsLambdaWebIntegration } from './instrumentation/lambda-web.js';
+export { fileSystemIntegration } from './instrumentation/file-system.js';
+export type { FileSystemOptions } from './instrumentation/file-system.js';
+export { nitroIntegration } from './instrumentation/nitro.js';
+export type { NitroIntegrationOptions } from './instrumentation/nitro.js';
+export { instrumentSupabaseClient, supabaseIntegration } from './instrumentation/supabase.js';
+export type { SupabaseIntegrationOptions, SupabaseOptions } from './instrumentation/supabase.js';
+export { trpcMiddleware } from './instrumentation/trpc.js';
+export type { TrpcMiddlewareOptions } from './instrumentation/trpc.js';
+export { vercelCronsIntegration } from './instrumentation/vercel-crons.js';
+export type { VercelCron, VercelCronsOptions } from './instrumentation/vercel-crons.js';
 export { firebaseIntegration } from './instrumentation/firebase.js';
 export type { GenAiOptions, RecordContent } from './instrumentation/ai/model-call.js';
 export {
@@ -122,6 +136,18 @@ export {
 } from './instrumentation/ai/langchain.js';
 export type { LangChainCallbackHandler } from './instrumentation/ai/langchain.js';
 export { instrumentLangGraph, langGraphIntegration } from './instrumentation/ai/langgraph.js';
+export { createFlueInstrumentation } from './instrumentation/ai/flue.js';
+export type { FlueInstrumentation, FlueOptions } from './instrumentation/ai/flue.js';
+export {
+  eveConversationHook,
+  eveInstrumentation,
+  eveTracePolicy,
+} from './instrumentation/ai/eve.js';
+export type {
+  EveConversationHookOptions,
+  EveInstrumentation,
+  EveInstrumentationOptions,
+} from './instrumentation/ai/eve.js';
 export { mcpIntegration, wrapMcpServer } from './instrumentation/ai/mcp.js';
 export type { McpServerOptions } from './instrumentation/ai/mcp.js';
 export { instrumentMistralClient, mistralIntegration } from './instrumentation/ai/mistral.js';
@@ -154,7 +180,15 @@ export type {
   ConsolaReporterOptions,
   ConsoleLogLevel,
 } from '@probara/error-core';
-export { childProcessIntegration, nodeSystemErrorIntegration } from './node-errors.js';
+export {
+  childProcessIntegration,
+  nodeSystemErrorIntegration,
+  workerThreadsIntegration,
+} from './node-errors.js';
+export { spotlightIntegration } from './spotlight.js';
+export type { SpotlightIntegration, SpotlightOptions } from './spotlight.js';
+export { serveTunnelIntegration } from './tunnel.js';
+export type { ServeTunnelIntegration, ServeTunnelOptions, TunnelOptions } from './tunnel.js';
 export {
   DEFAULT_EVENT_LOOP_BLOCK_THRESHOLD_MS,
   type EventLoopBlockOptions,

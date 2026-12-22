@@ -42,8 +42,12 @@ const weather = (run: () => string) =>
     ],
   });
 
-async function connect(run = () => 'secret sky', more: Partial<HarnessOptions> = {}) {
-  const { origin, requests } = await models(sdk);
+async function connect(
+  run = () => 'secret sky',
+  more: Partial<HarnessOptions> = {},
+  server: Parameters<typeof models>[1] = {},
+) {
+  const { origin, requests } = await models(sdk, server);
   const client = createModels();
   client.setProvider(
     createProvider({
@@ -73,6 +77,16 @@ async function connect(run = () => 'secret sky', more: Partial<HarnessOptions> =
   const options: HarnessOptions = { models: client, registry, ...more };
   return { options, requests };
 }
+
+/** `storage` for a process that ends without closing it for the next one. */
+const leftOpen = (storage: MemoryStorage): MemoryStorage =>
+  new Proxy(storage, {
+    get(target, name) {
+      if (name === 'close') return () => Promise.resolve();
+      const value: unknown = Reflect.get(target, name, target);
+      return typeof value === 'function' ? (value.bind(target) as unknown) : value;
+    },
+  });
 
 const ofAgents = (spans: readonly SentSpan[]) =>
   spans.filter((span) => String(attribute(span, 'sentry.op')).startsWith('gen_ai.'));
@@ -187,6 +201,67 @@ describe('pi-durable', () => {
       'cancelled',
       'cancelled',
     ]);
+  });
+
+  it('goes on with a run in another process, in the trace of who asked', async () => {
+    sdk.init();
+    const storage = new MemoryStorage();
+    const first = await connect();
+    const harness = await Harness.open(leftOpen(storage), first.options, context);
+    const root = await harness.root(context, { agent });
+    await inRequest(() => root.submit({ type: 'input', content: 'wait' }, context));
+    await expect.poll(() => first.requests.length).toBe(1);
+    await harness.close(context);
+    const second = await connect(undefined, {}, { waits: false });
+    const reopened = await Harness.open(storage, second.options, context);
+    const again = await reopened.root(context, { agent });
+    reopened.resume();
+    await expect.poll(() => second.requests.length).toBeGreaterThan(0);
+    await again.waitForIdle(context);
+    await reopened.close(context);
+    const all = await segmentsSent(sdk.ingest, 3);
+    const caller = all.find(({ name }) => name === 'request');
+    const runs = all.filter(({ name }) => name === 'invoke_agent');
+    expect(runs.map((run) => [run.trace_id, run.parent_span_id])).toEqual([
+      [caller?.trace_id, caller?.span_id],
+      [caller?.trace_id, caller?.span_id],
+    ]);
+    expect(runs.map((run) => attribute(run, 'sentry.status.message'))).toEqual([
+      'cancelled',
+      undefined,
+    ]);
+    const conversations = runs.map((run) => attribute(run, 'gen_ai.conversation.id'));
+    expect(new Set(conversations).size).toBe(1);
+    expect(tree(ofAgents(all))).toEqual([
+      'gen_ai.invoke_agent invoke_agent',
+      '  gen_ai.chat chat gpt-test',
+      'gen_ai.invoke_agent invoke_agent',
+      '  gen_ai.chat chat gpt-test',
+    ]);
+  });
+
+  it.each(['steer', 'followUp'] as const)('keeps every run with a %s input', async (whenBusy) => {
+    sdk.init();
+    const { options, requests } = await connect();
+    const harness = await Harness.open(new MemoryStorage(), options, context);
+    const root = await harness.root(context, { agent });
+    const asked = await root.submit({ type: 'input', content: 'weather?' }, context);
+    const added = await root.submit({ type: 'input', content: 'thanks', whenBusy }, context);
+    const answers = await Promise.all([asked.wait(context), added.wait(context)]);
+    expect(answers.map(({ status }) => status)).toEqual(['done', 'done']);
+    await root.waitForIdle(context);
+    await harness.close(context);
+    const spans = ofAgents(await segmentsSent(sdk.ingest));
+    expect(tree(spans).slice(4)).toEqual(
+      whenBusy === 'steer'
+        ? []
+        : ['gen_ai.invoke_agent invoke_agent', '  gen_ai.chat chat gpt-test'],
+    );
+    const chats = spans.filter(({ name }) => name.startsWith('chat'));
+    expect(chats).toHaveLength(requests.length);
+    expect(spans.every(({ status }) => status === 'ok')).toBe(true);
+    const runs = new Set(spans.filter(({ name }) => name === 'invoke_agent').map((s) => s.span_id));
+    expect(chats.every((chat) => runs.has(String(chat.parent_span_id)))).toBe(true);
   });
 
   it('sends the failures the library only reports, and still tells the app', async () => {

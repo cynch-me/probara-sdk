@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   RecordingSpan,
   getActiveSpan,
@@ -129,6 +130,13 @@ export function canTrace(client: Client | undefined): client is Client {
   );
 }
 
+const recordingAbove = new AsyncLocalStorage<GenAiOptions>();
+
+/** Runs `run` with what a library decides for the calls to a model that another one makes for it. */
+export function withRecording<T>(options: GenAiOptions, run: () => T): T {
+  return recordingAbove.run(options, run);
+}
+
 export function recordingOf(
   options: GenAiOptions,
   fallback: Recording,
@@ -136,9 +144,10 @@ export function recordingOf(
 ): Recording {
   const decide = (choice: RecordContent | undefined, otherwise: boolean): boolean =>
     typeof choice === 'function' ? attempt(() => choice(call)) === true : (choice ?? otherwise);
+  const above = recordingAbove.getStore();
   return {
-    inputs: decide(options.recordInputs, fallback.inputs),
-    outputs: decide(options.recordOutputs, fallback.outputs),
+    inputs: decide(above?.recordInputs ?? options.recordInputs, fallback.inputs),
+    outputs: decide(above?.recordOutputs ?? options.recordOutputs, fallback.outputs),
   };
 }
 
@@ -184,10 +193,11 @@ export class ModelSpan {
   }
 
   fail(error: unknown, read?: () => Answer): void {
-    const { status, statusCode } = objectOf(error);
+    const { status, statusCode, $metadata } = objectOf(error);
+    const httpStatus = status ?? statusCode ?? objectOf($metadata)['httpStatusCode'];
     this.span?.setAttributes({
       'error.type': errorType(error),
-      'http.response.status_code': numberOf(status) ?? numberOf(statusCode),
+      'http.response.status_code': numberOf(httpStatus),
     });
     this.#close(read, isAbort(error) ? 'cancelled' : 'internal_error');
   }

@@ -376,7 +376,8 @@ async function stream(path: string, kind: Kind, body: Json, to: ServerResponse):
   to.end();
 }
 
-export async function startModels(): Promise<ModelServer> {
+/** `waits: false` answers at once also what is told to wait. */
+export async function startModels({ waits = true } = {}): Promise<ModelServer> {
   const requests: ModelRequest[] = [];
   const closed: string[] = [];
   const server = elsewhere(
@@ -390,7 +391,8 @@ export async function startModels(): Promise<ModelServer> {
         to.on('close', () => {
           if (!to.writableFinished) closed.push(path);
         });
-        const kind = kindOf(body);
+        const asked = kindOf(body);
+        const kind = asked === 'slow' && !waits ? 'text' : asked;
         if (kind === 'broken') {
           to.writeHead(400, { 'content-type': 'application/json' });
           to.end(JSON.stringify(FAILURE));

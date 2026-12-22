@@ -4,6 +4,7 @@ import { createOpenAI } from '@ai-sdk/openai';
 import { Agent } from '@mastra/core/agent';
 import { Classifier } from '@mastra/core/classifier';
 import { Mastra } from '@mastra/core/mastra';
+import { InMemoryStore } from '@mastra/core/storage';
 import { createTool } from '@mastra/core/tools';
 import { createStep, createWorkflow } from '@mastra/core/workflows';
 import { Observability } from '@mastra/observability';
@@ -16,6 +17,10 @@ import * as Probara from '../../index.js';
 
 const sdk = sdkFixture();
 const load = createRequire(import.meta.url);
+
+interface Approval {
+  toolCallId: string;
+}
 
 interface Library {
   Agent: typeof Agent;
@@ -213,6 +218,60 @@ describe('Mastra', () => {
       'gen_ai.invoke_agent invoke_agent daily',
       ...ANSWERED.map((line) => `  ${line}`),
     ]);
+  });
+
+  it('records a workflow suspended in one process and resumed in another', async () => {
+    sdk.init();
+    const { guide } = await connect({ run: () => 'clear' });
+    const schema = z.object({ said: z.string() });
+    const storage = new InMemoryStore();
+    const start = () => {
+      const approve = createStep({
+        id: 'approve',
+        inputSchema: schema,
+        outputSchema: schema,
+        resumeSchema: schema,
+        execute: async ({ resumeData, suspend }) => {
+          if (resumeData === undefined) return suspend({});
+          return { said: (await guide.generate('weather?')).text };
+        },
+      });
+      const daily = createWorkflow({ id: 'daily', inputSchema: schema, outputSchema: schema })
+        .then(approve)
+        .commit();
+      return new Mastra({ workflows: { daily }, storage, logger: false }).getWorkflow('daily');
+    };
+    const run = await start().createRun();
+    const waiting = await inRequest(() => run.start({ inputData: { said: '' } }));
+    expect(waiting.status).toBe('suspended');
+    const resumed = await start().createRun({ runId: run.runId });
+    const { status } = await inRequest(() =>
+      resumed.resume({ step: 'approve', resumeData: { said: 'yes' } }),
+    );
+    expect(status).toBe('success');
+    const all = await segmentsSent(sdk.ingest, 2);
+    expect(tree(ofAi(all))).toEqual([
+      'gen_ai.invoke_agent invoke_agent daily',
+      'gen_ai.invoke_agent invoke_agent daily',
+      ...ANSWERED.map((line) => `  ${line}`),
+    ]);
+    const callers = all.filter(({ name }) => name === 'request');
+    const runs = all.filter(({ name }) => name === 'invoke_agent daily');
+    expect(runs.map((one) => one.parent_span_id)).toEqual(callers.map((one) => one.span_id));
+  });
+
+  it('records an agent that waited for the approval of a tool', async () => {
+    sdk.init();
+    const { guide } = await connect({ more: { storage: new InMemoryStore() } });
+    const asked = await inRequest(() => guide.generate('weather?', { requireToolApproval: true }));
+    expect(asked.finishReason).toBe('suspended');
+    const { runId, suspendPayload } = asked as { runId: string; suspendPayload: Approval };
+    const { toolCallId } = suspendPayload;
+    const answer = await inRequest(() => guide.approveToolCallGenerate({ runId, toolCallId }));
+    expect(answer.text).toBe('It is sunny.');
+    const spans = ofAi(await segmentsSent(sdk.ingest, 2));
+    expect(tree(spans)).toEqual([...ANSWERED.slice(0, 2), ...ANSWERED]);
+    expect(spans.every(({ status }) => status === 'ok')).toBe(true);
   });
 
   it('leaves Mastra without observability when it is told to', async () => {

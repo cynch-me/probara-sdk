@@ -7,8 +7,11 @@ import { attribute, segmentsSent, type SentSpan } from './spans.js';
 export const inRequest = <T>(run: () => T): T =>
   Probara.startSpan({ name: 'request', op: 'test' }, run);
 
-export async function models(sdk: Fixture): Promise<ModelServer> {
-  const server = await startModels();
+export async function models(
+  sdk: Fixture,
+  options?: Parameters<typeof startModels>[0],
+): Promise<ModelServer> {
+  const server = await startModels(options);
   sdk.after(() => {
     server.close();
   });

@@ -66,6 +66,33 @@ const providers: LibraryFile[] = [
   clientFile('@anthropic-ai/sdk', 'Anthropic', 'resources/completions', 'Completions', {
     create: 'anthropic.completions',
   }),
+  clientFile('@anthropic-ai/sdk', 'Anthropic', 'lib/BetaMessageStream', 'BetaMessageStream', {
+    _start: 'anthropic.stream',
+  }),
+  ...[
+    ['BetaToolRunner', 'anthropic.runner'] as const,
+    ['SessionToolRunner', 'anthropic.session'] as const,
+  ].map(([name, point]): LibraryFile => ({
+    library: '@anthropic-ai/sdk',
+    integration: 'Anthropic',
+    file: new RegExp(`/@anthropic-ai/sdk/lib/tools/${name}${SCRIPT}`),
+    bindings: [name],
+    change({ [name]: declared }, { intercept }) {
+      intercept(prototypeOf(declared), Symbol.asyncIterator, point);
+      return undefined;
+    },
+  })),
+  {
+    library: '@anthropic-ai/sdk',
+    integration: 'Anthropic',
+    file: /\/@anthropic-ai\/sdk\/lib\/tools\/BetaRunnableTool\.m?js$/,
+    bindings: ['runRunnableTool'],
+    change({ runRunnableTool: run }, { interceptable }) {
+      return typeof run === 'function'
+        ? { runRunnableTool: interceptable(run as AnyFunction, 'anthropic.tool') }
+        : undefined;
+    },
+  },
   {
     library: '@google/genai',
     integration: 'GoogleGenAI',
@@ -238,6 +265,9 @@ const langChain: LibraryFile[] = [
   clientFile('@langchain/core', 'LangChain', 'dist/language_models/chat_models', 'BaseChatModel', {
     _generateUncached: 'langchain.generate',
     _streamIterator: 'langchain.stream',
+  }),
+  clientFile('@langchain/core', 'LangChain', 'dist/decisions/base', 'BaseDecisionModel', {
+    invoke: 'langchain.decide',
   }),
   clientFile('@langchain/core', 'LangChain', 'dist/tools/index', 'StructuredTool', {
     call: 'langchain.tool',

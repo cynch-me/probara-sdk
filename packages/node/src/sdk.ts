@@ -8,6 +8,10 @@ import { hostname } from 'node:os';
 import {
   builtIn,
   createClient,
+  getCurrentClient,
+  resolveDataCollection,
+  setCurrentClient,
+  telemetryOptions,
   openFeatureHook,
   injectedRelease,
   resolveIntegrations,
@@ -16,6 +20,9 @@ import {
   checkInIdOf,
   randomId,
   type Attachment,
+  type Attributes,
+  type AttributeValue,
+  type AttributeWithUnit,
   type Breadcrumb,
   type CheckIn,
   type Client,
@@ -30,9 +37,10 @@ import {
   type ProbaraEvent,
   type ScopeData,
   type ScopeIsolation,
+  type TelemetryOptions,
   type User,
 } from '@probara/error-core';
-import { withProcess } from './context.js';
+import { processAttributes, withProcess } from './context.js';
 import { instrumentFetch, type HttpErrorRules } from './fetch.js';
 import {
   installProcessHandlers,
@@ -96,7 +104,7 @@ export function getDefaultIntegrations(): Integration[] {
   );
 }
 
-export interface NodeOptions {
+export interface NodeOptions extends TelemetryOptions {
   /** `https://<key>@<host>/1`: the project's public ingest key and the Probara API. */
   dsn: string;
   /** Leaves the SDK off when false. */
@@ -257,11 +265,16 @@ export function init(options: NodeOptions): void {
     return;
   }
   const integrations = resolveIntegrations(getDefaultIntegrations(), options);
+  const collection = resolveDataCollection(options.dataCollection, options.sendDefaultPii === true);
+  const variables =
+    options.includeLocalVariables === true
+      ? (options.dataCollection?.stackFrameVariables ?? true)
+      : collection.stackFrameVariables;
   if (
-    options.includeLocalVariables === true &&
+    variables !== false &&
     !integrations.some((integration) => integration.name === 'LocalVariables')
   ) {
-    integrations.push(localVariablesIntegration());
+    integrations.push(localVariablesIntegration(variables));
   }
   const on = (name: string): boolean =>
     integrations.some((integration) => integration.name === name);
@@ -271,7 +284,7 @@ export function init(options: NodeOptions): void {
     run: (scope, callback) => storage.run(scope, callback),
   };
   const serverName = options.serverName ?? safeHostname();
-  const addSource = createSourceContext();
+  const addSource = createSourceContext(collection.frameContextLines);
   const appRoot = options.appRoot ?? process.cwd();
   const nameModules = createModuleNames(appRoot);
   const addModules = createModules(appRoot);
@@ -303,6 +316,7 @@ export function init(options: NodeOptions): void {
       }),
     );
   }
+  const hostAttributes: Attributes = processAttributes();
   let sessions: RequestSessions | undefined;
   const client = createClient({
     dsn: options.dsn,
@@ -326,6 +340,9 @@ export function init(options: NodeOptions): void {
       sessions?.captured(event);
     },
     onSent: replayEventSent,
+    telemetryAttributes: () => (serverName === undefined ? {} : { 'server.address': serverName }),
+    segmentAttributes: () => (on('NodeContext') ? hostAttributes : {}),
+    ...telemetryOptions(options),
     maxEventsPerMinute: options.maxEventsPerMinute ?? DEFAULT_MAX_EVENTS_PER_MINUTE,
     ...(release === undefined ? {} : { release }),
     ...(log === undefined ? {} : { log }),
@@ -356,7 +373,11 @@ export function init(options: NodeOptions): void {
   if (options.autoSessionTracking !== false) sessions = createRequestSessions(client);
 
   const restoreFetch = on('NodeFetch')
-    ? instrumentFetch(() => (active?.client === client ? client : undefined), options.httpErrors)
+    ? instrumentFetch(
+        () => (active?.client === client ? client : undefined),
+        options.httpErrors,
+        transportOptions.url,
+      )
     : () => undefined;
   const uninstall = installProcessHandlers(
     {
@@ -401,15 +422,26 @@ export function init(options: NodeOptions): void {
         }, SESSION_FLUSH_INTERVAL_MS);
   sessionTimer?.unref();
 
+  const drain = (): void => {
+    void client.flush();
+  };
+  process.on('beforeExit', drain);
+  setCurrentClient(client);
+
   active = {
     client,
     sessions,
     sendDefaultPii: options.sendDefaultPii === true,
     attachStacktrace: options.attachStacktrace === true,
-    requestBodySize: options.maxRequestBodySize ?? 'medium',
+    requestBodySize:
+      options.dataCollection?.httpBodies?.includes('incomingRequest') === false
+        ? 'none'
+        : (options.maxRequestBodySize ?? 'medium'),
     stop() {
       clearInterval(reportTimer);
       clearInterval(sessionTimer);
+      process.off('beforeExit', drain);
+      if (getCurrentClient() === client) setCurrentClient(undefined);
       restoreFetch();
       uninstall();
     },
@@ -543,7 +575,9 @@ export function captureFeedback(feedback: NodeFeedback): string {
  * (the request's, inside the middleware) list the last 100 flags evaluated in `contexts.flags`.
  */
 export function addFeatureFlag(name: string, result: boolean): void {
-  active?.client.scope.addFeatureFlag(name, result);
+  active?.client.updateScope((scope) => {
+    scope.addFeatureFlag(name, result);
+  });
 }
 
 /** An OpenFeature hook that records each boolean flag evaluated with `addFeatureFlag`. */
@@ -568,43 +602,74 @@ export function captureEvent(event: ProbaraEvent, hint?: EventHint): string {
 
 /** Sets the user of the next events in this scope, or clears it with `null`. */
 export function setUser(user: User | null): void {
-  active?.client.scope.setUser(user);
+  active?.client.updateScope((scope) => {
+    scope.setUser(user);
+  });
 }
 
 /** Sends `attachment` with every later event of the current scope. */
 export function addAttachment(attachment: Attachment): void {
-  active?.client.scope.addAttachment(attachment);
+  active?.client.updateScope((scope) => {
+    scope.addAttachment(attachment);
+  });
 }
 
 export function setTag(key: string, value: string | number | boolean): void {
-  active?.client.scope.setTag(key, value);
+  active?.client.updateScope((scope) => {
+    scope.setTag(key, value);
+  });
 }
 
 export function setTags(tags: Record<string, string | number | boolean>): void {
-  active?.client.scope.setTags(tags);
+  active?.client.updateScope((scope) => {
+    scope.setTags(tags);
+  });
+}
+
+/** Sets an attribute of the next spans, logs and metrics of this scope. */
+export function setAttribute(key: string, value: AttributeValue | AttributeWithUnit): void {
+  active?.client.updateScope((scope) => {
+    scope.setAttribute(key, value);
+  });
+}
+
+export function setAttributes(attributes: Attributes): void {
+  active?.client.updateScope((scope) => {
+    scope.setAttributes(attributes);
+  });
 }
 
 /** Sets a named context of the next events in this scope, or removes it with `null`. */
 export function setContext(name: string, context: Record<string, unknown> | null): void {
-  active?.client.scope.setContext(name, context);
+  active?.client.updateScope((scope) => {
+    scope.setContext(name, context);
+  });
 }
 
 export function setExtra(key: string, value: unknown): void {
-  active?.client.scope.setExtra(key, value);
+  active?.client.updateScope((scope) => {
+    scope.setExtra(key, value);
+  });
 }
 
 export function setExtras(extras: Record<string, unknown>): void {
-  active?.client.scope.setExtras(extras);
+  active?.client.updateScope((scope) => {
+    scope.setExtras(extras);
+  });
 }
 
 /** Every next event in this scope gets this level. */
 export function setLevel(level: Level): void {
-  active?.client.scope.setLevel(level);
+  active?.client.updateScope((scope) => {
+    scope.setLevel(level);
+  });
 }
 
 /** Groups the next events in this scope by these parts; `{{ default }}` stands for the usual grouping. */
 export function setFingerprint(fingerprint: string[]): void {
-  active?.client.scope.setFingerprint(fingerprint);
+  active?.client.updateScope((scope) => {
+    scope.setFingerprint(fingerprint);
+  });
 }
 
 /** The id of the last event captured; `undefined` before any, or while the SDK is off. */
@@ -620,6 +685,11 @@ export function getCurrentScope(): Scope {
 /** The scope of the request the middleware runs, or of the process outside requests. */
 export function getIsolationScope(): Scope {
   return active?.client.isolationScope ?? new Scope();
+}
+
+/** The scope under every other one: what it holds reaches all the process sends. */
+export function getGlobalScope(): Scope {
+  return active?.client.globalScope ?? new Scope();
 }
 
 export function addBreadcrumb(breadcrumb: Breadcrumb): void {

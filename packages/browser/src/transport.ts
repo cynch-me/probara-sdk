@@ -54,7 +54,9 @@ export function createBrowserTransport(endpoint: string): BrowserTransport {
       return {
         status: response.status,
         retryAfter: response.headers.get('retry-after'),
-        rateLimits: response.headers.get('x-probara-rate-limits'),
+        rateLimits:
+          response.headers.get('x-probara-rate-limits') ??
+          response.headers.get('x-sentry-rate-limits'),
         body: json,
       };
     },

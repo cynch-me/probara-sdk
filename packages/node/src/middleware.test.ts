@@ -624,13 +624,13 @@ describe('the trace of a browser request', () => {
         ]),
     );
 
-  it('continues the probara-trace of the request with a new span, in Express, Hono and Fastify', async () => {
+  it('continues the sentry-trace of the request with a new span, in Express, Hono and Fastify', async () => {
     await withServer(expressApp(), async (origin) => {
-      await fetch(`${origin}/boom`, { headers: { 'probara-trace': HEADER } });
+      await fetch(`${origin}/boom`, { headers: { 'sentry-trace': HEADER } });
     });
-    await honoApp().request('http://api.test/boom', { headers: { 'probara-trace': HEADER } });
+    await honoApp().request('http://api.test/boom', { headers: { 'sentry-trace': HEADER } });
     const fastify = await fastifyApp();
-    await fastify.inject({ method: 'GET', url: '/boom', headers: { 'probara-trace': HEADER } });
+    await fastify.inject({ method: 'GET', url: '/boom', headers: { 'sentry-trace': HEADER } });
     await fastify.close();
     await Probara.flush(2000);
     const continued = {
@@ -647,7 +647,7 @@ describe('the trace of a browser request', () => {
 
   it('starts a new trace per request without a valid header', async () => {
     await withServer(expressApp(), async (origin) => {
-      await fetch(`${origin}/boom`, { headers: { 'probara-trace': 'not-a-trace' } });
+      await fetch(`${origin}/boom`, { headers: { 'sentry-trace': 'not-a-trace' } });
     });
     await honoApp().request('http://api.test/boom');
     await Probara.flush(2000);

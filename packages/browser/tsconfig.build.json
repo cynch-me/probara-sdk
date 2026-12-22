@@ -1,6 +1,7 @@
 {
   // The sources the package ships: browser code only. The DOM library, and no Node types, so a
-  // Node global or built-in in `src` fails the typecheck. tsdown reads this file for the types.
+  // Node global or built-in in `src` fails the typecheck. tsdown reads this file for the types: it
+  // names the error core's sources too, which would each cost a compilation of their own.
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "lib": ["ES2023", "ES2024.String", "DOM", "DOM.Iterable"],
@@ -8,6 +9,6 @@
     "rootDir": "..",
     "outDir": "dist"
   },
-  "include": ["src"],
-  "exclude": ["src/**/*.test.ts"]
+  "include": ["src", "../error-core/src"],
+  "exclude": ["src/**/*.test.ts", "../error-core/src/**/*.test.ts"]
 }

@@ -1,7 +1,8 @@
 /**
  * `@probara/node`: Probara error monitoring for Node.js. `init({ dsn })` once; uncaught exceptions
  * and unhandled rejections are then sent with breadcrumbs, source context and the runtime they
- * happened in. Importing it does nothing by itself.
+ * happened in. `startSpan`, `logger` and `metrics` send traces, logs and metrics. Importing it does
+ * nothing by itself.
  */
 export {
   CLIENT_REPORT_INTERVAL_MS,
@@ -24,9 +25,12 @@ export {
   flush,
   getCurrentScope,
   getDefaultIntegrations,
+  getGlobalScope,
   getIsolationScope,
   init,
   lastEventId,
+  setAttribute,
+  setAttributes,
   setContext,
   setExtra,
   setExtras,
@@ -95,4 +99,52 @@ export type {
   StackFrame,
   TransportResponse,
   User,
+} from '@probara/error-core';
+export {
+  continueTrace,
+  getActiveSpan,
+  getRootSpan,
+  getTraceData,
+  getTraceMetaTags,
+  logger,
+  metrics,
+  setHttpStatus,
+  setMeasurement,
+  spanToJSON,
+  startInactiveSpan,
+  startNewTrace,
+  startSpan,
+  startSpanManual,
+  suppressTracing,
+  updateSpanName,
+  withActiveSpan,
+} from '@probara/error-core';
+export type {
+  AttributeValue,
+  AttributeWithUnit,
+  Attributes,
+  CollectBehavior,
+  DataCollectionOptions,
+  FormattedMessage,
+  IgnoreSpanRule,
+  IncomingTrace,
+  Log,
+  LogLevel,
+  Logger,
+  Metric,
+  MetricOptions,
+  MetricType,
+  SamplingContext,
+  Span,
+  SpanJson,
+  SpanLink,
+  SpanStatus,
+  SpanTime,
+  SpanView,
+  StartSpanOptions,
+  TelemetryOptions,
+  TraceData,
+  TracesSampler,
+  TypedAttribute,
+  TypedAttributes,
 } from '@probara/error-core';

@@ -1,6 +1,6 @@
 /**
  * Request middleware for Express, Hono and Fastify: each request runs in a scope of its own,
- * carrying the request (scrubbed), the trace (`probara-trace`) and the replay id of the browser that made it, and the errors it
+ * carrying the request (scrubbed), the trace (`sentry-trace`, `baggage`) and the replay id of the browser that made it, and the errors it
  * throws are sent unless their status is below 500. The response names the first event sent.
  */
 import { AsyncResource } from 'node:async_hooks';
@@ -9,8 +9,9 @@ import {
   REPLAY_EVENT_HEADER as REPLAY_EVENT_HEADER_NAME,
   REPLAY_ID_HEADER,
   TEST_CONTEXT_HEADER,
-  TRACE_HEADER,
-  traceFromHeader,
+  propagationContextOf,
+  type Client,
+  type IncomingTrace,
   type Scope,
 } from '@probara/error-core';
 import { requestData, requestInfo } from './privacy.js';
@@ -21,7 +22,7 @@ import {
   exposedHeaders,
   linkReplay,
 } from './replay-link.js';
-import { currentClient, requestBodySize, requestSessions, sendsDefaultPii } from './sdk.js';
+import { currentClient, requestBodySize, requestSessions } from './sdk.js';
 
 /** The HTTP status an error asks for: `status`, `statusCode` or `status_code`. */
 function statusOf(error: unknown): number | undefined {
@@ -96,9 +97,18 @@ function setRequestData(scope: Scope, body: unknown): void {
   if (request !== undefined && data !== undefined) scope.setRequest({ ...request, data });
 }
 
-/** `contexts.trace` of the request's scope: the browser's `probara-trace` continued, or a new trace. */
-function setTrace(scope: Scope, header: unknown): void {
-  scope.setContext('trace', { ...traceFromHeader(header) });
+/** Continues in the request's scope the trace of the service that made it, or starts a new one. */
+function setTrace(client: Client, scope: Scope, headers: IncomingTrace): void {
+  scope.setActiveSpan(null).setPropagationContext(propagationContextOf(client, headers));
+}
+
+/** The headers that name the trace of a Node request. */
+function traceOf(headers: Record<string, string | string[] | undefined>): IncomingTrace {
+  return {
+    sentryTrace: headers['sentry-trace'],
+    baggage: headers['baggage'],
+    traceparent: headers['traceparent'],
+  };
 }
 
 /** `contexts.probara_test` of the request's scope, from the header a Probara reporter adds. */
@@ -127,11 +137,11 @@ export function probaraRequestHandler(): (
             request.method ?? 'GET',
             expressUrl(request),
             request.headers,
-            sendsDefaultPii(),
+            client.telemetry.dataCollection,
           ),
         );
         setTestContext(scope, request.headers[TEST_CONTEXT_HEADER]);
-        setTrace(scope, request.headers[TRACE_HEADER]);
+        setTrace(client, scope, traceOf(request.headers));
         linkReplay(scope, request.headers[REPLAY_ID_HEADER], (eventId) => {
           answerResponse(response, eventId);
         });
@@ -254,9 +264,13 @@ export function probaraHono(
       try {
         try {
           const { method, url, headers } = context.req.raw;
-          scope.setRequest(requestInfo(method, url, headers, sendsDefaultPii()));
+          scope.setRequest(requestInfo(method, url, headers, client.telemetry.dataCollection));
           setTestContext(scope, headers.get(TEST_CONTEXT_HEADER));
-          setTrace(scope, headers.get(TRACE_HEADER));
+          setTrace(client, scope, {
+            sentryTrace: headers.get('sentry-trace'),
+            baggage: headers.get('baggage'),
+            traceparent: headers.get('traceparent'),
+          });
           linkReplay(scope, headers.get(REPLAY_ID_HEADER), (eventId) => {
             linkedEvent = eventId;
           });
@@ -366,12 +380,17 @@ function fastifyPlugin(
       trackRequest(scope, reply.raw);
       try {
         scope.setRequest(
-          requestInfo(request.method, fastifyUrl(request), request.headers, sendsDefaultPii()),
+          requestInfo(
+            request.method,
+            fastifyUrl(request),
+            request.headers,
+            client.telemetry.dataCollection,
+          ),
         );
         const transaction = routeName(request.method, request.routeOptions?.url);
         if (transaction !== undefined) scope.setTransactionName(transaction);
         setTestContext(scope, request.headers[TEST_CONTEXT_HEADER]);
-        setTrace(scope, request.headers[TRACE_HEADER]);
+        setTrace(client, scope, traceOf(request.headers));
         linkReplay(scope, request.headers[REPLAY_ID_HEADER], (eventId) => {
           answerFastify(reply, eventId);
         });

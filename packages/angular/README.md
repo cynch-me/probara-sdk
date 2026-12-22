@@ -66,11 +66,14 @@ detection; your `beforeSend` runs outside the zone too.
   `httpErrors.captureResponseBody: true`, it carries an excerpt of the error body as
   `contexts.response.data`: a text body as it is, a JSON body serialized, never a `Blob` or an
   `ArrayBuffer`; redacted, at most 4096 characters.
-- **Trace.** The interceptor adds `probara-trace` to requests to your own origin and to
-  `tracePropagationTargets`, and a failed response's event carries that request's span, so
+- **Trace.** The interceptor adds `sentry-trace` and `baggage` to requests to your own origin, or to
+  `tracePropagationTargets` when given, and a failed response's event carries that request's span, so
   Probara links it to the server error `@probara/node` sent. A target on another origin must
-  allow the header (`Access-Control-Allow-Headers: probara-trace`)
+  allow the headers (`Access-Control-Allow-Headers: sentry-trace, baggage`)
   ([how it works](../browser/README.md#trace)).
+- **Tracing, logs and metrics.** `startSpan`, `logger` and `metrics` work as in `@probara/browser`
+  ([tracing](../browser/README.md#tracing), [logs](../browser/README.md#logs),
+  [metrics](../browser/README.md#metrics)).
 - **Replays.** With `replay: { enabled: true }`, once Probara asks for the replay of an error, the
   tab keeps uploading its replay, and every later error of the tab links to it. Requests to
   `httpErrors.targets` (or `replay.propagationTargets`) carry `probara-replay-id`, so the server

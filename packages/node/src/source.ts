@@ -28,8 +28,10 @@ function pathOf(filename: string): string | null {
   return isAbsolute(filename) ? filename : null;
 }
 
-/** Adds the source lines around their line to the in-app frames of events. */
-export function createSourceContext(): (event: ProbaraEvent) => ProbaraEvent {
+/** Adds the `contextLines` source lines around their line to the in-app frames of events. */
+export function createSourceContext(
+  contextLines = CONTEXT_LINES,
+): (event: ProbaraEvent) => ProbaraEvent {
   const cache = new Map<string, string[] | null>();
 
   function linesOf(path: string): string[] | null {
@@ -65,9 +67,9 @@ export function createSourceContext(): (event: ProbaraEvent) => ProbaraEvent {
     if (lines === null || line === undefined) return frame;
     return {
       ...frame,
-      pre_context: lines.slice(Math.max(0, index - CONTEXT_LINES), index),
+      pre_context: lines.slice(Math.max(0, index - contextLines), index),
       context_line: line,
-      post_context: lines.slice(index + 1, index + 1 + CONTEXT_LINES),
+      post_context: lines.slice(index + 1, index + 1 + contextLines),
     };
   }
 

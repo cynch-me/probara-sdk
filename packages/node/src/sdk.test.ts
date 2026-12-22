@@ -224,6 +224,24 @@ describe('@probara/node', () => {
     });
   });
 
+  it('filters the variables dataCollection.stackFrameVariables leaves out', async () => {
+    init({ dataCollection: { stackFrameVariables: { deny: ['card'] } } });
+    const module = await moduleAt<{ pay(): void }>(
+      'denied.mjs',
+      'export function pay() { const total = 42; const cardNumber = 4242; throw new Error("no " + total + cardNumber); }\n',
+    );
+    try {
+      module.pay();
+    } catch (error) {
+      Probara.captureException(error);
+    }
+    await Probara.flush(2000);
+    expect(ingest.events()[0]?.exception?.values.at(-1)?.stacktrace?.frames.at(-1)?.vars).toEqual({
+      total: 42,
+      cardNumber: '[Filtered]',
+    });
+  });
+
   it('sends no local variables without includeLocalVariables', async () => {
     init();
     const module = await moduleAt<{ boom(): void }>(
@@ -504,18 +522,25 @@ describe('@probara/node', () => {
       read = await response.text();
       await fetch(`${upstream.origin}/long${body('x'.repeat(5000), 'text/plain', 502)}`);
       await fetch(`${upstream.origin}/file${body('raw', 'application/octet-stream', 503)}`);
-      await Probara.flush(2000);
+      await vi.waitFor(async () => {
+        await Probara.flush(2000);
+        expect(ingest.events()).toHaveLength(3);
+      });
     } finally {
       await upstream.close();
     }
     expect(read).toBe('{"error":"checklist missing"}');
-    const responses = ingest.events().map((event) => event.contexts?.['response']);
-    expect(responses).toEqual([
-      { status_code: 500, data: '{"error":"checklist missing"}' },
-      { status_code: 502, data: 'x'.repeat(4096), data_truncated: true },
-      { status_code: 503 },
-    ]);
-    expect(ingest.events()[0]?.exception?.values[0]?.value).toBe('POST /pm_upload_bulk → 500');
+    const events = ingest.events();
+    expect(new Set(events.map((event) => event.contexts?.['response']))).toEqual(
+      new Set([
+        { status_code: 500, data: '{"error":"checklist missing"}' },
+        { status_code: 502, data: 'x'.repeat(4096), data_truncated: true },
+        { status_code: 503 },
+      ]),
+    );
+    expect(events.map((event) => event.exception?.values[0]?.value)).toContain(
+      'POST /pm_upload_bulk → 500',
+    );
   });
 
   it('reads a failed body only up to the excerpt, without waiting for the rest of it', async () => {

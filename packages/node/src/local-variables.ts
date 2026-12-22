@@ -5,7 +5,14 @@
  */
 import { Session } from 'node:inspector';
 import { fileURLToPath } from 'node:url';
-import { isInApp, type Integration, type StackFrame } from '@probara/error-core';
+import {
+  collects,
+  isInApp,
+  type CollectBehavior,
+  type Integration,
+  type StackFrame,
+} from '@probara/error-core';
+import { FILTERED } from './privacy.js';
 import { currentClient } from './sdk.js';
 
 /** The most pauses a second; past it, exceptions are not paused on for the rest of the second. */
@@ -85,9 +92,10 @@ function properties(session: Session, objectId: string): Properties | undefined 
 /**
  * The local variables of in-app frames, on the frames of the events whose exception was thrown
  * while the integration ran: `vars`, at most 50 a frame, strings cut at 200 characters, objects
- * named by their class. Each exception thrown pauses the process briefly to read them.
+ * named by their class. Each exception thrown pauses the process briefly to read them. The values of
+ * the variables `collected` leaves out are replaced by `[Filtered]`.
  */
-export function localVariablesIntegration(): Integration {
+export function localVariablesIntegration(collected: CollectBehavior = true): Integration {
   const remembered = new Map<string, FrameVars[]>();
   let session: Session | undefined;
   return {
@@ -141,7 +149,10 @@ export function localVariablesIntegration(): Integration {
             const read = properties(active, objectId);
             const vars: Vars = {};
             for (const property of (read?.result ?? []).slice(0, MAX_VARS_PER_FRAME)) {
-              if (property.value !== undefined) vars[property.name] = valueOf(property.value);
+              if (property.value === undefined) continue;
+              vars[property.name] = collects(collected, property.name)
+                ? valueOf(property.value)
+                : FILTERED;
             }
             frames.push({
               file,

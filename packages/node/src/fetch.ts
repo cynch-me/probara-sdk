@@ -1,12 +1,16 @@
 /**
- * Outgoing `fetch` requests as breadcrumbs, and failed requests to the configured targets as
+ * Outgoing `fetch` requests as breadcrumbs that carry the current trace, and failed requests to the configured targets as
  * events. 400, 401 and 404 are never events.
  */
 import {
+  BAGGAGE_HEADER,
   RESPONSE_EXCERPT_MAX_LENGTH,
   httpClientErrorEvent,
+  TRACE_HEADER,
   isTextContentType,
+  matchesPropagationTarget,
   responseExcerpt,
+  traceHeaders,
   type Client,
   type Level,
   type Pattern,
@@ -76,10 +80,29 @@ async function readUpTo(response: Response, length: number): Promise<string> {
   }
 }
 
+/** `init` with the current trace added to the headers of the request. */
+function withTrace(
+  client: Client,
+  input: Parameters<typeof fetch>[0],
+  init: RequestInit | undefined,
+): RequestInit | undefined {
+  const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : {}));
+  const added = Object.entries(
+    traceHeaders(client, {
+      sentryTrace: headers.get(TRACE_HEADER) ?? undefined,
+      baggage: headers.get(BAGGAGE_HEADER) ?? undefined,
+    }),
+  ) as [string, string][];
+  if (added.length === 0) return init;
+  for (const [name, value] of added) headers.append(name, value);
+  return { ...init, headers };
+}
+
 /** Wraps the global `fetch`; returns what puts the original back. */
 export function instrumentFetch(
   client: () => Client | undefined,
   rules: HttpErrorRules | undefined,
+  ingest: string,
 ): () => void {
   const original = globalThis.fetch;
   if (typeof original !== 'function') return () => undefined;
@@ -107,7 +130,7 @@ export function instrumentFetch(
     const current = client();
     if (current === undefined) return;
     const status = response?.status ?? null;
-    const safeUrl = scrubUrl(url);
+    const safeUrl = scrubUrl(url, current.telemetry.dataCollection.urlQueryParams);
     const upper = method.toUpperCase();
     current.addBreadcrumb({
       type: 'http',
@@ -141,6 +164,22 @@ export function instrumentFetch(
     });
   }
 
+  function traced(
+    url: string,
+    input: Parameters<typeof fetch>[0],
+    init: RequestInit | undefined,
+  ): RequestInit | undefined {
+    try {
+      const current = client();
+      if (current === undefined || url.startsWith(ingest)) return init;
+      const targets = current.telemetry.options.tracePropagationTargets;
+      if (targets !== undefined && !matchesPropagationTarget(url, targets)) return init;
+      return withTrace(current, input, init);
+    } catch {
+      return init;
+    }
+  }
+
   const wrapped: typeof fetch = async (input, init) => {
     let described: { url: string; method: string } | undefined;
     try {
@@ -149,7 +188,10 @@ export function instrumentFetch(
       described = undefined;
     }
     try {
-      const response = await original(input, init);
+      const response = await original(
+        input,
+        described === undefined ? init : traced(described.url, input, init),
+      );
       if (described !== undefined) record(described.url, described.method, response);
       return response;
     } catch (error) {

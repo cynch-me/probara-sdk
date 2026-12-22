@@ -14,10 +14,15 @@ import {
   injectedRelease,
   isTextContentType,
   MAX_ATTACHMENT_BYTES,
-  newSpanId,
+  BAGGAGE_HEADER,
+  contextAttributes,
+  getCurrentClient,
+  matchesPropagationTarget,
   parseTraceHeader,
   responseExcerpt,
-  traceHeaderValue,
+  setCurrentClient,
+  telemetryOptions,
+  traceHeaders,
   TRACE_HEADER,
   parseDsn,
   parseReplayLinkId,
@@ -27,6 +32,9 @@ import {
   checkInIdOf,
   randomId,
   type Attachment,
+  type AttributeValue,
+  type AttributeWithUnit,
+  type Attributes,
   type Breadcrumb,
   type CheckIn,
   type Client,
@@ -41,6 +49,8 @@ import {
   type ScopeData,
   type SdkInfo,
   type SessionTracker,
+  type TelemetryOptions,
+  type TraceData,
   type User,
 } from '@probara/error-core';
 import {
@@ -60,7 +70,7 @@ import { instrumentBrowserApis, withoutWrapperFrames } from './instrument.js';
 import type { FeedbackLocale } from './feedback-i18n.js';
 import { loadFeedbackWidget } from './feedback-loader.js';
 import type { FeedbackPosition, FeedbackUi } from './feedback-widget.js';
-import { createOfflineStore } from './offline-store.js';
+import { TELEMETRY_DATABASE, createOfflineStore } from './offline-store.js';
 import { loadReplayModule } from './replay-loader.js';
 import { replayLines } from './replay-payload.js';
 import {
@@ -115,7 +125,7 @@ export function getDefaultIntegrations(): Integration[] {
 
 export type ReportType = 'crash' | 'deprecation' | 'intervention';
 
-export interface BrowserOptions {
+export interface BrowserOptions extends TelemetryOptions {
   /** `https://<key>@<host>/1`: the project's public ingest key and the Probara API. */
   dsn: string;
   /** Leaves the SDK off when false. */
@@ -209,11 +219,12 @@ export interface BrowserOptions {
     captureResponseBody?: boolean;
   };
   /**
-   * Cross-origin URLs that also get the `probara-trace` header, which same-origin requests always
-   * get, so a server error they cause, sent by `@probara/node`, links to the page's events. Their
-   * server must allow that header (`Access-Control-Allow-Headers`). None unless given.
+   * The URLs whose requests carry the trace, in the `sentry-trace` and `baggage` headers, so that
+   * the errors and spans they cause on a server link to the page's: strings match any part of the
+   * full URL, ignoring case, and same-origin URLs also match by their path. Another origin must
+   * allow both headers (`Access-Control-Allow-Headers`). The page's own origin unless given.
    */
-  tracePropagationTargets?: readonly UrlPattern[];
+  tracePropagationTargets?: readonly Pattern[];
   /**
    * The feedback widget: a launcher button, unless `autoInject` is false, that opens a form for a
    * name, an email and a message, sent as user feedback. Off unless enabled; its code loads only
@@ -265,10 +276,13 @@ export interface BrowserFeedback {
   attachments?: readonly Attachment[];
 }
 
+/** Reads a header a request already has. */
+export type CurrentHeaders = (name: string) => string | undefined;
+
 interface Active {
   client: Client;
-  /** A `probara-trace` value for a request to `url`; `undefined` when it is not a target. */
-  traceFor(url: string): string | undefined;
+  /** The trace headers to append to a request to `url`; none when it is not a target. */
+  headersFor(url: string, current: CurrentHeaders): TraceData;
   uploader: ReplayUploader | undefined;
   feedback: { position: FeedbackPosition; locale?: FeedbackLocale; screenshot: boolean };
   launcher?: FeedbackUi;
@@ -366,6 +380,22 @@ function replayModeOf(replay: BrowserOptions['replay'], continuing: boolean): Re
   return 'off';
 }
 
+/** Whether requests to the absolute `url` carry the trace: the page's origin, or `targets`. */
+function carriesTrace(url: string, targets: readonly Pattern[] | undefined): boolean {
+  let path: string | undefined;
+  try {
+    const { origin, pathname } = new URL(url);
+    if (origin === location.origin && origin !== 'null') path = pathname;
+  } catch {
+    path = undefined;
+  }
+  if (targets === undefined) return path !== undefined;
+  return (
+    matchesPropagationTarget(url, targets) ||
+    (path !== undefined && matchesPropagationTarget(path, targets))
+  );
+}
+
 export function init(options: BrowserOptions): void {
   void close();
   const log = options.debug === true ? debugLog : undefined;
@@ -422,6 +452,10 @@ export function init(options: BrowserOptions): void {
       sessions?.captured(event);
     },
     store: createOfflineStore(),
+    telemetryStore: createOfflineStore({ database: TELEMETRY_DATABASE }),
+    segmentAttributes: () => contextAttributes(contexts),
+    location: () => globalThis.location,
+    ...telemetryOptions(options),
     isOnline: () => navigator.onLine,
     ...(log === undefined ? {} : { log }),
     ...(options.tunnel === undefined ? {} : { tunnel: options.tunnel }),
@@ -468,6 +502,7 @@ export function init(options: BrowserOptions): void {
     transport?.close();
     return;
   }
+  setCurrentClient(client);
   if (replayOn) {
     uploader = createReplayUploader({
       session,
@@ -587,20 +622,15 @@ export function init(options: BrowserOptions): void {
         })
       : () => undefined;
 
-  const traceTargets: UrlPattern[] = [...(options.tracePropagationTargets ?? [])];
-  try {
-    traceTargets.unshift(`${location.origin}/`);
-  } catch {
-    traceTargets.splice(0);
-  }
-  const traceFor = (url: string): string | undefined => {
-    if (!matchesUrl(url, traceTargets) || matchesUrl(url, ignoredUrls)) return undefined;
-    return traceHeaderValue(client.traceContext().trace_id, newSpanId());
-  };
+  const headersFor = (url: string, currentHeader: CurrentHeaders): TraceData =>
+    matchesUrl(url, ignoredUrls) || !carriesTrace(url, options.tracePropagationTargets)
+      ? {}
+      : traceHeaders(client, {
+          sentryTrace: currentHeader(TRACE_HEADER),
+          baggage: currentHeader(BAGGAGE_HEADER),
+        });
   const stopTracePropagation = propagateHeader({
-    header: TRACE_HEADER,
-    value: () => traceHeaderValue(client.traceContext().trace_id, newSpanId()),
-    targets: traceTargets,
+    headers: (url, currentHeader) => ({ ...headersFor(url, currentHeader) }),
     ignoreUrls: ignoredUrls,
   });
 
@@ -647,10 +677,12 @@ export function init(options: BrowserOptions): void {
   };
   const onVisibility = (): void => {
     if (document.visibilityState !== 'hidden') return;
+    void client.flush();
     client.sendClientReport();
     uploader?.upload(true);
   };
   const onPageHide = (): void => {
+    void client.flush();
     uploader?.upload(true);
   };
   const segments = uploader;
@@ -690,7 +722,7 @@ export function init(options: BrowserOptions): void {
 
   const current: Active = {
     client,
-    traceFor,
+    headersFor,
     uploader,
     feedback: {
       position: options.feedback?.position ?? 'bottom-right',
@@ -711,6 +743,7 @@ export function init(options: BrowserOptions): void {
       stopReports();
       stopPropagation();
       stopTracePropagation();
+      if (getCurrentClient() === client) setCurrentClient(undefined);
       current.launcher?.remove();
       current.form?.remove();
       client.stopRetries();
@@ -864,7 +897,7 @@ export interface HttpErrorRequest {
   responseBody?: string;
   /** The body was already cut before it was given. */
   responseTruncated?: boolean;
-  /** The `probara-trace` header the request was sent with. */
+  /** The `sentry-trace` header the request was sent with. */
   trace?: string;
 }
 
@@ -903,12 +936,13 @@ export function captureHttpError(request: HttpErrorRequest, mechanism = 'http.cl
 }
 
 /**
- * A `probara-trace` header value for a request to `url` (absolute), with a new span: for a
- * framework's HTTP client that sets the header itself, such as `@probara/angular`. `undefined`
- * when `url` is not same-origin nor one of `tracePropagationTargets`, or while the SDK is off.
+ * The trace headers to append to a request to `url` (absolute) that has the headers `current`
+ * reads: for a framework's HTTP client that sets them itself, such as `@probara/angular`. None when
+ * `url` is not one of `tracePropagationTargets`, the request already carries a trace, or the SDK
+ * is off.
  */
-export function traceHeaderFor(url: string): string | undefined {
-  return active?.traceFor(url);
+export function traceHeadersFor(url: string, current: CurrentHeaders = () => undefined): TraceData {
+  return active?.headersFor(url, current) ?? {};
 }
 
 /** Sends `exception` as a handled error; returns its event id, empty while the SDK is off. */
@@ -963,7 +997,9 @@ export function withMonitor<T>(
  * list the last 100 flags evaluated in `contexts.flags`.
  */
 export function addFeatureFlag(name: string, result: boolean): void {
-  active?.client.scope.addFeatureFlag(name, result);
+  active?.client.updateScope((scope) => {
+    scope.addFeatureFlag(name, result);
+  });
 }
 
 /** An OpenFeature hook that records each boolean flag evaluated with `addFeatureFlag`. */
@@ -988,48 +1024,83 @@ export function captureEvent(event: ProbaraEvent, hint?: EventHint): string {
 
 /** Sets the user of the next events, or clears it with `null`: only `id`, `username`, `segment`. */
 export function setUser(user: User | null): void {
-  active?.client.scope.setUser(user);
+  active?.client.updateScope((scope) => {
+    scope.setUser(user);
+  });
 }
 
 /** Sends `attachment` with every later event of the current scope. */
 export function addAttachment(attachment: Attachment): void {
-  active?.client.scope.addAttachment(attachment);
+  active?.client.updateScope((scope) => {
+    scope.addAttachment(attachment);
+  });
 }
 
 export function setTag(key: string, value: string | number | boolean): void {
-  active?.client.scope.setTag(key, value);
+  active?.client.updateScope((scope) => {
+    scope.setTag(key, value);
+  });
 }
 
 export function setTags(tags: Record<string, string | number | boolean>): void {
-  active?.client.scope.setTags(tags);
+  active?.client.updateScope((scope) => {
+    scope.setTags(tags);
+  });
 }
 
 /** Sets a named context of the next events, or removes it with `null`. */
 export function setContext(name: string, context: Record<string, unknown> | null): void {
-  active?.client.scope.setContext(name, context);
+  active?.client.updateScope((scope) => {
+    scope.setContext(name, context);
+  });
 }
 
 export function setExtra(key: string, value: unknown): void {
-  active?.client.scope.setExtra(key, value);
+  active?.client.updateScope((scope) => {
+    scope.setExtra(key, value);
+  });
 }
 
 export function setExtras(extras: Record<string, unknown>): void {
-  active?.client.scope.setExtras(extras);
+  active?.client.updateScope((scope) => {
+    scope.setExtras(extras);
+  });
 }
 
 /** Every next event gets this level. */
 export function setLevel(level: Level): void {
-  active?.client.scope.setLevel(level);
+  active?.client.updateScope((scope) => {
+    scope.setLevel(level);
+  });
 }
 
 /** Groups the next events by these parts; `{{ default }}` stands for the usual grouping. */
 export function setFingerprint(fingerprint: string[]): void {
-  active?.client.scope.setFingerprint(fingerprint);
+  active?.client.updateScope((scope) => {
+    scope.setFingerprint(fingerprint);
+  });
 }
 
 /** The id of the last event captured; `undefined` before any, or while the SDK is off. */
 export function lastEventId(): string | undefined {
   return active?.client.lastEventId();
+}
+
+/** Sends `value` with every next span, log and metric. */
+export function setAttribute(
+  key: string,
+  value: AttributeValue | AttributeWithUnit | undefined,
+): void {
+  active?.client.isolationScope.setAttribute(key, value);
+}
+
+export function setAttributes(attributes: Attributes): void {
+  active?.client.isolationScope.setAttributes(attributes);
+}
+
+/** The scope under every other: what it holds goes with everything captured. */
+export function getGlobalScope(): Scope {
+  return active?.client.globalScope ?? new Scope();
 }
 
 /** The scope the next events get: the one `withScope` runs with, or the page's. */

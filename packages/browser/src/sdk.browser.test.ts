@@ -807,18 +807,18 @@ describe('the response body of a failed request', () => {
 describe('the trace of the page', () => {
   const TRACE = /^([0-9a-f]{32})-([0-9a-f]{16})$/;
   const traces = (): (string | null)[] =>
-    appRequests.map((request) => request.headers.get('probara-trace'));
+    appRequests.map((request) => request.headers.get('sentry-trace'));
   const settle = async (): Promise<void> => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     await flush();
   };
 
-  it('sends probara-trace to same-origin requests with a new span each, without the replay, and links the events', async () => {
+  it('sends sentry-trace to same-origin requests with a new span each, without the replay, and links the events', async () => {
     start({ httpErrors: { targets: [/\/api\//] } });
     await fetch('/api/orders');
     await fetch('/api/orders/status/500');
     await fetch('https://backend.test/orders');
-    await fetch('/api/own', { headers: { 'probara-trace': 'mine' } });
+    await fetch('/api/own', { headers: { 'sentry-trace': 'mine' } });
     captureMessage('later');
     await settle();
     const [first, second, crossOrigin, own] = traces();
@@ -1216,10 +1216,10 @@ describe('the continuous replay', () => {
   });
 });
 
-describe('where probara-trace is never sent', () => {
+describe('where sentry-trace is never sent', () => {
   const TRACE = /^[0-9a-f]{32}-[0-9a-f]{16}$/;
   const traces = (): (string | null)[] =>
-    appRequests.map((request) => request.headers.get('probara-trace'));
+    appRequests.map((request) => request.headers.get('sentry-trace'));
 
   it('skips cross-origin httpErrors targets, Request objects and userinfo look-alikes, keeping same-origin', async () => {
     start({ httpErrors: { targets: ['https://backend.test/', /\/api\//] } });
@@ -1259,9 +1259,9 @@ describe('where probara-trace is never sent', () => {
       Reflect.set(proto, 'open', open);
       Reflect.set(proto, 'setRequestHeader', setRequestHeader);
     }
-    expect(
-      seen.filter((entry) => entry.name === 'probara-trace').map((entry) => entry.url),
-    ).toEqual(['/same-origin-xhr']);
+    expect(seen.filter((entry) => entry.name === 'sentry-trace').map((entry) => entry.url)).toEqual(
+      ['/same-origin-xhr'],
+    );
   });
 });
 

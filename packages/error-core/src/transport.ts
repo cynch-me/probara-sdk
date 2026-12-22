@@ -1,7 +1,35 @@
 import { serializeEnvelope, type EnvelopeItem } from './envelope.js';
 
-export type DataCategory =
-  'error' | 'replay' | 'session' | 'feedback' | 'client_report' | 'monitor';
+export const DATA_CATEGORIES = [
+  'error',
+  'replay',
+  'session',
+  'feedback',
+  'client_report',
+  'monitor',
+  'transaction',
+  'span',
+  'log_item',
+  'log_byte',
+  'trace_metric',
+  'trace_metric_byte',
+  'profile',
+  'profile_chunk',
+  'attachment',
+  'security',
+  'internal',
+  'default',
+  'unknown',
+] as const;
+
+export type DataCategory = (typeof DATA_CATEGORIES)[number];
+
+/** The categories counted in bytes, not in items. */
+export const BYTE_CATEGORIES: readonly DataCategory[] = Object.freeze([
+  'log_byte',
+  'trace_metric_byte',
+  'attachment',
+]);
 
 export type DiscardReason =
   | 'queue_overflow'
@@ -12,7 +40,14 @@ export type DiscardReason =
   | 'before_send'
   | 'event_processor'
   | 'send_error'
-  | 'internal_sdk_error';
+  | 'internal_sdk_error'
+  | 'buffer_overflow'
+  | 'no_parent_span'
+  | 'ignored'
+  | 'callback_error';
+
+/** How many items or bytes of each category something holds. */
+export type Quantities = Partial<Record<DataCategory, number>>;
 
 export interface DiscardedEvents {
   reason: DiscardReason;
@@ -33,6 +68,8 @@ export interface StoredEnvelope {
   body: Uint8Array<ArrayBuffer>;
   categories: DataCategory[];
   attempts: number;
+  /** How many items or bytes of each category it holds: one for each time it is listed unless given. */
+  quantities?: Quantities;
 }
 
 export interface EnvelopeStore {
@@ -44,6 +81,8 @@ export interface EnvelopeStore {
 export type Schedule = (callback: () => void, ms: number) => () => void;
 
 export const MAX_IN_FLIGHT_ENVELOPES = 30;
+/** How many of them may hold spans, logs or metrics, so that errors always find room. */
+export const MAX_IN_FLIGHT_TELEMETRY = 20;
 export const MAX_SEND_ATTEMPTS = 5;
 export const RETRY_BASE_DELAY_MS = 1000;
 export const RETRY_MAX_DELAY_MS = 60_000;
@@ -51,32 +90,38 @@ export const DEFAULT_RATE_LIMIT_MS = 60_000;
 export const MAX_QUEUED_ENVELOPES = 30;
 export const MAX_QUEUED_BYTES = 5 * 1024 * 1024;
 
-const CATEGORY_OF_ITEM: Record<string, DataCategory> = {
-  event: 'error',
-  replay: 'replay',
-  replay_offer: 'replay',
-  session: 'session',
-  sessions: 'session',
-  feedback: 'feedback',
-  client_report: 'client_report',
-  check_in: 'monitor',
+const CATEGORIES_OF_ITEM: Record<string, readonly DataCategory[]> = {
+  event: ['error'],
+  replay: ['replay'],
+  replay_offer: ['replay'],
+  session: ['session'],
+  sessions: ['session'],
+  feedback: ['feedback'],
+  client_report: ['client_report'],
+  check_in: ['monitor'],
+  attachment: ['attachment'],
+  transaction: ['transaction'],
+  span: ['span'],
+  log: ['log_item', 'log_byte'],
+  trace_metric: ['trace_metric', 'trace_metric_byte'],
+  profile: ['profile'],
+  profile_chunk: ['profile_chunk'],
 };
 
-export function categoryOf(itemType: string): DataCategory {
-  return CATEGORY_OF_ITEM[itemType] ?? 'error';
+function quantitiesOf(item: EnvelopeItem): Quantities {
+  if (item.quantities !== undefined) return item.quantities;
+  const quantity =
+    item.header.type === 'attachment' && item.payload.length > 0 ? item.payload.length : 1;
+  const categories = CATEGORIES_OF_ITEM[item.header.type] ?? ['error'];
+  return Object.fromEntries(categories.map((category) => [category, quantity]));
 }
 
-const CATEGORIES: readonly string[] = [
-  'error',
-  'replay',
-  'session',
-  'feedback',
-  'client_report',
-  'monitor',
-];
+function entriesOf(quantities: Quantities): [DataCategory, number][] {
+  return Object.entries(quantities) as [DataCategory, number][];
+}
 
 function isCategory(name: string): name is DataCategory {
-  return CATEGORIES.includes(name);
+  return (DATA_CATEGORIES as readonly string[]).includes(name);
 }
 
 export type RateLimits = Partial<Record<DataCategory | 'all', number>>;
@@ -151,6 +196,10 @@ export interface TransportOptions {
   request: SendRequest;
   record: (reason: DiscardReason, category: DataCategory, quantity?: number) => void;
   store: EnvelopeStore;
+  /** Where the envelopes of spans, logs and metrics wait, apart from the others. */
+  telemetryStore: EnvelopeStore;
+  /** Called when an envelope left, so that what was held back can follow. */
+  onRoom: () => void;
   schedule: Schedule;
   now: () => number;
   random: () => number;
@@ -162,8 +211,10 @@ export interface Transport {
   send(
     header: Record<string, unknown>,
     items: readonly EnvelopeItem[],
-    options?: { persist?: boolean },
+    options?: { persist?: boolean; telemetry?: boolean },
   ): Promise<TransportResponse | undefined>;
+  /** Whether spans, logs and metrics have to wait for an envelope to leave. */
+  isBusy(): boolean;
   drain(): Promise<void>;
   isLimited(category: DataCategory): boolean;
   stop(): void;
@@ -200,9 +251,15 @@ export function createTransport(options: TransportOptions): Transport {
     limits = merged;
   }
 
-  function recordAll(reason: DiscardReason, categories: readonly DataCategory[]): void {
-    if (categories.includes('client_report')) return;
-    for (const category of categories) options.record(reason, category);
+  function recordAll(reason: DiscardReason, entry: StoredEnvelope): void {
+    if (entry.categories.includes('client_report')) return;
+    if (entry.quantities === undefined) {
+      for (const category of entry.categories) options.record(reason, category);
+      return;
+    }
+    for (const [category, quantity] of entriesOf(entry.quantities)) {
+      options.record(reason, category, quantity);
+    }
   }
 
   async function attempt(entry: StoredEnvelope): Promise<Outcome> {
@@ -214,7 +271,7 @@ export function createTransport(options: TransportOptions): Transport {
     }
     updateLimits(response);
     if (response.status >= 500) return { kind: 'failed', network: false };
-    if (response.status === 413) recordAll('send_error', entry.categories);
+    if (response.status === 413) recordAll('send_error', entry);
     return { kind: 'sent', response };
   }
 
@@ -231,44 +288,57 @@ export function createTransport(options: TransportOptions): Transport {
     }, ms);
   }
 
-  async function keep(entry: StoredEnvelope, network: boolean, first: boolean): Promise<void> {
+  async function keep(
+    entry: StoredEnvelope,
+    store: EnvelopeStore,
+    network: boolean,
+    first: boolean,
+  ): Promise<void> {
     entry.attempts += 1;
     if (entry.categories.includes('client_report')) return;
     if (entry.attempts >= MAX_SEND_ATTEMPTS) {
-      recordAll(network ? 'network_error' : 'send_error', entry.categories);
+      recordAll(network ? 'network_error' : 'send_error', entry);
       return;
     }
     if (first) {
-      const stored = await options.store.push(entry).catch(() => false);
+      const stored = await store.push(entry).catch(() => false);
       if (!stored) {
-        recordAll('cache_overflow', entry.categories);
+        recordAll('cache_overflow', entry);
         return;
       }
     } else {
-      await options.store.unshift(entry).catch(() => undefined);
+      await store.unshift(entry).catch(() => undefined);
     }
     scheduleDrain(backoff());
     failures += 1;
   }
 
-  async function drainOnce(): Promise<void> {
+  /** Sends what `store` holds; `false` when the server or the network failed. */
+  async function drainStore(store: EnvelopeStore): Promise<boolean> {
     for (;;) {
-      if (options.isOnline?.() === false) return;
-      const entry = await options.store.shift().catch(() => undefined);
-      if (entry === undefined) {
-        failures = 0;
-        return;
-      }
+      if (options.isOnline?.() === false) return false;
+      const entry = await store.shift().catch(() => undefined);
+      if (entry === undefined) return true;
       if (entry.categories.some(isLimited)) {
-        await options.store.unshift(entry).catch(() => undefined);
+        if (store === options.telemetryStore) {
+          recordAll('ratelimit_backoff', entry);
+          continue;
+        }
+        await store.unshift(entry).catch(() => undefined);
         scheduleDrain(DEFAULT_RATE_LIMIT_MS);
-        return;
+        return true;
       }
       const outcome = await attempt(entry);
       if (outcome.kind === 'failed') {
-        await keep(entry, outcome.network, false);
-        return;
+        await keep(entry, store, outcome.network, false);
+        return false;
       }
+      failures = 0;
+    }
+  }
+
+  async function drainOnce(): Promise<void> {
+    if ((await drainStore(options.store)) && (await drainStore(options.telemetryStore))) {
       failures = 0;
     }
   }
@@ -290,42 +360,56 @@ export function createTransport(options: TransportOptions): Transport {
       cancelDrain?.();
       cancelDrain = undefined;
     },
+    isBusy: () => inFlight >= MAX_IN_FLIGHT_TELEMETRY,
     async send(header, items, sending = {}) {
       const persist = sending.persist !== false;
+      const store = sending.telemetry === true ? options.telemetryStore : options.store;
       const kept: EnvelopeItem[] = [];
-      for (const item of items) {
-        const category = categoryOf(item.header.type);
-        if (isLimited(category)) {
-          if (category !== 'client_report') options.record('ratelimit_backoff', category);
+      for (const [index, item] of items.entries()) {
+        const quantities = entriesOf(quantitiesOf(item));
+        if (quantities.some(([category]) => isLimited(category))) {
+          for (const [category, quantity] of quantities) {
+            if (category !== 'client_report') {
+              options.record('ratelimit_backoff', category, quantity);
+            }
+          }
+          if (index === 0 && items[1]?.header.type === 'attachment') return undefined;
         } else {
           kept.push(item);
         }
       }
       if (kept.length === 0) return undefined;
-      const categories = kept.map((item) => categoryOf(item.header.type));
-      if (inFlight >= MAX_IN_FLIGHT_ENVELOPES) {
-        recordAll('queue_overflow', categories);
-        return undefined;
+      const quantities: Quantities = {};
+      for (const item of kept) {
+        for (const [category, quantity] of entriesOf(quantitiesOf(item))) {
+          quantities[category] = (quantities[category] ?? 0) + quantity;
+        }
       }
       const entry: StoredEnvelope = {
         body: serializeEnvelope(header, kept),
-        categories,
+        categories: entriesOf(quantities).map(([category]) => category),
+        quantities,
         attempts: 0,
       };
+      if (inFlight >= MAX_IN_FLIGHT_ENVELOPES) {
+        recordAll('queue_overflow', entry);
+        return undefined;
+      }
       if (options.isOnline?.() === false) {
-        if (persist) await keep(entry, true, true);
-        else recordAll('network_error', categories);
+        if (persist) await keep(entry, store, true, true);
+        else recordAll('network_error', entry);
         return undefined;
       }
       inFlight += 1;
       try {
         const outcome = await attempt(entry);
         if (outcome.kind === 'sent') return outcome.response;
-        if (persist) await keep(entry, outcome.network, true);
-        else recordAll(outcome.network ? 'network_error' : 'send_error', categories);
+        if (persist) await keep(entry, store, outcome.network, true);
+        else recordAll(outcome.network ? 'network_error' : 'send_error', entry);
         return undefined;
       } finally {
         inFlight -= 1;
+        options.onRoom();
       }
     },
   };

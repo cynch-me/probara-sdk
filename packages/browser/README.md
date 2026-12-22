@@ -55,6 +55,10 @@ them once it loads. Put it first in `<head>`, with your DSN:
 </script>
 ```
 
+That build holds the error monitoring only. For [tracing](#tracing), [logs](#logs) and
+[metrics](#metrics), load `dist/probara.browser.telemetry.min.js` instead; the loader does not queue
+their calls, so make them once the script has loaded.
+
 Pin the version you tested in the URL. With `replay: { enabled: true }`, the script-tag build loads
 the replay recorder, from `https://cdn.jsdelivr.net`, only once the replay is on: allow it in your
 Content Security Policy's `script-src`. The [feedback widget](#user-feedback) loads the same way,
@@ -181,60 +185,141 @@ while it was waiting.
 
 Each page load has a trace id, renewed on each client-side navigation, and every event carries it
 as `contexts.trace` (`trace_id`, `span_id`). `fetch` and `XMLHttpRequest` requests to your own
-origin, and to `tracePropagationTargets`, carry the header `probara-trace: <trace_id>-<span_id>`,
-with a new span per request; an `httpErrors` event carries the span of its request. When the
-server sends its own error with `@probara/node`, Probara links both events. The header is never
-sent to Probara, and a header of that name your code sets is kept.
+origin carry it in the headers `sentry-trace: <trace_id>-<span_id>` and `baggage`, with the active
+span or a new one per request, and with `-1` or `-0` at its end once the trace was sampled or not;
+an `httpErrors` event carries the span of its request. When the server sends its own error with
+`@probara/node`, Probara links both events. The headers are never sent to Probara, a request whose
+code sets `sentry-trace` is left as it is, and the entries your code puts in `baggage` are kept.
+`propagateTraceparent: true` adds the W3C `traceparent` header.
+
+`tracePropagationTargets` names the requests that carry the trace instead, those to your own origin
+included:
 
 ```js
-Probara.init({ dsn, tracePropagationTargets: ['https://api.shop.example/', /\.shop\.example\//] });
+Probara.init({ dsn, tracePropagationTargets: [/^\/api\//, 'https://api.shop.example/'] });
 ```
 
-Strings match the start of the URL. A target on another origin must allow the header
-(`Access-Control-Allow-Headers: probara-trace`); deploy the server first, or the browser's
-preflight for those requests fails.
+Strings match any part of the URL, ignoring case; for your own origin, the path alone is matched
+too. A target on another origin must allow the headers
+(`Access-Control-Allow-Headers: sentry-trace, baggage`, and `traceparent` when on); deploy the
+server first, or the browser's preflight for those requests fails.
+
+## Tracing
+
+Set `tracesSampleRate` (from 0 to 1) or `tracesSampler` to record spans; without either, tracing is
+off and `startSpan` only runs its callback.
+
+```ts
+Probara.init({ dsn, tracesSampleRate: 0.2 });
+
+const order = await Probara.startSpan(
+  { name: 'checkout', op: 'function', attributes: { 'cart.items': 3 } },
+  async (span) => {
+    const placed = await placeOrder();
+    span.setAttribute('order.id', placed.id);
+    return placed;
+  },
+);
+```
+
+- `startSpan` ends the span when its callback returns or its promise settles, and marks it as failed
+  when it throws. `startSpanManual` leaves ending it to you (`span.end()`), and `startInactiveSpan`
+  starts one that is never the active span. `withActiveSpan(span, callback)` makes it the parent of
+  what starts in the callback.
+- `tracesSampler: ({ name, attributes, parentSampled, inheritOrSampleWith }) => rate` decides on each
+  trace instead of `tracesSampleRate`. A trace started by another service keeps its decision.
+- `ignoreSpans` lists spans never sent, by name or by `{ name, op, attributes }`; `beforeSendSpan`
+  changes a span before it is sent and cannot drop it.
+- `continueTrace({ sentryTrace, baggage }, callback)` runs the callback in the trace a message or a
+  request carries, `getTraceData()` returns the headers to pass it on, `startNewTrace` starts another
+  trace and `suppressTracing` records nothing.
+- An error captured inside a span is linked to it, and its trace.
+- A browser does not follow an `await`: the spans started in the callback of `startSpan` become
+  children of the first span of the trace. `parentSpanIsAlwaysRootSpan: false` makes them children of
+  the active span instead, which mixes up spans that run at the same time.
+
+An app that never imports `startSpan`, `logger` nor `metrics` does not carry their code.
+
+## Logs
+
+```ts
+const { logger } = Probara;
+logger.info(logger.fmt`Order ${order.id} paid`, { 'payment.method': 'card' });
+logger.error('Payment refused', { 'payment.attempt': 2 });
+```
+
+`trace`, `debug`, `info`, `warn`, `error` and `fatal` send a structured log with its attributes, the
+active trace, the release, the environment and the user of the scope. With `logger.fmt`, the template
+and its values are sent too, so that the same message groups whatever its values.
+`beforeSendLog` changes a log, or drops it by returning `null`.
+
+## Metrics
+
+```ts
+Probara.metrics.count('orders', 1, { attributes: { plan: 'pro' } });
+Probara.metrics.gauge('queue.depth', 42);
+Probara.metrics.distribution('checkout.duration', 187, { unit: 'millisecond' });
+```
+
+`beforeSendMetric` changes a metric, or drops it by returning `null`.
+
+`setAttribute` and `setAttributes` add attributes to the spans, logs and metrics that follow in the
+current scope, and `getGlobalScope().setAttribute(…)` to all of them. Spans, logs and metrics are sent in
+batches, at most 5 seconds after they are recorded and on `flush()` and `close()`. They do not count
+against `maxEventsPerMinute`, and a rate limit on one of them never stops the errors.
 
 ## Options
 
-| Option                    | What it does                                                                                                                                                              |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dsn`                     | `https://<key>@<host>/1`: where events go. Required.                                                                                                                      |
-| `release`                 | The release of your app, matched with uploaded source maps. The one the bundler plugins inject unless given.                                                              |
-| `dist`                    | The build of the release, such as `web`.                                                                                                                                  |
-| `enabled`                 | `false` leaves the SDK off.                                                                                                                                               |
-| `debug`                   | Logs what the SDK does with events to the console, prefixed `[probara]`.                                                                                                  |
-| `tunnel`                  | A URL of your app that forwards envelopes to Probara; the envelope header carries the DSN.                                                                                |
-| `transport`               | `({ url, headers }) => ({ send(body) })`: sends envelopes your way. Retries and limits still apply.                                                                       |
-| `sendDefaultPii`          | Sends the `email` and `ip_address` given to `setUser`. Off unless true.                                                                                                   |
-| `normalizeDepth`          | How deep extra, contexts, user and breadcrumb data are kept. 3 unless given.                                                                                              |
-| `maxValueLength`          | Truncates messages, exception values, breadcrumb messages and request URLs to this length.                                                                                |
-| `attachStacktrace`        | Adds the stack of the call to messages and to captured values that are not errors.                                                                                        |
-| `sendClientReports`       | Sends the counts of the events the SDK dropped, and why. On unless false.                                                                                                 |
-| `autoSessionTracking`     | Sends a release health session per page load and history navigation. On unless false.                                                                                     |
-| `browserApiErrors`        | Captures errors thrown in timer, animation frame and event listener callbacks (`mechanism: instrument`); the SDK's own wrapper never appears as a frame. On unless false. |
-| `captureConsole`          | `{ levels }`: sends console calls of these levels (all unless given) as message events. Off unless given.                                                                 |
-| `reportingObserver`       | `{ types }`: sends the browser's `crash`, `deprecation` and `intervention` reports as messages. Off unless given.                                                         |
-| `environment`             | `production`, `staging`…                                                                                                                                                  |
-| `sampleRate`              | The share of error events sent, from 0 to 1. All of them unless given.                                                                                                    |
-| `ignoreErrors`            | Messages never sent (strings match anywhere, or regular expressions), on top of the defaults.                                                                             |
-| `allowUrls`               | Only errors thrown from these files are sent.                                                                                                                             |
-| `denyUrls`                | Errors thrown from these files are never sent, on top of browser extensions.                                                                                              |
-| `beforeSend`              | Changes an event before it is sent, or drops it by returning `null`.                                                                                                      |
-| `beforeBreadcrumb`        | Changes a breadcrumb before it is kept, or drops it by returning `null`.                                                                                                  |
-| `maxBreadcrumbs`          | Breadcrumbs per event. 100 unless given.                                                                                                                                  |
-| `initialScope`            | The user, tags, contexts and extra every event starts with.                                                                                                               |
-| `replay`                  | `{ enabled: true, propagationTargets, sessionSampleRate, onErrorSampleRate }`: a rolling replay, uploaded continuously once asked ([replay](#replay)).                    |
-| `feedback`                | `{ enabled: true, autoInject, position, locale, enableScreenshot }`: the feedback widget ([user feedback](#user-feedback)). Off unless given.                             |
-| `httpErrors`              | `{ targets, statuses, captureResponseBody }`: failed requests sent as events ([breadcrumbs](#breadcrumbs)).                                                               |
-| `maxEventsPerMinute`      | The most error events sent a minute; the others are dropped and counted in the client report. 10 unless given.                                                            |
-| `integrations`            | Integrations added to the defaults, or `(defaults) => list` to choose them ([integrations](#integrations-and-event-processors)).                                          |
-| `defaultIntegrations`     | `false` runs none of the built-in integrations.                                                                                                                           |
-| `tracePropagationTargets` | Cross-origin URLs that also get the `probara-trace` header ([trace](#trace)). None unless given.                                                                          |
+| Option                       | What it does                                                                                                                                                              |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dsn`                        | `https://<key>@<host>/1`: where events go. Required.                                                                                                                      |
+| `release`                    | The release of your app, matched with uploaded source maps. The one the bundler plugins inject unless given.                                                              |
+| `dist`                       | The build of the release, such as `web`.                                                                                                                                  |
+| `enabled`                    | `false` leaves the SDK off.                                                                                                                                               |
+| `debug`                      | Logs what the SDK does with events to the console, prefixed `[probara]`.                                                                                                  |
+| `tunnel`                     | A URL of your app that forwards envelopes to Probara; the envelope header carries the DSN.                                                                                |
+| `transport`                  | `({ url, headers }) => ({ send(body) })`: sends envelopes your way. Retries and limits still apply.                                                                       |
+| `sendDefaultPii`             | Sends the `email` and `ip_address` given to `setUser`. Off unless true.                                                                                                   |
+| `normalizeDepth`             | How deep extra, contexts, user and breadcrumb data are kept. 3 unless given.                                                                                              |
+| `maxValueLength`             | Truncates messages, exception values, breadcrumb messages and request URLs to this length.                                                                                |
+| `attachStacktrace`           | Adds the stack of the call to messages and to captured values that are not errors.                                                                                        |
+| `sendClientReports`          | Sends the counts of the events the SDK dropped, and why. On unless false.                                                                                                 |
+| `autoSessionTracking`        | Sends a release health session per page load and history navigation. On unless false.                                                                                     |
+| `browserApiErrors`           | Captures errors thrown in timer, animation frame and event listener callbacks (`mechanism: instrument`); the SDK's own wrapper never appears as a frame. On unless false. |
+| `captureConsole`             | `{ levels }`: sends console calls of these levels (all unless given) as message events. Off unless given.                                                                 |
+| `reportingObserver`          | `{ types }`: sends the browser's `crash`, `deprecation` and `intervention` reports as messages. Off unless given.                                                         |
+| `environment`                | `production`, `staging`…                                                                                                                                                  |
+| `sampleRate`                 | The share of error events sent, from 0 to 1. All of them unless given.                                                                                                    |
+| `ignoreErrors`               | Messages never sent (strings match anywhere, or regular expressions), on top of the defaults.                                                                             |
+| `allowUrls`                  | Only errors thrown from these files are sent.                                                                                                                             |
+| `denyUrls`                   | Errors thrown from these files are never sent, on top of browser extensions.                                                                                              |
+| `beforeSend`                 | Changes an event before it is sent, or drops it by returning `null`.                                                                                                      |
+| `beforeBreadcrumb`           | Changes a breadcrumb before it is kept, or drops it by returning `null`.                                                                                                  |
+| `maxBreadcrumbs`             | Breadcrumbs per event. 100 unless given.                                                                                                                                  |
+| `initialScope`               | The user, tags, contexts and extra every event starts with.                                                                                                               |
+| `replay`                     | `{ enabled: true, propagationTargets, sessionSampleRate, onErrorSampleRate }`: a rolling replay, uploaded continuously once asked ([replay](#replay)).                    |
+| `feedback`                   | `{ enabled: true, autoInject, position, locale, enableScreenshot }`: the feedback widget ([user feedback](#user-feedback)). Off unless given.                             |
+| `httpErrors`                 | `{ targets, statuses, captureResponseBody }`: failed requests sent as events ([breadcrumbs](#breadcrumbs)).                                                               |
+| `maxEventsPerMinute`         | The most error events sent a minute; the others are dropped and counted in the client report. 10 unless given.                                                            |
+| `integrations`               | Integrations added to the defaults, or `(defaults) => list` to choose them ([integrations](#integrations-and-event-processors)).                                          |
+| `defaultIntegrations`        | `false` runs none of the built-in integrations.                                                                                                                           |
+| `tracesSampleRate`           | The share of traces sent, from 0 to 1. Tracing is off without this nor `tracesSampler` ([tracing](#tracing)).                                                             |
+| `tracesSampler`              | Decides on each trace, with a rate or a boolean, instead of `tracesSampleRate`.                                                                                           |
+| `tracePropagationTargets`    | The URLs whose requests carry the trace, instead of those of your own origin ([trace](#trace)).                                                                           |
+| `propagateTraceparent`       | Adds the W3C `traceparent` header beside `sentry-trace`. Off unless true.                                                                                                 |
+| `strictTraceContinuation`    | Starts a new trace for a request that does not name the same organization. Off unless true.                                                                               |
+| `orgId`                      | The organization your traces belong to. The one the DSN's host names (`o<id>.`) unless given.                                                                             |
+| `parentSpanIsAlwaysRootSpan` | Makes every span a child of the first one of its trace. On unless given.                                                                                                  |
+| `ignoreSpans`                | Spans never sent: names, or `{ name, op, attributes }`.                                                                                                                   |
+| `beforeSendSpan`             | Changes a span before it is sent. It cannot drop it.                                                                                                                      |
+| `beforeSendLog`              | Changes a log before it is sent, or drops it by returning `null` ([logs](#logs)).                                                                                         |
+| `beforeSendMetric`           | Changes a metric before it is sent, or drops it by returning `null` ([metrics](#metrics)).                                                                                |
+| `dataCollection`             | `{ userInfo }`: sends the `email` and `ip_address` given to `setUser`, as `sendDefaultPii` does. Off unless true.                                                         |
 
 By default, `ResizeObserver loop`, `AbortError` and `Script error.` are ignored, and so are errors
 thrown from browser extensions. An event identical to the one before it is dropped, and at most 10
 events a minute are sent (`maxEventsPerMinute`). When Probara answers `429`, the SDK waits as long as `Retry-After` says,
-silently, and it stops sending the categories (`error`, `replay`, `session`, `feedback`, `client_report`) an
+silently, and it stops sending the categories (`error`, `span`, `log_item`, `trace_metric`, `replay`, `session`, `feedback`, `client_report`) an
 `X-Probara-Rate-Limits` header names for as long as it says.
 
 An envelope that fails to send for a network error or a 5xx is kept in IndexedDB (at most 30

@@ -3,7 +3,7 @@
  * `ok` or `error` one, with the job's schedule as the monitor config when a monitor reads it as
  * the library runs it.
  */
-import { newTrace, type MonitorConfig } from '@probara/error-core';
+import { newPropagationContext, type MonitorConfig } from '@probara/error-core';
 import { cronMonitorConfig, readsLikeNodeCron3, type CronDialect } from './cron-schedule.js';
 import { captureException, withMonitor, withScope } from './sdk.js';
 
@@ -158,7 +158,7 @@ export function instrumentNodeCron<T>(
             );
           if (config !== undefined || options.isolateTrace !== true) return run();
           return withScope((scope) => {
-            scope.setContext('trace', { ...newTrace() });
+            scope.setPropagationContext(newPropagationContext());
             return run();
           });
         };

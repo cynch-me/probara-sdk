@@ -141,6 +141,7 @@ describe('user feedback', () => {
             associated_event_id: 'a'.repeat(32),
             source: 'widget',
           },
+          trace: client.traceContext(),
         },
       },
     ]);

@@ -154,6 +154,10 @@ describe('user feedback in the browser', () => {
             url: redactString(location.href),
             source: 'api',
           },
+          trace: {
+            trace_id: expect.stringMatching(/^[0-9a-f]{32}$/) as unknown,
+            span_id: expect.stringMatching(/^[0-9a-f]{16}$/) as unknown,
+          },
         },
       }),
     ]);

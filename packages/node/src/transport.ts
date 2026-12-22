@@ -33,7 +33,9 @@ export function createNodeTransport(options: TransportOptions, send: typeof fetc
       return {
         status: response.status,
         retryAfter: response.headers.get('retry-after'),
-        rateLimits: response.headers.get('x-probara-rate-limits'),
+        rateLimits:
+          response.headers.get('x-probara-rate-limits') ??
+          response.headers.get('x-sentry-rate-limits'),
         body: json,
       };
     },

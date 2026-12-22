@@ -186,13 +186,29 @@ type Method = (...args: never[]) => unknown;
 type XhrState = { method: string; url: string; headers: Record<string, string> };
 
 /** What `propagateHeader` adds to requests, and reads from their responses. */
-export interface HeaderPropagationOptions {
-  /** The request header added. */
+export type HeaderPropagationOptions = PropagationOptions & (SingleHeader | DecidedHeaders);
+
+interface SingleHeader {
+  /** The request header added, unless the page set it. */
   header: string;
   /** Its value for a request starting now; nothing is added while `undefined`. */
   value: () => string | undefined;
   /** The URLs it is added to. */
   targets: readonly UrlPattern[];
+}
+
+interface DecidedHeaders {
+  /**
+   * The headers to append to a request to the absolute `url` starting now; `current` reads those
+   * the page set.
+   */
+  headers: (
+    url: string,
+    current: (name: string) => string | undefined,
+  ) => Readonly<Record<string, string>>;
+}
+
+interface PropagationOptions {
   /** URLs it is never added to, even when one of `targets` matches them. */
   ignoreUrls?: readonly UrlPattern[];
   /** The response header read from the requests the header was added to. */
@@ -202,17 +218,16 @@ export interface HeaderPropagationOptions {
 }
 
 /**
- * Adds a header to the `fetch` and `XMLHttpRequest` requests to `targets`, never replacing one
- * the page set, and hands over a header of their responses. Separate from the network capture, so
+ * Adds headers to the `fetch` and `XMLHttpRequest` requests to `targets`, never replacing one the
+ * page set, and hands over a header of their responses. Separate from the network capture, so
  * nothing is added unless an SDK asks; returns what puts `fetch` and `XMLHttpRequest` back.
  */
 export function propagateHeader(options: HeaderPropagationOptions): () => void {
   const target = options.target ?? globalThis;
-  const name = options.header.toLowerCase();
   const ignoreUrls = options.ignoreUrls ?? [];
   const responseHeader = options.responseHeader?.toLowerCase();
   const restores: (() => void)[] = [];
-  const xhrStates = new WeakMap<XMLHttpRequest, { url: string; set: boolean }>();
+  const xhrStates = new WeakMap<XMLHttpRequest, { url: string; headers: Record<string, string> }>();
 
   function absolute(url: string): string {
     try {
@@ -222,9 +237,15 @@ export function propagateHeader(options: HeaderPropagationOptions): () => void {
     }
   }
 
-  function valueFor(url: string): string | undefined {
-    if (!matchesUrl(url, options.targets) || matchesUrl(url, ignoreUrls)) return undefined;
-    return options.value();
+  function added(
+    url: string,
+    current: (name: string) => string | undefined,
+  ): (readonly [string, string])[] {
+    if (matchesUrl(url, ignoreUrls)) return [];
+    if ('headers' in options) return Object.entries(options.headers(url, current));
+    if (!matchesUrl(url, options.targets) || current(options.header) !== undefined) return [];
+    const value = options.value();
+    return value === undefined ? [] : [[options.header, value]];
   }
 
   function answered(value: string | null, url: string): void {
@@ -238,27 +259,25 @@ export function propagateHeader(options: HeaderPropagationOptions): () => void {
 
   function wrapFetch(original: typeof fetch): typeof fetch {
     return function fetch(this: unknown, ...args: Parameters<typeof globalThis.fetch>) {
-      let added: string | undefined;
+      let changed: string | undefined;
       try {
         const input: unknown = args[0];
         const init = args[1];
         const request = tagOf(input) === 'Request' ? (input as Request) : undefined;
         const url = absolute(request?.url ?? String(input));
-        const value = valueFor(url);
-        if (value !== undefined) {
-          const headers = new Headers(init?.headers ?? request?.headers);
-          if (!headers.has(name)) {
-            headers.set(name, value);
-            args[1] = { ...init, headers };
-            added = url;
-          }
+        const headers = new Headers(init?.headers ?? request?.headers);
+        const additions = added(url, (name) => headers.get(name) ?? undefined);
+        if (additions.length > 0) {
+          for (const [name, value] of additions) headers.append(name, value);
+          args[1] = { ...init, headers };
+          changed = url;
         }
       } catch {
-        added = undefined;
+        changed = undefined;
       }
       const result = original.apply(this, args);
-      if (added === undefined || responseHeader === undefined) return result;
-      const url = added;
+      if (changed === undefined || responseHeader === undefined) return result;
+      const url = changed;
       return result.then((response) => {
         try {
           answered(response.headers.get(responseHeader), url);
@@ -278,7 +297,7 @@ export function propagateHeader(options: HeaderPropagationOptions): () => void {
     restores.push(
       replaceProperty(proto, 'open', function (this: XMLHttpRequest, ...args: unknown[]) {
         try {
-          xhrStates.set(this, { url: absolute(String(args[1])), set: false });
+          xhrStates.set(this, { url: absolute(String(args[1])), headers: {} });
         } catch {
           // Never throw into the page.
         }
@@ -290,7 +309,12 @@ export function propagateHeader(options: HeaderPropagationOptions): () => void {
         function (this: XMLHttpRequest, ...args: unknown[]) {
           try {
             const state = xhrStates.get(this);
-            if (state !== undefined && String(args[0]).toLowerCase() === name) state.set = true;
+            if (state !== undefined) {
+              const name = String(args[0]).toLowerCase();
+              const before = state.headers[name];
+              const value = String(args[1]);
+              state.headers[name] = before === undefined ? value : `${before}, ${value}`;
+            }
           } catch {
             // Never throw into the page.
           }
@@ -300,10 +324,12 @@ export function propagateHeader(options: HeaderPropagationOptions): () => void {
       replaceProperty(proto, 'send', function (this: XMLHttpRequest, ...args: unknown[]) {
         try {
           const state = xhrStates.get(this);
-          const value = state === undefined || state.set ? undefined : valueFor(state.url);
-          if (state !== undefined && value !== undefined) {
-            setRequestHeader.apply(this, [options.header, value] as never[]);
-            state.set = true;
+          const additions =
+            state === undefined
+              ? []
+              : added(state.url, (name) => state.headers[name.toLowerCase()]);
+          if (state !== undefined && additions.length > 0) {
+            for (const addition of additions) setRequestHeader.apply(this, addition as never);
             if (responseHeader !== undefined) {
               this.addEventListener('loadend', function (this: XMLHttpRequest) {
                 try {

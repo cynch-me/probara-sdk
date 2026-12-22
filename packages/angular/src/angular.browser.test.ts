@@ -23,6 +23,7 @@ import {
   flush,
   probaraHttpInterceptor,
   provideProbara,
+  startSpan,
   type ProbaraAngularOptions,
   type ProbaraEvent,
   VERSION,
@@ -228,7 +229,7 @@ describe('@probara/angular', () => {
     ) => {
       const pending = request().catch(() => undefined);
       const expected = backend.expectOne(url);
-      traces.push(expected.request.headers.get('probara-trace'));
+      traces.push(expected.request.headers.get('sentry-trace'));
       expected.flush(body as string, { status, statusText: 'Failed' });
       await pending;
     };
@@ -288,19 +289,44 @@ describe('@probara/angular', () => {
     );
   });
 
-  it('sends probara-trace cross-origin only to tracePropagationTargets', async () => {
+  it('sends the trace cross-origin only to tracePropagationTargets', async () => {
     const injector = await start({ tracePropagationTargets: ['https://api.shop.test/'] });
     const http = injector.get(HttpClient);
     const backend = injector.get(HttpTestingController);
     const headerOf = (url: string): string | null => {
       void firstValueFrom(http.get(url)).catch(() => undefined);
       const request = backend.expectOne(url);
-      const header = request.request.headers.get('probara-trace');
+      const header = request.request.headers.get('sentry-trace');
       request.flush('{}');
       return header;
     };
     expect(headerOf('https://api.shop.test/orders')).toMatch(/^[0-9a-f]{32}-[0-9a-f]{16}$/);
     expect(headerOf('https://cdn.shop.test/app.json')).toBeNull();
+  });
+
+  it('carries the trace beside the baggage of the request, and leaves a request that has one', async () => {
+    const injector = await start({ release: 'shop@2.0.0', tracesSampleRate: 1 });
+    const http = injector.get(HttpClient);
+    const backend = injector.get(HttpTestingController);
+    const url = `${location.origin}/api/orders`;
+    const headersOf = (headers: Record<string, string>) => {
+      void firstValueFrom(http.get(url, { headers })).catch(() => undefined);
+      const request = backend.expectOne(url);
+      request.flush('{}');
+      return {
+        trace: request.request.headers.get('sentry-trace'),
+        baggage: request.request.headers.getAll('baggage')?.join(','),
+      };
+    };
+    const [context, sent] = startSpan({ name: 'load' }, (span) => [
+      span.spanContext(),
+      headersOf({ baggage: 'vendor=1' }),
+    ]);
+    expect(sent.trace).toBe(`${context.traceId}-${context.spanId}-1`);
+    expect(sent.baggage).toMatch(/^vendor=1,/);
+    expect(sent.baggage).toContain(`sentry-trace_id=${context.traceId}`);
+    expect(sent.baggage).toContain('sentry-release=shop%402.0.0');
+    expect(headersOf({ 'sentry-trace': 'mine' })).toEqual({ trace: 'mine', baggage: undefined });
   });
 
   it('leaves out an HttpClient failure whose server already sent the event, naming it in probara-replay-event', async () => {

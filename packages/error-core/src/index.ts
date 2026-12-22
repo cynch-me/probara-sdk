@@ -18,8 +18,10 @@ export type {
   ReplayProvider,
   ReplaySegment,
   ReplaySegmentOutcome,
-  ScopeIsolation,
 } from './client.js';
+export type { ScopeIsolation, Scopes } from './scopes.js';
+export type { TelemetryHost } from './telemetry-host.js';
+export { getCurrentClient, setCurrentClient } from './current.js';
 export {
   DEFAULT_RATE_LIMIT_MS,
   MAX_IN_FLIGHT_ENVELOPES,
@@ -101,15 +103,82 @@ export {
 } from './http-error.js';
 export type { HttpClientError, ResponseExcerpt } from './http-error.js';
 export {
+  BAGGAGE_HEADER,
+  MAX_BAGGAGE_LENGTH,
+  TRACEPARENT_HEADER,
   TRACE_HEADER,
+  baggageAddition,
+  continuedPropagationContext,
+  matchesPropagationTarget,
+  newPropagationContext,
   newSpanId,
-  newTrace,
   newTraceId,
+  parseBaggage,
+  parseSentryTrace,
   parseTraceHeader,
-  traceFromHeader,
-  traceHeaderValue,
-} from './trace.js';
-export type { TraceContext } from './trace.js';
+  parseTraceparent,
+} from './propagation.js';
+export type {
+  DynamicSamplingContext,
+  IncomingTrace,
+  PropagationContext,
+  TraceContext,
+  TraceParent,
+} from './propagation.js';
+export { getTraceData, getTraceMetaTags, traceHeaders } from './trace-headers.js';
+export type { TraceData } from './trace-headers.js';
+export { contextAttributes } from './attributes.js';
+export type {
+  AttributeValue,
+  AttributeWithUnit,
+  Attributes,
+  TypedAttribute,
+  TypedAttributes,
+} from './attributes.js';
+export { DEFAULT_FRAME_CONTEXT_LINES, collects, resolveDataCollection } from './data-collection.js';
+export type {
+  CollectBehavior,
+  DataCollection,
+  DataCollectionOptions,
+  HttpBodyTarget,
+} from './data-collection.js';
+export { isTracingEnabled, telemetryOptions } from './options.js';
+export type { SamplingContext, TelemetryOptions, TracesSampler } from './options.js';
+export { RecordingSpan, setHttpStatus, spanStatusOfHttp, spanToJSON } from './span.js';
+export type {
+  IgnoreSpanRule,
+  Span,
+  SpanJson,
+  SpanLink,
+  SpanStatus,
+  SpanTime,
+  SpanView,
+} from './span.js';
+export type { SpanListener } from './span-sender.js';
+export {
+  continueTrace,
+  getActiveSpan,
+  getRootSpan,
+  isTracingSuppressed,
+  onSpanEnd,
+  onSpanStart,
+  propagationContextOf,
+  setMeasurement,
+  startInactiveSpan,
+  startNewTrace,
+  startSpan,
+  startSpanManual,
+  suppressTracing,
+  updateSpanName,
+  withActiveSpan,
+} from './tracing.js';
+export type { StartSpanOptions } from './tracing.js';
+export { startIdleSpan } from './idle-span.js';
+export type { IdleSpan, IdleSpanFinishReason, IdleSpanOptions } from './idle-span.js';
+export { captureLog, logger } from './logs.js';
+export type { FormattedMessage, Log, LogInput, LogLevel, LogMethod, Logger } from './logs.js';
+export { metrics } from './metrics.js';
+export type { Metric, MetricOptions, MetricType } from './metrics.js';
 export { REPLAY_EVENT_HEADER, REPLAY_ID_HEADER, parseReplayLinkId } from './replay-link.js';
 export { createSessionAggregator, createSessionTracker, sessionErrorOf } from './session.js';
 export type {
@@ -120,7 +189,7 @@ export type {
   SessionStatus,
   SessionTracker,
 } from './session.js';
-export type { ScopeData } from './scope.js';
+export type { ActiveSpan, ScopeData, SpanContext } from './scope.js';
 export { MAX_STACK_FRAMES, isInApp, parseStackTrace } from './stack.js';
 export type {
   Attachment,

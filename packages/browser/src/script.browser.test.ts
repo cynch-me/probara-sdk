@@ -83,4 +83,24 @@ describe('the script-tag build', () => {
       .filter((line) => line.includes('"type":"attachment"'));
     expect(attachments).toEqual(Array(3).fill(expect.stringContaining('"filename":"state.json"')));
   });
+
+  it('carries tracing, logs and metrics in its telemetry build alone', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(Response.json({})));
+    const errors = await import('./script.js');
+    expect(errors).not.toHaveProperty('startSpan');
+    await import('./script-telemetry.js');
+    const spans: unknown[] = [];
+    page.Probara?.['init']?.({
+      dsn: 'https://pek_script@ingest.probara.test/',
+      autoSessionTracking: false,
+      tracesSampleRate: 1,
+      beforeSendSpan: (span: { name: string }) => {
+        spans.push(span.name);
+        return span;
+      },
+    });
+    page.Probara?.['startSpan']?.({ name: 'from a script tag' }, () => undefined);
+    await page.Probara?.['flush']?.();
+    expect(spans).toEqual(['from a script tag']);
+  });
 });

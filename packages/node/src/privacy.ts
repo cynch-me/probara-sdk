@@ -2,7 +2,18 @@
  * What leaves the server about a request: no credentials, cookies or client IP addresses, and no
  * secrets in query strings.
  */
-import type { RequestInfo } from '@probara/error-core';
+import {
+  collects,
+  type CollectBehavior,
+  type DataCollection,
+  type RequestInfo,
+} from '@probara/error-core';
+
+/** What the request of an event may carry. */
+export type RequestCollection = Pick<
+  DataCollection,
+  'userInfo' | 'cookies' | 'httpHeaders' | 'urlQueryParams'
+>;
 
 /** What replaces a secret value. */
 export const FILTERED = '[Filtered]';
@@ -25,8 +36,11 @@ const IP_HEADERS = new Set([
   'fastly-client-ip',
 ]);
 
-/** `url` with the values of secret query parameters replaced by `[Filtered]`. */
-export function scrubUrl(url: string): string {
+/**
+ * `url` with the values of secret query parameters, and of those `collected` leaves out, replaced
+ * by `[Filtered]`; without its query string when it collects none.
+ */
+export function scrubUrl(url: string, collected: CollectBehavior = true): string {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -34,8 +48,12 @@ export function scrubUrl(url: string): string {
     return url.replace(/\?.*$/, '');
   }
   let changed = false;
+  if (collected === false && parsed.search !== '') {
+    parsed.search = '';
+    changed = true;
+  }
   for (const key of new Set(parsed.searchParams.keys())) {
-    if (!SECRET_QUERY_KEY.test(key)) continue;
+    if (!SECRET_QUERY_KEY.test(key) && collects(collected, key)) continue;
     parsed.searchParams.set(key, FILTERED);
     changed = true;
   }
@@ -49,10 +67,24 @@ export function scrubUrl(url: string): string {
 
 type HeaderSource = Headers | Record<string, string | string[] | number | undefined>;
 
-/** The headers safe to send: without credentials, and without cookies or the client's IP address unless `sendDefaultPii`. */
-export function scrubHeaders(
+/** `header` with the values of the cookies `collected` leaves out replaced by `[Filtered]`. */
+function scrubCookies(header: string, collected: CollectBehavior): string {
+  return header
+    .split(';')
+    .map((part) => {
+      const [name = '', ...value] = part.trim().split('=');
+      return collects(collected, name) ? [name, ...value].join('=') : `${name}=${FILTERED}`;
+    })
+    .join('; ');
+}
+
+/**
+ * The headers safe to send: never credentials; cookies and the client's IP address only when
+ * collected, and the values of the headers left out by a list replaced by `[Filtered]`.
+ */
+function scrubHeaders(
   headers: HeaderSource,
-  sendDefaultPii = false,
+  { userInfo, cookies, httpHeaders }: RequestCollection,
 ): Record<string, string> {
   const entries: [string, unknown][] =
     headers instanceof Headers ? [...headers.entries()] : Object.entries(headers);
@@ -60,10 +92,19 @@ export function scrubHeaders(
   for (const [rawName, value] of entries) {
     const name = rawName.toLowerCase();
     if (value === undefined) continue;
-    const personal = IP_HEADERS.has(name) || name === 'cookie';
-    if (personal ? !sendDefaultPii : SECRET_HEADER.test(name)) continue;
-    if (Array.isArray(value)) out[name] = value.join(', ');
-    else if (typeof value === 'string' || typeof value === 'number') out[name] = String(value);
+    const text = Array.isArray(value)
+      ? value.join(name === 'cookie' ? '; ' : ', ')
+      : typeof value === 'string' || typeof value === 'number'
+        ? String(value)
+        : undefined;
+    if (text === undefined) continue;
+    if (name === 'cookie') {
+      if (cookies !== false) out[name] = scrubCookies(text, cookies);
+    } else if (IP_HEADERS.has(name)) {
+      if (userInfo) out[name] = text;
+    } else if (httpHeaders.request !== false && !SECRET_HEADER.test(name)) {
+      out[name] = collects(httpHeaders.request, name) ? text : FILTERED;
+    }
   }
   return out;
 }
@@ -84,14 +125,14 @@ export function requestInfo(
   method: string,
   url: string,
   headers: HeaderSource,
-  sendDefaultPii = false,
+  collection: RequestCollection,
 ): RequestInfo {
-  const split = splitUrl(scrubUrl(url));
+  const split = splitUrl(scrubUrl(url, collection.urlQueryParams));
   return {
     method: method.toUpperCase(),
     url: split.url,
     ...(split.query === undefined ? {} : { query_string: split.query }),
-    headers: scrubHeaders(headers, sendDefaultPii),
+    headers: scrubHeaders(headers, collection),
   };
 }
 

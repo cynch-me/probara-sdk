@@ -64,7 +64,8 @@ describe('propagateHeader', () => {
         this.url = url;
       }
       setRequestHeader(name: string, value: string) {
-        this.headers[name.toLowerCase()] = value;
+        const before = this.headers[name.toLowerCase()];
+        this.headers[name.toLowerCase()] = before === undefined ? value : `${before}, ${value}`;
       }
       addEventListener(type: string, listener: () => void) {
         if (type === 'loadend') this.listeners.push(listener);
@@ -152,6 +153,51 @@ describe('propagateHeader', () => {
     );
     expect(page.sent[0]?.headers['accept']).toBe('application/json');
     expect(page.sent[1]?.headers['x-a']).toBe('1');
+  });
+
+  it('appends the headers a function decides from the URL and those of the request', async () => {
+    const page = fakePage();
+    const seen: [string, string | undefined][] = [];
+    const stop = propagateHeader({
+      headers: (url, current) => {
+        seen.push([url, current('X-Trace')]);
+        if (url.includes('/none')) return {};
+        if (url.includes('/throws')) throw new Error('callback');
+        return current('x-trace') === undefined ? { 'x-trace': 't', baggage: 'b=2' } : {};
+      },
+      ignoreUrls: ['https://api.test/ingest'],
+      target: page.target,
+    });
+    await page.target.fetch('/plain');
+    await page.target.fetch(new Request('https://api.test/req', { headers: { baggage: 'a=1' } }));
+    await page.target.fetch('https://api.test/own', { headers: { 'x-trace': 'mine' } });
+    await page.target.fetch('https://api.test/none');
+    await page.target.fetch('https://api.test/throws');
+    await page.target.fetch('https://api.test/ingest');
+    page.xhr('https://api.test/xhr', { Baggage: 'a=1' });
+    page.xhr('https://api.test/xhr-own', { 'X-Trace': 'mine' });
+    stop();
+    expect(
+      page.sent.map(({ url, headers }) => [url, headers['x-trace'], headers['baggage']]),
+    ).toEqual([
+      ['https://app.test/plain', 't', 'b=2'],
+      ['https://api.test/req', 't', 'a=1, b=2'],
+      ['https://api.test/own', 'mine', undefined],
+      ['https://api.test/none', undefined, undefined],
+      ['https://api.test/throws', undefined, undefined],
+      ['https://api.test/ingest', undefined, undefined],
+      ['https://api.test/xhr', 't', 'a=1, b=2'],
+      ['https://api.test/xhr-own', 'mine', undefined],
+    ]);
+    expect(seen).toEqual([
+      ['https://app.test/plain', undefined],
+      ['https://api.test/req', undefined],
+      ['https://api.test/own', 'mine'],
+      ['https://api.test/none', undefined],
+      ['https://api.test/throws', undefined],
+      ['https://api.test/xhr', undefined],
+      ['https://api.test/xhr-own', 'mine'],
+    ]);
   });
 
   it('hands over the response header of the requests it added the header to', async () => {

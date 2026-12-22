@@ -243,3 +243,32 @@ describe('without the register entry', () => {
     expect(early.output).toContain('{"data":{"item":"pen"}}\n');
   });
 });
+
+describe('a script that is profiled', () => {
+  it('sends its profile as it ends, without a call, and still ends', async () => {
+    const { output } = await run(
+      'profiled.mjs',
+      `
+        import * as Probara from '@probara/node';
+        Probara.init({ OPTIONS });
+        Probara.profiler.startProfiler();
+        function resizeImages() { const end = Date.now() + 200; while (Date.now() < end); }
+        resizeImages();
+        console.log('done');
+      `,
+      [],
+      'profileSessionSampleRate: 1, integrations: [Probara.nodeProfilingIntegration()]',
+    );
+    expect(output).toBe('done\n');
+    const chunks = ingest.received
+      .flatMap(({ items }) => items)
+      .filter(({ header }) => header['type'] === 'profile_chunk');
+    expect(chunks).toHaveLength(1);
+    const { profile } = JSON.parse(chunks[0]?.payload.toString('utf8') ?? '{}') as {
+      profile: { frames: { function: string; module?: string; lineno?: number }[] };
+    };
+    expect(profile.frames).toContainEqual(
+      expect.objectContaining({ function: 'resizeImages', module: 'profiled', lineno: 5 }),
+    );
+  });
+});

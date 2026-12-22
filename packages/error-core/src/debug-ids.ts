@@ -44,19 +44,29 @@ function debugIdsByFile(): ReadonlyMap<string, string> {
   return resolved.byFile;
 }
 
+/** The source map image of each of `files` that has a debug ID, once per file, after `given`. */
+export function debugImagesOf(
+  files: Iterable<string | undefined>,
+  given: readonly DebugImage[] = [],
+): DebugImage[] {
+  const byFile = debugIdsByFile();
+  const images = [...given];
+  const known = new Set<string | undefined>(images.map((image) => image.code_file));
+  for (const file of files) {
+    const debugId = file === undefined ? undefined : byFile.get(file);
+    if (file === undefined || debugId === undefined || known.has(file)) continue;
+    known.add(file);
+    images.push({ type: 'sourcemap', code_file: file, debug_id: debugId });
+  }
+  return images;
+}
+
 /** `event` with a source map image for each frame file that has a debug ID, once per file. */
 export function withDebugImages(event: ProbaraEvent): ProbaraEvent {
   const frames = event.exception?.values.flatMap((value) => value.stacktrace?.frames ?? []) ?? [];
-  if (frames.length === 0) return event;
-  const byFile = debugIdsByFile();
-  if (byFile.size === 0) return event;
-  const images: DebugImage[] = [...(event.debug_meta?.images ?? [])];
-  const known = new Set(images.map((image) => image.code_file));
-  for (const { filename } of frames) {
-    const debugId = filename === undefined ? undefined : byFile.get(filename);
-    if (filename === undefined || debugId === undefined || known.has(filename)) continue;
-    known.add(filename);
-    images.push({ type: 'sourcemap', code_file: filename, debug_id: debugId });
-  }
+  const images = debugImagesOf(
+    frames.map(({ filename }) => filename),
+    event.debug_meta?.images,
+  );
   return images.length === 0 ? event : { ...event, debug_meta: { images } };
 }

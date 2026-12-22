@@ -81,7 +81,7 @@ import {
 import { eventLoopBlockIntegration, type EventLoopBlockOptions } from './event-loop-block.js';
 import { localVariablesIntegration } from './local-variables.js';
 import { childProcessIntegration, nodeSystemErrorIntegration } from './node-errors.js';
-import { createModuleNames } from './module.js';
+import { createModuleNames, createModuleOfFile, type ModuleOfFile } from './module.js';
 import { createModules } from './modules.js';
 import {
   createRequestSessions,
@@ -337,6 +337,12 @@ function warnOfEarlyLibraries(isOn: (integration: string) => boolean): void {
 }
 
 let starting: AsyncLocalStorage<Scope> | undefined;
+let moduleOfFile: ModuleOfFile | undefined;
+
+/** Names the modules of the running SDK's app, as its events do. */
+export function appModuleOf(filename: string): string | undefined {
+  return moduleOfFile?.(filename);
+}
 
 /** Where the scope of what runs is kept, for the channels that carry it by themselves. */
 export function scopeStorage(): AsyncLocalStorage<Scope> | undefined {
@@ -399,7 +405,8 @@ export function init(options: NodeOptions): void {
   const serverName = options.serverName ?? safeHostname();
   const addSource = createSourceContext(collection.frameContextLines);
   const appRoot = options.appRoot ?? process.cwd();
-  const nameModules = createModuleNames(appRoot);
+  moduleOfFile = createModuleOfFile(appRoot);
+  const nameModules = createModuleNames(moduleOfFile);
   const addModules = createModules(appRoot);
   const release = options.release ?? env('PROBARA_RELEASE') ?? injectedRelease();
   const transportOptions = {

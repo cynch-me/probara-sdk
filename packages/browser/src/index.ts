@@ -26,6 +26,7 @@ export type {
   ConsolaReporterOptions,
   ConsoleLogLevel,
 } from '@probara/error-core';
+export { browserProfilingIntegration, uiProfiler } from './profiling.js';
 export { elementTimingIntegration } from './tracing/element-timing.js';
 export { interactionsIntegration } from './tracing/interactions.js';
 export { userTimingIntegration } from './tracing/user-timing.js';

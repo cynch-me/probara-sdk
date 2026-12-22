@@ -379,6 +379,38 @@ current scope, and `getGlobalScope().setAttribute(…)` to all of them. Spans, l
 batches, at most 5 seconds after they are recorded and on `flush()` and `close()`. They do not count
 against `maxEventsPerMinute`, and a rate limit on one of them never stops the errors.
 
+## Profiling
+
+`browserProfilingIntegration` samples what the page runs every 10 ms and sends it every minute and when
+the page is hidden. It works in Chromium browsers, on pages served with this header, and does nothing
+elsewhere:
+
+```http
+Document-Policy: js-profiling
+```
+
+```ts
+Probara.init({
+  dsn,
+  tracesSampleRate: 0.2,
+  profileSessionSampleRate: 0.1, // 1 page load of 10
+  profileLifecycle: 'trace',
+  integrations: [Probara.browserTracingIntegration(), Probara.browserProfilingIntegration()],
+});
+```
+
+- `profileSessionSampleRate` is drawn once, as the SDK starts: the page load is profiled, or never is.
+- With `profileLifecycle: 'trace'` the profiler runs while the first span of a sampled trace is open, 5
+  minutes at most, and for up to 5 more seconds, which are not sent, so that the next one finds it
+  running. It needs [tracing](#tracing).
+- With `'manual'`, the default, it runs from `Probara.uiProfiler.startProfiler()` to
+  `Probara.uiProfiler.stopProfiler()`, whatever the traces.
+- The spans and errors of that time link to the profile.
+- The browser names only the functions of scripts it may read: a script of another origin needs CORS
+  (`crossorigin="anonymous"`). Minified code needs its [source maps](#source-maps), as errors do.
+
+An app that never imports `browserProfilingIntegration` does not carry its code.
+
 ## Options
 
 | Option                       | What it does                                                                                                                                                              |
@@ -426,11 +458,13 @@ against `maxEventsPerMinute`, and a rate limit on one of them never stops the er
 | `beforeSendLog`              | Changes a log before it is sent, or drops it by returning `null` ([logs](#logs)).                                                                                         |
 | `beforeSendMetric`           | Changes a metric before it is sent, or drops it by returning `null` ([metrics](#metrics)).                                                                                |
 | `dataCollection`             | `{ userInfo }`: sends the `email` and `ip_address` given to `setUser`, as `sendDefaultPii` does. Off unless true.                                                         |
+| `profileSessionSampleRate`   | The share of sessions profiled, from 0 to 1, drawn once as the SDK starts ([profiling](#profiling)). 0 unless given.                                                      |
+| `profileLifecycle`           | `'manual'` (unless given) profiles between `startProfiler()` and `stopProfiler()`; `'trace'` while a sampled trace is open.                                               |
 
 By default, `ResizeObserver loop`, `AbortError` and `Script error.` are ignored, and so are errors
 thrown from browser extensions. An event identical to the one before it is dropped, and at most 10
 events a minute are sent (`maxEventsPerMinute`). When Probara answers `429`, the SDK waits as long as `Retry-After` says,
-silently, and it stops sending the categories (`error`, `span`, `log_item`, `trace_metric`, `replay`, `session`, `feedback`, `client_report`) an
+silently, and it stops sending the categories (`error`, `span`, `log_item`, `trace_metric`, `profile_chunk`, `replay`, `session`, `feedback`, `client_report`) an
 `X-Probara-Rate-Limits` header names for as long as it says.
 
 An envelope that fails to send for a network error or a 5xx is kept in IndexedDB (at most 30
@@ -486,6 +520,7 @@ Add them with `integrations: [...]`:
 | `zodErrorsIntegration({ limit })`                             | Titles a Zod error `Failed to validate keys: email, items.0.qty` and lists its first `limit` issues (10) in `extra.zoderror_issues`.                                                                                                                                           |
 | `thirdPartyErrorFilterIntegration({ filterKeys, behaviour })` | Drops (`drop-error-if-contains-third-party-frames`, `drop-error-if-exclusively-contains-third-party-frames`) or tags `third_party_code: true` (`apply-tag-if-…`) errors whose frames are not in files built with one of `filterKeys` as the bundler plugin's `applicationKey`. |
 | `contextLinesIntegration({ frameContextLines })`              | Adds the lines of the page's HTML around the frames of inline scripts (7 before and after unless given).                                                                                                                                                                       |
+| `browserProfilingIntegration()`                               | Samples what the page runs ([profiling](#profiling)). Chromium only.                                                                                                                                                                                                           |
 
 ## Feature flags
 

@@ -56,13 +56,22 @@ export function moduleOf(filename: string, roots: readonly string[]): string | u
   return bare.slice(bare.lastIndexOf('/') + 1);
 }
 
-/** Adds `module` to the frames of events that have none, from `appRoot`. */
-export function createModuleNames(appRoot: string): (event: ProbaraEvent) => ProbaraEvent {
+/** The module of a frame by its file, from an app root; none for runtime internals. */
+export type ModuleOfFile = (filename: string) => string | undefined;
+
+export function createModuleOfFile(appRoot: string): ModuleOfFile {
   const roots = rootsOf(appRoot);
+  return (filename) => moduleOf(filename, roots) || undefined;
+}
+
+/** Adds `module` to the frames of events that have none. */
+export function createModuleNames(
+  moduleOfFile: ModuleOfFile,
+): (event: ProbaraEvent) => ProbaraEvent {
   const named = (frame: StackFrame): StackFrame => {
     if (frame.module !== undefined || frame.filename === undefined) return frame;
-    const module = moduleOf(frame.filename, roots);
-    return module === undefined || module === '' ? frame : { ...frame, module };
+    const module = moduleOfFile(frame.filename);
+    return module === undefined ? frame : { ...frame, module };
   };
   return (event) => {
     const values = event.exception?.values;

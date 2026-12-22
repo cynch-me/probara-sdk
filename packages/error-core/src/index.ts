@@ -143,7 +143,7 @@ export type {
   DataCollectionOptions,
   HttpBodyTarget,
 } from './data-collection.js';
-export { isTracingEnabled, telemetryOptions } from './options.js';
+export { isTracingEnabled, optionsGiven, telemetryOptions } from './options.js';
 export type { SamplingContext, TelemetryOptions, TracesSampler } from './options.js';
 export { RecordingSpan, setHttpStatus, spanStatusOfHttp, spanToJSON } from './span.js';
 export type {
@@ -185,6 +185,8 @@ export type { ConsolaLog, ConsolaReporter, ConsolaReporterOptions } from './cons
 export { LOG_LEVELS, ownFields, sendLibraryLog } from './library-logs.js';
 export { metrics } from './metrics.js';
 export type { Metric, MetricOptions, MetricType } from './metrics.js';
+export { PROFILE_CHUNK_MS, linkToProfile, profiler, startProfiling } from './profiling.js';
+export type { Measurement, Profile, ProfileFrame, ProfilerEngine, Profiling } from './profiling.js';
 export { REPLAY_EVENT_HEADER, REPLAY_ID_HEADER, parseReplayLinkId } from './replay-link.js';
 export { createSessionAggregator, createSessionTracker, sessionErrorOf } from './session.js';
 export type {

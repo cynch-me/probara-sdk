@@ -792,6 +792,7 @@ export function createClient(options: ClientOptions): Client | null {
       const header = { ...envelopeHeader(), ...(trace === undefined ? {} : { trace }) };
       track(transport.send(header, items, { telemetry: true }));
     },
+    track,
     record,
     isBusy: () => transport.isBusy(),
     whenFree(callback) {

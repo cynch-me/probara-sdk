@@ -105,6 +105,7 @@ export {
 export type { ConsoleLoggingOptions, WinstonTransportOptions } from './instrumentation/loggers.js';
 export { pinoIntegration } from './instrumentation/pino.js';
 export type { PinoIntegrationOptions } from './instrumentation/pino.js';
+export { nodeProfilingIntegration, profiler } from './profiling.js';
 export { nodeRuntimeMetricsIntegration } from './runtime-metrics.js';
 export type { NodeRuntimeMetricsOptions } from './runtime-metrics.js';
 export { createConsolaReporter } from '@probara/error-core';

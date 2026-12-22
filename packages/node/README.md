@@ -322,6 +322,33 @@ batches, at most 5 seconds after they are recorded and on `flush()`, `close()` a
 process. They do not count
 against `maxEventsPerMinute`, and a rate limit on one of them never stops the errors.
 
+## Profiling
+
+`nodeProfilingIntegration` samples what the process runs about 101 times a second, with the CPU profiler
+built into Node, and sends it every minute. Nothing to install, and no debugger is opened.
+
+```ts
+Probara.init({
+  dsn,
+  tracesSampleRate: 0.2,
+  profileSessionSampleRate: 0.1, // 1 process of 10
+  profileLifecycle: 'trace',
+  integrations: [Probara.nodeProfilingIntegration()],
+});
+```
+
+- `profileSessionSampleRate` is drawn once, as the SDK starts: the process is profiled, or never is.
+- With `profileLifecycle: 'trace'` the profiler runs while a sampled span is open, and for up to 5 more
+  seconds, which are not sent, so that the next one finds it running. It needs [tracing](#tracing).
+- With `'manual'`, the default, it runs from `Probara.profiler.startProfiler()` to
+  `Probara.profiler.stopProfiler()`, whatever the traces.
+- The spans and errors of that time link to the profile. The CPU and heap the process uses go with it.
+- It follows the thread that calls `init`, not its workers. `stopProfiler()`, `close()` and the end of
+  the process send what is held; `flush()` does not cut a running profile.
+- Each start of the profiler, one a minute while it runs, stops the thread for some 10 ms. A function
+  V8 had already inlined into its caller before the profiler started shows as part of the caller.
+- Bundled or compiled code needs its [source maps](#stack-traces), as errors do.
+
 ## Errors during test runs
 
 Under a Probara Playwright or Cypress reporter with its test context, the browser's requests carry
@@ -445,6 +472,8 @@ for email addresses, and one for any other personal data your error bodies can h
 | `beforeSendLog`              | Changes a log before it is sent, or drops it by returning `null` ([logs](#logs)).                                                                                                             |
 | `beforeSendMetric`           | Changes a metric before it is sent, or drops it by returning `null` ([metrics](#metrics)).                                                                                                    |
 | `dataCollection`             | What the SDK collects by itself ([privacy](#privacy)).                                                                                                                                        |
+| `profileSessionSampleRate`   | The share of sessions profiled, from 0 to 1, drawn once as the SDK starts ([profiling](#profiling)). 0 unless given.                                                                          |
+| `profileLifecycle`           | `'manual'` (unless given) profiles between `startProfiler()` and `stopProfiler()`; `'trace'` while a sampled trace is open.                                                                   |
 | `ignoreErrors`               | Messages never sent (strings match anywhere, or regular expressions).                                                                                                                         |
 | `beforeSend`                 | Changes an event before it is sent, or drops it by returning `null`.                                                                                                                          |
 | `beforeBreadcrumb`           | Changes a breadcrumb before it is kept, or drops it by returning `null`.                                                                                                                      |
@@ -539,6 +568,7 @@ Add them with `integrations: [...]`:
 | `captureConsoleIntegration({ levels })`                                   | Sends console calls of `levels` (all unless given) as message events with `logger: 'console'` and the arguments in `extra.arguments`; a failed `console.assert` only.                                                                                                          |
 | `consoleLoggingIntegration`, `pinoIntegration`                            | Send the [logs of the console and of Pino](#from-the-console-and-logging-libraries).                                                                                                                                                                                           |
 | `nodeRuntimeMetricsIntegration`                                           | Sends the CPU, memory and event loop of the process as [metrics](#metrics).                                                                                                                                                                                                    |
+| `nodeProfilingIntegration()`                                              | Samples what the process runs ([profiling](#profiling)).                                                                                                                                                                                                                       |
 | `bullmqIntegration()`                                                     | Records the jobs added to a queue of BullMQ and processed by its workers, in one trace.                                                                                                                                                                                        |
 | `knexIntegration()`                                                       | Records the queries made with Knex, around those of its driver.                                                                                                                                                                                                                |
 | `cronIntegration()`, `nodeCronIntegration()`, `nodeScheduleIntegration()` | Record each run of a scheduled job and [check in](#cron-node-cron-and-node-schedule) those with a name.                                                                                                                                                                        |

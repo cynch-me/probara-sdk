@@ -97,10 +97,18 @@ init({ dsn: 'https://k@h/', integrations: [consoleLoggingIntegration()] });`,
       telemetry: true,
     },
     {
+      entry: 'an app that also profiles',
+      code: `import { init, browserProfilingIntegration } from '${source('index.ts')}';
+init({ dsn: 'https://k@h/', integrations: [browserProfilingIntegration()] });`,
+      format: ESM,
+      budget: 24_000,
+      telemetry: true,
+    },
+    {
       entry: 'the whole npm entry',
       code: `export * from '${source('index.ts')}';`,
       format: ESM,
-      budget: 38_500,
+      budget: 40_000,
       telemetry: true,
     },
     {
@@ -114,7 +122,7 @@ init({ dsn: 'https://k@h/', integrations: [consoleLoggingIntegration()] });`,
       entry: 'probara.browser.telemetry.min.js',
       code: `export * from '${source('script-telemetry.ts')}';`,
       format: IIFE,
-      budget: 54_500,
+      budget: 56_000,
       telemetry: true,
     },
     {

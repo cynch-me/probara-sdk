@@ -25,6 +25,8 @@ export interface TelemetryHost {
   /** The trace header of what `scope` sends. */
   dynamicSamplingContext: (scope: Scope) => DynamicSamplingContext;
   send(items: readonly EnvelopeItem[], trace?: DynamicSamplingContext): void;
+  /** Makes `flush` wait for `work`, which goes on whatever becomes of it. */
+  track(work: Promise<unknown>): void;
   record(reason: DiscardReason, category: DataCategory, quantity: number): void;
   isBusy(): boolean;
   /** Calls back once, when an envelope left. */

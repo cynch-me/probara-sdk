@@ -45,6 +45,16 @@ const serve = async (app: Parameters<typeof createServer>[1]): Promise<string> =
   return server.origin;
 };
 
+/** Runs `run` no sooner than `ms` from now: a timer alone counts from when its loop turn began. */
+function after(ms: number, run: () => void): void {
+  const due = performance.now() + ms;
+  const check = (): void => {
+    if (performance.now() >= due) run();
+    else setTimeout(check, 1);
+  };
+  setTimeout(check, ms);
+}
+
 describe.each([
   ['Express 5', express],
   ['Express 4', express4],
@@ -56,7 +66,7 @@ describe.each([
     const app = framework();
     const orders = framework.Router({ mergeParams: true });
     app.use(function authenticate(_request, _response, next) {
-      setTimeout(next, 15);
+      after(15, next);
     });
     app.use('/shops/:shop/orders', orders);
     orders.get(
@@ -67,7 +77,7 @@ describe.each([
       (request: Request, response: Response) => {
         Probara.startSpan({ name: 'load order', op: 'db' }, () => undefined);
         Probara.setTag('id', String(request.params['id']));
-        setTimeout(() => response.send('order'), 20);
+        after(20, () => response.send('order'));
       },
     );
     orders.post('/:id/fail', () => {
@@ -95,18 +105,20 @@ describe.each([
     const [root] = spans.filter((span) => span.is_segment);
     expect(attribute(root, 'http.route')).toBe('/shops/:shop/orders/:id');
     expect(attribute(root, 'sentry.segment.name.source')).toBe('route');
+    const lasted = (span: (typeof spans)[number] | undefined) =>
+      (span?.end_timestamp ?? 0) - (span?.start_timestamp ?? 0);
     const by = (name: string) => spans.find((span) => span.name === name && !span.is_segment);
     const layer = by('authenticate');
     expect(attribute(layer, 'sentry.origin')).toBe('auto.http.express');
     expect(attribute(layer, 'express.type')).toBe('middleware');
     expect(attribute(layer, 'express.name')).toBe('authenticate');
-    const lasted = (layer?.end_timestamp ?? 0) - (layer?.start_timestamp ?? 0);
-    expect(lasted).toBeGreaterThan(0.012);
-    expect(lasted).toBeLessThan(0.034);
+    expect(lasted(layer)).toBeGreaterThan(0.0149);
+    const router = by('/shops/:shop/orders');
+    expect(layer?.end_timestamp).toBeLessThanOrEqual(router?.start_timestamp ?? 0);
     const handler = by('/shops/:shop/orders/:id');
     expect(attribute(handler, 'express.type')).toBe('request_handler');
     expect(attribute(handler, 'http.route')).toBe('/shops/:shop/orders/:id');
-    expect((handler?.end_timestamp ?? 0) - (handler?.start_timestamp ?? 0)).toBeGreaterThan(0.017);
+    expect(lasted(handler)).toBeGreaterThan(0.0199);
   });
 
   it('sends the errors of routes once, linked to their span, but not those below 500', async () => {

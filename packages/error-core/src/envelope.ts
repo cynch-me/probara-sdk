@@ -27,6 +27,8 @@ export interface EnvelopeItem {
     timestamp_end?: number;
     /** How many entries the payload of a span, log or metric item holds. */
     item_count?: number;
+    /** What the profile of a profile item ran on. */
+    platform?: 'javascript' | 'node';
   };
   payload: string | Uint8Array;
   /** What the item counts as when it is dropped: one item of its category unless given. */

@@ -49,6 +49,16 @@ export interface TelemetryOptions {
   beforeSendLog?: (log: Log) => Log | null;
   /** Changes a metric before it is sent, or drops it with `null`. */
   beforeSendMetric?: (metric: Metric) => Metric | null;
+  /**
+   * The share of sessions profiled, from 0 to 1: page loads in a browser, processes on a server. It
+   * is drawn once, as the SDK starts, and needs the profiling integration. 0 unless given.
+   */
+  profileSessionSampleRate?: number;
+  /**
+   * When a profiled session records: between `startProfiler` and `stopProfiler` with `manual`, the
+   * default, or while a sampled trace is open with `trace`, which needs tracing.
+   */
+  profileLifecycle?: 'manual' | 'trace';
   /** What the SDK collects by itself; nothing personal nor any content unless asked for. */
   dataCollection?: DataCollectionOptions;
 }
@@ -66,13 +76,23 @@ const TELEMETRY_OPTIONS = [
   'beforeSendLog',
   'beforeSendMetric',
   'dataCollection',
+  'profileSessionSampleRate',
+  'profileLifecycle',
 ] as const satisfies readonly (keyof TelemetryOptions)[];
+
+/** Those of `options` named in `keys` that have a value. */
+export function optionsGiven<T extends object, K extends keyof T>(
+  options: T,
+  keys: readonly K[],
+): { [Key in K]?: Exclude<T[Key], undefined> } {
+  return Object.fromEntries(
+    keys.filter((key) => options[key] !== undefined).map((key) => [key, options[key]]),
+  ) as { [Key in K]?: Exclude<T[Key], undefined> };
+}
 
 /** The telemetry options given in `options`. */
 export function telemetryOptions(options: TelemetryOptions): TelemetryOptions {
-  return Object.fromEntries(
-    TELEMETRY_OPTIONS.filter((key) => options[key] !== undefined).map((key) => [key, options[key]]),
-  );
+  return optionsGiven(options, TELEMETRY_OPTIONS);
 }
 
 /** Whether spans are recorded: a rate of 0 counts as on. */

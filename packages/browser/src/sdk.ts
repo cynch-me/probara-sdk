@@ -20,6 +20,7 @@ import {
   matchesPropagationTarget,
   parseTraceHeader,
   responseExcerpt,
+  optionsGiven,
   setCurrentClient,
   telemetryOptions,
   traceHeaders,
@@ -258,6 +259,26 @@ export interface BrowserOptions extends TelemetryOptions {
   sdk?: SdkInfo;
 }
 
+/** The options the client takes as they are given. */
+const CLIENT_OPTIONS = [
+  'tunnel',
+  'dist',
+  'environment',
+  'sampleRate',
+  'ignoreErrors',
+  'allowUrls',
+  'denyUrls',
+  'beforeSend',
+  'beforeBreadcrumb',
+  'maxBreadcrumbs',
+  'initialScope',
+  'sendDefaultPii',
+  'normalizeDepth',
+  'maxValueLength',
+  'attachStacktrace',
+  'sendClientReports',
+] as const satisfies readonly (keyof BrowserOptions)[];
+
 /** The SDK events report: `sdk` when a framework SDK gives one, listing this package last. */
 function sdkOf(sdk: SdkInfo | undefined): SdkInfo {
   const own = { name: 'npm:@probara/browser', version: VERSION };
@@ -461,29 +482,8 @@ export function init(options: BrowserOptions): void {
     ...telemetryOptions(options),
     isOnline: () => navigator.onLine,
     ...(log === undefined ? {} : { log }),
-    ...(options.tunnel === undefined ? {} : { tunnel: options.tunnel }),
+    ...optionsGiven(options, CLIENT_OPTIONS),
     ...(release === undefined ? {} : { release }),
-    ...(options.dist === undefined ? {} : { dist: options.dist }),
-    ...(options.environment === undefined ? {} : { environment: options.environment }),
-    ...(options.sampleRate === undefined ? {} : { sampleRate: options.sampleRate }),
-    ...(options.ignoreErrors === undefined ? {} : { ignoreErrors: options.ignoreErrors }),
-    ...(options.allowUrls === undefined ? {} : { allowUrls: options.allowUrls }),
-    ...(options.denyUrls === undefined ? {} : { denyUrls: options.denyUrls }),
-    ...(options.beforeSend === undefined ? {} : { beforeSend: options.beforeSend }),
-    ...(options.beforeBreadcrumb === undefined
-      ? {}
-      : { beforeBreadcrumb: options.beforeBreadcrumb }),
-    ...(options.maxBreadcrumbs === undefined ? {} : { maxBreadcrumbs: options.maxBreadcrumbs }),
-    ...(options.initialScope === undefined ? {} : { initialScope: options.initialScope }),
-    ...(options.sendDefaultPii === undefined ? {} : { sendDefaultPii: options.sendDefaultPii }),
-    ...(options.normalizeDepth === undefined ? {} : { normalizeDepth: options.normalizeDepth }),
-    ...(options.maxValueLength === undefined ? {} : { maxValueLength: options.maxValueLength }),
-    ...(options.attachStacktrace === undefined
-      ? {}
-      : { attachStacktrace: options.attachStacktrace }),
-    ...(options.sendClientReports === undefined
-      ? {}
-      : { sendClientReports: options.sendClientReports }),
     ...(replayOn
       ? {
           replay: {

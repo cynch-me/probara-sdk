@@ -113,6 +113,11 @@ export class CartComponent {
 Give the decorators a `name`: a production build shortens those of classes. An app of NgModules imports
 `TraceModule` for the directive. None of them makes Angular check the app again.
 
+## Profiling
+
+`browserProfilingIntegration` and `uiProfiler` work as in
+[`@probara/browser`](../browser/README.md#profiling), with the same options in `provideProbara`.
+
 ## Server rendering
 
 On a server that renders the app, `provideProbara` starts nothing and the traced components render as

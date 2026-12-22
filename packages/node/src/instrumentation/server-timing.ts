@@ -38,13 +38,9 @@ function mayBeKept(read: Read): boolean {
 function reader(response: HeadedResponse, given: unknown): Read {
   const own = new Map<string, unknown>();
   if (Array.isArray(given)) {
-    const pairs: unknown[] = Array.isArray(given[0])
-      ? given
-      : given.flatMap((name: unknown, index) =>
-          index % 2 === 0 ? [[name, given[index + 1]]] : [],
-        );
-    for (const pair of pairs as [unknown, unknown][])
-      own.set(String(pair[0]).toLowerCase(), pair[1]);
+    given.forEach((name: unknown, index) => {
+      if (index % 2 === 0) own.set(String(name).toLowerCase(), given[index + 1]);
+    });
   } else if (typeof given === 'object' && given !== null) {
     for (const [name, value] of Object.entries(given)) own.set(name.toLowerCase(), value);
   }
@@ -56,6 +52,8 @@ function reader(response: HeadedResponse, given: unknown): Read {
 
 function addTrace(response: HeadedResponse, given: unknown, trace: () => TraceData): void {
   if (response.headersSent) return;
+  // Node takes a list of pairs, which it does not document, only while no header was set.
+  if (Array.isArray(given) && Array.isArray(given[0])) return;
   const read = reader(response, given);
   if (!/^\s*text\/html\b/i.test(read('content-type')) || mayBeKept(read)) return;
   const current = read(HEADER);

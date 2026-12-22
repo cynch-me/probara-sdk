@@ -39,7 +39,8 @@ const IP_HEADERS = new Set([
 
 /**
  * `url` with the values of secret query parameters, and of those `collected` leaves out, replaced
- * by `[Filtered]`; without its query string when it collects none.
+ * by `[Filtered]`; without its query string when it collects none, nor a fragment with values, as
+ * the one that hands a token to a page.
  */
 export function scrubUrl(url: string, collected: CollectBehavior = true): string {
   let parsed: URL;
@@ -51,6 +52,10 @@ export function scrubUrl(url: string, collected: CollectBehavior = true): string
   let changed = false;
   if (collected === false && parsed.search !== '') {
     parsed.search = '';
+    changed = true;
+  }
+  if (parsed.hash.includes('=')) {
+    parsed.hash = '';
     changed = true;
   }
   for (const key of new Set(parsed.searchParams.keys())) {
@@ -68,11 +73,11 @@ export function scrubUrl(url: string, collected: CollectBehavior = true): string
 
 type HeaderSource = Headers | Record<string, string | string[] | number | undefined>;
 
-const QUERY = /\?[^\s]*=/;
+const VALUES = /[?#]\S*=|\/\/[^/\s]*@/;
 
 /** `text` without the secrets of the URL it is, when it is one, such as `referer` or `location`. */
 function scrubHeaderUrl(text: string, collected: CollectBehavior): string {
-  return QUERY.test(text) ? scrubUrl(text, collected) : text;
+  return VALUES.test(text) ? scrubUrl(text, collected) : text;
 }
 
 /** `header` with the values of the cookies `collected` leaves out replaced by `[Filtered]`. */

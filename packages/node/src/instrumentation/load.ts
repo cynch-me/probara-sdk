@@ -105,13 +105,30 @@ function change(
   }
 }
 
+/** The files to change by the folder of their package: apps load thousands of others. */
+const BY_FOLDER = new Map<string, number[]>();
+LIBRARIES.forEach(({ library, folder = library }, index) => {
+  const known = BY_FOLDER.get(folder);
+  if (known === undefined) BY_FOLDER.set(folder, [index]);
+  else known.push(index);
+});
+
+const IN_MODULES = '/node_modules/';
+
 function indexOf(path: string): number {
   const normal = path.replaceAll('\\', '/');
-  if (!normal.includes('/node_modules/')) return -1;
-  return LIBRARIES.findIndex(
-    ({ file, unlessBeside }) =>
-      file.test(normal) &&
-      (unlessBeside === undefined || !existsSync(join(dirname(path), unlessBeside))),
+  const at = normal.lastIndexOf(IN_MODULES);
+  if (at === -1) return -1;
+  const [scope = '', name = ''] = normal.slice(at + IN_MODULES.length).split('/', 2);
+  const indexes = BY_FOLDER.get(scope.startsWith('@') ? `${scope}/${name}` : scope) ?? [];
+  return (
+    indexes.find((index) => {
+      const { file, unlessBeside } = LIBRARIES[index] as LibraryFile;
+      return (
+        file.test(normal) &&
+        (unlessBeside === undefined || !existsSync(join(dirname(path), unlessBeside)))
+      );
+    }) ?? -1
   );
 }
 
@@ -147,12 +164,24 @@ function hookCommonJs(): void {
   };
 }
 
+/** Stands in a footer for the name a minified module declares what it exports with. */
+const DECLARED = (name: string): string => `\0${name}\0`;
+
 /** What is added to the end of an ES module, to hand over what it declares. */
 function footerOf(index: number): string {
-  const names = LIBRARIES[index]?.bindings ?? [];
-  const given = names.map((name) => `${name}:typeof ${name}==='undefined'?undefined:${name}`);
-  const taken = names.map((name) => `if('${name}' in r)${name}=r.${name};`);
+  const { bindings = [], minified } = LIBRARIES[index] ?? {};
+  const names = bindings.map((name) => [name, minified === true ? DECLARED(name) : name] as const);
+  const given = names.map(([name, own]) => `${name}:typeof ${own}==='undefined'?undefined:${own}`);
+  const taken = names.map(([name, own]) => `if('${name}' in r)${own}=r.${name};`);
   return `\n;try{const r=globalThis[Symbol.for('probara.node.libraries')]?.loaded(${String(index)},{${given.join()}});if(r){${taken.join('')}}}catch{}`;
+}
+
+/** A footer with the names `source` declares; it runs in the thread of the loader too. */
+function withDeclared(footer: string, source: string): string {
+  return footer.replace(/\0(\w+)\0/g, (_mark, name: string) => {
+    const [, own = name] = new RegExp(`([\\w$]+) as ${name}\\b`).exec(source) ?? [];
+    return own;
+  });
 }
 
 interface LoadResult {
@@ -171,6 +200,7 @@ type RegisterHooks = (hooks: {
 /** The hook of older versions of Node, which runs in a thread of its own. */
 const LOADER = `
 import { existsSync } from 'node:fs';
+const withDeclared = ${withDeclared.toString()};
 let files = [];
 export function initialize(data) {
   files = data.map(([file, footer, unless]) => [new RegExp(file), footer, unless]);
@@ -184,7 +214,7 @@ export async function load(url, context, next) {
   if (found[2] !== undefined && existsSync(new URL(found[2], url))) return result;
   const { source } = result;
   const code = typeof source === 'string' ? source : new TextDecoder().decode(source);
-  return { ...result, source: code + found[1] };
+  return { ...result, source: code + withDeclared(found[1], code) };
 }`;
 
 /** Synchronous hooks work with every kind of module since 24.13 and 25.1. */
@@ -212,7 +242,7 @@ function hookModules(): void {
       if (index === -1 || result.source === undefined || result.source === null) return result;
       const { source } = result;
       const code = typeof source === 'string' ? source : new TextDecoder().decode(source as Buffer);
-      return { ...result, source: `${code}${footerOf(index)}` };
+      return { ...result, source: code + withDeclared(footerOf(index), code) };
     },
   });
 }
@@ -233,13 +263,19 @@ export function installLoadHooks({ modules }: { modules: boolean }): void {
   }
 }
 
+/** Where the packages that publish their work keep the file that says so. */
+const SOURCE_FOLDERS = ['lib', 'built', 'src', 'dist/lib/client'];
+
 /** Whether the app has a version of the library that has to be changed to be seen. */
 function isInstalled({ library, unlessBeside }: LibraryFile): boolean {
   let from = dirname(process.argv[1] ?? process.cwd());
   for (;;) {
     const folder = join(from, 'node_modules', library);
     if (existsSync(folder)) {
-      return unlessBeside === undefined || !existsSync(join(folder, 'lib', unlessBeside));
+      return (
+        unlessBeside === undefined ||
+        !SOURCE_FOLDERS.some((sources) => existsSync(join(folder, sources, unlessBeside)))
+      );
     }
     if (dirname(from) === from) return false;
     from = dirname(from);

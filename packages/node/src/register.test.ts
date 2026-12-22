@@ -10,10 +10,19 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'tsdown';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startIngest, type FakeIngest } from '../test/ingest.js';
+import { startPostgres } from '../test/servers/postgres.js';
 import { spansOf, tree } from '../test/spans.js';
 
 const PACKAGE = dirname(dirname(fileURLToPath(import.meta.url)));
-const LIBRARIES = ['express', 'graphql16', 'hono', 'koa', '@hono/node-server'];
+const LIBRARIES = [
+  'express',
+  'graphql16',
+  'hono',
+  'koa',
+  '@hono/node-server',
+  'postgres3',
+  '@neondatabase/serverless',
+];
 let app: string;
 let ingest: FakeIngest;
 
@@ -29,6 +38,7 @@ beforeAll(async () => {
     logLevel: 'silent',
   });
   mkdirSync(join(app, 'node_modules/@hono'));
+  mkdirSync(join(app, 'node_modules/@neondatabase'));
   for (const library of LIBRARIES) {
     symlinkSync(join(PACKAGE, 'node_modules', library), join(app, 'node_modules', library), 'dir');
   }
@@ -95,6 +105,40 @@ describe('the register entry', () => {
     const { output, spans } = await run('hono.mjs', HONO, REGISTER);
     expect(output).toBe('item 7\n');
     expect(spans).toEqual(['http.server GET /items/:id', '  handler /items/:id']);
+  });
+
+  it('sees databases that are ES modules, minified ones too', async () => {
+    const database = await startPostgres();
+    const { output, spans } = await run(
+      'databases.mjs',
+      `
+        import http from 'node:http';
+        import { neon, neonConfig } from '@neondatabase/serverless';
+        import * as Probara from '@probara/node';
+        import postgres from 'postgres3';
+        Probara.init({ OPTIONS });
+        const answer = { fields: [], rows: [], command: 'DELETE', rowCount: 2 };
+        const server = http.createServer((_request, response) => response.end(JSON.stringify(answer)));
+        await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+        neonConfig.fetchEndpoint = () => 'http://127.0.0.1:' + server.address().port;
+        const overHttp = neon('postgres://app:hunter2@db.example.com/shop');
+        const sql = postgres({ host: '127.0.0.1', port: ${String(database.port)}, fetch_types: false });
+        await Probara.startSpan({ name: 'request', op: 'test' }, async () => {
+          console.log((await sql` +
+        '`SELECT * FROM users WHERE id = 1`' +
+        `).length);
+          await overHttp.query('DELETE FROM carts');
+        });
+        await sql.end({ timeout: 0 });
+        server.close();
+        await Probara.close();
+      `,
+      REGISTER,
+    );
+    database.close();
+    expect(output).toBe('1\n');
+    expect(spans).toContain('  db SELECT users');
+    expect(spans).toContain('  db DELETE carts');
   });
 
   it('works with require too', async () => {

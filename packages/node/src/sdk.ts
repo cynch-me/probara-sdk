@@ -43,7 +43,7 @@ import {
   type User,
 } from '@probara/error-core';
 import { processAttributes, withProcess } from './context.js';
-import { instrumentFetch, type HttpErrorRules } from './fetch.js';
+import { instrumentFetch, setHttpErrorRules, type HttpErrorRules } from './fetch.js';
 import { expressIntegration } from './instrumentation/express.js';
 import { fastifyIntegration } from './instrumentation/fastify.js';
 import { forgetMiddleware } from './instrumentation/framework.js';
@@ -55,6 +55,23 @@ import { koaIntegration } from './instrumentation/koa.js';
 import { attempt, stopInstrumentation } from './instrumentation/lifecycle.js';
 import { installLoadHooks, librariesLoadedEarly } from './instrumentation/load.js';
 import { nestIntegration } from './instrumentation/nest.js';
+import { postgresIntegration, neonIntegration } from './instrumentation/postgres.js';
+import { mysqlIntegration, mysql2Integration } from './instrumentation/mysql.js';
+import { postgresJsIntegration } from './instrumentation/postgres-js.js';
+import { redisIntegration } from './instrumentation/redis.js';
+import { mongoIntegration, mongooseIntegration } from './instrumentation/mongo.js';
+import { prismaIntegration } from './instrumentation/prisma.js';
+import { tediousIntegration } from './instrumentation/tedious.js';
+import { clickhouseIntegration } from './instrumentation/clickhouse.js';
+import {
+  genericPoolIntegration,
+  dataloaderIntegration,
+  lruMemoizerIntegration,
+} from './instrumentation/pools.js';
+import { amqplibIntegration } from './instrumentation/amqplib.js';
+import { kafkajsIntegration } from './instrumentation/kafkajs.js';
+import { awsIntegration } from './instrumentation/aws.js';
+import { firebaseIntegration } from './instrumentation/firebase.js';
 import { orpcIntegration } from './instrumentation/orpc.js';
 import {
   installProcessHandlers,
@@ -112,6 +129,24 @@ export const DEFAULT_INTEGRATION_NAMES: readonly string[] = Object.freeze([
   'Nest',
   'GraphQL',
   'ORPC',
+  'Postgres',
+  'Mysql',
+  'Mysql2',
+  'PostgresJs',
+  'Neon',
+  'Redis',
+  'Mongo',
+  'Mongoose',
+  'Prisma',
+  'Tedious',
+  'ClickHouse',
+  'GenericPool',
+  'Dataloader',
+  'LruMemoizer',
+  'Amqplib',
+  'Kafkajs',
+  'Aws',
+  'Firebase',
   'NodeSystemError',
   'ChildProcess',
 ]);
@@ -132,6 +167,24 @@ const CREATE: Readonly<Partial<Record<string, () => Integration>>> = {
   Nest: nestIntegration,
   GraphQL: graphqlIntegration,
   ORPC: orpcIntegration,
+  Postgres: postgresIntegration,
+  Mysql: mysqlIntegration,
+  Mysql2: mysql2Integration,
+  PostgresJs: postgresJsIntegration,
+  Neon: neonIntegration,
+  Redis: redisIntegration,
+  Mongo: mongoIntegration,
+  Mongoose: mongooseIntegration,
+  Prisma: prismaIntegration,
+  Tedious: tediousIntegration,
+  ClickHouse: clickhouseIntegration,
+  GenericPool: genericPoolIntegration,
+  Dataloader: dataloaderIntegration,
+  LruMemoizer: lruMemoizerIntegration,
+  Amqplib: amqplibIntegration,
+  Kafkajs: kafkajsIntegration,
+  Aws: awsIntegration,
+  Firebase: firebaseIntegration,
   NodeSystemError: nodeSystemErrorIntegration,
   ChildProcess: childProcessIntegration,
 };
@@ -202,7 +255,7 @@ export interface NodeOptions extends TelemetryOptions {
   /** What an unhandled rejection does after it is sent: `warn` (keep running) unless given. */
   onUnhandledRejection?: UnhandledRejectionMode;
   /**
-   * Sends failed outgoing `fetch` requests to these URLs as events. HTTP 5xx are only breadcrumbs
+   * Sends failed requests made with `fetch`, `node:http` or `node:https` to these URLs as events. HTTP 5xx are only breadcrumbs
    * unless their URL is one of `targets`; 400, 401 and 404 are never sent.
    */
   httpErrors?: HttpErrorRules;
@@ -433,8 +486,9 @@ export function init(options: NodeOptions): void {
   if (isTracingEnabled(client.telemetry.options)) warnOfEarlyLibraries(on);
   if (options.autoSessionTracking !== false) sessions = createRequestSessions(client);
 
+  setHttpErrorRules(client, options.httpErrors);
   const restoreFetch = on('NodeFetch')
-    ? instrumentFetch(() => (active?.client === client ? client : undefined), options.httpErrors)
+    ? instrumentFetch(() => (active?.client === client ? client : undefined))
     : () => undefined;
   const uninstall = installProcessHandlers(
     {

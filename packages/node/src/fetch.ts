@@ -1,6 +1,6 @@
 /**
- * Outgoing `fetch` requests as breadcrumbs, and failed requests to the configured targets as
- * events. 400, 401 and 404 are never events.
+ * Outgoing `fetch` requests as breadcrumbs, and which failed requests, whatever made them, are sent
+ * as events. 400, 401 and 404 are never events.
  */
 import {
   RESPONSE_EXCERPT_MAX_LENGTH,
@@ -23,8 +23,8 @@ export interface HttpErrorRules {
   statuses?: readonly (number | readonly [number, number])[];
   /**
    * Adds an excerpt of the response body to the event as `contexts.response.data`: JSON, XML and
-   * text bodies only, at most 4096 characters (`data_truncated` when cut), read from a clone so
-   * the app's own read is unchanged. Off unless true.
+   * text bodies of `fetch` only, at most 4096 characters (`data_truncated` when cut), read from a
+   * clone so the app's own read is unchanged. Off unless true.
    */
   captureResponseBody?: boolean;
 }
@@ -49,6 +49,30 @@ function isTarget(url: string, targets: readonly Pattern[]): boolean {
     if (typeof target === 'string') return url.startsWith(target);
     target.lastIndex = 0;
     return target.test(url);
+  });
+}
+
+const rulesOf = new WeakMap<Client, HttpErrorRules>();
+
+/** Sets which failed requests `client` sends as events, whatever made them. */
+export function setHttpErrorRules(client: Client, rules: HttpErrorRules | undefined): void {
+  if (rules !== undefined) rulesOf.set(client, rules);
+}
+
+/** Whether a response with `status` is sent as an event. */
+export function isHttpError(client: Client, url: string, status: number): boolean {
+  const rules = rulesOf.get(client);
+  if (rules === undefined || !statusMatches(status, rules.statuses ?? [[500, 599]])) return false;
+  return isTarget(url, rules.targets);
+}
+
+/** Sends a failed request as an event; `url` is already scrubbed. */
+export function sendHttpError(
+  client: Client,
+  failure: Parameters<typeof httpClientErrorEvent>[0],
+): void {
+  client.captureEvent(httpClientErrorEvent(failure, 'http.client'), {
+    mechanism: { type: 'http.client', handled: false },
   });
 }
 
@@ -77,10 +101,7 @@ async function readUpTo(response: Response, length: number): Promise<string> {
 }
 
 /** Wraps the global `fetch`; returns what puts the original back. */
-export function instrumentFetch(
-  client: () => Client | undefined,
-  rules: HttpErrorRules | undefined,
-): () => void {
+export function instrumentFetch(client: () => Client | undefined): () => void {
   const original = globalThis.fetch;
   if (typeof original !== 'function') return () => undefined;
 
@@ -93,7 +114,6 @@ export function instrumentFetch(
   }
 
   async function excerptOf(response: Response) {
-    if (rules?.captureResponseBody !== true) return undefined;
     if (!isTextContentType(response.headers.get('content-type'))) return undefined;
     try {
       const text = await readUpTo(response.clone(), RESPONSE_EXCERPT_MAX_LENGTH + 1);
@@ -115,24 +135,16 @@ export function instrumentFetch(
       level: levelOf(status),
       data: { method: upper, url: safeUrl, status_code: status },
     });
-    if (rules === undefined || response === null || status === null) return;
-    if (!statusMatches(status, rules.statuses ?? [[500, 599]])) return;
-    if (!isTarget(url, rules.targets)) return;
+    if (response === null || status === null || !isHttpError(current, url, status)) return;
     const send = (excerpt: Awaited<ReturnType<typeof excerptOf>>): void => {
-      current.captureEvent(
-        httpClientErrorEvent(
-          {
-            url: safeUrl,
-            method: upper,
-            status,
-            ...(excerpt === undefined ? {} : { response: excerpt }),
-          },
-          'http.client',
-        ),
-        { mechanism: { type: 'http.client', handled: false } },
-      );
+      sendHttpError(current, {
+        url: safeUrl,
+        method: upper,
+        status,
+        ...(excerpt === undefined ? {} : { response: excerpt }),
+      });
     };
-    if (rules.captureResponseBody !== true) {
+    if (rulesOf.get(current)?.captureResponseBody !== true) {
       send(undefined);
       return;
     }

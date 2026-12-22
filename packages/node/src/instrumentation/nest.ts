@@ -16,6 +16,7 @@ import {
 } from './framework.js';
 import { attempt, instrumentation } from './lifecycle.js';
 import { onCall, type AnyFunction } from './load.js';
+import { traceNestJobs } from './nest-jobs.js';
 import { insideRequest, stateOf } from './request.js';
 
 export type NestIntegrationOptions = FrameworkErrorOptions;
@@ -180,14 +181,16 @@ interface ArgumentsHost {
 }
 
 /**
- * Records the guards, interceptors, pipes, filters and handler each request runs through and sends
- * the errors no filter of the app answers. On by default; add it to configure it. Since version 12
+ * Records the guards, interceptors, pipes, filters and handler each request runs through, the
+ * scheduled methods, the listeners of events and the processors of BullMQ, and sends the errors no
+ * filter of the app answers. On by default; add it to configure it. Since version 12
  * Nest is an ES module: start Node with `--import @probara/node/register`.
  */
 export function nestIntegration(options: NestIntegrationOptions = {}): Integration {
   return instrumentation('Nest', (client) => {
     const isRecording = (): boolean => recordingClient() === client;
     const stops = [
+      ...traceNestJobs(client, options),
       onCall('nest.create', (original, self, args) => {
         if (currentClient() !== client) return Reflect.apply(original, self, args);
         const attributes: Attributes = {

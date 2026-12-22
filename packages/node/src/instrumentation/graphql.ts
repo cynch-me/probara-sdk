@@ -1,5 +1,4 @@
 /** GraphQL 16 and 17: a span for the parsing, validation and execution of each operation. */
-import { tracingChannel } from 'node:diagnostics_channel';
 import {
   RecordingSpan,
   getActiveSpan,
@@ -10,7 +9,8 @@ import {
   type Scope,
 } from '@probara/error-core';
 import { requestData } from '../privacy.js';
-import { currentClient, scopeStorage } from '../sdk.js';
+import { currentClient } from '../sdk.js';
+import { followChannel } from './channel.js';
 import { recordingClient } from './framework.js';
 import { attempt, instrumentation, serverSpan } from './lifecycle.js';
 import { onCall, type AnyFunction } from './load.js';
@@ -226,36 +226,9 @@ function follow(
   name: string,
   open: (context: object) => RecordingSpan | undefined,
 ): () => void {
-  const channel = tracingChannel<object, object>(`graphql:${name}`);
-  const storage = scopeStorage();
-  const spans = new WeakMap<object, RecordingSpan>();
-  const close = (context: object): void => {
-    const span = spans.get(context);
-    if (span === undefined || !('result' in context || 'error' in context)) return;
-    spans.delete(context);
+  return followChannel(client, `graphql:${name}`, open, (span, context) => {
     finish(span, context, name);
-  };
-  const ignore = (): void => undefined;
-  if (storage !== undefined) {
-    channel.start.bindStore(storage, (context) => {
-      const span = recordingClient() === client ? attempt(() => open(context)) : undefined;
-      if (span === undefined) return storage.getStore() as Scope;
-      spans.set(context, span);
-      return scopeWith(client, span);
-    });
-  }
-  const listeners = {
-    start: ignore,
-    end: close,
-    asyncStart: ignore,
-    asyncEnd: close,
-    error: ignore,
-  };
-  channel.subscribe(listeners);
-  return () => {
-    channel.unsubscribe(listeners);
-    if (storage !== undefined) channel.start.unbindStore(storage);
-  };
+  });
 }
 
 interface ResolveInfo {

@@ -3,7 +3,7 @@ import { subscribe, unsubscribe } from 'node:diagnostics_channel';
 import { errorMonitor } from 'node:events';
 import { ClientRequest, type IncomingMessage } from 'node:http';
 import { setHttpStatus, type Client, type RecordingSpan } from '@probara/error-core';
-import { levelOf } from '../fetch.js';
+import { isHttpError, levelOf, sendHttpError } from '../fetch.js';
 import { scrubUrl } from '../privacy.js';
 import { currentClient } from '../sdk.js';
 import { attempt } from './lifecycle.js';
@@ -65,19 +65,21 @@ function follow(client: Client, options: HttpClientOptions, request: ClientReque
   });
   request.once('close', () => {
     span?.end();
-    if (options.breadcrumbs === false || currentClient() !== client) return;
+    if (currentClient() !== client) return;
     const status = state.response?.statusCode ?? null;
+    const safeUrl = scrubUrl(url, client.telemetry.dataCollection.urlQueryParams);
     client.telemetry.scopes.run(scope, () => {
-      client.addBreadcrumb({
-        type: 'http',
-        category: 'http',
-        level: levelOf(status),
-        data: {
-          method,
-          url: scrubUrl(url, client.telemetry.dataCollection.urlQueryParams),
-          status_code: status,
-        },
-      });
+      if (options.breadcrumbs !== false) {
+        client.addBreadcrumb({
+          type: 'http',
+          category: 'http',
+          level: levelOf(status),
+          data: { method, url: safeUrl, status_code: status },
+        });
+      }
+      if (status !== null && isHttpError(client, url, status)) {
+        sendHttpError(client, { url: safeUrl, method, status });
+      }
     });
   });
 }

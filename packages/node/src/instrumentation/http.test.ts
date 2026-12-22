@@ -525,6 +525,34 @@ describe('outgoing requests', () => {
     ]);
   });
 
+  it('sends the failed requests of node:http to the targets of httpErrors, as those of fetch', async () => {
+    const failing = await serve((request, response) => {
+      response.statusCode = Number(
+        new URL(request.url ?? '', 'http://x').searchParams.get('status'),
+      );
+      response.end('failed');
+    });
+    init({ httpErrors: { targets: [failing.origin], statuses: [[400, 599]] } });
+    for (const status of [200, 401, 404, 503]) {
+      expect(await getText(`${failing.origin}/orders?status=${String(status)}&token=s3cret`)).toBe(
+        'failed',
+      );
+    }
+    await getText(`${next.origin}/other`);
+    const events = await eventsSent(ingest);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      transaction: 'GET /orders',
+      contexts: { response: { status_code: 503 } },
+      exception: {
+        values: [
+          { value: 'GET /orders → 503', mechanism: { type: 'http.client', handled: false } },
+        ],
+      },
+    });
+    expect(JSON.stringify(events)).not.toContain('s3cret');
+  });
+
   it('does not touch what tracePropagationTargets and ignoreOutgoingRequests leave out', async () => {
     init({
       tracePropagationTargets: ['/in'],

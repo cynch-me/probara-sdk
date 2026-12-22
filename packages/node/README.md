@@ -45,17 +45,17 @@ SDK warns once about each library that loaded before it and that it cannot fully
 The SDK names each request by the route that matched, sends the errors no code of yours handled, and
 with [tracing](#tracing) on records a span for each step, without any code:
 
-| Framework       | What gets a span                                                      | Needs the register entry in ES modules |
-| --------------- | --------------------------------------------------------------------- | -------------------------------------- |
-| Express 4 and 5 | Middleware, routers and route handlers                                | No                                     |
-| Fastify 4 and 5 | Hooks and route handlers                                              | No                                     |
-| Koa 2 and 3     | Middleware and the handlers of `@koa/router`                          | No                                     |
-| Hapi 21         | Request extensions and route handlers                                 | No                                     |
-| Hono 4          | Middleware and handlers                                               | Yes                                    |
-| Nest 12         | Guards, pipes, interceptors, exception filters and controller methods | Yes                                    |
-| GraphQL 16      | Parsing, validating and executing; resolvers when asked for           | Yes                                    |
-| GraphQL 17      | The same                                                              | No                                     |
-| oRPC 1          | Procedures                                                            | Yes                                    |
+| Framework       | What gets a span                                                                                                                                                                      | Needs the register entry in ES modules |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Express 4 and 5 | Middleware, routers and route handlers                                                                                                                                                | No                                     |
+| Fastify 4 and 5 | Hooks and route handlers                                                                                                                                                              | No                                     |
+| Koa 2 and 3     | Middleware and the handlers of `@koa/router`                                                                                                                                          | No                                     |
+| Hapi 21         | Request extensions and route handlers                                                                                                                                                 | No                                     |
+| Hono 4          | Middleware and handlers                                                                                                                                                               | Yes                                    |
+| Nest 12         | Guards, pipes, interceptors, exception filters and controller methods; the methods run by `@nestjs/schedule`, `@nestjs/event-emitter` and `@nestjs/bullmq`, whose errors are sent too | Yes                                    |
+| GraphQL 16      | Parsing, validating and executing; resolvers when asked for                                                                                                                           | Yes                                    |
+| GraphQL 17      | The same                                                                                                                                                                              | No                                     |
+| oRPC 1          | Procedures                                                                                                                                                                            | Yes                                    |
 
 Only errors without a status or with a 5xx status are sent. To choose which, add the integration of
 the framework with `shouldHandleError`, a function of the error, or `false` to send none:
@@ -113,6 +113,45 @@ Each request keeps its own scope, also after its body is read. Errors without a 
 5xx status are sent (a validation error, 400, is not); change which with
 `app.register(Probara.probaraFastify, { shouldHandleError })`. Fastify is not a dependency of
 `@probara/node`.
+
+## Databases, caches and queues
+
+With [tracing](#tracing) on, each call made inside a span is a span too, without any code:
+
+| Library                                                             | What gets a span                                                                          |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `pg`, `pg-pool`, `postgres`, `@neondatabase/serverless`             | Queries, named by their operation and tables (`SELECT users`), and connections            |
+| `mysql`, `mysql2`, `tedious`, `@clickhouse/client`                  | Queries                                                                                   |
+| `mongodb`, `mongoose`                                               | Commands (`find users`), and the operations of Mongoose                                   |
+| `@prisma/client`                                                    | Operations and the queries they send                                                      |
+| `ioredis`, `redis`                                                  | Commands, and the reads and writes of your [cache](#cache)                                |
+| `kafkajs`, `amqplib`, `bullmq` ([optional](#optional-integrations)) | Messages sent and handled, in one trace                                                   |
+| `@aws-sdk/client-*` 3                                               | Commands (`S3.PutObject`); those of DynamoDB as queries, those of SQS and SNS as messages |
+| `@firebase/firestore`, `firebase-functions`                         | Reads and writes of Firestore, and the runs of functions, whose errors are sent           |
+| `generic-pool`, `dataloader`                                        | Taking a resource of the pool; loads, and the batches that answer them                    |
+
+- The text of a query is sent with its literals replaced by `?`. The values bound to it, the rows it
+  returns and the credentials of a connection never are.
+- A message carries the trace in its headers: handling it is a trace segment of its own that goes on
+  with the trace of who sent it. Its body is never sent. A batch of Kafka (`eachBatch`) starts a trace
+  linked to each of its messages. The clients of SQS and SNS do not pass the trace on.
+- In an app that runs as ES modules, `postgres` 3, `@neondatabase/serverless`, `@firebase/firestore` and
+  `firebase-functions` need the register entry.
+
+### Cache
+
+Name what the keys of your cache start with, and the commands on them become `cache.get`, `cache.put`
+and `cache.remove` spans that tell whether the key was there and the size of its value:
+
+```ts
+Probara.init({
+  dsn,
+  tracesSampleRate: 0.2,
+  integrations: [Probara.redisIntegration({ cachePrefixes: ['session:', 'product:'] })],
+});
+```
+
+Only the prefix is sent, as `session:*`, unless `dataCollection.databaseQueryData` is on.
 
 ## Replays of server errors
 
@@ -273,8 +312,8 @@ call `await Probara.close()` (or `flush(timeoutMs)`, which resolves `false` when
 ## Breadcrumbs and outgoing requests
 
 Every request made with `fetch`, `node:http` or `node:https` is a breadcrumb with its method, URL
-(secret query parameters redacted) and status. An HTTP 5xx is a breadcrumb, not an event, unless it
-is a `fetch` request whose URL starts with one of `httpErrors.targets`:
+(secret query parameters redacted) and status. An HTTP 5xx is a breadcrumb, not an event, unless
+its URL starts with one of `httpErrors.targets`:
 
 ```ts
 Probara.init({
@@ -287,7 +326,7 @@ Probara.init({
 such as `POST /pm_upload_bulk → 500`, and grouped by method, path and status; each path segment
 that is an id becomes `{id}` ([the rules](../browser/README.md#breadcrumbs)).
 
-With `httpErrors.captureResponseBody: true`, the event also carries an excerpt of the response
+With `httpErrors.captureResponseBody: true`, the event of a `fetch` request also carries an excerpt of the response
 body as `contexts.response.data`: only JSON, XML and text bodies, at most 4096 characters
 (`contexts.response.data_truncated: true` when cut), read from a clone so your code's own read is
 unchanged. Only the first 4097 characters are read; the rest of the body is never downloaded by
@@ -368,8 +407,10 @@ Each part of the SDK is an integration, listed by name in every event's `sdk.int
 `ignoreErrors`), `Dedupe`, `LinkedErrors` (causes and `AggregateError`), `OnUncaughtException`,
 `OnUnhandledRejection`, `NodeContext` (the runtime, OS, device, culture, app and cloud contexts),
 `ContextLines`, `Modules`, `Http` (requests served, and those made with `node:http`), `NodeFetch`
-(requests made with `fetch` and `undici`, and `httpErrors`), `Express`, `Fastify`, `Hono`, `Koa`, `Hapi`,
-`Nest`, `GraphQL`, `ORPC`,
+(requests made with `fetch` and `undici`), `Express`, `Fastify`, `Hono`, `Koa`, `Hapi`,
+`Nest`, `GraphQL`, `ORPC`, `Postgres`, `PostgresJs`, `Neon`, `Mysql`, `Mysql2`, `Tedious`, `ClickHouse`,
+`Mongo`, `Mongoose`, `Prisma`, `Redis`, `Kafkajs`, `Amqplib`, `Aws`, `Firebase`, `GenericPool`, `Dataloader`,
+`LruMemoizer` (what waits on a memoized call goes on in its own trace),
 `NodeSystemError` (`contexts.node_system_error`: the `code`, `errno` and `syscall` of a Node system
 error, its `path` and `dest` only with `sendDefaultPii`) and `ChildProcess` (a `child_process`
 breadcrumb for each child process that fails, without its arguments). Leave one out, or add your own, with `integrations`; `defaultIntegrations: false`
@@ -408,18 +449,24 @@ Add a built-in integration yourself to configure it; it replaces the default one
 | `koaIntegration`                                                           | `ignoreLayersType` (`middleware`, `router`) and `shouldHandleError`.                                                                                                                                                                                                                                                                                                                                                                        |
 | `honoIntegration`, `hapiIntegration`, `nestIntegration`, `orpcIntegration` | `shouldHandleError`.                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `graphqlIntegration`                                                       | `ignoreResolveSpans: false` records the resolvers, `ignoreTrivialResolveSpans: false` those that only read a property too, and `useOperationNameForRootSpan: false` leaves the operation out of the span of the request.                                                                                                                                                                                                                    |
+| `postgresIntegration`, `postgresJsIntegration`                             | `ignoreConnectSpans: true` records no span for opening a connection.                                                                                                                                                                                                                                                                                                                                                                        |
+| `redisIntegration`                                                         | `cachePrefixes` and `maxCacheKeyLength` (1024): see [Cache](#cache).                                                                                                                                                                                                                                                                                                                                                                        |
+| `prismaIntegration`                                                        | `ignoreSpanTypes` (names or patterns) leaves spans of Prisma out.                                                                                                                                                                                                                                                                                                                                                                           |
 
 ## Optional integrations
 
 Add them with `integrations: [...]`:
 
-| Integration                                                   | What it does                                                                                                                                                                                                                                                                   |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `extraErrorDataIntegration({ depth, captureErrorCause })`     | Adds the own properties of a captured error (`code`, `status`, what `toJSON` returns) and its `cause` to `contexts.<error name>`.                                                                                                                                              |
-| `rewriteFramesIntegration({ root, prefix, iteratee })`        | Rewrites frame files: under `root`, to `prefix` (`app:///` unless given) and the path from `root`; without `root`, to `prefix` and the base name.                                                                                                                              |
-| `zodErrorsIntegration({ limit })`                             | Titles a Zod error `Failed to validate keys: email, items.0.qty` and lists its first `limit` issues (10) in `extra.zoderror_issues`.                                                                                                                                           |
-| `thirdPartyErrorFilterIntegration({ filterKeys, behaviour })` | Drops (`drop-error-if-contains-third-party-frames`, `drop-error-if-exclusively-contains-third-party-frames`) or tags `third_party_code: true` (`apply-tag-if-…`) errors whose frames are not in files built with one of `filterKeys` as the bundler plugin's `applicationKey`. |
-| `captureConsoleIntegration({ levels })`                       | Sends console calls of `levels` (all unless given) as message events with `logger: 'console'` and the arguments in `extra.arguments`; a failed `console.assert` only.                                                                                                          |
+| Integration                                                               | What it does                                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `extraErrorDataIntegration({ depth, captureErrorCause })`                 | Adds the own properties of a captured error (`code`, `status`, what `toJSON` returns) and its `cause` to `contexts.<error name>`.                                                                                                                                              |
+| `rewriteFramesIntegration({ root, prefix, iteratee })`                    | Rewrites frame files: under `root`, to `prefix` (`app:///` unless given) and the path from `root`; without `root`, to `prefix` and the base name.                                                                                                                              |
+| `zodErrorsIntegration({ limit })`                                         | Titles a Zod error `Failed to validate keys: email, items.0.qty` and lists its first `limit` issues (10) in `extra.zoderror_issues`.                                                                                                                                           |
+| `thirdPartyErrorFilterIntegration({ filterKeys, behaviour })`             | Drops (`drop-error-if-contains-third-party-frames`, `drop-error-if-exclusively-contains-third-party-frames`) or tags `third_party_code: true` (`apply-tag-if-…`) errors whose frames are not in files built with one of `filterKeys` as the bundler plugin's `applicationKey`. |
+| `captureConsoleIntegration({ levels })`                                   | Sends console calls of `levels` (all unless given) as message events with `logger: 'console'` and the arguments in `extra.arguments`; a failed `console.assert` only.                                                                                                          |
+| `bullmqIntegration()`                                                     | Records the jobs added to a queue of BullMQ and processed by its workers, in one trace.                                                                                                                                                                                        |
+| `knexIntegration()`                                                       | Records the queries made with Knex, around those of its driver.                                                                                                                                                                                                                |
+| `cronIntegration()`, `nodeCronIntegration()`, `nodeScheduleIntegration()` | Record each run of a scheduled job and [check in](#cron-node-cron-and-node-schedule) those with a name.                                                                                                                                                                        |
 
 ## Feature flags
 
@@ -479,8 +526,26 @@ still runs the job and nothing is sent.
 
 ### cron, node-cron and node-schedule
 
-`Probara.cron` wraps the job libraries so each run of a job is a `withMonitor` run, and the
-job's schedule creates or updates its monitor:
+Add the integration of your library and every run of its jobs is a trace. A job with a name and a
+crontab also checks in as the monitor of that name, with its schedule:
+
+```ts
+import * as Probara from '@probara/node';
+import { CronJob } from 'cron';
+
+Probara.init({ dsn, tracesSampleRate: 1, integrations: [Probara.cronIntegration()] });
+
+CronJob.from({ name: 'cleanup', cronTime: '0 */6 * * *', onTick: () => cleanUp(), start: true });
+```
+
+`nodeCronIntegration()` reads the `name` option of `schedule`, and `nodeScheduleIntegration()` the name
+given to `scheduleJob`. The errors of `cron` and `node-cron` jobs, which these libraries only log, are
+sent. The names are the slugs of the monitors: keep them unique. With `@nestjs/schedule`, add
+`cronIntegration()` and name your `@Cron` methods.
+
+To choose the jobs yourself, `Probara.cron` wraps the job libraries instead: each run of a job is a
+`withMonitor` run, and the job's schedule creates or updates its monitor. A job wrapped this way checks
+in once, also with the integration of its library:
 
 ```ts
 import * as Probara from '@probara/node';
@@ -546,7 +611,8 @@ it loads, and each event lists the debug IDs of the files its frames are in.
   values left out by a list are replaced by `[Filtered]`, and credentials always are left out.
   `userInfo` sends the user's email and IP address, `httpBodies` without `incomingRequest` sends no
   request body, `graphQL: { document, variables }` adds the text of each GraphQL operation, without the
-  literals written in it, and its variables to its span, and `frameContextLines` sets how many source lines go around a frame (5 unless
+  literals written in it, and its variables to its span, `databaseQueryData` the keys of your
+  [cache](#cache), `queues` the keys of Kafka messages, and `frameContextLines` sets how many source lines go around a frame (5 unless
   given). `sendDefaultPii: true` turns `userInfo` and `cookies` on.
 
   ```ts

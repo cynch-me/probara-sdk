@@ -6,3 +6,18 @@ declare module 'express4' {
 declare module 'koa2' {
   export { default } from 'koa';
 }
+
+declare module 'mysql2legacy' {
+  export { default } from 'mysql2';
+}
+
+declare module 'nodecron3' {
+  const nodeCron: {
+    schedule(
+      expression: string,
+      task: () => unknown,
+      options?: { name?: string; timezone?: string },
+    ): { now(): void; stop(): void };
+  };
+  export default nodeCron;
+}

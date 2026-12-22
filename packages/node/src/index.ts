@@ -65,6 +65,34 @@ export { nestIntegration } from './instrumentation/nest.js';
 export type { NestIntegrationOptions } from './instrumentation/nest.js';
 export { orpcIntegration } from './instrumentation/orpc.js';
 export type { OrpcIntegrationOptions } from './instrumentation/orpc.js';
+export { neonIntegration, postgresIntegration } from './instrumentation/postgres.js';
+export type { PostgresIntegrationOptions } from './instrumentation/postgres.js';
+export { mysqlIntegration, mysql2Integration } from './instrumentation/mysql.js';
+export { postgresJsIntegration } from './instrumentation/postgres-js.js';
+export type { PostgresJsIntegrationOptions } from './instrumentation/postgres-js.js';
+export { redisIntegration } from './instrumentation/redis.js';
+export type { RedisIntegrationOptions } from './instrumentation/redis.js';
+export { mongoIntegration, mongooseIntegration } from './instrumentation/mongo.js';
+export { prismaIntegration } from './instrumentation/prisma.js';
+export type { PrismaIntegrationOptions } from './instrumentation/prisma.js';
+export { tediousIntegration } from './instrumentation/tedious.js';
+export { clickhouseIntegration } from './instrumentation/clickhouse.js';
+export {
+  dataloaderIntegration,
+  genericPoolIntegration,
+  lruMemoizerIntegration,
+} from './instrumentation/pools.js';
+export { knexIntegration } from './instrumentation/knex.js';
+export { amqplibIntegration } from './instrumentation/amqplib.js';
+export { kafkajsIntegration } from './instrumentation/kafkajs.js';
+export { bullmqIntegration } from './instrumentation/bullmq.js';
+export {
+  cronIntegration,
+  nodeCronIntegration,
+  nodeScheduleIntegration,
+} from './instrumentation/schedules.js';
+export { awsIntegration } from './instrumentation/aws.js';
+export { firebaseIntegration } from './instrumentation/firebase.js';
 export { httpIntegration, nodeFetchIntegration } from './instrumentation/http.js';
 export type {
   HttpIntegrationOptions,

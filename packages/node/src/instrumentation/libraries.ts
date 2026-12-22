@@ -2,17 +2,22 @@
  * Which files of which libraries are changed as they load, and how: each method or function named
  * here asks the running SDK first, through the interceptor of its point, and is itself when there is none.
  */
+import { DATA_LIBRARIES, prototypeOf } from './data-libraries.js';
 import type { AnyFunction, Interceptable, Tools } from './load.js';
 
 export interface LibraryFile {
   /** The name of its package. */
   library: string;
+  /** The folder of the package the file is in, when it is another. */
+  folder?: string;
   /** The integration that follows it. */
   integration: string;
   /** Matches the path of the file, with forward slashes, from its `node_modules` folder. */
   file: RegExp;
   /** What an ES module of it declares that `change` reads; its exports, for a CommonJS one. */
   bindings: readonly string[];
+  /** The ES module is minified: `bindings` are the names it exports. */
+  minified?: boolean;
   /**
    * Changes what the file declares, and returns the bindings to replace. A replaced binding does
    * not reach who read it before, so the library must load after the SDK.
@@ -25,12 +30,6 @@ export interface LibraryFile {
 
 /** The path a router layer was mounted on, as written. */
 export const MOUNT_PATH = Symbol.for('probara.express.path');
-
-function prototypeOf(value: unknown): Interceptable | undefined {
-  return typeof value === 'function'
-    ? ((value as { prototype?: Interceptable }).prototype ?? undefined)
-    : undefined;
-}
 
 function keepMountPaths(router: Interceptable | undefined): void {
   const use = router?.['use'];
@@ -61,6 +60,7 @@ const express: LibraryFile[] = [
   {
     library: 'express',
     integration: 'Express',
+    folder: 'router',
     file: /\/router\/lib\/layer\.js$/,
     bindings: ['default'],
     change({ default: layer }, { intercept }) {
@@ -81,6 +81,7 @@ const express: LibraryFile[] = [
   {
     library: 'express',
     integration: 'Express',
+    folder: 'router',
     file: /\/node_modules\/router\/index\.js$/,
     bindings: ['default'],
     change({ default: router }) {
@@ -187,7 +188,13 @@ const hapi: LibraryFile[] = [
   },
 ];
 
-const NEST_METHODS: readonly [path: string, name: string, method: string, point: string][] = [
+const NEST_METHODS: readonly (readonly [
+  path: string,
+  name: string,
+  method: string,
+  point: string,
+  library?: string,
+])[] = [
   ['nest-factory', 'NestFactoryStatic', 'create', 'nest.create'],
   ['router/router-execution-context', 'RouterExecutionContext', 'create', 'nest.route'],
   ['guards/guards-consumer', 'GuardsConsumer', 'tryActivate', 'nest.guards'],
@@ -200,18 +207,41 @@ const NEST_METHODS: readonly [path: string, name: string, method: string, point:
     'nest.filter',
   ],
   ['exceptions/base-exception-filter', 'BaseExceptionFilter', 'catch', 'nest.error'],
+  [
+    'dist/schedule.explorer',
+    'ScheduleExplorer',
+    'wrapFunctionInTryCatchBlocks',
+    'nest.schedule',
+    '@nestjs/schedule',
+  ],
+  [
+    'dist/event-subscribers.loader',
+    'EventSubscribersLoader',
+    'wrapFunctionInTryCatchBlocks',
+    'nest.event',
+    '@nestjs/event-emitter',
+  ],
+  [
+    'dist/instrument/processor-decorator.service',
+    'ProcessorDecoratorService',
+    'decorate',
+    'nest.processor',
+    '@nestjs/bullmq',
+  ],
 ];
 
-const nest = NEST_METHODS.map(([path, name, method, point]): LibraryFile => ({
-  library: '@nestjs/core',
-  integration: 'Nest',
-  file: new RegExp(`/@nestjs/core/${path}\\.js$`),
-  bindings: [name],
-  change({ [name]: declared }, { intercept }) {
-    intercept(prototypeOf(declared), method, point);
-    return undefined;
-  },
-}));
+const nest = NEST_METHODS.map(
+  ([path, name, method, point, library = '@nestjs/core']): LibraryFile => ({
+    library,
+    integration: 'Nest',
+    file: new RegExp(`/${library}/${path}\\.js$`),
+    bindings: [name],
+    change({ [name]: declared }, { intercept }) {
+      intercept(prototypeOf(declared), method, point);
+      return undefined;
+    },
+  }),
+);
 
 /** The functions of graphql 14 to 16; since 17 they publish what they do by themselves. */
 const graphql = [
@@ -261,4 +291,5 @@ export const LIBRARIES: readonly LibraryFile[] = [
   ...nest,
   ...graphql,
   ...orpc,
+  ...DATA_LIBRARIES,
 ];

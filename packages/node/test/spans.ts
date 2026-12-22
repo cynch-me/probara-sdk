@@ -51,6 +51,17 @@ export function eventsSent(ingest: FakeIngest, count = 1): Promise<ProbaraEvent[
   return until(() => ingest.events(), count, 'events');
 }
 
+export type SentCheckIn = Record<string, unknown> & { status: string };
+
+export function checkInsSent(ingest: FakeIngest, count: number): Promise<SentCheckIn[]> {
+  const read = () =>
+    ingest.received
+      .flatMap(({ items }) => items)
+      .filter((item) => item.header['type'] === 'check_in')
+      .map((item) => JSON.parse(item.payload.toString('utf8')) as SentCheckIn);
+  return until(read, count, 'check-ins');
+}
+
 export const attribute = (span: SentSpan | undefined, key: string): unknown =>
   span?.attributes[key]?.value;
 

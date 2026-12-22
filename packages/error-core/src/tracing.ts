@@ -18,6 +18,7 @@ import {
   RecordingSpan,
   STATUS_ERROR,
   secondsOf,
+  spanName,
   type SharedTrace,
   type Span,
   type SpanLink,
@@ -91,7 +92,7 @@ export function createSpan(client: Client, options: StartSpanOptions, scope: Sco
     return never({});
   }
 
-  const { name } = options;
+  const name = spanName(options.name);
   const attributes: Attributes = {
     'sentry.origin': 'manual',
     ...options.attributes,

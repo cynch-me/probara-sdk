@@ -65,7 +65,7 @@ describe.each([
   });
 
   it('sends the errors of handlers once, linked to their span, but not those below 500', async () => {
-    sdk.init();
+    sdk.init({ dataCollection: { httpBodies: ['incomingRequest'] } });
     const origin = await application();
     expect((await fetchRaw(`${origin}/carts/7/missing`)).status).toBe(404);
     const paid = await fetchRaw(`${origin}/carts/7/pay`, {

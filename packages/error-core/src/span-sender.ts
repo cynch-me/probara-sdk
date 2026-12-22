@@ -3,12 +3,19 @@ import { attributesSize } from './attributes.js';
 import { createBuffer, type Buffer } from './buffer.js';
 import type { Client } from './client.js';
 import { STATUS_ERROR, type RecordingSpan, type SpanJson } from './span.js';
-import { commonAttributes, containerItem, overlaid, wireAttributes } from './telemetry.js';
+import {
+  commonAttributes,
+  containerItem,
+  overlaid,
+  wireAttributes,
+  writtenItem,
+} from './telemetry.js';
 import type { TelemetryHost } from './telemetry-host.js';
 
 const MAX_SPANS = 1000;
 const MAX_SPAN_BYTES = 5_000_000;
 const MAX_QUEUED_SPANS = 10_000;
+const MAX_QUEUED_BYTES = 20_000_000;
 /** How long the spans of a trace wait for the last ones once its first span ended. */
 const SEGMENT_DELAY_MS = 500;
 
@@ -16,6 +23,7 @@ export type SpanListener = (span: RecordingSpan) => void;
 
 interface FinishedSpan {
   json: SpanJson;
+  size: number;
   span: RecordingSpan;
 }
 
@@ -73,7 +81,8 @@ function serialized(host: TelemetryHost, span: RecordingSpan): SpanJson {
   };
 }
 
-function finalized(host: TelemetryHost, { json, span }: FinishedSpan): SpanJson {
+/** The span as `beforeSendSpan` leaves it; `undefined` when that throws, as it may hide data. */
+function finalized(host: TelemetryHost, { json, span }: FinishedSpan): SpanJson | undefined {
   const named: SpanJson = {
     ...json,
     attributes: {
@@ -89,7 +98,8 @@ function finalized(host: TelemetryHost, { json, span }: FinishedSpan): SpanJson 
     if (changed !== null && changed !== undefined) return changed;
     host.options.log?.('beforeSendSpan returned no span; it is sent unchanged');
   } catch {
-    host.options.log?.('beforeSendSpan threw; the span is sent unchanged');
+    host.options.log?.('beforeSendSpan threw; the span is left out');
+    return undefined;
   }
   return named;
 }
@@ -98,6 +108,7 @@ function createSpanSender(host: TelemetryHost): SpanSender {
   const traces = new Map<string, Buffer<FinishedSpan>>();
   const listeners = { start: new Set<SpanListener>(), end: new Set<SpanListener>() };
   let queued = 0;
+  let queuedBytes = 0;
 
   function notify(event: 'start' | 'end', span: RecordingSpan): void {
     for (const listener of [...listeners[event]]) {
@@ -123,10 +134,15 @@ function createSpanSender(host: TelemetryHost): SpanSender {
       },
       send(items) {
         queued -= items.length;
+        queuedBytes -= items.reduce((sum, { size }) => sum + size, 0);
         if (buffer.size === 0) traces.delete(traceId);
         const [first] = items;
         if (first === undefined) return;
-        const spans = items.map(({ value }) => finalized(host, value));
+        const spans = items.flatMap(({ value }) => writtenItem(finalized(host, value)) ?? []);
+        if (spans.length < items.length) {
+          host.record('callback_error', 'span', items.length - spans.length);
+        }
+        if (spans.length === 0) return;
         const item = containerItem(host, 'span', spans, { span: spans.length });
         host.send([item], first.value.span.trace.freeze());
       },
@@ -134,6 +150,20 @@ function createSpanSender(host: TelemetryHost): SpanSender {
     });
     traces.set(traceId, buffer);
     return buffer;
+  }
+
+  function queue(span: RecordingSpan): void {
+    if (queued >= MAX_QUEUED_SPANS || queuedBytes >= MAX_QUEUED_BYTES) {
+      host.record('buffer_overflow', 'span', 1);
+      return;
+    }
+    const json = serialized(host, span);
+    const size = json.name.length + attributesSize(json.attributes);
+    const buffer = bufferOf(json.trace_id);
+    queued += 1;
+    queuedBytes += size;
+    buffer.add({ value: { json, size, span }, size });
+    if (span.segment === span) buffer.drainWithin(SEGMENT_DELAY_MS);
   }
 
   host.addDrain(() => {
@@ -145,17 +175,10 @@ function createSpanSender(host: TelemetryHost): SpanSender {
       notify('start', span);
     },
     ended(span) {
-      if (queued >= MAX_QUEUED_SPANS) {
-        host.record('buffer_overflow', 'span', 1);
-      } else {
-        const json = serialized(host, span);
-        const buffer = bufferOf(json.trace_id);
-        queued += 1;
-        buffer.add({
-          value: { json, span },
-          size: json.name.length + attributesSize(json.attributes),
-        });
-        if (span.segment === span) buffer.drainWithin(SEGMENT_DELAY_MS);
+      try {
+        queue(span);
+      } catch {
+        host.record('internal_sdk_error', 'span', 1);
       }
       notify('end', span);
       if (span.segment === span) {
@@ -166,7 +189,11 @@ function createSpanSender(host: TelemetryHost): SpanSender {
       const buffer = traces.get(span.spanContext().traceId);
       if (buffer === undefined) return;
       const before = buffer.size;
-      buffer.remove((value) => value.span === span);
+      buffer.remove((value) => {
+        if (value.span !== span) return false;
+        queuedBytes -= value.size;
+        return true;
+      });
       queued -= before - buffer.size;
     },
     on(event, listener) {

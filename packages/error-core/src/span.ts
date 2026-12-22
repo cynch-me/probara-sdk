@@ -121,6 +121,12 @@ export interface SpanInit {
   onEnd: (span: RecordingSpan) => void;
 }
 
+/** The name an app gave a span, as text; empty when it gave something that has none. */
+export function spanName(name: unknown): string {
+  if (typeof name === 'string') return name;
+  return typeof name === 'number' || typeof name === 'boolean' ? String(name) : '';
+}
+
 export class RecordingSpan implements Span, ActiveSpan {
   readonly parentSpanId: string | undefined;
   readonly segment: RecordingSpan;
@@ -203,7 +209,7 @@ export class RecordingSpan implements Span, ActiveSpan {
   }
 
   updateName(name: string): this {
-    this.#name = name;
+    this.#name = spanName(name);
     return this;
   }
 

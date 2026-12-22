@@ -13,6 +13,7 @@ import {
   isTracingEnabled,
   setHttpStatus,
   startSpanManual,
+  traceHeaders,
   type Attributes,
   type Client,
   type Scope,
@@ -28,6 +29,7 @@ import {
 import { currentClient, requestBodySize } from '../sdk.js';
 import { INGEST_KEY_HEADER } from '../transport.js';
 import { attempt, markServerSpan } from './lifecycle.js';
+import { traceInServerTiming } from './server-timing.js';
 import {
   setTestContext,
   setTrace,
@@ -244,6 +246,9 @@ function serve(
       (span) => {
         state.inside = client.scope;
         markServerSpan(span);
+        traceInServerTiming(response, () =>
+          client.telemetry.scopes.run(state.inside, () => traceHeaders(client)),
+        );
         record(client, options, span, request, response, state);
         return run();
       },

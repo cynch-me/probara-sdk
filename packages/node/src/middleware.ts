@@ -20,7 +20,7 @@ import {
   trackRequest,
 } from './instrumentation/request.js';
 import { requestInfo } from './privacy.js';
-import { currentClient, requestSessions } from './sdk.js';
+import { currentClient, requestBodySize, requestSessions } from './sdk.js';
 
 interface ExpressRequestLike {
   method?: string;
@@ -148,7 +148,7 @@ export function probaraErrorHandler(
         try {
           const transaction = expressRoute(request);
           if (transaction !== undefined) scope.setTransactionName(transaction);
-          setRequestData(scope, request.body);
+          setRequestData(scope, request.body, requestBodySize());
         } catch {
           scope.setTransactionName(undefined);
         }
@@ -234,7 +234,7 @@ export function probaraHono(
           const body = await honoBody(context);
           client.withScope((errorScope) => {
             if (transaction !== undefined) errorScope.setTransactionName(transaction);
-            setRequestData(errorScope, body);
+            setRequestData(errorScope, body, requestBodySize());
             client.captureException(error, { mechanism: { type: 'hono', handled: false } });
           });
         };
@@ -355,7 +355,7 @@ function fastifyPlugin(
       if (client !== undefined) {
         try {
           client.updateScope((scope) => {
-            setRequestData(scope, request.body);
+            setRequestData(scope, request.body, requestBodySize());
           });
         } catch {
           next();

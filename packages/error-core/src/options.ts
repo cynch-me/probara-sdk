@@ -43,7 +43,7 @@ export interface TelemetryOptions {
   parentSpanIsAlwaysRootSpan?: boolean;
   /** Spans never sent; ignoring the first span of a trace ignores its children too. */
   ignoreSpans?: readonly IgnoreSpanRule[];
-  /** Changes a span before it is sent; it cannot drop it. */
+  /** Changes a span before it is sent; it cannot drop it. A span it throws on is left out. */
   beforeSendSpan?: (span: SpanJson) => SpanJson;
   /** Changes a log before it is sent, or drops it with `null`. */
   beforeSendLog?: (log: Log) => Log | null;

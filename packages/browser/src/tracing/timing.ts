@@ -115,7 +115,7 @@ export function selectorOf(node: unknown): string | undefined {
 }
 
 /** Query parameters that are secrets as a whole, beside those `redactString` knows. */
-const SECRET_PARAMETER = /^(?:code|key|jwt)$/i;
+const SECRET_PARAMETER = /^(?:code|key|jwt|pwd|sid|otp|state|ticket)$/i;
 
 /** `url` as `url.*` attributes, without credentials, secrets nor what `dataCollection` leaves out. */
 export function urlAttributes(client: Client, url: string): Attributes {

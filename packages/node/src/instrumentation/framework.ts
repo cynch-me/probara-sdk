@@ -9,7 +9,7 @@ import {
   type Pattern,
   type Scope,
 } from '@probara/error-core';
-import { currentClient } from '../sdk.js';
+import { automaticBodySize, currentClient } from '../sdk.js';
 import { attempt } from './lifecycle.js';
 import { isServerError, setRequestData, stateOf } from './request.js';
 
@@ -62,7 +62,7 @@ export function captureFrameworkError(
     if (!shouldHandle(error)) return;
     client.telemetry.scopes.run(scopeOf(error) ?? client.scope, () => {
       client.withScope((scope) => {
-        setRequestData(scope, options.body);
+        setRequestData(scope, options.body, automaticBodySize());
         for (const [name, context] of Object.entries(options.contexts ?? {})) {
           scope.setContext(name, context);
         }

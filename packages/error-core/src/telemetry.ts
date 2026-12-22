@@ -53,11 +53,20 @@ export function wireAttributes(
   return typedAttributes(attributes, host.clean, describe);
 }
 
-/** The item that carries `items` together. */
+/** `item` as JSON; `undefined` when a callback of the app gave it a value that has none. */
+export function writtenItem(item: unknown): string | undefined {
+  try {
+    return JSON.stringify(item);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The item that carries `items`, each one already written, together. */
 export function containerItem(
   host: TelemetryHost,
   type: 'span' | 'log' | 'trace_metric',
-  items: readonly unknown[],
+  items: readonly string[],
   quantities: Quantities,
 ): EnvelopeItem {
   const format = { span: 'span.v2', log: 'log', trace_metric: 'trace-metric' }[type];
@@ -76,7 +85,7 @@ export function containerItem(
       item_count: items.length,
       content_type: `application/vnd.sentry.items.${format}+json`,
     },
-    payload: JSON.stringify({ version: PAYLOAD_VERSION, ...settings, items }),
+    payload: `${JSON.stringify({ version: PAYLOAD_VERSION, ...settings }).slice(0, -1)},"items":[${items.join(',')}]}`,
     quantities,
   };
 }

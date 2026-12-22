@@ -6,8 +6,8 @@ import {
   type IncomingTrace,
   type Scope,
 } from '@probara/error-core';
-import { requestData } from '../privacy.js';
-import { currentClient, requestBodySize, requestSessions } from '../sdk.js';
+import { requestData, type RequestBodySize } from '../privacy.js';
+import { currentClient, requestSessions } from '../sdk.js';
 import { serverSpan } from './lifecycle.js';
 
 export interface RequestState {
@@ -85,10 +85,10 @@ export function nameRoute(
   root.updateName(name).setAttribute('sentry.segment.name.source', 'route');
 }
 
-/** Adds the request body to the request of `scope`, as much as `maxRequestBodySize` allows. */
-export function setRequestData(scope: Scope, body: unknown): void {
+/** Adds the request body to the request of `scope`, as much as `size` allows. */
+export function setRequestData(scope: Scope, body: unknown, size: RequestBodySize): void {
   const request = scope.getRequest();
-  const data = requestData(body, requestBodySize());
+  const data = requestData(body, size);
   if (request !== undefined && data !== undefined) scope.setRequest({ ...request, data });
 }
 

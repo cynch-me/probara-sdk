@@ -17,6 +17,7 @@ import {
   isTracingEnabled,
   resolveIntegrations,
   parseDsn,
+  propagationContextOf,
   Scope,
   checkInIdOf,
   suppressTracing,
@@ -224,11 +225,11 @@ const CREATE: Readonly<Partial<Record<string, () => Integration>>> = {
 };
 
 export interface NodeOptions extends TelemetryOptions {
-  /** `https://<key>@<host>/1`: the project's public ingest key and the Probara API. */
-  dsn: string;
+  /** `https://<key>@<host>/1`: the project's ingest key and the Probara API. `PROBARA_DSN` unless given. */
+  dsn?: string;
   /** Leaves the SDK off when false. */
   enabled?: boolean;
-  /** Logs what the SDK does with events to the console, prefixed `[probara]`. */
+  /** Logs what the SDK does with events to the console, prefixed `[probara]`. `PROBARA_DEBUG` unless given. */
   debug?: boolean;
   /** `PROBARA_RELEASE`, then the release the bundler plugins inject, unless given. */
   release?: string;
@@ -325,6 +326,7 @@ interface Active {
   sendDefaultPii: boolean;
   attachStacktrace: boolean;
   requestBodySize: RequestBodySize;
+  automaticBodySize: RequestBodySize;
   ingest: readonly string[];
   stop(): void;
 }
@@ -336,6 +338,18 @@ const nativeFetch = globalThis.fetch.bind(globalThis);
 function env(name: string): string | undefined {
   const value = process.env[name];
   return value === undefined || value === '' ? undefined : value;
+}
+
+/** `options` with what the environment says about the ones not given. */
+function withEnvironment(options: NodeOptions): NodeOptions & { dsn: string } {
+  const rate = Number(env('PROBARA_TRACES_SAMPLE_RATE') ?? Number.NaN);
+  const isRateGiven = options.tracesSampleRate !== undefined || options.tracesSampler !== undefined;
+  return {
+    ...options,
+    dsn: options.dsn ?? env('PROBARA_DSN') ?? '',
+    debug: options.debug ?? /^(?:1|true|yes|on)$/i.test(env('PROBARA_DEBUG') ?? ''),
+    ...(isRateGiven || !(rate >= 0 && rate <= 1) ? {} : { tracesSampleRate: rate }),
+  };
 }
 
 /** The client of the running SDK, for the middleware. */
@@ -355,6 +369,11 @@ export function sendsDefaultPii(): boolean {
 /** How much of a request body the middleware adds to events. */
 export function requestBodySize(): RequestBodySize {
   return active?.requestBodySize ?? 'none';
+}
+
+/** How much of it events carry without the middleware: nothing unless the options ask for it. */
+export function automaticBodySize(): RequestBodySize {
+  return active?.automaticBodySize ?? 'none';
 }
 
 const warned = new Set<string>();
@@ -398,8 +417,9 @@ function stop(): void {
  * Starts error monitoring in this process. A second call replaces the first. A DSN that cannot be
  * read leaves the SDK off; nothing here throws.
  */
-export function init(options: NodeOptions): void {
+export function init(given: NodeOptions = {}): void {
   stop();
+  const options = withEnvironment(given);
   const log =
     options.debug === true
       ? (message: string) => {
@@ -523,6 +543,13 @@ export function init(options: NodeOptions): void {
     ...(options.initialScope === undefined ? {} : { initialScope: options.initialScope }),
   });
   if (client === null) return;
+  const sentryTrace = env('PROBARA_TRACE');
+  if (sentryTrace !== undefined) {
+    const baggage = env('PROBARA_BAGGAGE');
+    client.updateScope((scope) => {
+      scope.setPropagationContext(propagationContextOf(client, { sentryTrace, baggage }));
+    });
+  }
   const traces = isTracingEnabled(client.telemetry.options);
   // The logs of Pino are sent without tracing too.
   warnOfEarlyLibraries((integration) => (traces || integration === 'Pino') && on(integration));
@@ -586,10 +613,7 @@ export function init(options: NodeOptions): void {
     sessions,
     sendDefaultPii: options.sendDefaultPii === true,
     attachStacktrace: options.attachStacktrace === true,
-    requestBodySize:
-      options.dataCollection?.httpBodies?.includes('incomingRequest') === false
-        ? 'none'
-        : (options.maxRequestBodySize ?? 'medium'),
+    ...bodySizes(options),
     ingest: [transportOptions.url, dsn.endpoint],
     stop() {
       clearInterval(reportTimer);
@@ -601,6 +625,18 @@ export function init(options: NodeOptions): void {
       forgetMiddleware();
       uninstall();
     },
+  };
+}
+
+function bodySizes({
+  dataCollection,
+  maxRequestBodySize,
+}: NodeOptions): Pick<Active, 'requestBodySize' | 'automaticBodySize'> {
+  const asked = dataCollection?.httpBodies?.includes('incomingRequest');
+  if (asked === false) return { requestBodySize: 'none', automaticBodySize: 'none' };
+  return {
+    requestBodySize: maxRequestBodySize ?? 'medium',
+    automaticBodySize: maxRequestBodySize ?? (asked === true ? 'medium' : 'none'),
   };
 }
 

@@ -20,7 +20,7 @@ export type RequestCollection = Pick<
 export const FILTERED = '[Filtered]';
 
 const SECRET_QUERY_KEY =
-  /pass|secret|token|api[-_]?key|auth|session|signature|credential|jwt|^sig$|^code$|^key$/i;
+  /pass|pwd|secret|token|api[-_]?key|auth|session|signature|credential|jwt|^(?:sig|sid|code|key|otp|state|ticket)$/i;
 
 const SECRET_HEADER =
   /authorization|cookie|token|secret|password|api[-_]?key|session|auth|signature|csrf|xsrf/i;
@@ -46,7 +46,7 @@ export function scrubUrl(url: string, collected: CollectBehavior = true): string
   try {
     parsed = new URL(url);
   } catch {
-    return url.replace(/\?.*$/, '');
+    return url.replace(/[?#].*$/s, '');
   }
   let changed = false;
   if (collected === false && parsed.search !== '') {
@@ -68,6 +68,13 @@ export function scrubUrl(url: string, collected: CollectBehavior = true): string
 
 type HeaderSource = Headers | Record<string, string | string[] | number | undefined>;
 
+const QUERY = /\?[^\s]*=/;
+
+/** `text` without the secrets of the URL it is, when it is one, such as `referer` or `location`. */
+function scrubHeaderUrl(text: string, collected: CollectBehavior): string {
+  return QUERY.test(text) ? scrubUrl(text, collected) : text;
+}
+
 /** `header` with the values of the cookies `collected` leaves out replaced by `[Filtered]`. */
 function scrubCookies(header: string, collected: CollectBehavior): string {
   return header
@@ -85,7 +92,7 @@ function scrubCookies(header: string, collected: CollectBehavior): string {
  */
 function scrubHeaders(
   headers: HeaderSource,
-  { userInfo, cookies, httpHeaders }: RequestCollection,
+  { userInfo, cookies, httpHeaders, urlQueryParams }: RequestCollection,
   direction: 'request' | 'response' = 'request',
 ): Record<string, string> {
   const collected = httpHeaders[direction];
@@ -106,7 +113,7 @@ function scrubHeaders(
     } else if (IP_HEADERS.has(name)) {
       if (userInfo) out[name] = text;
     } else if (collected !== false && !SECRET_HEADER.test(name)) {
-      out[name] = collects(collected, name) ? text : FILTERED;
+      out[name] = collects(collected, name) ? scrubHeaderUrl(text, urlQueryParams) : FILTERED;
     }
   }
   return out;

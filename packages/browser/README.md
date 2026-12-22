@@ -240,7 +240,7 @@ const order = await Probara.startSpan(
 - `tracesSampler: ({ name, attributes, parentSampled, inheritOrSampleWith }) => rate` decides on each
   trace instead of `tracesSampleRate`. A trace started by another service keeps its decision.
 - `ignoreSpans` lists spans never sent, by name or by `{ name, op, attributes }`; `beforeSendSpan`
-  changes a span before it is sent and cannot drop it.
+  changes a span before it is sent and cannot drop it, though a span it throws on is left out.
 - `continueTrace({ sentryTrace, baggage }, callback)` runs the callback in the trace a message or a
   request carries, `getTraceData()` returns the headers to pass it on, `startNewTrace` starts another
   trace and `suppressTracing` records nothing.

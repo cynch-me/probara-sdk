@@ -34,7 +34,7 @@ describe.each([
     });
     return getRaw(origin);
   };
-  const QUERY = 'query Shelf { book(id: 7, secret: "abc") { title author } }';
+  const QUERY = 'query Shelf { book(id: 7, secret: "hush") { title author } }';
 
   it('records parsing, validating and executing, and names the operation on the request', async () => {
     sdk.init();
@@ -53,7 +53,7 @@ describe.each([
     expect(attribute(executed, 'graphql.operation.type')).toBe('query');
     expect(attribute(executed, 'graphql.operation.name')).toBe('Shelf');
     expect(attribute(executed, 'graphql.processing.type')).toBe('execute');
-    expect(JSON.stringify(spans)).not.toContain('abc');
+    expect(JSON.stringify(spans)).not.toContain('hush');
     expect(attribute(executed, 'graphql.document')).toBeUndefined();
   });
 

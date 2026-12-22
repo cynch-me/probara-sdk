@@ -817,8 +817,8 @@ describe('ignoreSpans', () => {
 });
 
 describe('beforeSendSpan', () => {
-  it('changes a span, but cannot drop it, nor break anything by throwing', async () => {
-    const { client, entries } = startClient({
+  it('changes a span and cannot drop it; one it throws on is left out and counted', async () => {
+    const { client, entries, discarded } = startClient({
       ...on,
       beforeSendSpan: (span) => {
         if (span.name === 'dropped') return null as never;
@@ -829,7 +829,10 @@ describe('beforeSendSpan', () => {
     });
     for (const name of ['one', 'dropped', 'broken']) startSpan({ name }, () => undefined);
     await client.flush();
-    expect(names(entries('span'))).toEqual(['changed', 'dropped', 'broken']);
+    expect(names(entries('span'))).toEqual(['changed', 'dropped']);
+    expect(await discarded()).toEqual([
+      { reason: 'callback_error', category: 'span', quantity: 1 },
+    ]);
     expect(valueOf(entries('span')[0], 'region')).toBe('eu');
   });
 });

@@ -1,7 +1,7 @@
 /** The buffers of logs and metrics, each item counted by itself and by its size. */
 import { createBuffer, type Buffer, type BufferLimits } from './buffer.js';
 import type { Client } from './client.js';
-import { containerItem } from './telemetry.js';
+import { containerItem, writtenItem } from './telemetry.js';
 import type { TelemetryHost } from './telemetry-host.js';
 import type { DiscardReason, Quantities } from './transport.js';
 
@@ -41,9 +41,21 @@ export function createSignalBuffer(
       host.whenFree(callback);
     },
     send(items) {
-      const bytes = items.reduce((sum, item) => sum + item.size, 0);
-      const values = items.map((item) => item.value);
-      host.send([containerItem(host, signal, values, quantitiesOf(signal, values.length, bytes))]);
+      const written: string[] = [];
+      let bytes = 0;
+      for (const { value, size } of items) {
+        const text = writtenItem(value);
+        if (text === undefined) {
+          recordDropped(host, signal, 'callback_error', size);
+          continue;
+        }
+        written.push(text);
+        bytes += size;
+      }
+      if (written.length === 0) return;
+      host.send([
+        containerItem(host, signal, written, quantitiesOf(signal, written.length, bytes)),
+      ]);
     },
     overflow(item) {
       recordDropped(host, signal, 'buffer_overflow', item.size);

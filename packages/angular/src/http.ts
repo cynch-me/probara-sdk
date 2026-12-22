@@ -2,8 +2,7 @@
  * The HttpClient interceptor: requests to the page's origin, or to `tracePropagationTargets`, get the
  * `sentry-trace` and `baggage` headers, and failed responses of the URLs `httpErrors` names are sent as events
  * titled `<METHOD> <path> → <status>`, linked to that trace, and the ErrorHandler then leaves them
- * out. A response naming the event its server already sent (`probara-replay-event`) is never sent
- * again. Every request is already a breadcrumb: the browser SDK records the fetch or XHR request
+ * out. Every request is already a breadcrumb: the browser SDK records the fetch or XHR request
  * underneath, so the interceptor adds none.
  */
 import {

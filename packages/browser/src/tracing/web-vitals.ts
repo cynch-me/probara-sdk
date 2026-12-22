@@ -2,7 +2,13 @@
  * The web vitals known only once the visitor is done with a page: the largest paint (LCP), the
  * layout shifts (CLS) and the slowest interaction (INP), as Google defines them.
  */
-import { activationStart, attempt, observeEntries, selectorOf } from './timing.js';
+import {
+  activationStart,
+  attempt,
+  observeEntries,
+  selectorOf,
+  targetAttributes,
+} from './timing.js';
 
 export type FinalWebVital = 'cls' | 'inp' | 'lcp';
 
@@ -30,7 +36,7 @@ export interface InteractionVital extends Measured {
   /** When the handlers of the events painted with it ran, the first and the last. */
   processingStart: number;
   processingEnd: number;
-  element: string | undefined;
+  target: ReturnType<typeof targetAttributes>;
 }
 
 export type MeasuredVital = LargestPaintVital | LayoutShiftVital | InteractionVital;
@@ -238,7 +244,11 @@ const paintedTogether = (a: PerformanceEntry, b: PerformanceEntry): boolean =>
 
 /** The slowest interaction of the page, but for one in 50. */
 function slowestInteraction<View>({ view, report: tell, idsOf }: Page<View>): Vital {
-  const targets = new Map<number, { element: string | undefined; nodeIds: number[] }>();
+  const aimedAt = (node: Node | null) => ({
+    target: targetAttributes(node),
+    nodeIds: idsOf([node]),
+  });
+  const targets = new Map<number, ReturnType<typeof aimedAt>>();
   let slowest: Interaction<View>[] = [];
   let done = false;
   let ids = { first: Infinity, last: 0 };
@@ -253,8 +263,7 @@ function slowestInteraction<View>({ view, report: tell, idsOf }: Page<View>): Vi
   /** Its handlers may remove the element before the browser reports the event. */
   const onInput = (event: Event): void => {
     attempt(() => {
-      const target = event.composedPath()[0];
-      targets.set(event.timeStamp, { element: selectorOf(target), nodeIds: idsOf([target]) });
+      targets.set(event.timeStamp, aimedAt(event.composedPath()[0] as Node));
       const [oldest] = targets.keys();
       if (targets.size > MAX_KNOWN_TARGETS && oldest !== undefined) targets.delete(oldest);
     });
@@ -276,10 +285,11 @@ function slowestInteraction<View>({ view, report: tell, idsOf }: Page<View>): Vi
         Object.assign(known, { processingStart, processingEnd });
       }
       if (known !== undefined && known.value >= duration) continue;
-      const target = targets.get(startTime);
+      const target = targets.get(startTime) ?? known ?? aimedAt(entry.target);
       slowest = [
         ...slowest.filter((interaction) => interaction !== known),
         {
+          ...target,
           vital: 'inp' as const,
           id,
           value: duration,
@@ -287,8 +297,6 @@ function slowestInteraction<View>({ view, report: tell, idsOf }: Page<View>): Vi
           entry,
           processingStart,
           processingEnd,
-          element: target?.element ?? selectorOf(entry.target) ?? known?.element,
-          nodeIds: target?.nodeIds ?? idsOf([entry.target]),
           view: known?.view ?? view(),
         },
       ]

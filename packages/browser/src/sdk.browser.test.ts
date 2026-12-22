@@ -381,6 +381,38 @@ describe('@probara/browser', () => {
     );
   });
 
+  it('names clicks by the component the build annotated, and says which one was typed in', async () => {
+    start();
+    const root = document.createElement('div');
+    root.innerHTML =
+      '<section><p><b><u data-sentry-element="Toolbar" data-sentry-source-file="page.tsx"><i></i></u></b></p></section>' +
+      '<form data-sentry-component="PayForm" data-sentry-source-file="pay-form.tsx">' +
+      '<button type="button" class="pay">Pay</button><input id="card"></form>';
+    document.body.append(root);
+    try {
+      root.querySelector('i')?.click();
+      root.querySelector<HTMLElement>('.pay')?.click();
+      const card = root.querySelector('input');
+      if (card !== null) card.value = '4';
+      card?.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      captureMessage('after the clicks');
+      await flush();
+    } finally {
+      root.remove();
+    }
+    const crumbs = events()[0]?.breadcrumbs?.values ?? [];
+    const named = (category: string) =>
+      crumbs
+        .filter((crumb) => crumb.category === category)
+        .map(({ message, data }) => [message, data?.['ui.component_name']]);
+    expect(named('ui.click')).toEqual([
+      ['Toolbar', 'Toolbar'],
+      ['PayForm "Pay"', 'PayForm'],
+    ]);
+    expect(named('ui.input')).toEqual([['#card', 'PayForm']]);
+  });
+
   it('names an unlabelled click by its selector, and a file choice by its input, count and types', async () => {
     start();
     const root = document.createElement('div');

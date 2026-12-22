@@ -18,7 +18,14 @@ import { defineConfig, type UserConfig } from 'tsdown';
 // - `dist/replay-worker.js`: the worker that compresses replays, for `workerUrl` on pages whose
 //   policy refuses workers from `blob:` URLs.
 
+// The script-tag builds keep everything: what an app can leave out is for its own bundler to say.
+const KEEP_EVERYTHING = {
+  'globalThis.__PROBARA_NO_DEBUG__': 'false',
+  'globalThis.__PROBARA_NO_WORKER__': 'false',
+};
+
 const script = {
+  define: KEEP_EVERYTHING,
   format: 'iife',
   platform: 'browser',
   target: 'es2022',

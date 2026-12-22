@@ -5,12 +5,17 @@ import { build as esbuild } from 'esbuild';
 import { probaraEsbuildPlugin } from './index.js';
 import {
   APP_SOURCES,
+  COMPONENT_NAMES,
+  COMPONENT_SOURCES,
   emittedJavaScript,
   exists,
+  FLAG_SOURCES,
   PROJECT,
+  renderedNames,
   startFakeSourceMapApi,
   tempProject,
   TOKEN,
+  writtenAt,
   type FakeSourceMapApi,
   type TempProject,
 } from '@probara/bundler-plugin-core/testing';
@@ -64,10 +69,16 @@ function run(code: string): Record<string, unknown> {
   return scope;
 }
 
-async function build(options: Parameters<typeof probaraEsbuildPlugin>[0], write = true) {
+async function build(
+  options: Parameters<typeof probaraEsbuildPlugin>[0],
+  write = true,
+  input = 'src/main.js',
+) {
   return esbuild({
     absWorkingDir: project.dir,
-    entryPoints: ['src/main.js'],
+    entryPoints: [input],
+    jsxFactory: 'h',
+    minifySyntax: true,
     bundle: true,
     format: 'iife',
     sourcemap: true,
@@ -125,5 +136,57 @@ describe('probaraEsbuildPlugin', () => {
     expect(warnings).toEqual([
       '[@probara/esbuild-plugin] esbuild was run with write: false, so there is no file to inject or upload',
     ]);
+  });
+
+  it('names the components in the page with reactComponentAnnotation, and keeps the source maps right', async () => {
+    await project.write(COMPONENT_SOURCES);
+    await build(
+      { ...configured(), reactComponentAnnotation: { enabled: true } },
+      true,
+      'src/pay.jsx',
+    );
+    const [chunk] = await emittedJavaScript(project.path('dist'));
+    const code = chunk?.code ?? '';
+    expect(renderedNames(run(code))).toEqual(COMPONENT_NAMES);
+    expect(writtenAt(code, await mapOf(chunk?.file ?? ''), 'throw')).toEqual(['pay.jsx', 'throw']);
+  });
+
+  it('names no component that is ignored, nor any without the option', async () => {
+    await project.write(COMPONENT_SOURCES);
+    const names = async (reactComponentAnnotation?: {
+      enabled?: boolean;
+      ignoredComponents?: string[];
+    }) => {
+      await build({ ...configured(), reactComponentAnnotation }, true, 'src/pay.jsx');
+      const [chunk] = await emittedJavaScript(project.path('dist'));
+      return renderedNames(run(chunk?.code ?? ''));
+    };
+    const none = { form: {}, chart: {}, chartInForm: {} };
+    expect(await names({ enabled: true, ignoredComponents: ['Chart'] })).toEqual({
+      ...none,
+      form: COMPONENT_NAMES.form,
+    });
+    expect(await names()).toEqual(none);
+    expect(await names({ ignoredComponents: [] })).toEqual(none);
+  });
+
+  it('leaves out what bundleSizeOptimizations names, and nothing else', async () => {
+    await project.write(FLAG_SOURCES);
+    const kept = async (options: Parameters<typeof probaraEsbuildPlugin>[0]) => {
+      await build({ ...configured(), ...options }, true, 'src/flags.js');
+      const [chunk] = await emittedJavaScript(project.path('dist'));
+      const code = chunk?.code ?? '';
+      return ['debug statements', 'replay worker'].filter((text) => code.includes(text));
+    };
+    expect(await kept({ bundleSizeOptimizations: { excludeDebugStatements: true } })).toEqual([
+      'replay worker',
+    ]);
+    expect(await kept({ bundleSizeOptimizations: { excludeReplayWorker: true } })).toEqual([
+      'debug statements',
+    ]);
+    expect(await kept({})).toHaveLength(2);
+    expect(
+      await kept({ disable: true, bundleSizeOptimizations: { excludeReplayWorker: true } }),
+    ).toHaveLength(2);
   });
 });

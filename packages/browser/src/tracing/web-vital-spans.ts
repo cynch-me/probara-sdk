@@ -107,7 +107,7 @@ function interaction(vital: InteractionVital): Timed {
       'sentry.origin': 'auto.ui.browser.inp',
       'sentry.exclusive_time': duration,
       'browser.web_vital.inp.value': milliseconds(duration),
-      'browser.web_vital.inp.target': vital.element,
+      ...vital.target,
       'browser.web_vital.inp.interaction_type': type,
       'browser.web_vital.inp.input_delay': milliseconds(processingStart - at),
       'browser.web_vital.inp.processing_duration': milliseconds(processingEnd - processingStart),

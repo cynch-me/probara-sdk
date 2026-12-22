@@ -5,12 +5,17 @@ import { rollup } from 'rollup';
 import { probaraRollupPlugin } from './index.js';
 import {
   APP_SOURCES,
+  COMPONENT_NAMES,
+  COMPONENT_SOURCES,
   emittedJavaScript,
   exists,
+  FLAG_SOURCES,
   PROJECT,
+  renderedNames,
   startFakeSourceMapApi,
   tempProject,
   TOKEN,
+  writtenAt,
   type FakeSourceMapApi,
   type TempProject,
 } from '@probara/bundler-plugin-core/testing';
@@ -64,9 +69,10 @@ function run(code: string): Record<string, unknown> {
   return scope;
 }
 
-async function build(options: Parameters<typeof probaraRollupPlugin>[0]) {
+async function build(options: Parameters<typeof probaraRollupPlugin>[0], input = 'src/main.js') {
   const bundle = await rollup({
-    input: project.path('src/main.js'),
+    input: project.path(input),
+    jsx: { mode: 'classic', factory: 'h' },
     plugins: [probaraRollupPlugin(options)],
   });
   await bundle.write({ dir: project.path('dist'), format: 'iife', sourcemap: true });
@@ -112,5 +118,53 @@ describe('probaraRollupPlugin', () => {
     await build({ ...configured(), sourcemaps: { filesToDeleteAfterUpload: 'dist/**/*.map' } });
     expect(api.uploads).toHaveLength(1);
     expect(await exists(project.path('dist/main.js.map'))).toBe(false);
+  });
+
+  it('names the components in the page with reactComponentAnnotation, and keeps the source maps right', async () => {
+    await project.write(COMPONENT_SOURCES);
+    await build({ ...configured(), reactComponentAnnotation: { enabled: true } }, 'src/pay.jsx');
+    const [chunk] = await emittedJavaScript(project.path('dist'));
+    const code = chunk?.code ?? '';
+    expect(renderedNames(run(code))).toEqual(COMPONENT_NAMES);
+    expect(writtenAt(code, await mapOf(chunk?.file ?? ''), 'throw')).toEqual(['pay.jsx', 'throw']);
+  });
+
+  it('names no component that is ignored, nor any without the option', async () => {
+    await project.write(COMPONENT_SOURCES);
+    const names = async (reactComponentAnnotation?: {
+      enabled?: boolean;
+      ignoredComponents?: string[];
+    }) => {
+      await build({ ...configured(), reactComponentAnnotation }, 'src/pay.jsx');
+      const [chunk] = await emittedJavaScript(project.path('dist'));
+      return renderedNames(run(chunk?.code ?? ''));
+    };
+    const none = { form: {}, chart: {}, chartInForm: {} };
+    expect(await names({ enabled: true, ignoredComponents: ['Chart'] })).toEqual({
+      ...none,
+      form: COMPONENT_NAMES.form,
+    });
+    expect(await names()).toEqual(none);
+    expect(await names({ ignoredComponents: [] })).toEqual(none);
+  });
+
+  it('leaves out what bundleSizeOptimizations names, and nothing else', async () => {
+    await project.write(FLAG_SOURCES);
+    const kept = async (options: Parameters<typeof probaraRollupPlugin>[0]) => {
+      await build({ ...configured(), ...options }, 'src/flags.js');
+      const [chunk] = await emittedJavaScript(project.path('dist'));
+      const code = chunk?.code ?? '';
+      return ['debug statements', 'replay worker'].filter((text) => code.includes(text));
+    };
+    expect(await kept({ bundleSizeOptimizations: { excludeDebugStatements: true } })).toEqual([
+      'replay worker',
+    ]);
+    expect(await kept({ bundleSizeOptimizations: { excludeReplayWorker: true } })).toEqual([
+      'debug statements',
+    ]);
+    expect(await kept({})).toHaveLength(2);
+    expect(
+      await kept({ disable: true, bundleSizeOptimizations: { excludeReplayWorker: true } }),
+    ).toHaveLength(2);
   });
 });

@@ -2,7 +2,7 @@
 import { getActiveSpan, type Integration } from '@probara/error-core';
 import { listenToPage } from '../page-listeners.js';
 import { pageTracingOf } from './browser-tracing.js';
-import { attempt, observeEntries, selectorOf, timedChild } from './timing.js';
+import { attempt, observeEntries, targetAttributes, timedChild } from './timing.js';
 
 /** The shortest event the browser reports. */
 const SHORTEST_EVENT_MS = 16;
@@ -44,7 +44,7 @@ export function interactionsIntegration(): Integration {
                   end: start + duration,
                   attributes: {
                     'sentry.origin': 'auto.ui.browser.metrics',
-                    'browser.web_vital.inp.target': selectorOf(entry.target),
+                    ...targetAttributes(entry.target),
                   },
                 });
               }

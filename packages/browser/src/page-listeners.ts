@@ -36,7 +36,8 @@ export function tellPage(client: Client, call: (listener: PageListener) => void)
     try {
       call(listener);
     } catch {
-      client.telemetry.options.log?.('An integration failed to follow the page');
+      if (!globalThis.__PROBARA_NO_DEBUG__)
+        client.telemetry.options.log?.('An integration failed to follow the page');
     }
   }
 }

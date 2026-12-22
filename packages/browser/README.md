@@ -182,6 +182,10 @@ Each event carries the last 100 breadcrumbs (`maxBreadcrumbs`):
   else its `aria-label`, `title`, `alt`, `placeholder` or button value, or that of its first
   descendant with `aria-label`, `img[alt]` or `title`, read up to two parent elements up. It is
   at most 100 characters, redacted, never a field's value, and never read inside a blurred area.
+  In an app built with `reactComponentAnnotation` of the
+  [bundler plugins](https://github.com/cynch-me/probara-sdk/tree/main/packages/vite-plugin#component-names),
+  the name of the React component replaces the tag or the selector, such as `PayForm "Pay"`.
+  `data['ui.component_name']` holds it, on clicks, file choices and typing.
 - **File choices.** Choosing files in an `<input type="file">` adds a `ui.input` breadcrumb, such
   as `file input #bulk: 2 files`, with `data: { selector, id, name, files, types }`: how many
   files and their MIME types, never their names.
@@ -276,7 +280,8 @@ Probara.init({
 - **Long animation frames**, with the script that took the longest, or long tasks in browsers without
   them, while one of those spans is open.
 - **The web vitals**: TTFB, FP and FCP on the page load, and LCP, CLS and INP as spans of their own
-  with the element that caused them, sent when the visitor leaves the page or hides it.
+  with the element that caused them, sent when the visitor leaves the page or hides it. INP names the
+  React component too (`ui.component_name`), when the build [annotates them](#breadcrumbs).
 
 Secrets in URLs are redacted, and `dataCollection: { urlQueryParams: false }` leaves out their query.
 Crawlers are not traced. An app that does not import `browserTracingIntegration` does not carry it.
@@ -508,7 +513,8 @@ client. An event a processor returns `null` for is dropped and counted in the cl
 `event_processor`. All of them run before the filters, `sampleRate` and `beforeSend`.
 
 With `debug: true`, the SDK logs when it starts, with its integrations, each event it sends and
-the status Probara answered, and each event it drops, with the reason.
+the status Probara answered, and each event it drops, with the reason. An app that never sets it can
+leave most of those messages out of its bundle, with `bundleSizeOptimizations` of the bundler plugins.
 
 ## Optional integrations
 
@@ -757,6 +763,9 @@ replay is sent uncompressed. To compress it there too, serve the file `@probara/
 ```js
 Probara.replayIntegration({ workerUrl: '/assets/replay-worker.js' });
 ```
+
+The bundle then has no use for the worker it carries: `bundleSizeOptimizations: { excludeReplayWorker:
+true }` of the bundler plugins leaves it out.
 
 ## Privacy
 

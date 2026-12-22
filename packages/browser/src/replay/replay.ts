@@ -90,7 +90,7 @@ export function createReplay(client: Client, options: ReplayOptions): Replay {
   let added = { since: 0, count: 0 };
 
   function failed(error: unknown): void {
-    log?.(`The replay failed: ${String(error)}`);
+    if (!globalThis.__PROBARA_NO_DEBUG__) log?.(`The replay failed: ${String(error)}`);
     attempt(() => options.onError?.(error));
   }
 
@@ -111,7 +111,8 @@ export function createReplay(client: Client, options: ReplayOptions): Replay {
       if (current.mode === 'session') sendSoon();
       return;
     }
-    log?.('The replay held too much of the page and was dropped');
+    if (!globalThis.__PROBARA_NO_DEBUG__)
+      log?.('The replay held too much of the page and was dropped');
     if (current.mode === 'session') {
       halt();
       return;
@@ -247,7 +248,8 @@ export function createReplay(client: Client, options: ReplayOptions): Replay {
     if (outcome === 'waiting') recording.unsent += 1;
     if (outcome !== 'refused' && recording.unsent < MAX_UNSENT_IN_A_ROW) return;
     if (current !== recording) return;
-    log?.('The replay stopped: its segments could not be sent');
+    if (!globalThis.__PROBARA_NO_DEBUG__)
+      log?.('The replay stopped: its segments could not be sent');
     halt();
   }
 
@@ -408,7 +410,8 @@ export function createReplay(client: Client, options: ReplayOptions): Replay {
       Date.now(),
     );
     if (!limit) return;
-    log?.('The replay stopped: the page changed too much at once');
+    if (!globalThis.__PROBARA_NO_DEBUG__)
+      log?.('The replay stopped: the page changed too much at once');
     if (current?.mode === 'session') void send({ force: true });
     halt();
   }
@@ -455,7 +458,8 @@ export function createReplay(client: Client, options: ReplayOptions): Replay {
   listenToPage(client, {
     start() {
       if (sessionRate === undefined && errorRate === 0) {
-        log?.('No replay: set replaysSessionSampleRate or replaysOnErrorSampleRate');
+        if (!globalThis.__PROBARA_NO_DEBUG__)
+          log?.('No replay: set replaysSessionSampleRate or replaysOnErrorSampleRate');
         return;
       }
       const now = Date.now();
@@ -487,7 +491,7 @@ export function createReplay(client: Client, options: ReplayOptions): Replay {
   return {
     start(sampled) {
       if (current !== undefined) {
-        log?.('A replay is being recorded already');
+        if (!globalThis.__PROBARA_NO_DEBUG__) log?.('A replay is being recorded already');
         return;
       }
       const now = Date.now();

@@ -24,6 +24,10 @@ const ESM: InlineConfig = {
   deps: { neverBundle: [/^@probara\/vis-capture/], alwaysBundle: ['@probara/error-core'] },
 };
 const IIFE: InlineConfig = {
+  define: {
+    'globalThis.__PROBARA_NO_DEBUG__': 'false',
+    'globalThis.__PROBARA_NO_WORKER__': 'false',
+  },
   format: 'iife',
   globalName: 'Probara',
   deps: {
@@ -60,6 +64,39 @@ async function bundled(code: string, format: InlineConfig): Promise<string> {
 
 const TELEMETRY = ['vnd.sentry.items', 'sentry.segment.id', 'sentry.message.template'];
 const INIT = `init({ dsn: 'https://k@h/' });`;
+
+describe('what an app leaves out at build time', () => {
+  const REPLAYS = `import { init, replayIntegration } from '${source('index.ts')}';
+init({ dsn: 'https://k@h/', replaysSessionSampleRate: 1, integrations: [replayIntegration()] });`;
+
+  it.each([
+    {
+      flag: '__PROBARA_NO_DEBUG__',
+      gone: ['The SDK is off', 'The replay stopped'],
+      saves: 500,
+    },
+    {
+      flag: '__PROBARA_NO_WORKER__',
+      gone: ['CompressionStream("deflate")'],
+      saves: 300,
+    },
+  ])(
+    '$flag drops its code, which is there without it',
+    async ({ flag, gone, saves }) => {
+      const quoted = (bundle: string) => bundle.replace(/[`']/g, '"');
+      const whole = quoted(await bundled(REPLAYS, ESM));
+      const without = quoted(
+        await bundled(REPLAYS, { ...ESM, define: { [`globalThis.${flag}`]: 'true' } }),
+      );
+      for (const text of gone) {
+        expect([text, whole.includes(text), without.includes(text)]).toEqual([text, true, false]);
+      }
+      expect(without.includes(flag)).toBe(false);
+      expect(whole.length - without.length).toBeGreaterThan(saves);
+    },
+    60_000,
+  );
+});
 
 describe('the weight of each entry', () => {
   it.each([

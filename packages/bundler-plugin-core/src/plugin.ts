@@ -44,6 +44,29 @@ export interface ProbaraBundlerPluginOptions {
    * `thirdPartyErrorFilterIntegration({ filterKeys: [key] })` tells your frames from others'.
    */
   applicationKey?: string | undefined;
+  /**
+   * Names the React components of the `.jsx` and `.tsx` files in the page's HTML, so breadcrumbs,
+   * interactions and replays say `PayButton` rather than a CSS selector.
+   */
+  reactComponentAnnotation?:
+    | {
+        enabled?: boolean | undefined;
+        /** Components that are not named, neither what they return nor where they are used. */
+        ignoredComponents?: readonly string[] | undefined;
+      }
+    | undefined;
+  /** Leaves out of the bundle parts of `@probara/browser` the app does without. */
+  bundleSizeOptimizations?:
+    | {
+        /** What the `debug` option prints. */
+        excludeDebugStatements?: boolean | undefined;
+        /**
+         * The compression worker replays carry: they are sent uncompressed, unless
+         * `replayIntegration({ workerUrl })` names one the page hosts.
+         */
+        excludeReplayWorker?: boolean | undefined;
+      }
+    | undefined;
   disable?: boolean | undefined;
   debug?: boolean | undefined;
   silent?: boolean | undefined;

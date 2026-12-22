@@ -9,6 +9,7 @@ import {
   type Span,
 } from '@probara/error-core';
 import { REDACTED, cssSelector, redactString } from '@probara/vis-capture';
+import { componentNameOf } from '../component-names.js';
 
 /** What `read` returns, or nothing when it throws: tracing never breaks the page. */
 export function attempt<T>(read: () => T): T | undefined {
@@ -109,10 +110,19 @@ export function activationStart(): number {
   return (navigationEntry() as { activationStart?: number } | undefined)?.activationStart ?? 0;
 }
 
+const elementOf = (node: unknown): Element | null | undefined =>
+  node instanceof Element ? node : (node as Node | null | undefined)?.parentElement;
+
 export function selectorOf(node: unknown): string | undefined {
-  const element = node instanceof Element ? node : (node as Node | null | undefined)?.parentElement;
+  const element = elementOf(node);
   return element === null || element === undefined ? undefined : cssSelector(element);
 }
+
+/** What a span of an interaction says of `node`, its target. */
+export const targetAttributes = (node: unknown) => ({
+  'browser.web_vital.inp.target': selectorOf(node),
+  'ui.component_name': componentNameOf(elementOf(node)),
+});
 
 /** Query parameters that are secrets as a whole, beside those `redactString` knows. */
 const SECRET_PARAMETER = /^(?:code|key|jwt|pwd|sid|otp|state|ticket)$/i;

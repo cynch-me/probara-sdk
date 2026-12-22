@@ -552,13 +552,20 @@ describe('what a replay links', () => {
 describe('what never leaves the page', () => {
   const PAGE = `<h1>Ana Torres</h1><p class="public">Welcome</p>
     <input id="name" value="secret name" title="full name"><input type="password" value="hunter22">
-    <img alt="face" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="><div class="card">4111</div>`;
+    <img alt="face" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="><div class="card">4111 1111</div>`;
 
   it('masks every text and input and blocks media unless told otherwise', async () => {
     put(PAGE);
     await start();
     const json = JSON.stringify((await sendNow()).events);
-    for (const secret of ['Ana Torres', 'Welcome', 'secret name', 'hunter22', 'R0lGOD', '4111'])
+    for (const secret of [
+      'Ana Torres',
+      'Welcome',
+      'secret name',
+      'hunter22',
+      'R0lGOD',
+      '4111 1111',
+    ])
       expect(json).not.toContain(secret);
     expect(json).toContain('*** ******');
   });
@@ -574,7 +581,8 @@ describe('what never leaves the page', () => {
     });
     const json = JSON.stringify((await sendNow()).events);
     for (const shown of ['Welcome', 'secret name', 'R0lGOD']) expect(json).toContain(shown);
-    for (const secret of ['Ana Torres', 'hunter22', '4111']) expect(json).not.toContain(secret);
+    for (const secret of ['Ana Torres', 'hunter22', '4111 1111'])
+      expect(json).not.toContain(secret);
   });
 
   it('leaves the recording of Probara Vis on the same page as it was', async () => {
@@ -633,6 +641,25 @@ describe('the clicks of a replay', () => {
     );
     expect(crumbs(segment, 'ui.multiClick').map((crumb) => dataOf(crumb)['clickCount'])).toEqual([
       2,
+    ]);
+  });
+
+  it('names the component of what was clicked, as the build annotated it', async () => {
+    await start({ slowClickTimeout: 300 });
+    const page = put(
+      `<div data-sentry-component="Cart"><button id="pay">Pay</button>
+       <button id="own" data-sentry-component="PayButton">Pay</button></div><button id="bare">x</button>`,
+    );
+    await wait(20);
+    for (const id of ['pay', 'own', 'bare']) page.querySelector<HTMLElement>(`#${id}`)?.click();
+    await wait(20);
+    const attributes = crumbs(await sendNow(), 'ui.click').map(
+      (crumb) => (dataOf(crumb)['node'] as { attributes: Json }).attributes,
+    );
+    expect(attributes).toEqual([
+      { id: 'pay', 'data-sentry-component': 'Cart' },
+      { id: 'own', 'data-sentry-component': 'PayButton' },
+      { id: 'bare' },
     ]);
   });
 

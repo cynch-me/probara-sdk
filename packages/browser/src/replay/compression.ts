@@ -32,14 +32,17 @@ export const plainBytes = (text: string): Bytes => new TextEncoder().encode(text
 
 function startWorker(workerUrl: string | undefined): Worker {
   if (workerUrl !== undefined) return new Worker(workerUrl);
-  const url = URL.createObjectURL(new Blob([replayWorkerSource()], { type: 'text/javascript' }));
-  try {
-    return new Worker(url);
-  } finally {
-    setTimeout(() => {
-      URL.revokeObjectURL(url);
-    }, 10_000);
+  if (!globalThis.__PROBARA_NO_WORKER__) {
+    const url = URL.createObjectURL(new Blob([replayWorkerSource()], { type: 'text/javascript' }));
+    try {
+      return new Worker(url);
+    } finally {
+      setTimeout(() => {
+        URL.revokeObjectURL(url);
+      }, 10_000);
+    }
   }
+  throw new Error('No worker');
 }
 
 export function createCompressor(options: {

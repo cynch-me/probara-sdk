@@ -1,7 +1,7 @@
 import { defineConfig } from 'tsdown';
 
 export default defineConfig({
-  entry: { index: 'src/index.ts' },
+  entry: { index: 'src/index.ts', 'annotation-loader': 'src/annotation-loader.ts' },
   format: ['esm', 'cjs'],
   platform: 'node',
   target: 'node22',

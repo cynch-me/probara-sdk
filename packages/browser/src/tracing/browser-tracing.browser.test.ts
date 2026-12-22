@@ -591,6 +591,7 @@ describe('what the visitor waited for', () => {
   it('sends the slowest interaction, even of an element the page removed', async () => {
     const button = document.createElement('button');
     button.id = 'pay';
+    button.dataset['sentryComponent'] = 'PayButton';
     button.textContent = 'Pay';
     button.addEventListener('click', () => {
       block(90);
@@ -608,6 +609,7 @@ describe('what the visitor waited for', () => {
       attributes: {
         'sentry.origin': { value: 'auto.ui.browser.inp' },
         'browser.web_vital.inp.target': { value: '#pay' },
+        'ui.component_name': { value: 'PayButton' },
         'browser.web_vital.inp.interaction_type': { value: 'click' },
       },
     });
@@ -754,6 +756,7 @@ describe('the optional integrations', () => {
   it('follows what a click started, until the next click', async () => {
     const button = document.createElement('button');
     button.id = 'add';
+    button.dataset['sentryComponent'] = 'AddButton';
     button.textContent = 'Add';
     button.addEventListener('click', () => {
       block(60);
@@ -780,6 +783,7 @@ describe('the optional integrations', () => {
     ]);
     const clicks = withOp('ui.interaction.click');
     expect(clicks.map((span) => attr(span, 'browser.web_vital.inp.target'))).toContain('#add');
+    expect(clicks.map((span) => attr(span, 'ui.component_name'))).toContain('AddButton');
   });
 });
 

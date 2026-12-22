@@ -8,7 +8,9 @@ import {
   type CaptureReplayNodes,
   type CaptureReplayWatch,
 } from '@probara/vis-capture';
+import type { DescribedElement } from '@probara/vis-capture/replay';
 import { isRequest } from '../breadcrumbs.js';
+import { COMPONENT_ATTRIBUTE, componentNameOf } from '../component-names.js';
 import type { ReplayModule } from '../replay-loader.js';
 import { attempt } from '../tracing/timing.js';
 import { consoleBreadcrumb, keyOf } from './breadcrumbs.js';
@@ -71,10 +73,17 @@ export function createPageRecorder(
     { nodeOf: (id) => nodes?.nodeOf(id) ?? null, idOf },
   );
 
+  const describe = (element: Element): DescribedElement | null => {
+    const node = privacy.describe(element);
+    const name = componentNameOf(element);
+    if (node !== null && name !== undefined) node.attributes[COMPONENT_ATTRIBUTE] = name;
+    return node;
+  };
+
   const clicks = createClickTracker({
     timeout: settings.slowClickTimeout,
     ignored: settings.slowClickIgnored,
-    describe: (element) => privacy.describe(element),
+    describe,
     route: () => listener.route(),
     report({ category, message, at, data }) {
       listener.breadcrumb({ type: 'default', category, message, data } as { category: string }, at);
@@ -82,7 +91,7 @@ export function createPageRecorder(
   });
 
   function described(element: Element | undefined): Record<string, unknown> {
-    const node = element === undefined ? null : privacy.describe(element);
+    const node = element === undefined ? null : describe(element);
     return node === null ? {} : { nodeId: node.id, node };
   }
 

@@ -366,14 +366,14 @@ function carriesTrace(url: string, targets: readonly Pattern[] | undefined): boo
  */
 export function init(options: BrowserOptions): void {
   void close();
-  const log = options.debug === true ? debugLog : undefined;
+  const log = !globalThis.__PROBARA_NO_DEBUG__ && options.debug === true ? debugLog : undefined;
   if (options.enabled === false) {
-    log?.('The SDK is off: enabled is false.');
+    if (!globalThis.__PROBARA_NO_DEBUG__) log?.('The SDK is off: enabled is false.');
     return;
   }
   const dsn = parseDsn(options.dsn);
   if (dsn === null) {
-    log?.('The SDK is off: the DSN cannot be read.');
+    if (!globalThis.__PROBARA_NO_DEBUG__) log?.('The SDK is off: the DSN cannot be read.');
     return;
   }
   const integrations = resolveIntegrations(getDefaultIntegrations(), options);
@@ -414,7 +414,7 @@ export function init(options: BrowserOptions): void {
     location: () => globalThis.location,
     ...telemetryOptions(options),
     isOnline: () => navigator.onLine,
-    ...(log === undefined ? {} : { log }),
+    ...(log && { log }),
     ...optionsGiven(options, CLIENT_OPTIONS),
     ...(release === undefined ? {} : { release }),
   });
@@ -608,9 +608,10 @@ export function init(options: BrowserOptions): void {
     listener.start();
   });
   void client.retryQueued();
-  log?.(
-    `Initialized ${SDK_NAME} ${VERSION} with integrations: ${integrations.map((integration) => integration.name).join(', ') || 'none'}`,
-  );
+  if (!globalThis.__PROBARA_NO_DEBUG__)
+    log?.(
+      `Initialized ${SDK_NAME} ${VERSION} with integrations: ${integrations.map((integration) => integration.name).join(', ') || 'none'}`,
+    );
 
   const current: Active = {
     client,
@@ -663,22 +664,24 @@ function pageUrl(): string | undefined {
   }
 }
 
+const FEEDBACK_FIELDS = [
+  'name',
+  'email',
+  'associatedEventId',
+  'url',
+  'tags',
+  'attachments',
+] as const;
+
 function sendFeedback(
   current: Active,
   feedback: BrowserFeedback,
   source: 'api' | 'widget' | 'crash_report_dialog',
 ): string {
-  const { message, name, email, associatedEventId, tags, attachments } = feedback;
-  const url = feedback.url ?? pageUrl();
   return current.client.captureFeedback({
-    message,
+    message: feedback.message,
     source,
-    ...(name === undefined ? {} : { name }),
-    ...(email === undefined ? {} : { email }),
-    ...(associatedEventId === undefined ? {} : { associatedEventId }),
-    ...(url === undefined ? {} : { url }),
-    ...(tags === undefined ? {} : { tags }),
-    ...(attachments === undefined ? {} : { attachments }),
+    ...optionsGiven({ ...feedback, url: feedback.url ?? pageUrl() }, FEEDBACK_FIELDS),
   });
 }
 

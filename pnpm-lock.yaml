@@ -109,6 +109,9 @@ importers:
       vitest:
         specifier: ^5.0.2
         version: 5.0.2(@opentelemetry/api@1.10.0)(@types/node@22.20.4)(@vitest/browser-playwright@5.0.2)(@vitest/ui@5.0.2(vitest@5.0.2))(jsdom@26.1.0)(vite@8.3.1(@types/node@22.20.4)(esbuild@0.28.2)(terser@5.51.4)(yaml@2.9.1))
+      webpack:
+        specifier: ^5.114.2
+        version: 5.114.2(esbuild@0.28.2)
 
   packages/bundler-plugin-core:
     dependencies:
@@ -125,6 +128,12 @@ importers:
         specifier: ^0.2.17
         version: 0.2.17
     devDependencies:
+      react:
+        specifier: ^19.2.0
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.2.0
+        version: 19.3.1(react@19.3.1)
       typescript:
         specifier: ~5.9.3
         version: 5.9.3
@@ -327,7 +336,7 @@ importers:
         version: 1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.9)(zod@4.6.7))(@opentelemetry/api@1.10.0)(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(openai@7.80.0(@aws-sdk/credential-provider-node@3.973.2)(@smithy/signature-v4@5.7.6)(google-auth-library@11.4.1)(undici@8.14.1)(ws@8.22.0)(zod@4.6.7))(ws@8.22.0)
       '@langchain/langgraph':
         specifier: ^1.8.1
-        version: 1.8.1(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.9)(zod@4.6.7))(@opentelemetry/api@1.10.0)(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(openai@7.80.0(@aws-sdk/credential-provider-node@3.973.2)(@smithy/signature-v4@5.7.6)(google-auth-library@11.4.1)(undici@8.14.1)(ws@8.22.0)(zod@4.6.7))(ws@8.22.0))(zod@4.6.7)
+        version: 1.8.1(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.9)(zod@4.6.7))(@opentelemetry/api@1.10.0)(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(openai@7.80.0(@aws-sdk/credential-provider-node@3.973.2)(@smithy/signature-v4@5.7.6)(google-auth-library@11.4.1)(undici@8.14.1)(ws@8.22.0)(zod@4.6.7))(ws@8.22.0))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)
       '@langchain/openai':
         specifier: ^1.9.0
         version: 1.9.0(@aws-sdk/credential-provider-node@3.973.2)(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.9)(zod@4.6.7))(@opentelemetry/api@1.10.0)(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(openai@7.80.0(@aws-sdk/credential-provider-node@3.973.2)(@smithy/signature-v4@5.7.6)(google-auth-library@11.4.1)(undici@8.14.1)(ws@8.22.0)(zod@4.6.7))(ws@8.22.0))(@smithy/signature-v4@5.7.6)(google-auth-library@11.4.1)(undici@8.14.1)(ws@8.22.0)
@@ -782,6 +791,9 @@ importers:
       '@probara/bundler-plugin-core':
         specifier: workspace:*
         version: link:../bundler-plugin-core
+      esbuild-loader:
+        specifier: ^4.5.0
+        version: 4.5.0(webpack@5.114.2(esbuild@0.28.2))
       tsdown:
         specifier: ^0.23.7
         version: 0.23.7(typescript@5.9.3)
@@ -792,8 +804,8 @@ importers:
         specifier: ^5.0.2
         version: 5.0.2(@opentelemetry/api@1.10.0)(@types/node@22.20.4)(@vitest/browser-playwright@5.0.2)(@vitest/ui@5.0.2(vitest@5.0.2))(jsdom@26.1.0)(vite@8.3.1(@types/node@22.20.4)(esbuild@0.28.2)(terser@5.51.4)(yaml@2.9.1))
       webpack:
-        specifier: ^5.113.0
-        version: 5.113.0(esbuild@0.28.2)
+        specifier: ^5.114.2
+        version: 5.114.2(esbuild@0.28.2)
 
 packages:
 
@@ -4079,6 +4091,9 @@ packages:
   bcrypt-pbkdf@1.0.2:
     resolution: {integrity: sha512-qeFIXtP4MSoi6NLqO12WfqARWWuCKi2Rn/9hJLEmtB5yTNr9DqFWkJRCf2qShWzPeAMRnOgCrq0sg/KLv5ES9w==}
 
+  big.js@5.2.2:
+    resolution: {integrity: sha512-vyL2OymJxmarO8gxMr0mhChsO9QGwhynfuu4+MHTAW6czfq9humCB7rKpUjDd9YUiDPU4mzpyupFSvOClAwbmQ==}
+
   bignumber.js@9.0.0:
     resolution: {integrity: sha512-t/OYhhJ2SD+YGBQcjY8GzzDHEk9f3nerxjtfa6tlMXfe7frs/WozhvCNoGvpM0P3bNf3Gq5ZRMlGr5f3r4/N8A==}
 
@@ -4664,6 +4679,10 @@ packages:
   emoji-regex@9.2.2:
     resolution: {integrity: sha512-L18DaJsXSUk2+42pv8mLs5jJT2hqFkFE4j21wOmgbUqsZ2hL72NsUU785g9RXgo3s0ZNgVl42TiHp3ZtOv/Vyg==}
 
+  emojis-list@3.0.0:
+    resolution: {integrity: sha512-/kyM18EfinwXZbno9FyUGeFh87KC8HRQBQGildHZbEuRyWFOmv1U10o9BBp8XVZDVNNuQKyIGIu5ZYAAXJ0V2Q==}
+    engines: {node: '>= 4'}
+
   empathic@2.1.0:
     resolution: {integrity: sha512-AnfC1ATldl49/cvZdLPDjBfrRNwbDO05aibiOtzQu3qtlbJtomNLhF30HEtn/7iBz50dlMECqATo3fG0LrdEgw==}
     engines: {node: '>=14'}
@@ -4682,8 +4701,8 @@ packages:
   end-of-stream@1.4.5:
     resolution: {integrity: sha512-ooEGc6HP26xXq/N+GCGOT0JKCLDGrq2bQUZrQ7gyrJiZANJ/8YDTxTpQBXGMn+WbIQXNVpyWymm7KYVICQnyOg==}
 
-  enhanced-resolve@5.27.0:
-    resolution: {integrity: sha512-Do6BB2xzlcc/odFg+XEYyneAx4T/WfywO71yw9ePS2tVfRsf7JVR4mUeELadIeHzixkzbG5DpluiEFPi2WGfYQ==}
+  enhanced-resolve@5.27.3:
+    resolution: {integrity: sha512-2NjfiEb9rnQdwYRribMsOKy+XV7pCs4tMw3Irqmdfw6re4dHxGdTkrbdXH54kdkOy2SOPN191ORPDpWN4K9zQQ==}
     engines: {node: '>=10.13.0'}
 
   entities@6.0.1:
@@ -4721,6 +4740,11 @@ packages:
   es-set-tostringtag@2.1.0:
     resolution: {integrity: sha512-j6vWzfrGVfyXxge+O0x5sh6cvxAog0a/4Rdd2K36zCMV5eJ+/+tOAngRO8cODMNWbVRdVlmGZQL2YS3yR8bIUA==}
     engines: {node: '>= 0.4'}
+
+  esbuild-loader@4.5.0:
+    resolution: {integrity: sha512-rVYe97IN1+VoealVHQ3STEPbfTm+vvPk7AZPrL53Pt6JUGBhHTnIqyaow7EveMFlmQ2A1bLp7q19sP4PppaCDQ==}
+    peerDependencies:
+      webpack: ^4.40.0 || ^5.0.0
 
   esbuild@0.28.2:
     resolution: {integrity: sha512-HKVLS8dvII+xoKW9kmqxbRKrnWEXfJJr/FZhhJmiqIB0e053QNYFqOBouTMO/k5sID4MvCiUCvv8b9M4h32wIA==}
@@ -5163,6 +5187,9 @@ packages:
   get-stream@6.0.1:
     resolution: {integrity: sha512-ts6Wi+2j3jQjqi70w5AlN8DFnkSwC+MqmxEzdEALB2qXZYV3X/b1CTfgPLGJNMeAWxdPfU8FO1ms3NUfaHCPYg==}
     engines: {node: '>=10'}
+
+  get-tsconfig@4.14.8:
+    resolution: {integrity: sha512-aqQA2jGYL4N1yJe7hVWK/XqClvOfnRf5xfUU/cvML3TSVv57LBHrpJmFjnH/6WjNYY8K94nwD51VdtpSmIAfLg==}
 
   get-tsconfig@5.0.0-beta.6:
     resolution: {integrity: sha512-X6fBC0pmImC70gvX2zm56go9hx0MyoGVdG0tUCkg/D+Xnh5TJsOZ7iDbOdI3PvmtrDxnu1YdDufpK2QJX1Meqw==}
@@ -6183,6 +6210,10 @@ packages:
     resolution: {integrity: sha512-v5xlu8eHD1+6r8EHTg6hfmO97LN8ugKtiXcy5e6oN72iD2r6u0RPfLl6fxM+7Wnh2ZRq15o0russMst44WauPA==}
     engines: {node: '>=13.2.0'}
 
+  loader-utils@2.0.4:
+    resolution: {integrity: sha512-xXqpXoINfFhgua9xiqD8fPFHgkoq1mmmpE92WlDbm9rNRd/EbRb+Gqf908T2DMfuHjjJlksiK2RbHVOdD/MqSw==}
+    engines: {node: '>=8.9.0'}
+
   locate-path@5.0.0:
     resolution: {integrity: sha512-t7hw9pI+WvuwNJXwk5zVHpyhIqzg2qTlklJOf0mVxGSbe3Fp2VieZcduNYjaLDoy6p9uGpQEGWG87WpMKlNq8g==}
     engines: {node: '>=8'}
@@ -6385,8 +6416,8 @@ packages:
   minimist@1.2.8:
     resolution: {integrity: sha512-2yyAR8qBkN3YuheJanUpWC5U3bb5osDywNB8RzDVlDwDHbocAJveqqj1u8+SVD7jkWT4yvsHCpWqqWqAxb0zCA==}
 
-  minimizer-webpack-plugin@5.14.1:
-    resolution: {integrity: sha512-qsfTb5Ao4nre9krFweqj8k5bVU7KxgsP4WkLO/ITTuiJkbitCzYBY+Aum5KTKRhY0wDr8VJ1RILsTCSUtPd1kQ==}
+  minimizer-webpack-plugin@5.16.2:
+    resolution: {integrity: sha512-qmfj7mgZ5d70MBx5pzX9kFuOo2CKJl5Vsg+deZsVWtnAhNcxCEjhfVIDJlyNotDOcxFVdgaHjhAvjDG1/TuHSQ==}
     engines: {node: '>= 10.13.0'}
     peerDependencies:
       '@minify-html/node': '*'
@@ -7205,6 +7236,11 @@ packages:
     resolution: {integrity: sha512-8S7gr9MkhrcdWTW90sQ/Qr9tpe2yljKXRyLznvrTAjxyz1oa3ZJ21el3Sjiyt9noQ7C9AZnvsKsvACW8WOyGEw==}
     engines: {node: '>=20.0.0'}
 
+  react-dom@19.3.1:
+    resolution: {integrity: sha512-Y0bARz53lhEC1NMCASs0/j+faB/zqt3R8hpvg1e8+61ZVJ4UL0UdC4cBbXfZMcIuhrfgeILTLe+ZeBCavQPtKQ==}
+    peerDependencies:
+      react: ^19.3.1
+
   react-is@17.0.2:
     resolution: {integrity: sha512-w2GsyukL62IJnlaff/nRegPQR94C/XXamvMWmSHRJ4y7Ts/4ocGRmTHvOs8PSE6pB3dWOrD/nueuU5sduBsQ4w==}
 
@@ -7213,6 +7249,10 @@ packages:
 
   react-is@19.3.0:
     resolution: {integrity: sha512-UpMYezM4v5/18F28aC66AEsjXIgE02kyEMH6yLdgLXu/UTfa1Ntwck/nNLrbqJsEXW7gPb0coNO9FQse9WTovA==}
+
+  react@19.3.1:
+    resolution: {integrity: sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw==}
+    engines: {node: '>=0.10.0'}
 
   read-package-up@12.0.0:
     resolution: {integrity: sha512-Q5hMVBYur/eQNWDdbF4/Wqqr9Bjvtrw2kjGxxBbKLbx8bVCL8gcArjTy8zDUuLGQicftpMuU0riQNcAsbtOVsw==}
@@ -7429,8 +7469,11 @@ packages:
     resolution: {integrity: sha512-xAg7SOnEhrm5zI3puOOKyy1OMcMlIJZYNJY7xLBwSze0UjhPLnWfj2GF2EpT0jmzaJKIWKHLsaSSajf35bcYnA==}
     engines: {node: '>=v12.22.7'}
 
-  schema-utils@4.8.5:
-    resolution: {integrity: sha512-K1RRP7aTUAY2lGXNzPwjMK6AMMzbETdpF3pTPMEnH/RrpmPx6K1X47/gSebrV+1I9pRcgpwZwqpYBlyZAsliiw==}
+  scheduler@0.28.0:
+    resolution: {integrity: sha512-juorfCmIkIw8tT+p5BXSm6PJjQF/ycEYmKyzURCIt/RaZIhL+PulbQ9Yu2z1HdOJDdqDTlxA1+xKBmHXJsczAw==}
+
+  schema-utils@4.8.7:
+    resolution: {integrity: sha512-TL0+BLZQMYoG5cSl7jn7SnQKYXMZPrffVBvvQHI47awo/mYo708xdEepGvK6LZ+Y1in9lo7EfcrO7R//OQifZQ==}
     engines: {node: '>= 10.13.0'}
     hasBin: true
     peerDependencies:
@@ -7762,8 +7805,8 @@ packages:
     resolution: {integrity: sha512-yEFYrVhod+hdNyx7g5Bnkkb0G6si8HJurOoOEgC8B/O0uXLHlaey/65KRv6cuWBNhBgHKAROVpc7QyYqE5gFng==}
     engines: {node: '>=20'}
 
-  tapable@2.3.4:
-    resolution: {integrity: sha512-NHFiWnAbMJxNNpBwiO7jJVGDuqMxT9/oV8v57RR+fgBQShkJil5inGD8/xWy0hjLyHQyX1tu27QANhlz3KBqCg==}
+  tapable@2.3.6:
+    resolution: {integrity: sha512-PLvwBVHOkT+I3o03s88ZTNf9xid1+7kS5qGKxIXUsC8iEfpmvRYCzptLiajDcpbS8tVmMUlAFQk9NdgF1UUQWA==}
     engines: {node: '>=6'}
 
   tarn@3.1.2:
@@ -8400,12 +8443,12 @@ packages:
     resolution: {integrity: sha512-BMhLD/Sw+GbJC21C/UgyaZX41nPt8bUTg+jWyDeg7e7YN4xOM05YPSIXceACnXVtqyEw/LMClUQMtMZ+PGGpqQ==}
     engines: {node: '>=20'}
 
-  webpack-sources@3.7.1:
-    resolution: {integrity: sha512-mcxs7A2LsEdwsNqQburqS4QHPR2Ca3NGplUakn6J5GPQvnVZ4oD4IM4FJcT3f8AVN2e2EsjuIVxKj4rorHvyuQ==}
+  webpack-sources@3.8.1:
+    resolution: {integrity: sha512-OjcooOB+EABwfODAWGMN+SU8RLET9q1maeasrRq1gHprkMwRV0N6xwEOrZsHyZPuNFBaY6StBn9TZUIOgXPHig==}
     engines: {node: '>=10.13.0'}
 
-  webpack@5.113.0:
-    resolution: {integrity: sha512-q54iF0LNaAAdLEt3al9qMXC2zARvcx7LVKjHp+ExjCRkGx0M8TmawGHAXykXwofWzxhNzPTAh3kLVXvNg0El4A==}
+  webpack@5.114.2:
+    resolution: {integrity: sha512-2AQAmMaht1vlg1IVmge7XN4NHKCLjSy4WxrvfmKRODUksGi/OpOJh8uHUzuGCLfk5dDdD5rYNwRIEt3vbXdsOA==}
     engines: {node: '>=10.13.0'}
     hasBin: true
     peerDependencies:
@@ -10580,19 +10623,22 @@ snapshots:
     dependencies:
       '@langchain/core': 1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.9)(zod@4.6.7))(@opentelemetry/api@1.10.0)(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(openai@7.80.0(@aws-sdk/credential-provider-node@3.973.2)(@smithy/signature-v4@5.7.6)(google-auth-library@11.4.1)(undici@8.14.1)(ws@8.22.0)(zod@4.6.7))(ws@8.22.0)
 
-  '@langchain/langgraph-sdk@1.18.3(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.9)(zod@4.6.7))(@opentelemetry/api@1.10.0)(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(openai@7.80.0(@aws-sdk/credential-provider-node@3.973.2)(@smithy/signature-v4@5.7.6)(google-auth-library@11.4.1)(undici@8.14.1)(ws@8.22.0)(zod@4.6.7))(ws@8.22.0))':
+  '@langchain/langgraph-sdk@1.18.3(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.9)(zod@4.6.7))(@opentelemetry/api@1.10.0)(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(openai@7.80.0(@aws-sdk/credential-provider-node@3.973.2)(@smithy/signature-v4@5.7.6)(google-auth-library@11.4.1)(undici@8.14.1)(ws@8.22.0)(zod@4.6.7))(ws@8.22.0))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@langchain/core': 1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.9)(zod@4.6.7))(@opentelemetry/api@1.10.0)(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(openai@7.80.0(@aws-sdk/credential-provider-node@3.973.2)(@smithy/signature-v4@5.7.6)(google-auth-library@11.4.1)(undici@8.14.1)(ws@8.22.0)(zod@4.6.7))(ws@8.22.0)
       '@langchain/protocol': 0.0.21
       '@types/json-schema': 7.0.15
       p-queue: 9.3.5
       p-retry: 7.1.1
+    optionalDependencies:
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
 
-  '@langchain/langgraph@1.8.1(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.9)(zod@4.6.7))(@opentelemetry/api@1.10.0)(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(openai@7.80.0(@aws-sdk/credential-provider-node@3.973.2)(@smithy/signature-v4@5.7.6)(google-auth-library@11.4.1)(undici@8.14.1)(ws@8.22.0)(zod@4.6.7))(ws@8.22.0))(zod@4.6.7)':
+  '@langchain/langgraph@1.8.1(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.9)(zod@4.6.7))(@opentelemetry/api@1.10.0)(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(openai@7.80.0(@aws-sdk/credential-provider-node@3.973.2)(@smithy/signature-v4@5.7.6)(google-auth-library@11.4.1)(undici@8.14.1)(ws@8.22.0)(zod@4.6.7))(ws@8.22.0))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)':
     dependencies:
       '@langchain/core': 1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.9)(zod@4.6.7))(@opentelemetry/api@1.10.0)(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(openai@7.80.0(@aws-sdk/credential-provider-node@3.973.2)(@smithy/signature-v4@5.7.6)(google-auth-library@11.4.1)(undici@8.14.1)(ws@8.22.0)(zod@4.6.7))(ws@8.22.0)
       '@langchain/langgraph-checkpoint': 1.2.3(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.9)(zod@4.6.7))(@opentelemetry/api@1.10.0)(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(openai@7.80.0(@aws-sdk/credential-provider-node@3.973.2)(@smithy/signature-v4@5.7.6)(google-auth-library@11.4.1)(undici@8.14.1)(ws@8.22.0)(zod@4.6.7))(ws@8.22.0))
-      '@langchain/langgraph-sdk': 1.18.3(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.9)(zod@4.6.7))(@opentelemetry/api@1.10.0)(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(openai@7.80.0(@aws-sdk/credential-provider-node@3.973.2)(@smithy/signature-v4@5.7.6)(google-auth-library@11.4.1)(undici@8.14.1)(ws@8.22.0)(zod@4.6.7))(ws@8.22.0))
+      '@langchain/langgraph-sdk': 1.18.3(@langchain/core@1.5.6(@modelcontextprotocol/sdk@1.32.3(@cfworker/json-schema@4.1.9)(zod@4.6.7))(@opentelemetry/api@1.10.0)(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))(openai@7.80.0(@aws-sdk/credential-provider-node@3.973.2)(@smithy/signature-v4@5.7.6)(google-auth-library@11.4.1)(undici@8.14.1)(ws@8.22.0)(zod@4.6.7))(ws@8.22.0))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@langchain/protocol': 0.0.21
       '@standard-schema/spec': 1.1.0
       zod: 4.6.7
@@ -12518,6 +12564,8 @@ snapshots:
     dependencies:
       tweetnacl: 0.14.5
 
+  big.js@5.2.2: {}
+
   bignumber.js@9.0.0: {}
 
   bignumber.js@9.3.1: {}
@@ -13076,6 +13124,8 @@ snapshots:
 
   emoji-regex@9.2.2: {}
 
+  emojis-list@3.0.0: {}
+
   empathic@2.1.0: {}
 
   enabled@2.0.0: {}
@@ -13088,10 +13138,10 @@ snapshots:
     dependencies:
       once: 1.4.0
 
-  enhanced-resolve@5.27.0:
+  enhanced-resolve@5.27.3:
     dependencies:
       graceful-fs: 4.2.11
-      tapable: 2.3.4
+      tapable: 2.3.6
 
   entities@6.0.1: {}
 
@@ -13123,6 +13173,14 @@ snapshots:
       get-intrinsic: 1.3.0
       has-tostringtag: 1.0.2
       hasown: 2.0.4
+
+  esbuild-loader@4.5.0(webpack@5.114.2(esbuild@0.28.2)):
+    dependencies:
+      esbuild: 0.28.2
+      get-tsconfig: 4.14.8
+      loader-utils: 2.0.4
+      webpack: 5.114.2(esbuild@0.28.2)
+      webpack-sources: 3.8.1
 
   esbuild@0.28.2:
     optionalDependencies:
@@ -13752,6 +13810,10 @@ snapshots:
       pump: 3.0.4
 
   get-stream@6.0.1: {}
+
+  get-tsconfig@4.14.8:
+    dependencies:
+      resolve-pkg-maps: 1.0.0
 
   get-tsconfig@5.0.0-beta.6:
     dependencies:
@@ -15227,6 +15289,12 @@ snapshots:
 
   load-esm@1.0.3: {}
 
+  loader-utils@2.0.4:
+    dependencies:
+      big.js: 5.2.2
+      emojis-list: 3.0.0
+      json5: 2.2.3
+
   locate-path@5.0.0:
     dependencies:
       p-locate: 4.1.0
@@ -15390,12 +15458,12 @@ snapshots:
 
   minimist@1.2.8: {}
 
-  minimizer-webpack-plugin@5.14.1(esbuild@0.28.2)(webpack@5.113.0(esbuild@0.28.2)):
+  minimizer-webpack-plugin@5.16.2(esbuild@0.28.2)(webpack@5.114.2(esbuild@0.28.2)):
     dependencies:
       jest-worker: 27.5.1
-      schema-utils: 4.8.5(webpack@5.113.0(esbuild@0.28.2))
+      schema-utils: 4.8.7(webpack@5.114.2(esbuild@0.28.2))
       terser: 5.51.4
-      webpack: 5.113.0(esbuild@0.28.2)
+      webpack: 5.114.2(esbuild@0.28.2)
     optionalDependencies:
       esbuild: 0.28.2
 
@@ -16097,11 +16165,18 @@ snapshots:
 
   re2js@2.12.0: {}
 
+  react-dom@19.3.1(react@19.3.1):
+    dependencies:
+      react: 19.3.1
+      scheduler: 0.28.0
+
   react-is@17.0.2: {}
 
   react-is@18.3.1: {}
 
   react-is@19.3.0: {}
+
+  react@19.3.1: {}
 
   read-package-up@12.0.0:
     dependencies:
@@ -16392,14 +16467,16 @@ snapshots:
     dependencies:
       xmlchars: 2.2.0
 
-  schema-utils@4.8.5(webpack@5.113.0(esbuild@0.28.2)):
+  scheduler@0.28.0: {}
+
+  schema-utils@4.8.7(webpack@5.114.2(esbuild@0.28.2)):
     dependencies:
       '@types/json-schema': 7.0.15
       ajv: 8.20.0
       ajv-formats: 3.0.1(ajv@8.20.0)
       ajv-keywords: 5.1.0(ajv@8.20.0)
     optionalDependencies:
-      webpack: 5.113.0(esbuild@0.28.2)
+      webpack: 5.114.2(esbuild@0.28.2)
 
   secure-json-parse@2.7.0: {}
 
@@ -16731,7 +16808,7 @@ snapshots:
 
   tagged-tag@1.0.0: {}
 
-  tapable@2.3.4: {}
+  tapable@2.3.6: {}
 
   tarn@3.1.2: {}
 
@@ -17290,9 +17367,9 @@ snapshots:
 
   webidl-conversions@8.0.1: {}
 
-  webpack-sources@3.7.1: {}
+  webpack-sources@3.8.1: {}
 
-  webpack@5.113.0(esbuild@0.28.2):
+  webpack@5.114.2(esbuild@0.28.2):
     dependencies:
       '@types/estree': 1.0.9
       '@types/json-schema': 7.0.15
@@ -17301,15 +17378,15 @@ snapshots:
       '@webassemblyjs/wasm-parser': 1.14.1
       browserslist: 4.29.3
       chrome-trace-event: 1.0.4
-      enhanced-resolve: 5.27.0
+      enhanced-resolve: 5.27.3
       events: 3.3.0
       graceful-fs: 4.2.11
       mime-db: 1.54.0
-      minimizer-webpack-plugin: 5.14.1(esbuild@0.28.2)(webpack@5.113.0(esbuild@0.28.2))
-      schema-utils: 4.8.5(webpack@5.113.0(esbuild@0.28.2))
-      tapable: 2.3.4
+      minimizer-webpack-plugin: 5.16.2(esbuild@0.28.2)(webpack@5.114.2(esbuild@0.28.2))
+      schema-utils: 4.8.7(webpack@5.114.2(esbuild@0.28.2))
+      tapable: 2.3.6
       watchpack: 2.6.4
-      webpack-sources: 3.7.1
+      webpack-sources: 3.8.1
     transitivePeerDependencies:
       - '@minify-html/node'
       - '@napi-rs/image'

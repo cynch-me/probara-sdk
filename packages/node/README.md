@@ -774,8 +774,10 @@ names, and a fixed leading seconds value (`0 30 9 * * 1-5`) are converted. An ex
 monitor would read otherwise than the library runs it is sent without a schedule, so the monitor
 must already exist: a seconds field that is not a fixed number, `?`, `W`, `L` and `#` (outside
 node-schedule), backward ranges such as `22-2`, a day that none of the months have, day fields
-the library matches otherwise, a `utcOffset` or a time zone given as an offset. The time zone is
-the job's, or the process's. Errors a job throws are captured and rethrown.
+the library matches otherwise, a `utcOffset` or a time zone given as an offset. With
+node-schedule, a weekday range that ends on Sunday as 7 is one of them (`5-7`, `1-7`): write
+`5,6,0`, or `*` for every day. The time zone is the job's, or the process's. Errors a job throws
+are captured and rethrown.
 
 ## Stack traces
 

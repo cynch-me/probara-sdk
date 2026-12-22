@@ -72,6 +72,7 @@ function run(code: string): Record<string, unknown> {
 async function build(
   options: Parameters<typeof probaraWebpackPlugin>[0],
   entry = 'src/main.js',
+  config: webpack.Configuration = {},
 ): Promise<string[]> {
   const compiler = webpack({
     mode: 'production',
@@ -81,6 +82,7 @@ async function build(
     output: { path: project.path('dist'), filename: 'main.js' },
     module: { rules: [{ test: /\.jsx$/, loader: project.path('jsx-loader.cjs') }] },
     plugins: [probaraWebpackPlugin(options)],
+    ...config,
   });
   return new Promise((resolve, reject) => {
     compiler.run((error, stats) => {
@@ -157,6 +159,46 @@ describe('probaraWebpackPlugin', () => {
     ) as { code: string; map: unknown };
     expect(writtenAt(annotated, map, 'throw')).toEqual(['pay.jsx', 'throw']);
   });
+
+  it('keeps the source maps right with esbuild-loader, which reads no map but one in the code', async () => {
+    await project.write(COMPONENT_SOURCES);
+    const { resolve } = createRequire(import.meta.url);
+    const options = { jsxFactory: 'h' };
+    await build({ ...configured(), reactComponentAnnotation: { enabled: true } }, 'src/pay.jsx', {
+      module: { rules: [{ test: /\.jsx$/, loader: resolve('esbuild-loader'), options }] },
+      optimization: { minimize: false },
+    });
+    const [chunk] = await emittedJavaScript(project.path('dist'));
+    const code = chunk?.code ?? '';
+    expect(renderedNames(run(code))).toEqual(COMPONENT_NAMES);
+    expect(code).not.toContain('sourceMappingURL=data:');
+    const map = (await mapOf('main.js')) as { sourcesContent: string[] };
+    expect(map.sourcesContent).toContain(COMPONENT_SOURCES['src/pay.jsx']);
+    expect(writtenAt(code, map, 'throw')).toEqual(['pay.jsx', 'throw']);
+  });
+
+  it.each([
+    ['a query', './pay.jsx?raw', '', [{ resourceQuery: /raw/, type: 'asset/source' }]],
+    [
+      'an attribute',
+      './pay.jsx',
+      `with { type: 'text' }`,
+      [{ with: { type: 'text' }, type: 'asset/source' }],
+    ],
+  ])(
+    'leaves a file imported as text with %s as it was written',
+    async (_, path, attributes, rules) => {
+      await project.write({
+        ...COMPONENT_SOURCES,
+        'src/text.js': `import text from '${path}' ${attributes};
+globalThis.probaraTestText = text;`,
+      });
+      const options = { ...configured(), reactComponentAnnotation: { enabled: true } };
+      expect(await build(options, 'src/text.js', { module: { rules } })).toEqual([]);
+      const [chunk] = await emittedJavaScript(project.path('dist'));
+      expect(run(chunk?.code ?? '').probaraTestText).toBe(COMPONENT_SOURCES['src/pay.jsx']);
+    },
+  );
 
   it('names no component that is ignored, nor any without the option', async () => {
     await project.write({ ...COMPONENT_SOURCES, 'jsx-loader.cjs': JSX_LOADER });

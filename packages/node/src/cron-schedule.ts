@@ -33,6 +33,8 @@ interface Stretch {
   step: number;
   /** Written with an asterisk. */
   star: boolean;
+  /** Written with two ends, an asterisk or a step, not as one value. */
+  range: boolean;
 }
 
 /** A day counted within its month: the `nth` or last `weekday`, or the last day of all. */
@@ -130,34 +132,48 @@ const cronRule: Rule = (plan) => {
   return (day) => inDates(plan, day) || inWeek(plan, day);
 };
 
-/** How many values a field lists up to `last`, repeated ones too. */
-const listed = (items: Item[], last: number): number =>
-  items.flatMap((item) =>
-    isCounted(item) ? [0] : upTo(last + 1).filter((value) => covers(item, value)),
-  ).length;
+const valuesIn = (range: Stretch, last: number): number[] =>
+  upTo(last + 1).filter((value) => covers(range, value));
 
 /**
  * cron-parser 4, as the `cron` library but that it takes a field for full by how many values it
- * lists: as many dates as the month has, or 8 days of the week, as Sunday is at both ends. A range
- * up to 7 has Sunday even when its step skips it, and an nth weekday narrows the dates too.
+ * lists, repeated ones too: as many dates as the month has, or 8 days of the week, as Sunday is at
+ * both ends. An nth weekday narrows the dates too. In a range the 7 is no Sunday, so `weekdaysIn`
+ * says what a range lists.
  */
-const cronParserRule: Rule = (plan) => {
-  const dateCount = listed(plan.dates, 31);
-  const extraSundays = plan.weekdays.filter(
-    (item) => !isCounted(item) && item.to === 7 && item.from > 0 && item.from < 7,
-  ).length;
-  const everyWeekday = listed(plan.weekdays, 7) + extraSundays === 8;
-  const [nth] = plan.weekdays.flatMap((item) =>
-    isCounted(item) && item.nth !== 'last' ? [item.nth] : [],
-  );
-  return (day) => {
-    if (nth !== undefined && nth !== occurrence(day)) return false;
-    const onDate = inDates(plan, day);
-    if (everyWeekday) return onDate;
-    const onWeekday = inWeek(plan, day) || (day.weekday === 0 && extraSundays > 0);
-    return dateCount >= longestLength(day) ? onWeekday : onDate || onWeekday;
+const cronParserRule =
+  (weekdaysIn: (range: Stretch) => number[]): Rule =>
+  (plan) => {
+    const listed = (items: Item[], valuesOfRange: (range: Stretch) => number[]): number[] =>
+      items.flatMap((item) => {
+        if (isCounted(item)) return [NaN];
+        return item.range ? valuesOfRange(item) : [item.from];
+      });
+    const dateCount = listed(plan.dates, (range) => valuesIn(range, DATE.high)).length;
+    const weekdays = listed(plan.weekdays, weekdaysIn);
+    const alone = plan.weekdays.some((item) => !isCounted(item) && !item.range && item.from === 7);
+    const counted = plan.weekdays.filter(isCounted);
+    const [nth] = counted.flatMap((item) => (item.nth === 'last' ? [] : [item.nth]));
+    return (day) => {
+      if (nth !== undefined && nth !== occurrence(day)) return false;
+      const onDate = inDates(plan, day);
+      if (weekdays.length === 8) return onDate;
+      const onWeekday =
+        weekdays.includes(day.weekday) ||
+        (alone && day.weekday === 0) ||
+        counted.some((item) => isCountedDay(item, day));
+      return dateCount >= longestLength(day) ? onWeekday : onDate || onWeekday;
+    };
   };
-};
+
+/** node-schedule takes any cron-parser from 4.2; since 4.7 a range up to 7 has Sunday too. */
+const CRON_PARSER_RULES: readonly Rule[] = [
+  cronParserRule((range) => valuesIn(range, WEEKDAY.high)),
+  cronParserRule((range) => [
+    ...(range.to === 7 && range.from > 0 ? [0] : []),
+    ...valuesIn(range, WEEKDAY.high),
+  ]),
+];
 
 /** What sets the language of a scheduler apart. */
 interface Language {
@@ -173,7 +189,8 @@ interface Language {
   countedDays: boolean;
   /** What a range that goes down is: nothing it runs unless given. */
   downwards?: (range: Stretch, unit: Unit) => Stretch | undefined;
-  rule: Rule;
+  /** Those of each version there may be: what they do not run alike is not sent. */
+  rules: readonly Rule[];
 }
 
 const COMMON_MACROS: readonly [string, string][] = [
@@ -196,7 +213,7 @@ const LANGUAGES: Readonly<Record<CronDialect, Language>> = {
     fullNames: false,
     openSteps: true,
     countedDays: false,
-    rule: cronRule,
+    rules: [cronRule],
   },
   'cron-parser': {
     macros: new Map(COMMON_MACROS),
@@ -204,7 +221,7 @@ const LANGUAGES: Readonly<Record<CronDialect, Language>> = {
     fullNames: false,
     openSteps: true,
     countedDays: true,
-    rule: cronParserRule,
+    rules: CRON_PARSER_RULES,
   },
   'node-cron': {
     macros: new Map([...COMMON_MACROS, ['@midnight', '0 0 * * *'], ['@annually', '0 0 1 1 *']]),
@@ -215,7 +232,7 @@ const LANGUAGES: Readonly<Record<CronDialect, Language>> = {
     /** It goes on past the end of the field; a crontab only can when that is a Sunday. */
     downwards: (range, unit) =>
       unit === WEEKDAY && range.to === 0 ? { ...range, to: 7 } : undefined,
-    rule: bothFields,
+    rules: [bothFields],
   },
 };
 
@@ -236,7 +253,7 @@ function readStretch(text: string, unit: Unit, language: Language): Stretch | un
   const [range = '', stepText, ...extra] = text.split('/');
   const step = stepText === undefined ? 1 : wholeNumber(stepText);
   if (step === undefined || step === 0 || extra.length > 0) return undefined;
-  if (range === '*') return { from: unit.low, to: unit.high, step, star: true };
+  if (range === '*') return { from: unit.low, to: unit.high, step, star: true, range: true };
 
   const ends = range.split('-').map((end) => readValue(end, unit, language));
   const [from, end] = ends;
@@ -245,7 +262,7 @@ function readStretch(text: string, unit: Unit, language: Language): Stretch | un
   const to = end ?? (stepText === undefined ? from : unit.high);
   /** Steps from a value to itself: a slip, which node-cron 3 may never run. */
   if (from === end && stepText !== undefined) return undefined;
-  const stretch = { from, to, step, star: false };
+  const stretch = { from, to, step, star: false, range: ends.length > 1 || stepText !== undefined };
   return from <= to ? stretch : language.downwards?.(stretch, unit);
 }
 
@@ -253,7 +270,8 @@ function readCounted(text: string, unit: Unit, language: Language): Counted | un
   if (unit === DATE) return text === 'L' ? { nth: 'last' } : undefined;
   const [, day = '', order = ''] = /^([^#]+?)(L|#[1-5])$/.exec(text) ?? [];
   const weekday = readValue(day, unit, language);
-  if (weekday === undefined) return undefined;
+  /** Before 4.3, cron-parser never runs a `7L`. */
+  if (weekday === undefined || (weekday === 7 && order === 'L')) return undefined;
   return { weekday: weekday % 7, nth: order === 'L' ? 'last' : Number(order.slice(1)) };
 }
 
@@ -338,8 +356,10 @@ export function cronMonitorConfig(
   if (plan === undefined || timezone === undefined) return undefined;
   const days = CALENDAR.filter((day) => inMonths(plan, day));
   const datesExist = days.some((day) => inDates(plan, day));
-  const [runs, expected] = [language.rule(plan), crontabRule(plan)];
-  const runAlike = days.every((day) => runs(day) === expected(day));
+  const expected = crontabRule(plan);
+  const runAlike = language.rules
+    .map((rule) => rule(plan))
+    .every((runs) => days.every((day) => runs(day) === expected(day)));
   if (!datesExist || !runAlike) return undefined;
   return { schedule: { type: 'crontab', value: printPlan(plan) }, timezone };
 }

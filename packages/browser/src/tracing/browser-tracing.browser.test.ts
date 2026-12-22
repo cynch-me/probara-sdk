@@ -120,6 +120,19 @@ function block(ms: number): void {
   while (performance.now() < until);
 }
 
+/** Hides the interactions of the tests before, which the browser hands to each new observer. */
+function onlyNewInteractions(): void {
+  const observe: (this: PerformanceObserver, options?: PerformanceObserverInit) => void =
+    Reflect.get(PerformanceObserver.prototype, 'observe');
+  vi.spyOn(PerformanceObserver.prototype, 'observe').mockImplementation(function (
+    this: PerformanceObserver,
+    options = {},
+  ) {
+    const interactions = options.type === 'event' || options.type === 'first-input';
+    observe.call(this, interactions ? { ...options, buffered: false } : options);
+  });
+}
+
 /** Forgets the last click or key press, which keeps a navigation from being a redirect. */
 const NO_REDIRECTS = { detectRedirects: false };
 
@@ -598,6 +611,7 @@ describe('what the visitor waited for', () => {
       button.remove();
     });
     document.body.append(button);
+    onlyNewInteractions();
     start();
     const [root] = await sent('pageload');
     await userEvent.click(button);
@@ -621,6 +635,34 @@ describe('what the visitor waited for', () => {
       (part) => attr(inp, `browser.web_vital.inp.${part}`) as number,
     );
     expect(Math.abs(parts.reduce((sum, part) => sum + part, 0) - value)).toBeLessThan(9);
+  });
+
+  it('names the element a slow key was let go on, not the one it was pressed on', async () => {
+    const [from, to] = ['kb1', 'kb2'].map((id) => {
+      const button = document.createElement('button');
+      button.id = id;
+      button.textContent = id;
+      document.body.append(button);
+      return button;
+    });
+    from?.addEventListener('keydown', () => {
+      block(50);
+    });
+    to?.addEventListener('keyup', () => {
+      block(90);
+    });
+    onlyNewInteractions();
+    start();
+    await sent('pageload');
+    from?.focus();
+    await userEvent.keyboard('{Tab>}');
+    await wait(120);
+    await userEvent.keyboard('{/Tab}');
+    await wait(150);
+    hide();
+    const [inp] = withOp('ui.interaction.press');
+    expect(document.activeElement).toBe(to);
+    expect(attr(inp, 'browser.web_vital.inp.target')).toBe('#kb2');
   });
 
   it('leaves out the web vitals the options ignore', async () => {

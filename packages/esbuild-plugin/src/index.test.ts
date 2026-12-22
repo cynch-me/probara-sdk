@@ -151,6 +151,21 @@ describe('probaraEsbuildPlugin', () => {
     expect(writtenAt(code, await mapOf(chunk?.file ?? ''), 'throw')).toEqual(['pay.jsx', 'throw']);
   });
 
+  it('leaves a file imported as text as it was written', async () => {
+    await project.write({
+      ...COMPONENT_SOURCES,
+      'src/text.js': `import text from './pay.jsx' with { type: 'text' };
+globalThis.probaraTestText = text;`,
+    });
+    await build(
+      { ...configured(), reactComponentAnnotation: { enabled: true } },
+      true,
+      'src/text.js',
+    );
+    const [chunk] = await emittedJavaScript(project.path('dist'));
+    expect(run(chunk?.code ?? '').probaraTestText).toBe(COMPONENT_SOURCES['src/pay.jsx']);
+  });
+
   it('names no component that is ignored, nor any without the option', async () => {
     await project.write(COMPONENT_SOURCES);
     const names = async (reactComponentAnnotation?: {

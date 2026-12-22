@@ -57,7 +57,8 @@
   },
   "devDependencies": {
     "@probara/bundler-plugin-core": "workspace:*",
-    "webpack": "^5.113.0",
+    "esbuild-loader": "^4.5.0",
+    "webpack": "^5.114.2",
     "tsdown": "^0.23.7",
     "typescript": "~5.9.3",
     "vitest": "^5.0.2"

@@ -1,8 +1,16 @@
-import { SourceMap } from 'node:module';
+import { createRequire, SourceMap } from 'node:module';
+import { runInNewContext } from 'node:vm';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { annotateComponents, type AnnotationOptions } from './component-annotation.js';
 
 const FILE = '/app/src/pay-form.tsx';
+
+const load = createRequire(import.meta.url);
+const React = load('react') as { createElement: (component: unknown) => unknown };
+const { renderToStaticMarkup } = load('react-dom/server') as {
+  renderToStaticMarkup: (element: unknown) => string;
+};
 
 async function annotated(code: string, options: AnnotationOptions = {}, file = FILE) {
   return (await annotateComponents(code, file, options))?.code;
@@ -114,6 +122,31 @@ const Chart = () => <svg />;`;
     expect(await annotated('const Pay = () => <a />;', {}, '/app/a "b".jsx?v=1')).toBe(
       'const Pay = () => <a data-sentry-component="Pay" data-sentry-source-file="a &quot;b&quot;.jsx" />;',
     );
+  });
+
+  it('changes nothing in the HTML of the server but its attributes', async () => {
+    const code = `const Icon = ({ name, ...rest }) => <svg {...rest}><title>{name}</title></svg>;
+const Row = memo(({ item }) => <><li key={item}>{item} &amp; <b>1</b></li>{item > 1 && <Icon name="big" />}</>);
+class Total extends Component { render() { return <p title="a &quot;b&quot;">{this.props.sum}</p>; } }
+export const Page = () => (
+  <main className="pay">
+    <ul>{[1, 2].map((item) => <Row key={item} item={item} />)}</ul>
+    <Suspense fallback={null}><Total sum={3} /></Suspense>
+    <input defaultValue="x" disabled />
+  </main>
+);`;
+    const html = (jsx: string): string => {
+      const compilerOptions = { jsx: ts.JsxEmit.React, module: ts.ModuleKind.CommonJS };
+      const { outputText } = ts.transpileModule(jsx, { fileName: 'page.jsx', compilerOptions });
+      const exports: { Page?: unknown } = {};
+      runInNewContext(outputText, { ...React, React, exports });
+      return renderToStaticMarkup(React.createElement(exports.Page));
+    };
+    const plain = html(code);
+    const named = html((await annotated(code)) ?? '');
+    const names = / data-sentry-(?:component|element|source-file)="[^"]*"/g;
+    expect(named.match(names)).toHaveLength(11);
+    expect(named.replace(names, '')).toBe(plain);
   });
 
   it('maps each place to where it was written', async () => {

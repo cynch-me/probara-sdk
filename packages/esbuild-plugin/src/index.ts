@@ -24,6 +24,7 @@ export interface EsbuildBuildLike {
     options: { filter: RegExp; namespace: 'file' },
     callback: (file: {
       path: string;
+      with?: Record<string, string> | undefined;
     }) => Promise<{ contents: string; loader: 'jsx' | 'tsx'; resolveDir: string } | undefined>,
   ): void;
   onEnd(
@@ -53,7 +54,10 @@ export function probaraEsbuildPlugin(
       initial.metafile = true;
       if (flags !== undefined) initial.define = { ...flags, ...initial.define };
       if (annotation !== undefined) {
-        build.onLoad({ filter: /\.[jt]sx$/, namespace: 'file' }, async ({ path }) => {
+        build.onLoad({ filter: /\.[jt]sx$/, namespace: 'file' }, async (file) => {
+          const { path } = file;
+          // Imported as text or the like, with `type`.
+          if (file.with?.['type'] !== undefined) return undefined;
           const extension = extname(path);
           const loader = initial.loader?.[extension] ?? extension.slice(1);
           if (loader !== 'jsx' && loader !== 'tsx') return undefined;

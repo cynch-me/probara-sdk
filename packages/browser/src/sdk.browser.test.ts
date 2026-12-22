@@ -387,10 +387,12 @@ describe('@probara/browser', () => {
     root.innerHTML =
       '<section><p><b><u data-sentry-element="Toolbar" data-sentry-source-file="page.tsx"><i></i></u></b></p></section>' +
       '<form data-sentry-component="PayForm" data-sentry-source-file="pay-form.tsx">' +
-      '<button type="button" class="pay">Pay</button><input id="card"></form>';
+      '<button type="button" class="pay">Pay</button><input id="card"></form>' +
+      '<div data-sentry-component="" class="empty">empty</div>';
     document.body.append(root);
     try {
       root.querySelector('i')?.click();
+      root.querySelector<HTMLElement>('.empty')?.click();
       root.querySelector<HTMLElement>('.pay')?.click();
       const card = root.querySelector('input');
       if (card !== null) card.value = '4';
@@ -408,6 +410,7 @@ describe('@probara/browser', () => {
         .map(({ message, data }) => [message, data?.['ui.component_name']]);
     expect(named('ui.click')).toEqual([
       ['Toolbar', 'Toolbar'],
+      ['div "empty"', undefined],
       ['PayForm "Pay"', 'PayForm'],
     ]);
     expect(named('ui.input')).toEqual([['#card', 'PayForm']]);

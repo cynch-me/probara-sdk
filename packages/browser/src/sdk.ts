@@ -402,7 +402,8 @@ export function init(options: BrowserOptions): void {
     sdk: sdkOf(options.sdk),
     send: (body) => sender.send(body),
     scrub: redactString,
-    enrich: (event) => withoutWrapperFrames(withTestRun(withContext(event))),
+    /** In this order: a minifier (webpack 5.114) loses `withContext` as the argument of the other. */
+    enrich: (event) => withoutWrapperFrames(withContext(withTestRun(event))),
     integrations,
     maxEventsPerMinute: options.maxEventsPerMinute ?? DEFAULT_MAX_EVENTS_PER_MINUTE,
     onCaptured: (event) => {

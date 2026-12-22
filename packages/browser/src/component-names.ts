@@ -12,5 +12,5 @@ export function componentNameOf(element: Element | null | undefined): string | u
   const names = element?.closest<HTMLElement>(
     '[data-sentry-component],[data-sentry-element]',
   )?.dataset;
-  return names?.['sentryComponent'] ?? names?.['sentryElement'];
+  return names?.['sentryComponent'] || names?.['sentryElement'] || undefined;
 }

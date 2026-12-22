@@ -285,7 +285,8 @@ function slowestInteraction<View>({ view, report: tell, idsOf }: Page<View>): Vi
         Object.assign(known, { processingStart, processingEnd });
       }
       if (known !== undefined && known.value >= duration) continue;
-      const target = targets.get(startTime) ?? known ?? aimedAt(entry.target);
+      const target =
+        targets.get(startTime) ?? (entry.target ? aimedAt(entry.target) : (known ?? aimedAt(null)));
       slowest = [
         ...slowest.filter((interaction) => interaction !== known),
         {

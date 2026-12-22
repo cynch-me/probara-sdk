@@ -31,6 +31,7 @@ import {
   Scope,
   checkInIdOf,
   randomId,
+  type ActiveSpan,
   type Attachment,
   type AttributeValue,
   type AttributeWithUnit,
@@ -49,6 +50,7 @@ import {
   type ScopeData,
   type SdkInfo,
   type SessionTracker,
+  type Span,
   type TelemetryOptions,
   type TraceData,
   type User,
@@ -71,6 +73,7 @@ import type { FeedbackLocale } from './feedback-i18n.js';
 import { loadFeedbackWidget } from './feedback-loader.js';
 import type { FeedbackPosition, FeedbackUi } from './feedback-widget.js';
 import { TELEMETRY_DATABASE, createOfflineStore } from './offline-store.js';
+import { tellPage } from './page-listeners.js';
 import { loadReplayModule } from './replay-loader.js';
 import { replayLines } from './replay-payload.js';
 import {
@@ -552,7 +555,11 @@ export function init(options: BrowserOptions): void {
     if (record.stream === 'events' && record.entry.type === 'navigation') {
       if (record.entry.url !== previousUrl) {
         sessions?.start();
-        client.startTrace();
+        const tracing: unknown[] = [];
+        tellPage(client, (listener) => {
+          if (listener.navigated?.() === true) tracing.push(listener);
+        });
+        if (tracing.length === 0) client.startTrace();
       }
       previousUrl = record.entry.url;
     }
@@ -622,15 +629,28 @@ export function init(options: BrowserOptions): void {
         })
       : () => undefined;
 
-  const headersFor = (url: string, currentHeader: CurrentHeaders): TraceData =>
+  const headersFor = (url: string, currentHeader: CurrentHeaders, span?: ActiveSpan): TraceData =>
     matchesUrl(url, ignoredUrls) || !carriesTrace(url, options.tracePropagationTargets)
       ? {}
-      : traceHeaders(client, {
-          sentryTrace: currentHeader(TRACE_HEADER),
-          baggage: currentHeader(BAGGAGE_HEADER),
-        });
+      : traceHeaders(
+          client,
+          {
+            sentryTrace: currentHeader(TRACE_HEADER),
+            baggage: currentHeader(BAGGAGE_HEADER),
+          },
+          span,
+        );
   const stopTracePropagation = propagateHeader({
-    headers: (url, currentHeader) => ({ ...headersFor(url, currentHeader) }),
+    headers(url, currentHeader, request) {
+      let span: Span | undefined;
+      tellPage(client, (listener) => {
+        span ??= listener.requestStarted?.(request);
+      });
+      return { ...headersFor(url, currentHeader, span as ActiveSpan | undefined) };
+    },
+    onEnd(request, end) {
+      tellPage(client, (listener) => listener.requestEnded?.(request, end));
+    },
     ignoreUrls: ignoredUrls,
   });
 
@@ -677,11 +697,13 @@ export function init(options: BrowserOptions): void {
   };
   const onVisibility = (): void => {
     if (document.visibilityState !== 'hidden') return;
+    tellPage(client, (listener) => listener.hidden?.(false));
     void client.flush();
     client.sendClientReport();
     uploader?.upload(true);
   };
   const onPageHide = (): void => {
+    tellPage(client, (listener) => listener.hidden?.(true));
     void client.flush();
     uploader?.upload(true);
   };
@@ -715,6 +737,9 @@ export function init(options: BrowserOptions): void {
           options.reportingObserver.types ?? ['crash', 'deprecation', 'intervention'],
         );
   sessions?.start();
+  tellPage(client, (listener) => {
+    listener.start();
+  });
   void client.retryQueued();
   log?.(
     `Initialized ${SDK_NAME} ${VERSION} with integrations: ${integrations.map((integration) => integration.name).join(', ') || 'none'}`,
@@ -743,6 +768,7 @@ export function init(options: BrowserOptions): void {
       stopReports();
       stopPropagation();
       stopTracePropagation();
+      tellPage(client, (listener) => listener.stop?.());
       if (getCurrentClient() === client) setCurrentClient(undefined);
       current.launcher?.remove();
       current.form?.remove();

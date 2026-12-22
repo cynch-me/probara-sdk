@@ -7,6 +7,19 @@
 export * from './errors.js';
 export { getGlobalScope, setAttribute, setAttributes } from './sdk.js';
 export {
+  browserTracingIntegration,
+  reportPageLoaded,
+  startBrowserTracingNavigationSpan,
+  startBrowserTracingPageLoadSpan,
+} from './tracing/browser-tracing.js';
+export type { BrowserTracingOptions } from './tracing/browser-tracing.js';
+export type { LinkPreviousTrace } from './tracing/previous-trace.js';
+export type { RequestTracingOptions } from './tracing/requests.js';
+export type { FinalWebVital } from './tracing/web-vitals.js';
+export { elementTimingIntegration } from './tracing/element-timing.js';
+export { interactionsIntegration } from './tracing/interactions.js';
+export { userTimingIntegration } from './tracing/user-timing.js';
+export {
   continueTrace,
   getActiveSpan,
   getRootSpan,

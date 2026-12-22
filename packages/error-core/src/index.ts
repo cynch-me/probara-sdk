@@ -117,6 +117,7 @@ export {
   parseSentryTrace,
   parseTraceHeader,
   parseTraceparent,
+  sampleRateOf,
 } from './propagation.js';
 export type {
   DynamicSamplingContext,

@@ -57,7 +57,18 @@ them once it loads. Put it first in `<head>`, with your DSN:
 
 That build holds the error monitoring only. For [tracing](#tracing), [logs](#logs) and
 [metrics](#metrics), load `dist/probara.browser.telemetry.min.js` instead; the loader does not queue
-their calls, so make them once the script has loaded.
+their calls, so make them once the script has loaded. To [trace the page](#what-a-page-does-by-itself)
+from the loader, give `integrations` as a function, which runs once it has:
+
+```js
+Probara.init({
+  dsn: 'https://<public key>@<probara api host>/1',
+  tracesSampleRate: 0.2,
+  integrations: function (defaults) {
+    return defaults.concat(Probara.browserTracingIntegration());
+  },
+});
+```
 
 Pin the version you tested in the URL. With `replay: { enabled: true }`, the script-tag build loads
 the replay recorder, from `https://cdn.jsdelivr.net`, only once the replay is on: allow it in your
@@ -239,6 +250,82 @@ const order = await Probara.startSpan(
   the active span instead, which mixes up spans that run at the same time.
 
 An app that never imports `startSpan`, `logger` nor `metrics` does not carry their code.
+
+### What a page does by itself
+
+`browserTracingIntegration` records the page without any other code: its load, its navigations, its
+requests, what blocked it and its web vitals.
+
+```ts
+Probara.init({
+  dsn,
+  tracesSampleRate: 0.2,
+  integrations: [Probara.browserTracingIntegration()],
+});
+```
+
+- **The page load** is a span from the moment the browser started to load the page, with its phases
+  (DNS, connection, request, response), its resources and its first paints inside. It continues the
+  trace the server wrote in `<meta name="sentry-trace">` and `<meta name="baggage">`, or in the
+  `Server-Timing` header. It ends once nothing has happened for a second.
+- **Each navigation** (`pushState`, `replaceState`, the back button) starts a trace of its own, linked
+  to the one before it. One nobody asked for within 1.5 seconds of the last is a redirect inside it.
+  A page back from the back-forward cache is a navigation too.
+- **Each `fetch` and `XMLHttpRequest`** is a span, with its status and the phases the browser measured,
+  and its trace headers name that span. Its body and headers are never read.
+- **Long animation frames**, with the script that took the longest, or long tasks in browsers without
+  them, while one of those spans is open.
+- **The web vitals**: TTFB, FP and FCP on the page load, and LCP, CLS and INP as spans of their own
+  with the element that caused them, sent when the visitor leaves the page or hides it.
+
+Secrets in URLs are redacted, and `dataCollection: { urlQueryParams: false }` leaves out their query.
+Crawlers are not traced. An app that does not import `browserTracingIntegration` does not carry it.
+
+| Option                       | What it does                                                                                                           |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `idleTimeout`                | How long nothing must happen before a page load or navigation ends, in milliseconds. 1,000 unless given.               |
+| `finalTimeout`               | The longest a page load or navigation lasts, in milliseconds. 30,000 unless given.                                     |
+| `childSpanTimeout`           | The longest one waits for a span inside it, in milliseconds. 15,000 unless given.                                      |
+| `instrumentPageLoad`         | `false` leaves the page load to your router.                                                                           |
+| `instrumentNavigation`       | `false` leaves the navigations to your router.                                                                         |
+| `instrumentBfcacheRestore`   | `false` records no return from the back-forward cache.                                                                 |
+| `detectRedirects`            | `false` makes every change of URL a navigation.                                                                        |
+| `markBackgroundSpan`         | `false` keeps the span open while the page is hidden.                                                                  |
+| `traceFetch`, `traceXHR`     | `false` records no `fetch` or `XMLHttpRequest` request.                                                                |
+| `shouldCreateSpanForRequest` | `(url) => boolean`: which requests get a span. `tracePropagationTargets` still decides on their headers.               |
+| `onRequestSpanStart`         | `(span, { url, method })`: changes the span of a request as it starts.                                                 |
+| `onRequestSpanEnd`           | `(span, { status, error })`: changes it as it ends.                                                                    |
+| `enableHTTPTimings`          | `false` leaves out the phases of each request.                                                                         |
+| `enableLongAnimationFrame`   | `false` records long tasks instead.                                                                                    |
+| `enableLongTask`             | `false` records no long task.                                                                                          |
+| `enableInp`                  | `false` does not measure INP.                                                                                          |
+| `webVitals`                  | `{ ignore: ['cls', 'inp', 'lcp'], bfcacheNavigations }`: which are not sent, and whether a return measures them again. |
+| `ignoreResourceSpans`        | Kinds of resources left out, such as `['resource.css']`.                                                               |
+| `linkPreviousTrace`          | `'in-memory'` unless given; `'session-storage'` keeps the link through a reload, and `'off'` sets none.                |
+| `consistentTraceSampling`    | `true` samples each trace of a visit as the one before it.                                                             |
+| `beforeStartSpan`            | `(options) => options`: changes a page load or navigation before it starts, such as its name.                          |
+| `enableReportPageLoaded`     | `true` ends the page load when you call `reportPageLoaded()`, or at `finalTimeout`.                                    |
+
+A router that knows its routes names them, with `instrumentPageLoad: false` and
+`instrumentNavigation: false`:
+
+```ts
+Probara.startBrowserTracingPageLoadSpan({
+  name: '/orders/:id',
+  attributes: { 'sentry.segment.name.source': 'route' },
+});
+
+router.beforeEach((to) => {
+  Probara.startBrowserTracingNavigationSpan({ name: to.route }, { url: to.url });
+});
+```
+
+Three more integrations go with it:
+
+- `userTimingIntegration({ ignore })` records `performance.mark` and `performance.measure`.
+- `elementTimingIntegration()` sends when each element with an `elementtiming` attribute was loaded
+  and painted, as the [metrics](#metrics) `ui.element.load_time` and `ui.element.render_time`.
+- `interactionsIntegration()` records what each click starts, outside a page load or navigation.
 
 ## Logs
 

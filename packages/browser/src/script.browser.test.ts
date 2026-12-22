@@ -94,13 +94,15 @@ describe('the script-tag build', () => {
       dsn: 'https://pek_script@ingest.probara.test/',
       autoSessionTracking: false,
       tracesSampleRate: 1,
+      integrations: (defaults: unknown[]) =>
+        defaults.concat(page.Probara?.['browserTracingIntegration']?.()),
       beforeSendSpan: (span: { name: string }) => {
         spans.push(span.name);
         return span;
       },
     });
     page.Probara?.['startSpan']?.({ name: 'from a script tag' }, () => undefined);
-    await page.Probara?.['flush']?.();
-    expect(spans).toEqual(['from a script tag']);
+    await page.Probara?.['close']?.();
+    expect(spans).toEqual(expect.arrayContaining(['from a script tag', 'Pageload']));
   });
 });

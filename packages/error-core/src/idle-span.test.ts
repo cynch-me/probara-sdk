@@ -119,6 +119,29 @@ describe('an idle span', () => {
     expect(valueOf(root, 'sentry.idle_span_discarded_spans')).toBe(2);
   });
 
+  it('hands itself over just before it ends, to add what is only known then', async () => {
+    const ingest = startClient(on);
+    startIdleSpan(
+      { name: '/x' },
+      {
+        beforeFinish(span) {
+          span.setAttribute('late', true);
+          startInactiveSpan({ name: 'timing', parentSpan: span, startTime: START + 100 }).end(
+            START + 300,
+          );
+          throw new Error('callback');
+        },
+      },
+    );
+    ingest.advance(1000);
+    const root = await rootOf(ingest);
+    expect([lastsMs(root), valueOf(root, 'late')]).toEqual([300, true]);
+    expect(ingest.entries('span')[0]).toMatchObject({
+      name: 'timing',
+      parent_span_id: root?.['span_id'],
+    });
+  });
+
   it('waits for the caller with autoFinish off, but never past its final timeout', async () => {
     const ingest = startClient(on);
     const idle = startIdleSpan({ name: '/x' }, { autoFinish: false });

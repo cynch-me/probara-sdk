@@ -245,6 +245,98 @@ describe('propagateHeader', () => {
     expect(logged).toEqual([]);
   });
 
+  it('leaves the promise of a request it adds nothing to as fetch returned it', async () => {
+    const page = fakePage();
+    const answer = Promise.resolve(new Response(''));
+    page.target.fetch = () => answer;
+    const stop = propagateHeader({ headers: () => ({}), target: page.target });
+    expect(page.target.fetch('/plain')).toBe(answer);
+    stop();
+    await answer;
+  });
+
+  it('tells how each request it saw start ended, once, whatever the callback does', async () => {
+    const page = fakePage();
+    const started: unknown[] = [];
+    const ends: unknown[][] = [];
+    class EndingXhr extends EventTarget {
+      status = 0;
+      url = '';
+      open(_method: string, url: string) {
+        this.url = url;
+      }
+      setRequestHeader() {
+        return;
+      }
+      send() {
+        if (this.url.includes('/refused')) throw new TypeError('refused');
+        if (this.url.includes('/pending')) return;
+        const failure = /error|abort|timeout/.exec(this.url)?.[0];
+        this.status = failure === undefined ? 201 : 0;
+        if (failure !== undefined) this.dispatchEvent(new Event(failure));
+        this.dispatchEvent(new Event('loadend'));
+        this.dispatchEvent(new Event('loadend'));
+      }
+    }
+    page.target.XMLHttpRequest = EndingXhr as unknown as typeof XMLHttpRequest;
+    const stop = propagateHeader({
+      headers: (_url, _current, request) => {
+        started.push(request);
+        return {};
+      },
+      onEnd: (request, end) => {
+        ends.push([started.indexOf(request), request.kind, request.method, request.url, end]);
+        throw new Error('callback');
+      },
+      ignoreUrls: ['https://api.test/ingest'],
+      target: page.target,
+    });
+    const send = (method: string, ...urls: string[]): void => {
+      const xhr = new page.target.XMLHttpRequest();
+      for (const url of urls) {
+        xhr.open(method, url);
+        xhr.send();
+      }
+    };
+    await page.target.fetch('/plain', { method: 'post' });
+    await page.target.fetch('https://api.test/ingest');
+    send('get', 'https://api.test/ok');
+    send('GET', 'https://api.test/error');
+    send('GET', 'https://api.test/abort');
+    send('GET', 'https://api.test/timeout');
+    send('GET', 'https://api.test/pending', 'https://api.test/again');
+    expect(() => {
+      send('GET', 'https://api.test/refused');
+    }).toThrow('refused');
+    stop();
+    expect(ends).toEqual([
+      [0, 'fetch', 'POST', 'https://app.test/plain', { status: 200, error: null }],
+      [1, 'xhr', 'GET', 'https://api.test/ok', { status: 201, error: null }],
+      [2, 'xhr', 'GET', 'https://api.test/error', { status: null, error: 'Network error' }],
+      [3, 'xhr', 'GET', 'https://api.test/abort', { status: null, error: 'Aborted' }],
+      [4, 'xhr', 'GET', 'https://api.test/timeout', { status: null, error: 'Timeout' }],
+      [5, 'xhr', 'GET', 'https://api.test/pending', { status: null, error: 'Aborted' }],
+      [6, 'xhr', 'GET', 'https://api.test/again', { status: 201, error: null }],
+      [7, 'xhr', 'GET', 'https://api.test/refused', { status: null, error: 'TypeError: refused' }],
+    ]);
+  });
+
+  it('returns what a fetch the page replaced returns, whatever it is', async () => {
+    const page = fakePage();
+    const ends: unknown[] = [];
+    const answers = [undefined, Promise.resolve(undefined)];
+    page.target.fetch = () => answers.shift() as unknown as Promise<Response>;
+    const stop = propagateHeader({
+      headers: () => ({}),
+      onEnd: (_request, end) => ends.push(end),
+      target: page.target,
+    });
+    expect(page.target.fetch('/nothing')).toBeUndefined();
+    await expect(page.target.fetch('/empty')).resolves.toBeUndefined();
+    stop();
+    expect(ends).toEqual(Array(2).fill({ status: null, error: null }));
+  });
+
   it('puts fetch and XHR back when stopped', () => {
     const page = fakePage();
     const proto = page.FakeXhr.prototype as unknown as Record<string, unknown>;

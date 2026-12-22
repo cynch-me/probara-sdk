@@ -23,6 +23,8 @@ export interface IdleSpanOptions {
   childSpanTimeout?: number;
   /** `false` keeps it open until `enableAutoFinish`, or its longest. */
   autoFinish?: boolean;
+  /** Called just before it ends, to add the attributes and children only known then. */
+  beforeFinish?: (span: Span) => void;
 }
 
 export interface IdleSpan {
@@ -118,6 +120,11 @@ function watched(
   span.beforeEnd = (asked) => {
     const why = reason ?? 'externalFinish';
     reason = why;
+    try {
+      idle.beforeFinish?.(span);
+    } catch {
+      client.telemetry.options.log?.('beforeFinish of an idle span threw');
+    }
     cancelTimer?.();
     for (const stop of release) stop();
     const end = Math.min(asked, span.start + finalTimeout / 1000);

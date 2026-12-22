@@ -80,10 +80,19 @@ ${INIT} startSpan({ name: 'x' }, () => 1);`,
       telemetry: true,
     },
     {
+      entry: 'an app that also traces its pages and web vitals',
+      code: `import { init, startSpan, browserTracingIntegration } from '${source('index.ts')}';
+init({ dsn: 'https://k@h/', integrations: [browserTracingIntegration()] });
+startSpan({ name: 'x' }, () => 1);`,
+      format: ESM,
+      budget: 32_500,
+      telemetry: true,
+    },
+    {
       entry: 'the whole npm entry',
       code: `export * from '${source('index.ts')}';`,
       format: ESM,
-      budget: 29_000,
+      budget: 37_500,
       telemetry: true,
     },
     {
@@ -97,7 +106,7 @@ ${INIT} startSpan({ name: 'x' }, () => 1);`,
       entry: 'probara.browser.telemetry.min.js',
       code: `export * from '${source('script-telemetry.ts')}';`,
       format: IIFE,
-      budget: 47_500,
+      budget: 53_500,
       telemetry: true,
     },
     {

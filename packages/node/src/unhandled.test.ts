@@ -338,6 +338,17 @@ describe('a promise of the app', () => {
     expect(await answer).toBe(1);
   });
 
+  it('is handled by the methods the app put on it', async () => {
+    sdk.init();
+    const refused = () => Promise.reject<string>(new Error('no'));
+    const withHelper = () => {
+      const promise = refused();
+      return Object.assign(promise, { text: () => promise.catch(() => 'handled') });
+    };
+    expect(await unhandledIn(() => trace(withHelper).text())).toBe(0);
+    expect(await unhandledIn(() => trace(withHelper))).toBe(1);
+  });
+
   it('is not one: an object that is only awaited', async () => {
     sdk.init();
     const lazy = () => ({

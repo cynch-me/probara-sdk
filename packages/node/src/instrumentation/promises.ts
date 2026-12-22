@@ -5,7 +5,12 @@ type Method = (this: unknown, ...args: unknown[]) => unknown;
 
 const ignore = (): undefined => undefined;
 
-const isPlain = (value: object): boolean => Object.getPrototypeOf(value) === Promise.prototype;
+/** A promise as the platform makes them, without methods that a library or the app gave it. */
+const isPlain = (value: object): boolean =>
+  Object.getPrototypeOf(value) === Promise.prototype &&
+  Object.values(Object.getOwnPropertyDescriptors(value)).every(
+    (own) => typeof own.value !== 'function' && own.get === undefined,
+  );
 
 /** The names of what `value` can be asked, but for what every object can. */
 function methodsOf(value: object): PropertyKey[] {

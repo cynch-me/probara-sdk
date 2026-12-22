@@ -86,6 +86,24 @@ describe('Mistral', () => {
     expect(embedded?.name).toBe('embeddings embed-test');
   });
 
+  it('records the agents it runs', async () => {
+    sdk.init(RECORD);
+    const client = await connect();
+    const request = { agentId: 'ag_1', messages: [{ role: 'user' as const, content: 'hello' }] };
+    await inRequest(async () => {
+      await client.agents.complete(request);
+      expect(await read(await client.agents.stream(request))).toBe(4);
+    });
+    const spans = await aiSpans(sdk.ingest);
+    expect(spans.map((span) => span.name)).toEqual(Array(2).fill('invoke_agent ag_1'));
+    for (const span of spans) {
+      expect(genAi(span)).toMatchObject({ ...USAGE, 'agent.name': 'ag_1' });
+      expect(parsed(span, 'gen_ai.output.messages')).toMatchObject([
+        { parts: [{ type: 'text', content: 'It is sunny.' }] },
+      ]);
+    }
+  });
+
   it('instruments the client of a bundled app, once', async () => {
     sdk.init({ defaultIntegrations: false });
     const client = await connect();

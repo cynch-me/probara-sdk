@@ -16,12 +16,20 @@ const ROLES: Readonly<Record<string, string>> = {
   ai: 'assistant',
   model: 'assistant',
   developer: 'system',
+  toolResult: 'tool',
 };
 const TEXT_TYPES: ReadonlySet<unknown> = new Set([
   'text',
   'input_text',
   'output_text',
   'summary_text',
+]);
+
+const CALL_TYPES: ReadonlySet<unknown> = new Set([
+  'tool_use',
+  'tool-call',
+  'tool_call',
+  'toolCall',
 ]);
 
 export const textPart = (content: string): Part => ({ type: 'text', content });
@@ -52,8 +60,7 @@ function partOf(raw: unknown): Part {
   }
   if (type === 'thinking') return { type: 'reasoning', content: part['thinking'] };
   if (type === 'refusal') return { type: 'refusal', content: part['refusal'] };
-  if (type === 'tool_use' || type === 'tool-call' || type === 'tool_call')
-    return toolCallPart(part);
+  if (CALL_TYPES.has(type)) return toolCallPart(part);
   if (type === 'tool_result') return toolResultPart(part['tool_use_id'], part['content']);
   if (type === 'tool-result')
     return toolResultPart(part['toolCallId'], part['output'] ?? part['result']);

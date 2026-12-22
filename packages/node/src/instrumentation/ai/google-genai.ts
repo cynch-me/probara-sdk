@@ -1,4 +1,5 @@
 import type { Integration } from '@probara/error-core';
+import { decisions, interactions } from './google-interactions.js';
 import {
   inputAttributes,
   settingsOf,
@@ -115,7 +116,13 @@ const embed: ProviderMethod = {
 export function googleGenAiIntegration(options: GenAiOptions = {}): Integration {
   return providerIntegration(
     'GoogleGenAI',
-    { 'google.generate': generate, 'google.stream': stream, 'google.embed': embed },
+    {
+      'google.generate': generate,
+      'google.stream': stream,
+      'google.embed': embed,
+      'google.interactions': interactions,
+      'google.decisions': decisions,
+    },
     options,
   );
 }
@@ -130,6 +137,8 @@ export function instrumentGoogleGenAiClient<T extends object>(
       'models.generateContentInternal': generate,
       'models.generateContentStreamInternal': stream,
       'models.embedContentInternal': embed,
+      'interactions.create': interactions,
+      'decisions.create': decisions,
     },
     options,
   );

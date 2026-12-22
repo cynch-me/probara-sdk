@@ -161,20 +161,28 @@ With [tracing](#tracing) on, the calls your code makes to models, its agents and
 requests your MCP servers answer are spans too. The SDK only observes your code: it never calls a
 model.
 
-| Library                                                                      | What gets a span                                                                   |
-| ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `openai` 4 and later, `groq-sdk`, `together-ai`                              | Chat completions and embeddings; the responses of `openai` too                     |
-| `@anthropic-ai/sdk`, `@google/genai`, `@mistralai/mistralai`                 | Messages and content generated, and embeddings where there are                     |
-| `ai` 5 and later                                                             | Text and objects generated as an agent, with its model calls, tools and embeddings |
-| `@langchain/core`, `@langchain/langgraph`                                    | Chat models and tools; each run of a graph as an agent                             |
-| `@modelcontextprotocol/sdk` 1, `@modelcontextprotocol/server` and `client` 2 | Requests and notifications of a server, in the trace of the client that sent them  |
+| Library                                                                      | What gets a span                                                                                                                                                      |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `openai` 4 and later, `groq-sdk`, `together-ai`                              | Chat completions and embeddings; the responses, conversations and decisions of `openai` too                                                                           |
+| `@anthropic-ai/sdk`, `@google/genai`, `@mistralai/mistralai`                 | Messages and content generated, and embeddings where there are; the text completions of Anthropic, the interactions and decisions of Google and the agents of Mistral |
+| `@typesafe-ai/sdk`                                                           | Decisions                                                                                                                                                             |
+| `@earendil-works/pi-ai`                                                      | Requests to a model, whatever its provider                                                                                                                            |
+| `ai` 5 and later                                                             | Text and objects generated as an agent, with its model calls, tools and embeddings                                                                                    |
+| `@tanstack/ai`                                                               | Each `chat` as an agent, with its model calls and tools; embeddings, decisions, summaries, images, speech, transcriptions and audio                                   |
+| `@mastra/core` 1.63 and later                                                | Agents and workflows, with their model calls, tools, embeddings and classifiers                                                                                       |
+| `@earendil-works/pi-durable`                                                 | Each run of a conversation as an agent, with its model calls and tools, in the trace of who asked for it                                                              |
+| `@langchain/core`, `@langchain/langgraph`                                    | Chat models and tools; each run of a graph as an agent                                                                                                                |
+| `@modelcontextprotocol/sdk` 1, `@modelcontextprotocol/server` and `client` 2 | Requests and notifications of a server, in the trace of the client that sent them                                                                                     |
 
 - A span carries the provider, the model asked for and the one that answered, the tokens used
   (cached and reasoning ones included), why the model stopped and the type of the error, if any. That of
   a stream ends when the stream ends, fails or is left early.
 - When a framework calls the library of a provider, only one of them records the call.
 - A tool, resource or prompt handler that throws in an MCP server is sent as an error, although the
-  library answers the client with it.
+  library answers the client with it. So are the handlers of a task, and a tool that throws in TanStack
+  AI, Mastra or pi-durable, which hand its failure to the model, and what pi-durable tells `onReport`.
+- Mastra reports its work through `@mastra/observability`. When the app has that package and configures no
+  observability, the SDK sets it up; `mastraIntegration({ bootstrapObservability: false })` leaves it out.
 - In an app that runs as ES modules, all of them but `ai` 7 need the register entry.
 - The usage of a chat stream of `openai` is known only when you ask for it, with
   `stream_options: { include_usage: true }`.
@@ -220,11 +228,19 @@ const server = Probara.wrapMcpServer(new McpServer({ name: 'orders', version: '1
 
 await generateText({ model, prompt, experimental_telemetry: Probara.vercelAiTelemetry() });
 await chain.invoke(input, { callbacks: [Probara.createLangChainCallbackHandler()] });
+
+const { chat } = Probara.instrumentTanStackAi(TanStackAi);
+const { open } = Probara.instrumentPiDurable(Harness);
+Probara.instrumentMastra(mastra);
 ```
 
 `ai` 7 needs nothing: it publishes its work by itself. There are also `instrumentAnthropicClient`, `instrumentGoogleGenAiClient`,
 `instrumentMistralClient`, `instrumentGroqClient`, `instrumentTogetherClient`,
-`instrumentLangChainEmbeddings` and `instrumentLangGraph`. Wrap an MCP server before you register its
+`instrumentTypeSafeClient`, `instrumentPiAiClient`, `instrumentLangChainEmbeddings` and
+`instrumentLangGraph`. A client that `withOptions()` makes of an instrumented one is instrumented too.
+
+The binding of Workers AI is never a library to see: give it to `instrumentWorkersAiClient(env.AI)`
+wherever your app holds it. Wrap an MCP server before you register its
 tools; `getOAuthClientName` names the client from its `authInfo`.
 
 ### Coming from Sentry
@@ -278,8 +294,8 @@ const order = await Probara.startSpan(
   what starts in the callback.
 - `tracesSampler: ({ name, attributes, parentSampled, inheritOrSampleWith }) => rate` decides on each
   trace instead of `tracesSampleRate`. A trace started by another service keeps its decision.
-- An HTML response that no shared cache keeps carries its trace in the `Server-Timing` header, and the
-  page loaded with `@probara/browser` goes on with it.
+- An HTML response that no shared cache keeps carries its trace in the `Server-Timing` header, beside the
+  values your code gives it, and the page loaded with `@probara/browser` goes on with it.
 - `ignoreSpans` lists spans never sent, by name or by `{ name, op, attributes }`; `beforeSendSpan`
   changes a span before it is sent and cannot drop it, though a span it throws on is left out.
 - `continueTrace({ sentryTrace, baggage }, callback)` runs the callback in the trace a message or a
@@ -296,7 +312,7 @@ const order = await Probara.startSpan(
 
 Without an OpenTelemetry SDK in the app, `enableOpenTelemetrySetup: true` records what libraries start
 through `@opentelemetry/api` as spans of this SDK, and hands them the trace. Call `init` before they
-ask for their tracer. A library this SDK already follows and that also speaks OpenTelemetry is then
+ask for their tracer. `context.attach()` works too, where `@opentelemetry/api` has it. A library this SDK already follows and that also speaks OpenTelemetry is then
 recorded twice: leave out one of the two.
 
 With an OpenTelemetry SDK of its own, the app sends its spans with an exporter and

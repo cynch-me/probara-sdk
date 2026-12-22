@@ -245,8 +245,84 @@ function gemini(kind: Kind, text: string, finish?: string): Json {
   };
 }
 
+const COUNTED = { input_tokens: 12, output_tokens: 3 };
+const GOOGLE_COUNTED = {
+  total_input_tokens: 12,
+  total_tool_use_tokens: 8,
+  total_output_tokens: 5,
+  total_thought_tokens: 4,
+  total_cached_tokens: 8,
+  total_tokens: 29,
+};
+
+function interaction(kind: Kind, { model, agent }: Json): Json {
+  return {
+    id: 'int_1',
+    object: 'interaction',
+    status: kind === 'tool' ? 'requires_action' : 'completed',
+    ...(agent === undefined ? { model: `${String(model)}-001` } : { agent }),
+    steps: [
+      { type: 'user_input', content: [{ type: 'text', text: 'echoed' }] },
+      kind === 'tool'
+        ? {
+            type: 'function_call',
+            id: 'call_1',
+            name: 'weather',
+            arguments: JSON.parse(ARGUMENTS) as Json,
+          }
+        : { type: 'model_output', content: [{ type: 'text', text: REPLY.join('') }] },
+    ],
+    usage: GOOGLE_COUNTED,
+  };
+}
+
+function interactionEvents(kind: Kind, body: Json): Json[] {
+  const whole = interaction(kind, body);
+  const step =
+    kind === 'tool'
+      ? { type: 'function_call', id: 'call_1', name: 'weather', arguments: {} }
+      : { type: 'model_output', content: [] };
+  const deltas =
+    kind === 'tool'
+      ? [{ type: 'arguments_delta', arguments: ARGUMENTS }]
+      : REPLY.map((text) => ({ type: 'text', text }));
+  return [
+    {
+      event_type: 'interaction.created',
+      interaction: { ...whole, status: 'in_progress', steps: [], usage: undefined },
+    },
+    { event_type: 'step.start', index: 0, step },
+    ...deltas.map((delta) => ({ event_type: 'step.delta', index: 0, delta })),
+    { event_type: 'step.stop', index: 0 },
+    { event_type: 'interaction.completed', interaction: { ...whole, steps: undefined } },
+  ];
+}
+
+function completion(model: unknown, text: string, reason: string | null): Json {
+  return { type: 'completion', id: 'compl_1', completion: text, stop_reason: reason, model };
+}
+
+function decisionOf(path: string, body: Json): Json {
+  const answers = { urgent: { type: 'noul', noul: 0.9 } };
+  const isGoogle = path.endsWith('/decisions') && !Array.isArray(body['questions']);
+  if (isGoogle) return { answers, usage: GOOGLE_COUNTED };
+  return {
+    model: `${String(body['model'])}-001`,
+    answers: path.endsWith('/decisions')
+      ? [{ type: 'predicate', name: 'urgent', probability: 0.9 }]
+      : answers,
+    usage: COUNTED,
+  };
+}
+
 function answerOf(path: string, kind: Kind, body: Json): Json {
   const { model } = body;
+  if (/\/(?:decisions|systemone)$/.test(path)) return decisionOf(path, body);
+  if (path.endsWith('/interactions')) return interaction(kind, body);
+  if (path.endsWith('/complete')) return completion(model, REPLY.join(''), 'stop_sequence');
+  if (path.endsWith('/conversations')) {
+    return { id: 'conv_1', object: 'conversation', created_at: 1, metadata: {} };
+  }
   if (path.includes('embedContent') || path.includes('batchEmbedContents')) {
     return { embeddings: [{ values: [0.1, 0.2] }], embedding: { values: [0.1, 0.2] } };
   }
@@ -273,6 +349,10 @@ function eventsOf(path: string, kind: Kind, body: Json): Json[] {
   const { model } = body;
   if (path.endsWith('/messages')) return claudeEvents(kind, model);
   if (path.endsWith('/responses')) return responseEvents(kind, model);
+  if (path.endsWith('/interactions')) return interactionEvents(kind, body);
+  if (path.endsWith('/complete')) {
+    return [completion(model, 'It is ', null), completion(model, 'sunny.', 'stop_sequence')];
+  }
   if (path.includes('streamGenerateContent')) {
     return kind === 'tool'
       ? [gemini(kind, '', 'STOP')]
@@ -283,7 +363,7 @@ function eventsOf(path: string, kind: Kind, body: Json): Json[] {
 
 async function stream(path: string, kind: Kind, body: Json, to: ServerResponse): Promise<void> {
   to.writeHead(200, { 'content-type': 'text/event-stream' });
-  const isTyped = /\/(?:messages|responses)$/.test(path);
+  const isTyped = /\/(?:messages|responses|complete)$/.test(path);
   const events = eventsOf(path, kind, body);
   const sent = kind === 'slow' ? events.slice(0, isTyped ? 4 : 1) : events;
   for (const event of sent) {
@@ -292,7 +372,7 @@ async function stream(path: string, kind: Kind, body: Json, to: ServerResponse):
     await new Promise((resolve) => setTimeout(resolve, 2));
   }
   if (kind === 'slow') return;
-  if (/\/chat\/completions$/.test(path)) to.write('data: [DONE]\n\n');
+  if (/\/(?:chat|agents)\/completions$/.test(path)) to.write('data: [DONE]\n\n');
   to.end();
 }
 

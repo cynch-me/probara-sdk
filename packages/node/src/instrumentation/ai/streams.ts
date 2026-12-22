@@ -49,6 +49,12 @@ export class StreamWatch {
 
 type Method = (...args: unknown[]) => unknown;
 
+/**
+ * What a proxy answers with a function of its own that asks its target again: changed on it, that
+ * function would call itself without end.
+ */
+const ITERATES: ReadonlySet<PropertyKey> = new Set([Symbol.asyncIterator, 'values']);
+
 function follow(
   target: object,
   name: PropertyKey,
@@ -56,12 +62,14 @@ function follow(
 ): void {
   const original = (target as Record<PropertyKey, unknown>)[name];
   if (typeof original !== 'function') return;
-  Object.defineProperty(target, name, {
-    configurable: true,
-    writable: true,
-    value: (...args: unknown[]) =>
-      change((...given) => Reflect.apply(original, target, given) as unknown, args),
-  });
+  const own = Object.getOwnPropertyDescriptor(target, name);
+  const changed: Method = (...args) =>
+    change((...given) => Reflect.apply(original, target, given) as unknown, args);
+  Object.defineProperty(target, name, { configurable: true, writable: true, value: changed });
+  const kept = (target as Record<PropertyKey, unknown>)[name];
+  if (kept === changed || !ITERATES.has(name)) return;
+  if (own === undefined) Reflect.deleteProperty(target, name);
+  else Object.defineProperty(target, name, own);
 }
 
 function followReads(
@@ -106,8 +114,10 @@ export function followReadable(
   watch: StreamWatch,
   within: (run: () => unknown) => unknown = (run) => run(),
 ): void {
+  let isIterated = false;
   follow(stream, 'getReader', (original, args) => {
     const reader = original(...args) as object;
+    if (isIterated) return reader;
     followReads(reader, 'read', watch, within);
     follow(reader, 'cancel', (cancel, given) => {
       watch.stopped();
@@ -117,8 +127,10 @@ export function followReadable(
   });
   for (const name of [Symbol.asyncIterator, 'values']) {
     follow(stream, name, (original, args) => {
+      isIterated = true;
       const iterator = original(...args) as object;
-      if (iterator !== stream) followIterator(iterator, watch, within);
+      if (iterator === stream) isIterated = false;
+      else followIterator(iterator, watch, within);
       return iterator;
     });
   }
@@ -134,35 +146,67 @@ export function followReadable(
   }
 }
 
+function readsBytes(stream: ReadableStream<unknown>): boolean {
+  return (
+    attempt(() => {
+      (stream as ReadableStream<Uint8Array>).getReader({ mode: 'byob' }).releaseLock();
+      return true;
+    }) ?? false
+  );
+}
+
+/** `stream`, seen by `watch` whoever reads it, the platform included, and of the same kind. */
 export function watchedReadable(
   stream: ReadableStream<unknown>,
   watch: StreamWatch,
 ): ReadableStream<unknown> {
+  const isBytes = readsBytes(stream);
   const reader = stream.getReader();
-  return new ReadableStream<unknown>(
-    {
-      async pull(controller) {
-        try {
-          const { done, value } = await reader.read();
-          if (done) {
-            watch.done();
-            controller.close();
-          } else {
-            watch.value(value);
-            controller.enqueue(value);
-          }
-        } catch (error) {
-          watch.failed(error);
-          controller.error(error);
+  const source = {
+    async pull(controller: ReadableStreamDefaultController | ReadableByteStreamController) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) {
+          watch.done();
+          controller.close();
+          if ('byobRequest' in controller) controller.byobRequest?.respond(0);
+        } else {
+          watch.value(value);
+          controller.enqueue(value as Uint8Array<ArrayBuffer>);
         }
-      },
-      cancel(reason) {
-        watch.stopped();
-        return reader.cancel(reason);
-      },
+      } catch (error) {
+        watch.failed(error);
+        controller.error(error);
+      }
     },
-    { highWaterMark: 0 },
-  );
+    cancel(reason: unknown) {
+      watch.stopped();
+      return reader.cancel(reason);
+    },
+  };
+  return isBytes
+    ? new ReadableStream({ ...source, type: 'bytes' }, { highWaterMark: 0 })
+    : new ReadableStream<unknown>(source, { highWaterMark: 0 });
+}
+
+/** Follows who iterates `value`, an iterator or what makes one; false when it is neither. */
+export function followIterable(
+  value: unknown,
+  watch: StreamWatch,
+  within: (run: () => unknown) => unknown,
+): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  if (methodOf(value, 'next') !== undefined) {
+    followIterator(value, watch, within);
+    return true;
+  }
+  if (!(Symbol.asyncIterator in value)) return false;
+  follow(value, Symbol.asyncIterator, (original, args) => {
+    const iterator = within(() => original(...args)) as object;
+    followIterator(iterator, watch, within);
+    return iterator;
+  });
+  return true;
 }
 
 export function followStream(value: unknown, watch: StreamWatch): boolean {

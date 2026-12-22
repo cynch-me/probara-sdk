@@ -2,15 +2,27 @@ import '../../register.js';
 import * as client2 from '@modelcontextprotocol/client';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import type {
+  CreateTaskRequestHandlerExtra,
+  TaskRequestHandlerExtra,
+} from '@modelcontextprotocol/sdk/experimental/tasks/interfaces.js';
+import { InMemoryTaskStore } from '@modelcontextprotocol/sdk/experimental/tasks/stores/in-memory.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { CallToolResultSchema, type CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import * as server2 from '@modelcontextprotocol/server';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { inRequest } from '../../../test/ai.js';
 import { sdkFixture } from '../../../test/fixture.js';
-import { attribute, eventsSent, segmentsSent, type SentSpan } from '../../../test/spans.js';
+import {
+  attribute,
+  eventsSent,
+  segmentsSent,
+  spansOf,
+  type SentSpan,
+} from '../../../test/spans.js';
 import * as Probara from '../../index.js';
 
 const sdk = sdkFixture();
@@ -282,6 +294,78 @@ describe('MCP servers', () => {
     expect(mcp(calls[0])).toMatchObject({ 'mcp.request.argument.city': '"Lisbon"' });
     expect(mcp(calls[0])).not.toHaveProperty(['mcp.tool.result.content']);
   });
+
+  it.each(['by the loader', 'by hand'])(
+    'captures the errors of the tools that run as tasks, followed %s',
+    async (way) => {
+      const isByHand = way === 'by hand';
+      sdk.init(isByHand ? { defaultIntegrations: false } : {});
+      const taskStore = new InMemoryTaskStore();
+      const made = new McpServer(INFO, {
+        capabilities: { tasks: { requests: { tools: { call: {} } } } },
+        taskStore,
+      });
+      const server = isByHand ? Probara.wrapMcpServer(made) : made;
+      class Forecast {
+        readonly #kind = 'forecast';
+        async createTask({ city }: { city: string }, extra: CreateTaskRequestHandlerExtra) {
+          if (city === 'break') throw new TypeError(`no such ${this.#kind}`);
+          const task = await extra.taskStore.createTask({ ttl: 60_000, pollInterval: 5 });
+          await extra.taskStore.storeTaskResult(task.taskId, 'failed', {
+            isError: true,
+            content: [{ type: 'text', text: 'late' }],
+          });
+          return { task: (await taskStore.getTask(task.taskId)) ?? task };
+        }
+        async getTask(_args: unknown, extra: TaskRequestHandlerExtra) {
+          return await extra.taskStore.getTask(extra.taskId);
+        }
+        async getTaskResult(_args: unknown, extra: TaskRequestHandlerExtra) {
+          return (await extra.taskStore.getTaskResult(extra.taskId)) as CallToolResult;
+        }
+      }
+      server.experimental.tasks.registerToolTask(
+        'forecast',
+        { inputSchema: { city: z.string() }, execution: { taskSupport: 'optional' } },
+        new Forecast(),
+      );
+      const client = await pair(server);
+      expect(await client.callTool({ name: 'forecast', arguments: { city: 'break' } })).toEqual(
+        expect.objectContaining({ isError: true }),
+      );
+      const taskId = await inRequest(async () => {
+        const { tasks } = client.experimental;
+        const asked = { name: 'forecast', arguments: { city: 'Lisbon' } };
+        let id = '';
+        for await (const message of tasks.callToolStream(asked, undefined, {
+          task: { ttl: 60_000 },
+        })) {
+          if (message.type === 'taskCreated') id = message.task.taskId;
+        }
+        await tasks.getTaskResult(id, CallToolResultSchema);
+        return id;
+      });
+      expect(taskId).not.toBe('');
+      const [event, ...others] = await eventsSent(sdk.ingest);
+      expect(others).toEqual([]);
+      expect(event?.exception?.values.at(-1)).toMatchObject({
+        type: 'TypeError',
+        value: 'no such forecast',
+      });
+      expect(event?.contexts?.['mcp']).toEqual({ error_type: 'tool_execution', name: 'forecast' });
+      await Probara.flush();
+      const spans = spansOf(sdk.ingest);
+      const result = served(spans, 'tasks/result');
+      expect(result?.status).toBe('error');
+      expect(mcp(result)).toMatchObject({
+        'mcp.tool.result.is_error': true,
+        'error.type': 'tool_error',
+      });
+      const calls = spans.filter(({ name }) => name === 'tools/call forecast');
+      expect(calls.map(({ status }) => status)).toEqual(['error', 'error']);
+      expect(mcp(served(spans, 'tasks/get'))).toMatchObject({ 'error.type': 'task_failed' });
+    },
+  );
 
   it('works without the SDK, which leaves messages alone', async () => {
     const { server, metas } = build(McpServer, (made) => Probara.wrapMcpServer(made));

@@ -1,4 +1,5 @@
 import type { Integration } from '@probara/error-core';
+import { answerOfDecision, decisionCall } from './decide.js';
 import {
   inputAttributes,
   settingsOf,
@@ -10,7 +11,12 @@ import {
 } from './model-call.js';
 import { messageOf, type Part } from './messages.js';
 import { StreamedOutput } from './output.js';
-import { instrumentMethods, providerIntegration, type ProviderMethod } from './provider.js';
+import {
+  NO_STREAM,
+  instrumentMethods,
+  providerIntegration,
+  type ProviderMethod,
+} from './provider.js';
 import type { AnswerReader } from './streams.js';
 import { listOf, objectOf, stringOf } from './values.js';
 
@@ -48,7 +54,7 @@ const reasonOf = (choice: unknown): string | undefined => {
   return stringOf(reason) ?? stringOf(finishReason);
 };
 
-function answerOfChat(given: unknown): Answer {
+export function answerOfChat(given: unknown): Answer {
   const response = objectOf(given);
   const choices = listOf(response['choices']);
   return {
@@ -60,7 +66,7 @@ function answerOfChat(given: unknown): Answer {
   };
 }
 
-function readChat(outputs: boolean): AnswerReader {
+export function readChat(outputs: boolean): AnswerReader {
   const output = new StreamedOutput(outputs);
   const reasons: string[] = [];
   let id: string | undefined;
@@ -147,8 +153,6 @@ function answerOfEmbeddings(given: unknown): Answer {
   return { model: stringOf(response['model']), usage: usageOf(response['usage']) };
 }
 
-const NOTHING: AnswerReader = { add: () => undefined, answer: () => ({}) };
-
 export function chatMethod(provider: Provider): ProviderMethod {
   return {
     describe: (request) => describeCall(provider, 'chat', request),
@@ -161,7 +165,7 @@ export function embeddingsMethod(provider: Provider): ProviderMethod {
   return {
     describe: (request) => describeCall(provider, 'embeddings', request),
     answer: answerOfEmbeddings,
-    reader: () => NOTHING,
+    reader: NO_STREAM,
   };
 }
 
@@ -176,10 +180,30 @@ const responses: ProviderMethod = {
   reader: readResponse,
 };
 
+const conversations: ProviderMethod = {
+  describe: (request) => describeCall(OPENAI, 'chat', { input: objectOf(request)['items'] }),
+  answer: (given) => ({ conversationId: stringOf(objectOf(given)['id']) }),
+  reader: NO_STREAM,
+};
+const decisions: ProviderMethod = {
+  describe(request) {
+    const { model, input, questions } = objectOf(request);
+    return decisionCall(OPENAI, stringOf(model), input, questions);
+  },
+  answer: answerOfDecision,
+  reader: NO_STREAM,
+};
+
 export function openAiIntegration(options: GenAiOptions = {}): Integration {
   return providerIntegration(
     'OpenAI',
-    { 'openai.chat': chat, 'openai.responses': responses, 'openai.embeddings': embeddings },
+    {
+      'openai.chat': chat,
+      'openai.responses': responses,
+      'openai.embeddings': embeddings,
+      'openai.conversations': conversations,
+      'openai.decisions': decisions,
+    },
     options,
   );
 }
@@ -207,6 +231,8 @@ export function instrumentOpenAiClient<T extends object>(client: T, options: Gen
       'chat.completions.create': chat,
       'responses.create': responses,
       'embeddings.create': embeddings,
+      'conversations.create': conversations,
+      'decisions.create': decisions,
     },
     options,
   );

@@ -162,17 +162,23 @@ export function messageAttributes(
   return attributes;
 }
 
+/** A task runs after the call that started it was answered: only its status says it failed. */
+function taskFailure(task: unknown): string | undefined {
+  return objectOf(task)['status'] === 'failed' ? 'task_failed' : undefined;
+}
+
 export function resultAttributes(method: string, result: Json, recording: Recording): Attributes {
   const { outputs } = recording;
-  if (method === 'tools/call') {
+  if (method === 'tools/call' || method === 'tasks/result') {
     const isError = result['isError'] === true;
     return {
       'mcp.tool.result.is_error': isError,
       'mcp.tool.result.content_count': listOf(result['content']).length,
       'mcp.tool.result.content': outputs ? encodeContent(result['content']) : undefined,
-      'error.type': isError ? 'tool_error' : undefined,
+      'error.type': isError ? 'tool_error' : taskFailure(result['task']),
     };
   }
+  if (method === 'tasks/get') return { 'error.type': taskFailure(result) };
   if (method !== 'prompts/get') return {};
   const messages = listOf(result['messages']);
   return {

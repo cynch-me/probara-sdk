@@ -20,6 +20,13 @@ async function connect(version = 'new') {
   return version === 'new' ? new Anthropic(options) : new Anthropic0(options);
 }
 
+interface TextClient {
+  completions: {
+    create(request: object & { stream: true }): Promise<AsyncIterable<{ completion: string }>>;
+    create(request: object): Promise<{ completion: string }>;
+  };
+}
+
 const USAGE = {
   'usage.input_tokens': 20,
   'usage.output_tokens': 9,
@@ -82,6 +89,42 @@ describe('Anthropic', () => {
     expect(Probara.instrumentAnthropicClient(client)).toBe(client);
     Probara.instrumentAnthropicClient(client);
     await inRequest(() => client.messages.create(ask('hello')));
+    expect(await aiSpans(sdk.ingest)).toHaveLength(1);
+  });
+
+  it('records the text completions of the old SDK, and their streams', async () => {
+    sdk.init(RECORD);
+    const client = (await connect('old')) as unknown as TextClient;
+    const request = { model: 'claude-old', max_tokens_to_sample: 40, prompt: 'Human: hello' };
+    await inRequest(async () => {
+      expect((await client.completions.create(request)).completion).toBe('It is sunny.');
+      const stream = await client.completions.create({ ...request, stream: true });
+      let text = '';
+      for await (const event of stream) text += event.completion;
+      expect(text).toBe('It is sunny.');
+    });
+    const spans = await aiSpans(sdk.ingest);
+    expect(spans.map((span) => span.name)).toEqual(Array(2).fill('chat claude-old'));
+    for (const span of spans) {
+      expect(genAi(span)).toMatchObject({
+        'provider.name': 'anthropic',
+        'request.max_tokens': 40,
+        'response.id': 'compl_1',
+        'response.finish_reasons': '["stop_sequence"]',
+      });
+      expect(parsed(span, 'gen_ai.input.messages')).toEqual([
+        { role: 'user', parts: [{ type: 'text', content: 'Human: hello' }] },
+      ]);
+      expect(parsed(span, 'gen_ai.output.messages')).toMatchObject([
+        { parts: [{ type: 'text', content: 'It is sunny.' }] },
+      ]);
+    }
+  });
+
+  it('keeps the spans of the clients withOptions makes', async () => {
+    sdk.init({ defaultIntegrations: false });
+    const client = Probara.instrumentAnthropicClient(await connect());
+    await inRequest(() => client.withOptions({ timeout: 5000 }).messages.create(ask('hello')));
     expect(await aiSpans(sdk.ingest)).toHaveLength(1);
   });
 });

@@ -6,7 +6,7 @@ import {
   type GenAiOptions,
   type Usage,
 } from './model-call.js';
-import { partsOf } from './messages.js';
+import { partsOf, textPart } from './messages.js';
 import { StreamedOutput } from './output.js';
 import { instrumentMethods, providerIntegration, type ProviderMethod } from './provider.js';
 import type { AnswerReader } from './streams.js';
@@ -95,8 +95,46 @@ const messages: ProviderMethod = {
   reader: readMessage,
 };
 
+function answerOfText(given: unknown): Answer {
+  const { id, model, completion, stop_reason: reason } = objectOf(given);
+  const text = stringOf(completion);
+  return {
+    id: stringOf(id),
+    model: stringOf(model),
+    finishReasons: typeof reason === 'string' ? [reason] : [],
+    parts: text === undefined ? [] : [[textPart(text)]],
+  };
+}
+
+const completions: ProviderMethod = {
+  describe(given) {
+    const { max_tokens_to_sample: maxTokens, ...request } = objectOf(given);
+    return {
+      ...messages.describe(request, undefined),
+      attributes: settingsOf({ ...request, maxTokens }),
+      contents: () => inputAttributes(request['prompt']),
+    };
+  },
+  answer: answerOfText,
+  reader(outputs) {
+    const output = new StreamedOutput(outputs);
+    let last: Answer = {};
+    return {
+      add(given) {
+        last = answerOfText(given);
+        output.text(0, objectOf(given)['completion']);
+      },
+      answer: () => ({ ...last, parts: output.parts() }),
+    };
+  },
+};
+
 export function anthropicIntegration(options: GenAiOptions = {}): Integration {
-  return providerIntegration('Anthropic', { 'anthropic.messages': messages }, options);
+  return providerIntegration(
+    'Anthropic',
+    { 'anthropic.messages': messages, 'anthropic.completions': completions },
+    options,
+  );
 }
 
 export function instrumentAnthropicClient<T extends object>(
@@ -105,7 +143,11 @@ export function instrumentAnthropicClient<T extends object>(
 ): T {
   return instrumentMethods(
     client,
-    { 'messages.create': messages, 'beta.messages.create': messages },
+    {
+      'messages.create': messages,
+      'beta.messages.create': messages,
+      'completions.create': completions,
+    },
     options,
   );
 }

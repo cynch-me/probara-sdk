@@ -29,6 +29,7 @@ import {
   type TraceContext,
 } from '@probara/error-core';
 import { attempt, instrumentation } from './instrumentation/lifecycle.js';
+import { scopeStorage } from './sdk.js';
 
 const API = Symbol.for('opentelemetry.js.api.1');
 const SPAN = Symbol.for('OpenTelemetry Context Key SPAN');
@@ -145,6 +146,26 @@ function contextManager() {
       if (typeof target !== 'function') return target;
       return function (this: unknown, ...given: unknown[]): unknown {
         return manager.with(context, target as Callback, this, ...given);
+      };
+    },
+    /** Makes `context` active in what runs from now on, until the token is disposed of. */
+    attach(context: Context): { dispose(): void } {
+      const scopes = scopeStorage();
+      const outer = [stored.getStore(), scopes?.getStore()] as const;
+      const scope = manager.with(context, () => scopes?.getStore()) as (typeof outer)[1];
+      const enter = ([entered, within]: typeof outer): void => {
+        // Entering `undefined` leaves the storage empty, which its types do not say.
+        stored.enterWith(entered as Context);
+        scopes?.enterWith(within as NonNullable<typeof within>);
+      };
+      enter([context, scope]);
+      let isDisposed = false;
+      return {
+        dispose() {
+          if (isDisposed) return;
+          isDisposed = true;
+          enter(outer);
+        },
       };
     },
     enable: () => manager,

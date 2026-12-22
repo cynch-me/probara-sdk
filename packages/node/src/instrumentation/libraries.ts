@@ -25,6 +25,8 @@ export interface LibraryFile {
    */
   change(bindings: Record<string, unknown>, tools: Tools): Record<string, unknown> | undefined;
   replaces?: boolean;
+  /** The `bindings` an ES module declares with `export const`, which are replaced too. */
+  constants?: readonly string[];
   /** A file beside this one that only versions which publish their work by themselves have. */
   unlessBeside?: string;
   /** The first version that publishes its work by itself, when no file tells it. */

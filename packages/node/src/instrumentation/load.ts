@@ -200,6 +200,16 @@ function withDeclared(footer: string, source: string): string {
   });
 }
 
+/** `source` with its constants that are `names` open to change; it runs in the loader's thread too. */
+function withVariables(source: string, names: readonly string[] | undefined): string {
+  return names === undefined
+    ? source
+    : source.replace(
+        new RegExp(`^export const (?=(?:${names.join('|')}) =)`, 'gm'),
+        'export let   ',
+      );
+}
+
 interface LoadResult {
   format?: string | null;
   source?: unknown;
@@ -217,9 +227,10 @@ type RegisterHooks = (hooks: {
 const LOADER = `
 import { existsSync } from 'node:fs';
 const withDeclared = ${withDeclared.toString()};
+const withVariables = ${withVariables.toString()};
 let files = [];
 export function initialize(data) {
-  files = data.map(([file, footer, unless]) => [new RegExp(file), footer, unless]);
+  files = data.map(([file, ...others]) => [new RegExp(file), ...others]);
 }
 export async function load(url, context, next) {
   const result = await next(url, context);
@@ -230,7 +241,7 @@ export async function load(url, context, next) {
   if (found[2] !== undefined && existsSync(new URL(found[2], url))) return result;
   const { source } = result;
   const code = typeof source === 'string' ? source : new TextDecoder().decode(source);
-  return { ...result, source: code + withDeclared(found[1], code) };
+  return { ...result, source: withVariables(code, found[3]) + withDeclared(found[1], code) };
 }`;
 
 /** Synchronous hooks work with every kind of module since 24.13 and 25.1. */
@@ -242,10 +253,11 @@ function hasReliableHooks(): boolean {
 function hookModules(): void {
   const { registerHooks } = Module as unknown as { registerHooks?: RegisterHooks };
   if (registerHooks === undefined || !hasReliableHooks()) {
-    const files = LIBRARIES.map(({ file, unlessBeside }, index) => [
+    const files = LIBRARIES.map(({ file, unlessBeside, constants }, index) => [
       file.source,
       footerOf(index),
       unlessBeside,
+      constants,
     ]);
     Module.register(`data:text/javascript,${encodeURIComponent(LOADER)}`, { data: files });
     return;
@@ -258,7 +270,8 @@ function hookModules(): void {
       if (index === -1 || result.source === undefined || result.source === null) return result;
       const { source } = result;
       const code = typeof source === 'string' ? source : new TextDecoder().decode(source as Buffer);
-      return { ...result, source: code + withDeclared(footerOf(index), code) };
+      const opened = withVariables(code, LIBRARIES[index]?.constants);
+      return { ...result, source: opened + withDeclared(footerOf(index), code) };
     },
   });
 }

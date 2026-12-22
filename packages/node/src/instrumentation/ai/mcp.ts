@@ -355,17 +355,37 @@ function withReport(handler: AnyFunction, kind: ErrorKind, name: string | undefi
   });
 }
 
+const TASK_STEPS = ['createTask', 'getTask', 'getTaskResult'];
+
+/** A handler of a tool that runs as a task: its steps run on the object the app gave. */
+function taskWithReport(handler: object, kind: ErrorKind, name: string | undefined): object {
+  const steps = TASK_STEPS.flatMap((step) => {
+    const method = methodOf(handler, step);
+    const run: AnyFunction = (...args) => method?.apply(handler, args);
+    return method === undefined ? [] : [[step, { value: withReport(run, kind, name) }]];
+  });
+  return Object.create(handler, Object.fromEntries(steps) as PropertyDescriptorMap) as object;
+}
+
+function followedHandler(handler: unknown, kind: ErrorKind, name: string | undefined): unknown {
+  if (typeof handler === 'function') return withReport(handler as AnyFunction, kind, name);
+  return methodOf(handler, 'createTask') === undefined
+    ? handler
+    : taskWithReport(handler as object, kind, name);
+}
+
 function register(kind: ErrorKind) {
   return (original: AnyFunction, self: unknown, args: unknown[]): unknown => {
     const handler = args.at(-1);
-    if (typeof handler !== 'function' || (kind === 'protocol' && !isServer(self))) {
-      return Reflect.apply(original, self, args);
-    }
-    const name = stringOf(args[0]);
-    return Reflect.apply(original, self, [
-      ...args.slice(0, -1),
-      withReport(handler as AnyFunction, kind, name),
-    ]);
+    const followed =
+      kind === 'protocol' && !isServer(self)
+        ? handler
+        : (attempt(() => followedHandler(handler, kind, stringOf(args[0]))) ?? handler);
+    return Reflect.apply(
+      original,
+      self,
+      followed === handler ? args : [...args.slice(0, -1), followed],
+    );
   };
 }
 
@@ -399,5 +419,7 @@ export function wrapMcpServer<T extends object>(server: T, options: McpServerOpt
   for (const [name, kind] of Object.entries(REGISTERS)) {
     replaceMethod(kind === 'protocol' ? protocol : server, name, register(kind));
   }
+  const tasks = attempt(() => objectOf(objectOf(server)['experimental'])['tasks']);
+  replaceMethod(tasks, 'registerToolTask', register('tool_execution'));
   return server;
 }

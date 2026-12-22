@@ -34,58 +34,83 @@ function mayBeKept(read: Read): boolean {
   return KEPT.test(control) || Date.parse(read('expires')) > Date.now();
 }
 
-/** Reads the headers `writeHead` was given, as an object or a list, over those already set. */
-function reader(response: HeadedResponse, given: unknown): Read {
-  const own = new Map<string, unknown>();
+type Headers = readonly (readonly [name: string, value: unknown])[];
+
+const isListOfPairs = (given: unknown): given is unknown[][] =>
+  Array.isArray(given) && Array.isArray(given[0]);
+
+/** The headers `writeHead` was given, as an object, a flat list or a list of pairs. */
+function headersIn(given: unknown): Headers {
+  if (isListOfPairs(given)) return given.map(([name, value]) => [String(name), value]);
   if (Array.isArray(given)) {
-    given.forEach((name: unknown, index) => {
-      if (index % 2 === 0) own.set(String(name).toLowerCase(), given[index + 1]);
-    });
-  } else if (typeof given === 'object' && given !== null) {
-    for (const [name, value] of Object.entries(given)) own.set(name.toLowerCase(), value);
+    return given.flatMap((name: unknown, index) =>
+      index % 2 === 0 ? [[String(name), given[index + 1]] as const] : [],
+    );
   }
+  return typeof given === 'object' && given !== null ? Object.entries(given) : [];
+}
+
+/** A copy of `given` whose last `name` says `value`. */
+function withHeader(given: unknown, name: string, value: string): unknown {
+  const headers = headersIn(given);
+  const index = headers.findLastIndex(([own]) => own.toLowerCase() === name);
+  const [own = name] = headers[index] ?? [];
+  if (isListOfPairs(given)) {
+    return index === -1 ? [...given, [own, value]] : given.with(index, [own, value]);
+  }
+  if (Array.isArray(given)) return (given as unknown[]).with(index * 2 + 1, value);
+  return { ...(given as object), [own]: value };
+}
+
+/** Reads `given` over the headers already set. */
+function reader(response: HeadedResponse, given: Headers): Read {
+  const own = new Map(given.map(([name, value]) => [name.toLowerCase(), value]));
   return (name) => {
     const value = own.get(name) ?? response.getHeader(name);
     return Array.isArray(value) ? value.join(', ') : typeof value === 'string' ? value : '';
   };
 }
 
-function addTrace(response: HeadedResponse, given: unknown, trace: () => TraceData): void {
-  if (response.headersSent) return;
-  // Node takes a list of pairs, which it does not document, only while no header was set.
-  if (Array.isArray(given) && Array.isArray(given[0])) return;
-  const read = reader(response, given);
-  if (!/^\s*text\/html\b/i.test(read('content-type')) || mayBeKept(read)) return;
+/** Adds the trace to `response`, or to a copy of the headers `given` that would hide it. */
+function addTrace(response: HeadedResponse, given: unknown, trace: () => TraceData): unknown {
+  if (response.headersSent) return given;
+  const headers = headersIn(given);
+  const read = reader(response, headers);
+  if (!/^\s*text\/html\b/i.test(read('content-type')) || mayBeKept(read)) return given;
   const current = read(HEADER);
-  if (/(?:^|,)\s*sentry-trace\b/.test(current)) return;
+  if (/(?:^|,)\s*sentry-trace\b/.test(current)) return given;
   const entries = Object.entries(trace() as Record<string, string>).map(
     ([name, value]) => `${name};desc="${value.replace(/["\\]/g, '\\$&')}"`,
   );
-  if (entries.length === 0) return;
-  response.setHeader(HEADER, [...(current === '' ? [] : [current]), ...entries].join(', '));
+  if (entries.length === 0) return given;
+  const value = [...(current === '' ? [] : [current]), ...entries].join(', ');
+  // Node takes a list of pairs, which it does not document, only while no header was set.
+  if (isListOfPairs(given) || headers.some(([name]) => name.toLowerCase() === HEADER)) {
+    return withHeader(given, HEADER, value);
+  }
+  response.setHeader(HEADER, value);
+  return given;
 }
 
 /** Adds the trace to `response` just before its headers leave, when it is a page of one visit. */
 export function traceInServerTiming(response: object, trace: () => TraceData): void {
   let done = false;
-  const once = (given: unknown): void => {
-    if (done) return;
+  const once = (given?: unknown): unknown => {
+    if (done) return given;
     done = true;
-    attempt(() => {
-      addTrace(response as HeadedResponse, given, trace);
-    });
+    return attempt(() => addTrace(response as HeadedResponse, given, trace)) ?? given;
   };
   const methods = response as Record<string, unknown>;
   for (const name of ['writeHead', 'write', 'end', 'flushHeaders']) {
     const method = methods[name];
     if (typeof method !== 'function') continue;
     methods[name] = function (this: unknown, ...args: unknown[]): unknown {
-      once(
+      const index =
         name === 'writeHead'
-          ? args.find((argument, index) => index > 0 && typeof argument === 'object')
-          : undefined,
-      );
-      return Reflect.apply(method, this, args) as unknown;
+          ? args.findIndex((argument, at) => at > 0 && typeof argument === 'object')
+          : -1;
+      const given = once(args[index]);
+      return Reflect.apply(method, this, index === -1 ? args : args.with(index, given)) as unknown;
     };
   }
 }

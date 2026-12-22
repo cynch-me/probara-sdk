@@ -125,6 +125,13 @@ export { instrumentLangGraph, langGraphIntegration } from './instrumentation/ai/
 export { mcpIntegration, wrapMcpServer } from './instrumentation/ai/mcp.js';
 export type { McpServerOptions } from './instrumentation/ai/mcp.js';
 export { instrumentMistralClient, mistralIntegration } from './instrumentation/ai/mistral.js';
+export { instrumentPiAiClient, piAiIntegration } from './instrumentation/ai/pi-ai.js';
+export { instrumentMastra, mastraIntegration } from './instrumentation/ai/mastra.js';
+export type { MastraOptions } from './instrumentation/ai/mastra.js';
+export { instrumentPiDurable, piDurableIntegration } from './instrumentation/ai/pi-durable.js';
+export { instrumentTanStackAi, tanStackAiIntegration } from './instrumentation/ai/tanstack-ai.js';
+export { instrumentTypeSafeClient, typeSafeIntegration } from './instrumentation/ai/typesafe.js';
+export { instrumentWorkersAiClient } from './instrumentation/ai/workers-ai.js';
 export { httpIntegration, nodeFetchIntegration } from './instrumentation/http.js';
 export type {
   HttpIntegrationOptions,

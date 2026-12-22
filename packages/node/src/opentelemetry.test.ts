@@ -1,6 +1,7 @@
 /** OpenTelemetry beside this SDK, with its real API, its real SDK and an old copy of the API. */
 import {
   context,
+  createContextKey,
   propagation,
   SpanKind,
   SpanStatusCode,
@@ -139,6 +140,36 @@ describe('enableOpenTelemetrySetup', () => {
       tracer().startSpan('of nobody').end();
     });
     expect(tree(await segmentsSent(sdk.ingest))).toEqual([expect.stringContaining('job')]);
+  });
+
+  it('makes a context active until it is disposed of', async () => {
+    sdk.init({ enableOpenTelemetrySetup: true });
+    const KEY = createContextKey('tenant');
+    await Probara.startSpan({ name: 'job', op: 'queue' }, async () => {
+      const job = trace.getActiveSpan();
+      const attached = tracer().startSpan('attached');
+      const token = context.attach(trace.setSpan(context.active(), attached).setValue(KEY, 'acme'));
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      expect(context.active().getValue(KEY)).toBe('acme');
+      Probara.startSpan({ name: 'parse', op: 'function' }, () => undefined);
+      token.dispose();
+      expect(trace.getActiveSpan()).toBe(job);
+      expect(context.active().getValue(KEY)).toBeUndefined();
+      const again = context.attach(context.active().setValue(KEY, 'later'));
+      token.dispose();
+      expect(context.active().getValue(KEY)).toBe('later');
+      again.dispose();
+      Probara.startSpan({ name: 'after', op: 'function' }, () => undefined);
+      const unseen = context.attach(suppressTracing(context.active()));
+      Probara.startSpan({ name: 'unseen', op: 'function' }, () => undefined);
+      unseen.dispose();
+      attached.end();
+    });
+    const spans = await segmentsSent(sdk.ingest);
+    const named = (name: string) => spans.find((span) => span.name === name);
+    expect(spans.map((span) => span.name).sort()).toEqual(['after', 'attached', 'job', 'parse']);
+    expect(named('parse')?.parent_span_id).toBe(named('attached')?.span_id);
+    expect(named('after')?.parent_span_id).toBe(named('job')?.span_id);
   });
 });
 

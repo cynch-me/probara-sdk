@@ -4,6 +4,7 @@ import {
   isTracingEnabled,
   startInactiveSpan,
   startSpanManual,
+  withActiveSpan,
   type Attributes,
   type Client,
 } from '@probara/error-core';
@@ -51,6 +52,10 @@ export interface Answer {
   usage?: Usage;
   parts?: readonly (readonly Part[])[];
   failed?: string | undefined;
+  conversationId?: string | undefined;
+  /** What a library that measures its own streams says of them. */
+  streaming?: boolean | undefined;
+  timeToFirstChunk?: number | undefined;
 }
 
 const SETTINGS: readonly (readonly [attribute: string, ...keys: string[]])[] = [
@@ -204,10 +209,14 @@ export class ModelSpan {
     span.setAttributes({
       'gen_ai.response.id': answer.id,
       'gen_ai.response.model': answer.model,
+      ...(answer.conversationId === undefined
+        ? {}
+        : { 'gen_ai.conversation.id': answer.conversationId }),
       'gen_ai.response.finish_reasons':
         finishReasons.length === 0 ? undefined : JSON.stringify(finishReasons),
-      'gen_ai.response.streaming': first === undefined ? undefined : true,
-      'gen_ai.response.time_to_first_chunk': first === undefined ? undefined : first - span.start,
+      'gen_ai.response.streaming': first === undefined ? answer.streaming : true,
+      'gen_ai.response.time_to_first_chunk':
+        first === undefined ? answer.timeToFirstChunk : first - span.start,
       'gen_ai.usage.input_tokens': input,
       'gen_ai.usage.output_tokens': output,
       'gen_ai.usage.total_tokens':
@@ -233,6 +242,11 @@ export class ModelSpan {
         .setStatus({ code: 2, message: 'internal_error' });
     }
   }
+}
+
+/** Runs `run` with the span of `call` as the active one. */
+export function inside<T>(call: ModelSpan, run: () => T): T {
+  return call.span === undefined ? run() : withActiveSpan(call.span, run);
 }
 
 function describe(client: Client, call: ModelCall, options: GenAiOptions) {
@@ -322,7 +336,11 @@ export function usageOf(given: unknown): Usage {
     ),
     total: numberOf(usage['total_tokens'] ?? usage['totalTokens']),
     cacheRead: numberOf(input['cached_tokens'] ?? input['cachedTokens'] ?? input['cache_read']),
-    cacheCreation: numberOf(input['cache_creation']),
-    reasoning: numberOf(output['reasoning_tokens'] ?? output['reasoning']),
+    cacheCreation: numberOf(
+      input['cache_creation'] ?? input['cache_write_tokens'] ?? input['cacheWriteTokens'],
+    ),
+    reasoning: numberOf(
+      output['reasoning_tokens'] ?? output['reasoning'] ?? output['reasoningTokens'],
+    ),
   };
 }

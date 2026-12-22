@@ -80,6 +80,11 @@ import { conversationIdIntegration } from './instrumentation/ai/conversation.js'
 import { langChainIntegration } from './instrumentation/ai/langchain.js';
 import { langGraphIntegration } from './instrumentation/ai/langgraph.js';
 import { mcpIntegration } from './instrumentation/ai/mcp.js';
+import { piAiIntegration } from './instrumentation/ai/pi-ai.js';
+import { mastraIntegration } from './instrumentation/ai/mastra.js';
+import { piDurableIntegration } from './instrumentation/ai/pi-durable.js';
+import { tanStackAiIntegration } from './instrumentation/ai/tanstack-ai.js';
+import { typeSafeIntegration } from './instrumentation/ai/typesafe.js';
 import { vercelAiIntegration } from './instrumentation/ai/vercel-ai.js';
 import { mistralIntegration } from './instrumentation/ai/mistral.js';
 import {
@@ -167,6 +172,11 @@ export const DEFAULT_INTEGRATION_NAMES: readonly string[] = Object.freeze([
   'Mistral',
   'Groq',
   'Together',
+  'TypeSafe',
+  'TanStackAI',
+  'PiAi',
+  'PiDurable',
+  'Mastra',
   'VercelAI',
   'LangChain',
   'LangGraph',
@@ -216,6 +226,11 @@ const CREATE: Readonly<Partial<Record<string, () => Integration>>> = {
   Mistral: mistralIntegration,
   Groq: groqIntegration,
   Together: togetherIntegration,
+  TypeSafe: typeSafeIntegration,
+  TanStackAI: tanStackAiIntegration,
+  PiAi: piAiIntegration,
+  PiDurable: piDurableIntegration,
+  Mastra: mastraIntegration,
   VercelAI: vercelAiIntegration,
   LangChain: langChainIntegration,
   LangGraph: langGraphIntegration,

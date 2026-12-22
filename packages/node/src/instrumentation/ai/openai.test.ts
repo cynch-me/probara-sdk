@@ -303,4 +303,73 @@ describe('OpenAI', () => {
     await inRequest(() => client.chat.completions.create({ model, messages: HELLO }));
     expect(await aiSpans(sdk.ingest)).toHaveLength(1);
   });
+
+  it('records the conversations it creates and the decisions it takes', async () => {
+    sdk.init(RECORD);
+    const { client } = await connect();
+    await inRequest(async () => {
+      expect((await client.conversations.create({})).id).toBe('conv_1');
+      const decided = await client.decisions.create({
+        model,
+        input: 'the server is down',
+        questions: [{ type: 'predicate', name: 'urgent', instructions: 'Is it urgent?' }],
+      });
+      expect(decided.answers).toHaveLength(1);
+    });
+    const [created, decided] = await aiSpans(sdk.ingest);
+    expect(created?.name).toBe('chat');
+    expect(genAi(created)).toMatchObject({ 'conversation.id': 'conv_1' });
+    expect(decided?.name).toBe('decide gpt-test');
+    expect(attribute(decided, 'sentry.op')).toBe('gen_ai.decide');
+    expect(genAi(decided)).toMatchObject({
+      'provider.name': 'openai',
+      'response.model': 'gpt-test-001',
+      'usage.input_tokens': 12,
+      'usage.output_tokens': 3,
+      'usage.total_tokens': 15,
+    });
+    expect(parsed(decided, 'gen_ai.input.messages')).toEqual([
+      {
+        role: 'user',
+        parts: [
+          { type: 'text', content: 'the server is down' },
+          {
+            type: 'questions',
+            questions: [{ type: 'predicate', name: 'urgent', instructions: 'Is it urgent?' }],
+          },
+        ],
+      },
+    ]);
+    expect(parsed(decided, 'gen_ai.output.messages')).toEqual([
+      {
+        role: 'assistant',
+        parts: [
+          {
+            type: 'answers',
+            answers: [{ type: 'predicate', name: 'urgent', probability: 0.9 }],
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('keeps the spans of the clients withOptions makes, with the same options', async () => {
+    sdk.init({ defaultIntegrations: false });
+    const { client } = await connect();
+    Probara.instrumentOpenAiClient(client, { recordInputs: true });
+    const slower = client.withOptions({ timeout: 5000 });
+    const slowest = slower.withOptions({ timeout: 9000 });
+    expect(slowest).toBeInstanceOf(OpenAI);
+    expect(slowest.timeout).toBe(9000);
+    await inRequest(async () => {
+      for (const made of [client, slower, slowest]) {
+        await made.chat.completions.create({ model, messages: HELLO });
+      }
+    });
+    const spans = await aiSpans(sdk.ingest);
+    expect(spans).toHaveLength(3);
+    for (const span of spans) {
+      expect(parsed(span, 'gen_ai.input.messages')).toMatchObject([{ role: 'user' }]);
+    }
+  });
 });

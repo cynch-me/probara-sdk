@@ -1,6 +1,7 @@
 /** A call that fails and that nobody awaits stays an unhandled rejection of the app, once. */
 import './register.js';
 import { readFile } from 'node:fs/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 import {
   ConverseCommand,
   BedrockRuntimeClient,
@@ -259,8 +260,14 @@ const CALLS: Readonly<Record<string, Make>> = {
   'node:fs': () => () => readFile('/no/such/file'),
 };
 
-/** How many rejections nobody handled while `call`, never awaited, failed. */
-async function unhandledIn(call: Call): Promise<number> {
+/**
+ * How many rejections nobody handled while `call`, never awaited, failed. It waits until `isOver`,
+ * and a little longer for what should not come.
+ */
+async function unhandledIn(
+  call: Call,
+  isOver: (count: number) => boolean = () => true,
+): Promise<number> {
   const own = process.listeners('unhandledRejection');
   process.removeAllListeners('unhandledRejection');
   let count = 0;
@@ -268,7 +275,8 @@ async function unhandledIn(call: Call): Promise<number> {
   try {
     await inRequest(async () => {
       void call();
-      await new Promise((resolve) => setTimeout(resolve, 250));
+      for (let waited = 0; !isOver(count) && waited < 2_000; waited += 10) await sleep(10);
+      await sleep(100);
     });
   } finally {
     process.removeAllListeners('unhandledRejection');
@@ -277,12 +285,14 @@ async function unhandledIn(call: Call): Promise<number> {
   return count;
 }
 
+const failed = (count: number) => count > 0;
+
 describe('a failure nobody awaits', () => {
   it.each(Object.entries(CALLS))('stays unhandled, once: %s', async (_name, make) => {
     const { origin } = await models(sdk);
-    expect(await unhandledIn(await make(origin))).toBe(1);
+    expect(await unhandledIn(await make(origin), failed)).toBe(1);
     sdk.init({ integrations: [Probara.fileSystemIntegration()] });
-    expect(await unhandledIn(await make(origin))).toBe(1);
+    expect(await unhandledIn(await make(origin), failed)).toBe(1);
   });
 
   it.each(Object.entries(CALLS))('is handled by who awaits it: %s', async (_name, make) => {
@@ -290,13 +300,16 @@ describe('a failure nobody awaits', () => {
     sdk.init({ integrations: [Probara.fileSystemIntegration()] });
     const call = await make(origin);
     const caught: unknown[] = [];
-    const count = await unhandledIn(async () => {
-      try {
-        await call();
-      } catch (error) {
-        caught.push(error);
-      }
-    });
+    const count = await unhandledIn(
+      async () => {
+        try {
+          await call();
+        } catch (error) {
+          caught.push(error);
+        }
+      },
+      () => caught.length > 0,
+    );
     expect(caught).toHaveLength(1);
     expect(count).toBe(0);
   });
@@ -316,7 +329,7 @@ describe('a promise of the app', () => {
   it('keeps its class and its failure, and is handled once it is asked', async () => {
     sdk.init();
     const own = failing();
-    expect(await unhandledIn(() => trace(() => own))).toBe(1);
+    expect(await unhandledIn(() => trace(() => own), failed)).toBe(1);
     const asked = failing();
     expect(trace(() => asked)).toBe(asked);
     expect(asked.cancel()).toBe('cancelled');
@@ -346,7 +359,7 @@ describe('a promise of the app', () => {
       return Object.assign(promise, { text: () => promise.catch(() => 'handled') });
     };
     expect(await unhandledIn(() => trace(withHelper).text())).toBe(0);
-    expect(await unhandledIn(() => trace(withHelper))).toBe(1);
+    expect(await unhandledIn(() => trace(withHelper), failed)).toBe(1);
   });
 
   it('is not one: an object that is only awaited', async () => {

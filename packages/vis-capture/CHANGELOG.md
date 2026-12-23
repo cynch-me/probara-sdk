@@ -1,5 +1,15 @@
 # @probara/vis-capture
 
+## 0.9.0
+
+### Minor Changes
+
+- [#59](https://github.com/cynch-me/probara-sdk/pull/59) [`bdb8d9e`](https://github.com/cynch-me/probara-sdk/commit/bdb8d9effac4752fe42339edbf14310457525f50) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - `propagateHeader` also takes `headers(url, current)`, which returns the headers to append to each `fetch` and `XMLHttpRequest` request, given those it already has.
+
+- [#59](https://github.com/cynch-me/probara-sdk/pull/59) [`37d7964`](https://github.com/cynch-me/probara-sdk/commit/37d79647c337847157c1d42115234ad57450391e) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - `propagateHeader` can follow the requests it adds headers to: its `headers` callback also receives the request (its kind, method and URL), and `onEnd` is called once for each one with its status or its error, also when it is aborted, times out or fails. It never reads the response.
+
+- [#59](https://github.com/cynch-me/probara-sdk/pull/59) [`8206487`](https://github.com/cynch-me/probara-sdk/commit/82064877c0dea63a9e2ee07bfbdc9a0d2abbc01f) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - `watchReplay` of the shared capture hands over each replay event as it is recorded, `bodies` chooses the requests whose bodies an SDK reads, and user event records carry their `element`. `createReplayPrivacy` of `@probara/vis-capture/replay` masks and blocks more of a replay for one reader without changing what the others read.
+
 ## 0.8.0
 
 ### Minor Changes

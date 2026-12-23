@@ -1,6 +1,6 @@
 {
   "name": "@probara/node",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Probara error monitoring for Node.js: uncaught exceptions, unhandled rejections and captured errors with breadcrumbs, source context and per-request scope, with tracing of its servers, outgoing requests and web frameworks.",
   "license": "Apache-2.0",
   "type": "module",

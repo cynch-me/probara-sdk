@@ -1,5 +1,59 @@
 # @probara/node
 
+## 0.7.0
+
+### Minor Changes
+
+- [#59](https://github.com/cynch-me/probara-sdk/pull/59) [`18ae96c`](https://github.com/cynch-me/probara-sdk/commit/18ae96c733287d73aa64cb9d441af65184249811) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - The logs you already write are sent as structured logs: `consoleLoggingIntegration` for the console and `createConsolaReporter` for Consola, and in `@probara/node` `pinoIntegration` for Pino 8 and later and `createProbaraWinstonTransport` for Winston 3.
+
+- [#59](https://github.com/cynch-me/probara-sdk/pull/59) [`c5c8f6b`](https://github.com/cynch-me/probara-sdk/commit/c5c8f6b2410bfae255baf2cdda6e6f66cf40db48) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - With tracing on, the SDK records the AI agents and MCP servers you run: the calls of `openai`, `@anthropic-ai/sdk`, `@google/genai`, `@mistralai/mistralai`, `groq-sdk` and `together-ai`, the Vercel AI SDK 5 and later, LangChain and LangGraph, and the servers and clients of `@modelcontextprotocol`, versions 1 and 2, in one trace. Each span carries the model, the tokens used and the errors; streams are followed to their end.
+
+  Prompts, answers, tool arguments and results are not sent unless you turn on `dataCollection.genAI` or `dataCollection.mcp`, or `recordInputs` and `recordOutputs` of an integration.
+
+  `traceAgent`, `traceTool` and `setConversationId` record your own agents, and `wrapMcpServer`, `vercelAiTelemetry`, `createLangChainCallbackHandler` and the `instrument…` functions do the same in a bundled server.
+
+- [#59](https://github.com/cynch-me/probara-sdk/pull/59) [`de491ca`](https://github.com/cynch-me/probara-sdk/commit/de491ca16fc5899732226099cb2ccfcfeeb9cf4b) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - The SDK traces your server by itself. With `tracesSampleRate` or `tracesSampler`, each request served over HTTP, HTTPS or HTTP/2 is a span, with those of its outgoing requests (`fetch`, `undici`, `node:http`) and of the steps of Express, Fastify, Koa, Hapi, Hono, Nest, GraphQL and oRPC inside. Each part is an integration you can configure or leave out, such as `httpIntegration` and `expressIntegration`.
+
+  Apps that run as ES modules start with `node --import @probara/node/register app.js`, so the SDK sees the libraries they import; it warns about the ones it cannot.
+
+  Without any middleware, each request now has a scope of its own, counts as a release health session, and its unhandled errors with no status or a 5xx one are sent, named by their route. Set `shouldHandleError: false` on the integration of your framework to send only what your code captures. Requests made with `node:http` are breadcrumbs too, and carry the trace to every URL unless `tracePropagationTargets` is set.
+
+- [#59](https://github.com/cynch-me/probara-sdk/pull/59) [`728b3e8`](https://github.com/cynch-me/probara-sdk/commit/728b3e87724af88bbd04893f274d94646ff47113) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - With tracing on, the SDK records what your server asks its databases, caches and queues: `pg`, `postgres`, Neon, `mysql`, `mysql2`, `tedious`, ClickHouse, `mongodb`, Mongoose, Prisma, `ioredis`, `redis`, `kafkajs`, `amqplib`, the AWS SDK 3, Firestore, `generic-pool` and `dataloader`. Queries are sent with their literals replaced and never with their values; messages carry the trace to who handles them, and never their body. `redisIntegration({ cachePrefixes })` turns the commands on your cache into cache spans.
+
+  `bullmqIntegration` and `knexIntegration` are optional. So are `cronIntegration`, `nodeCronIntegration` and `nodeScheduleIntegration`, which record each run of a scheduled job and check in those with a name as their monitor.
+
+  Nest records its scheduled methods, event listeners and BullMQ processors, and Firebase its functions, and their errors are sent: Nest and Firebase only log them. `httpErrors` now covers the requests made with `node:http` and `node:https` too, not only `fetch`.
+
+- [#59](https://github.com/cynch-me/probara-sdk/pull/59) [`684995e`](https://github.com/cynch-me/probara-sdk/commit/684995e8be2a78469ea3b886fd227960b92b0010) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - Amazon Bedrock and Flue are recorded, with their models, tokens and tools: Bedrock without any code, Flue with `instrument(Probara.createFlueInstrumentation())`. So are the tool runners of `@anthropic-ai/sdk`, with their tools, and the classifiers of `@langchain/typesafe`. `eveInstrumentation` and `eveConversationHook` group the sessions of eve in conversations. A model call that a library also reports to OpenTelemetry counts once.
+
+  The clients of AWS tell more of what they do (the tables of DynamoDB, the queues, topics, functions, streams, secrets and state machines), and SQS, SNS and Lambda pass the trace on.
+
+  New on by default: the errors that end a worker thread, the routes, middleware, storage and errors of Nitro 3 and h3 2, the context of AWS Lambda web functions, and a release health session for a process that serves no requests.
+
+  New to add: `trpcMiddleware`, `supabaseIntegration`, `fileSystemIntegration`, `vercelCronsIntegration`, `serveTunnelIntegration` and `handleTunnelRequest` to pass on what the SDK of your pages sends, the `spotlight` option, `instrumentPostgresJs` for `postgres` 3 in a bundled server, and `withIsolationScope`.
+
+  A call to a model, a tool, Kafka or dataloader that fails and that nobody awaits is an unhandled rejection again, as it is without the SDK.
+
+- [#59](https://github.com/cynch-me/probara-sdk/pull/59) [`06fc3be`](https://github.com/cynch-me/probara-sdk/commit/06fc3be6c6da99df4832b8b1ae84e010d9763a96) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - With tracing on, the SDK also records Mastra, TanStack AI, `@earendil-works/pi-ai`, the runs of `@earendil-works/pi-durable` and the decisions of `@typesafe-ai/sdk`, each with its model calls and tools and none of them counted twice. `instrumentMastra`, `instrumentTanStackAi`, `instrumentPiAiClient`, `instrumentPiDurable` and `instrumentTypeSafeClient` do the same in a bundled server, and `instrumentWorkersAiClient` follows the binding of Workers AI. As with the other libraries, prompts, answers, tool arguments and results are not sent unless you ask.
+
+  More calls of the libraries it already followed get a span: the conversations and decisions of `openai`, the interactions and decisions of `@google/genai`, the agents of `@mistralai/mistralai` and the text completions of `@anthropic-ai/sdk`. A client that `withOptions()` makes of an instrumented one keeps its spans.
+
+  The failure of a task tool of an MCP server is sent as an error. A response whose `writeHead` is given a `Server-Timing` header names its trace too, beside the value of the app. `context.attach()` of `@opentelemetry/api` works with `enableOpenTelemetrySetup`.
+
+- [#59](https://github.com/cynch-me/probara-sdk/pull/59) [`7754734`](https://github.com/cynch-me/probara-sdk/commit/7754734f656f6bf0474160f2112a898ba2375323) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - OpenTelemetry: `enableOpenTelemetrySetup` records the spans libraries start through `@opentelemetry/api`, `openTelemetryIntegration()` links errors, logs, metrics and check-ins to the span active in the OpenTelemetry SDK of the app, and `getOtlpTracesEndpoint(dsn)` gives an exporter its address and headers.
+
+- [#59](https://github.com/cynch-me/probara-sdk/pull/59) [`8206487`](https://github.com/cynch-me/probara-sdk/commit/82064877c0dea63a9e2ee07bfbdc9a0d2abbc01f) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - The replay of the browser that made a request now arrives in `baggage`, with its trace. The `probara-replay-id` request header is no longer read, the `probara-replay-event` response header is no longer added, and `REPLAY_ID_HEADER` and `REPLAY_EVENT_HEADER` are gone. Your CORS configuration needs only `sentry-trace` and `baggage`.
+
+- [#59](https://github.com/cynch-me/probara-sdk/pull/59) [`18ae96c`](https://github.com/cynch-me/probara-sdk/commit/18ae96c733287d73aa64cb9d441af65184249811) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - `nodeRuntimeMetricsIntegration` sends the CPU, memory, event loop and uptime of the process as metrics, every 30 seconds unless told otherwise.
+
+- [#59](https://github.com/cynch-me/probara-sdk/pull/59) [`bdb8d9e`](https://github.com/cynch-me/probara-sdk/commit/bdb8d9effac4752fe42339edbf14310457525f50) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - Tracing, logs and metrics: `startSpan` and its variants with `tracesSampleRate` or `tracesSampler`, `logger` and `metrics`, with typed attributes, `ignoreSpans`, `beforeSendSpan`, `beforeSendLog` and `beforeSendMetric`. Outgoing `fetch` requests carry the current trace, to every URL unless `tracePropagationTargets` is set, and `dataCollection` decides on the headers, cookies, query parameters, bodies, local variables and source lines events carry.
+
+  The trace of a request now travels in the `sentry-trace` and `baggage` headers instead of `probara-trace`, and in `traceparent` too with `propagateTraceparent`: update the browser and the server SDK together, and allow `sentry-trace, baggage` in the CORS configuration of APIs on another origin.
+
+  `PROBARA_DSN`, `PROBARA_TRACES_SAMPLE_RATE` and `PROBARA_DEBUG` set the options of the same name, `PROBARA_TRACE` and `PROBARA_BAGGAGE` the trace a process goes on with, and an HTML response no shared cache keeps carries its trace in `Server-Timing`. The secrets in the URLs of headers such as `referer` and `location` are replaced by `[Filtered]`.
+
+- [#59](https://github.com/cynch-me/probara-sdk/pull/59) [`dae0ec0`](https://github.com/cynch-me/probara-sdk/commit/dae0ec0a45ea99eeda0162c635cf6f229485085b) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - Continuous profiling: `nodeProfilingIntegration` in `@probara/node` samples the CPU of the process with the profiler built into Node, without a native addon, and `browserProfilingIntegration` in `@probara/browser` and `@probara/angular` samples the page in Chromium. `profileSessionSampleRate` sets the share of sessions profiled, and `profileLifecycle` whether they record while a trace is open or between `startProfiler()` and `stopProfiler()` of `profiler` (Node) or `uiProfiler` (browser). Spans and errors link to the profile they happened in. An app that does not import the browser integration does not carry its code.
+
 ## 0.6.0
 
 ### Minor Changes

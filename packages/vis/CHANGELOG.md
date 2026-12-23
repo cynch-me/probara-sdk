@@ -1,5 +1,12 @@
 # @probara/vis
 
+## 0.8.5
+
+### Patch Changes
+
+- Updated dependencies [[`bdb8d9e`](https://github.com/cynch-me/probara-sdk/commit/bdb8d9effac4752fe42339edbf14310457525f50), [`37d7964`](https://github.com/cynch-me/probara-sdk/commit/37d79647c337847157c1d42115234ad57450391e), [`8206487`](https://github.com/cynch-me/probara-sdk/commit/82064877c0dea63a9e2ee07bfbdc9a0d2abbc01f)]:
+  - @probara/vis-capture@0.9.0
+
 ## 0.8.4
 
 ### Patch Changes

@@ -1,5 +1,39 @@
 # @probara/browser
 
+## 0.8.0
+
+### Minor Changes
+
+- [#59](https://github.com/cynch-me/probara-sdk/pull/59) [`18ae96c`](https://github.com/cynch-me/probara-sdk/commit/18ae96c733287d73aa64cb9d441af65184249811) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - Under `provideProbara`, `browserTracingIntegration` names the page load and the navigations after the route of the Angular router, with a span for the work of the router. `TraceDirective`, `TraceClass` and `TraceMethod` record the mount of elements and components and the calls of methods. `provideProbara` starts nothing on a server that renders the app, instead of failing.
+
+  `setBrowserTracingRoute` of `@probara/browser` lets any router name the open page load or navigation once it knows the route.
+
+- [#59](https://github.com/cynch-me/probara-sdk/pull/59) [`8749540`](https://github.com/cynch-me/probara-sdk/commit/87495404bb36455b25af1bb859c671963d3a26f2) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - Breadcrumbs of clicks, file choices and typing, INP and click spans, and the clicks of replays name the React component they happened on, in apps built with `reactComponentAnnotation` of the Probara bundler plugins or with the `data-sentry-component` attributes of Sentry's.
+
+- [#59](https://github.com/cynch-me/probara-sdk/pull/59) [`bdb8d9e`](https://github.com/cynch-me/probara-sdk/commit/bdb8d9effac4752fe42339edbf14310457525f50) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - Tracing, logs and metrics: `startSpan` and its variants with `tracesSampleRate` or `tracesSampler`, `logger` and `metrics`, with typed attributes, `ignoreSpans`, `beforeSendSpan`, `beforeSendLog` and `beforeSendMetric`. An app that only reports errors does not carry their code; without a bundler, load `dist/probara.browser.telemetry.min.js` for them.
+
+  The trace of a request now travels in the `sentry-trace` and `baggage` headers instead of `probara-trace`, and in `traceparent` too with `propagateTraceparent`: update the browser and the server SDK together, and allow `sentry-trace, baggage` in the CORS configuration of APIs on another origin. `tracePropagationTargets` now replaces the page's own origin instead of adding to it, and its strings match any part of the URL. `traceHeadersFor` replaces `traceHeaderFor`.
+
+- [#59](https://github.com/cynch-me/probara-sdk/pull/59) [`37d7964`](https://github.com/cynch-me/probara-sdk/commit/37d79647c337847157c1d42115234ad57450391e) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - `browserTracingIntegration` traces the page by itself: its load and navigations, its `fetch` and `XMLHttpRequest` requests, its resources, long animation frames and long tasks, and its web vitals (LCP, CLS, INP, TTFB, FCP and FP) with the elements that caused them. Each trace is linked to the one before it. `startBrowserTracingPageLoadSpan` and `startBrowserTracingNavigationSpan` let a router name its routes, and `userTimingIntegration`, `elementTimingIntegration` and `interactionsIntegration` add marks and measures, element timings and clicks. An app that does not import them does not carry their code.
+
+- [#59](https://github.com/cynch-me/probara-sdk/pull/59) [`18ae96c`](https://github.com/cynch-me/probara-sdk/commit/18ae96c733287d73aa64cb9d441af65184249811) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - The logs you already write are sent as structured logs: `consoleLoggingIntegration` for the console and `createConsolaReporter` for Consola, and in `@probara/node` `pinoIntegration` for Pino 8 and later and `createProbaraWinstonTransport` for Winston 3.
+
+- [#59](https://github.com/cynch-me/probara-sdk/pull/59) [`dae0ec0`](https://github.com/cynch-me/probara-sdk/commit/dae0ec0a45ea99eeda0162c635cf6f229485085b) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - Continuous profiling: `nodeProfilingIntegration` in `@probara/node` samples the CPU of the process with the profiler built into Node, without a native addon, and `browserProfilingIntegration` in `@probara/browser` and `@probara/angular` samples the page in Chromium. `profileSessionSampleRate` sets the share of sessions profiled, and `profileLifecycle` whether they record while a trace is open or between `startProfiler()` and `stopProfiler()` of `profiler` (Node) or `uiProfiler` (browser). Spans and errors link to the profile they happened in. An app that does not import the browser integration does not carry its code.
+
+- [#59](https://github.com/cynch-me/probara-sdk/pull/59) [`8206487`](https://github.com/cynch-me/probara-sdk/commit/82064877c0dea63a9e2ee07bfbdc9a0d2abbc01f) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - Session replay: `replayIntegration` records what the visitor saw, with `replaysSessionSampleRate` and `replaysOnErrorSampleRate` to choose which sessions and errors send it, and `getReplay` to start, send and stop it by code. It tells dead and rage clicks, hydration errors, web vitals, memory, console lines and requests, with the headers and bodies of the URLs you allow. Every text and input is masked and media is blocked unless you allow them, and `replayCanvasIntegration` records canvases. An app that does not import them does not carry their code.
+
+  It replaces the `replay` option: remove `replay: { enabled: true }`, add `replayIntegration()` to `integrations` and set one of the two rates, which are 0 unless given. Requests no longer carry the `probara-replay-id` header. The replay id travels in `baggage` instead, so a failed request that `httpErrors` sends is no longer left out when `@probara/node` already sent the error of the server.
+
+  These exports of `@probara/browser` are gone, as nothing outside the SDK needs them: `REPLAY_IDLE_MS`, `REPLAY_LOOKBACK_MS`, `REPLAY_MAX_DURATION_MS`, `REPLAY_SEGMENT_INTERVAL_MS`, `parseReplayLinkId`, `REPLAY_ID_HEADER` and `REPLAY_EVENT_HEADER`. Remove their imports.
+
+  A replay marks when the visitor opened the feedback form.
+
+### Patch Changes
+
+- [#59](https://github.com/cynch-me/probara-sdk/pull/59) [`16a1acb`](https://github.com/cynch-me/probara-sdk/commit/16a1acbabdeab948bf63e1209866cf91ba84c016) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - An app built with webpack 5.114 in production mode sends its errors again: webpack's own minifier dropped a function of the SDK, which then reported every error as an internal one of its own.
+- Updated dependencies [[`bdb8d9e`](https://github.com/cynch-me/probara-sdk/commit/bdb8d9effac4752fe42339edbf14310457525f50), [`37d7964`](https://github.com/cynch-me/probara-sdk/commit/37d79647c337847157c1d42115234ad57450391e), [`8206487`](https://github.com/cynch-me/probara-sdk/commit/82064877c0dea63a9e2ee07bfbdc9a0d2abbc01f)]:
+  - @probara/vis-capture@0.9.0
+
 ## 0.7.0
 
 ### Minor Changes

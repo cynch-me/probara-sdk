@@ -96,7 +96,7 @@ const ALL: readonly CronDialect[] = ['cron', 'cron-parser', 'node-cron'];
 
 /** Each expression, with whose runs a crontab can tell. */
 const EXPRESSIONS: readonly [expression: string, sent: string][] = [
-  ['*/20 7-9/2 * * *', 'cron cron-parser node-cron'],
+  ['*/20 7-9/2 1 * *', 'cron cron-parser node-cron'],
   ['0 9 * * 1-5', 'cron cron-parser node-cron'],
   ['30 9 * * mon,fri', 'cron cron-parser node-cron'],
   ['0 9 * * 0', 'cron cron-parser node-cron'],

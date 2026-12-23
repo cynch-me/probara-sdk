@@ -361,23 +361,39 @@ function eventsOf(path: string, kind: Kind, body: Json): Json[] {
   return chatChunks(kind, body);
 }
 
-async function stream(path: string, kind: Kind, body: Json, to: ServerResponse): Promise<void> {
+async function stream(
+  path: string,
+  kind: Kind,
+  body: Json,
+  to: ServerResponse,
+  resumesAfter: number | undefined,
+): Promise<void> {
   to.writeHead(200, { 'content-type': 'text/event-stream' });
   const isTyped = /\/(?:messages|responses|complete)$/.test(path);
   const events = eventsOf(path, kind, body);
-  const sent = kind === 'slow' ? events.slice(0, isTyped ? 4 : 1) : events;
-  for (const event of sent) {
+  const first = kind === 'slow' ? (isTyped ? 4 : 1) : events.length;
+  for (const [index, event] of events.entries()) {
+    if (index === first) {
+      if (resumesAfter === undefined) return;
+      await new Promise((resolve) => setTimeout(resolve, resumesAfter));
+      if (to.destroyed) return;
+    }
     const name = isTyped ? `event: ${String(event['type'])}\n` : '';
     to.write(`${name}data: ${JSON.stringify(event)}\n\n`);
     await new Promise((resolve) => setTimeout(resolve, 2));
   }
-  if (kind === 'slow') return;
   if (/\/(?:chat|agents)\/completions$/.test(path)) to.write('data: [DONE]\n\n');
   to.end();
 }
 
-/** `waits: false` answers at once also what is told to wait. */
-export async function startModels({ waits = true } = {}): Promise<ModelServer> {
+/**
+ * `waits: false` answers at once also what is told to wait. A stream told to wait never goes on,
+ * unless `resumesAfter` says after how many milliseconds.
+ */
+export async function startModels({
+  waits = true,
+  resumesAfter,
+}: { waits?: boolean; resumesAfter?: number } = {}): Promise<ModelServer> {
   const requests: ModelRequest[] = [];
   const closed: string[] = [];
   const server = elsewhere(
@@ -399,7 +415,7 @@ export async function startModels({ waits = true } = {}): Promise<ModelServer> {
           return;
         }
         if (body['stream'] === true || path.includes('streamGenerateContent')) {
-          void stream(path, kind, body, to);
+          void stream(path, kind, body, to, resumesAfter);
           return;
         }
         if (kind === 'slow') return;

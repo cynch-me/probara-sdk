@@ -4,6 +4,7 @@
  * console, network and user events come from the page's shared capture, which Probara Vis uses
  * too, so a page running both records them once.
  */
+import type {} from './build-flags.js';
 import {
   builtIn,
   createClient,

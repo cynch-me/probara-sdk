@@ -15,7 +15,8 @@ import * as Probara from '../../index.js';
 const sdk = sdkFixture();
 
 async function connect() {
-  const { origin } = await models(sdk);
+  // LangChain asks for the next part before a loop leaves, and only leaves once it arrives.
+  const { origin } = await models(sdk, { resumesAfter: 50 });
   const options = { apiKey: 'test', maxRetries: 0, configuration: { baseURL: `${origin}/v1` } };
   return {
     model: new ChatOpenAI({

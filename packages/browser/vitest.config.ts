@@ -32,6 +32,7 @@ export default defineConfig({
       },
       {
         extends: true,
+        server: { headers: { 'Document-Policy': 'js-profiling' } },
         test: {
           name: 'browser',
           include: ['src/**/*.browser.test.ts'],

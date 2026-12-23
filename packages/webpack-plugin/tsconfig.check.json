@@ -4,6 +4,9 @@
     "noEmit": true,
     "paths": {
       "@probara/bundler-plugin-core": ["../bundler-plugin-core/src/index.ts"],
+      "@probara/bundler-plugin-core/component-annotation": [
+        "../bundler-plugin-core/src/component-annotation.ts"
+      ],
       "@probara/core": ["../core/src/index.ts"]
     }
   }

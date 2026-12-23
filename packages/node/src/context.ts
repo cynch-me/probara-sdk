@@ -3,7 +3,7 @@
  * culture, the app and the cloud it runs in.
  */
 import { arch, cpus, freemem, release, totalmem, type, uptime } from 'node:os';
-import type { ProbaraEvent } from '@probara/error-core';
+import { contextAttributes, type Attributes, type ProbaraEvent } from '@probara/error-core';
 
 type Context = Record<string, unknown>;
 
@@ -71,6 +71,22 @@ export function cloudResourceContext(): Context | undefined {
     return cloud('railway', 'railway', env('RAILWAY_REPLICA_REGION'));
   }
   return undefined;
+}
+
+/** Where the process runs, as the attributes of the first span of a trace. */
+export function processAttributes(): Attributes {
+  const { memory_size, processor_count, arch: architecture, cpu_description } = deviceContext();
+  const culture = cultureContext();
+  return {
+    ...contextAttributes({
+      os: { name: type(), version: release() },
+      device: { memory_size, processor_count, arch: architecture, cpu_description },
+      ...(culture === undefined ? {} : { culture }),
+    }),
+    'process.runtime.name': 'node',
+    'process.runtime.version': process.version,
+    ...(cloudResourceContext() as Attributes | undefined),
+  };
 }
 
 /**

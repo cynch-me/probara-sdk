@@ -1,92 +1,80 @@
 /**
  * `@probara/browser`: Probara error monitoring for the browser. `init({ dsn })` once; uncaught
- * errors and unhandled rejections are then sent with breadcrumbs, context and, when enabled, a
- * replay of the last minute. Importing it does nothing by itself.
+ * errors and unhandled rejections are then sent with breadcrumbs and context. `replayIntegration`
+ * sends session replays, and `startSpan`, `logger` and `metrics` send traces, logs and metrics; an
+ * app that does not import them does not carry their code. Importing it does nothing by itself.
  */
+export * from './errors.js';
+export { getGlobalScope, setAttribute, setAttributes } from './sdk.js';
 export {
-  DEFAULT_INTEGRATION_NAMES,
-  DEFAULT_MAX_EVENTS_PER_MINUTE,
-  NEVER_CAPTURED_STATUSES,
-  REPLAY_IDLE_MS,
-  REPLAY_LOOKBACK_MS,
-  REPLAY_MAX_DURATION_MS,
-  REPLAY_SEGMENT_INTERVAL_MS,
-  SDK_NAME,
-  addAttachment,
-  addBreadcrumb,
-  addEventProcessor,
-  addFeatureFlag,
-  addIntegration,
-  attachFeedbackTo,
-  captureEvent,
-  captureException,
-  captureFeedback,
-  captureHttpError,
-  captureCheckIn,
-  captureMessage,
-  close,
-  createOpenFeatureHook,
-  flush,
-  getCurrentScope,
-  getDefaultIntegrations,
-  getIsolationScope,
-  init,
-  lastEventId,
-  openFeedback,
-  setContext,
-  setExtra,
-  setExtras,
-  setFingerprint,
-  setLevel,
-  setTag,
-  setTags,
-  setUser,
-  showReportDialog,
-  traceHeaderFor,
-  withMonitor,
-  withScope,
-} from './sdk.js';
-export type { BrowserFeedback, BrowserOptions, HttpErrorRequest, ReportType } from './sdk.js';
-export { contextLinesIntegration } from './context-lines.js';
-export {
-  MAX_FEATURE_FLAGS,
-  extraErrorDataIntegration,
-  rewriteFramesIntegration,
-  thirdPartyErrorFilterIntegration,
-  zodErrorsIntegration,
-} from '@probara/error-core';
-export {
-  REPLAY_EVENT_HEADER,
-  REPLAY_ID_HEADER,
-  TRACE_HEADER,
-  parseReplayLinkId,
-} from '@probara/error-core';
-export type { FeedbackLocale } from './feedback-i18n.js';
-export type { FeedbackPosition } from './feedback-widget.js';
-export type { Transport, TransportFactory, TransportOptions } from './transport.js';
-export { VERSION } from './version.js';
+  browserTracingIntegration,
+  reportPageLoaded,
+  setBrowserTracingRoute,
+  startBrowserTracingNavigationSpan,
+  startBrowserTracingPageLoadSpan,
+} from './tracing/browser-tracing.js';
+export type { BrowserTracingOptions } from './tracing/browser-tracing.js';
+export type { LinkPreviousTrace } from './tracing/previous-trace.js';
+export type { RequestTracingOptions } from './tracing/requests.js';
+export type { FinalWebVital } from './tracing/web-vitals.js';
+export { consoleLoggingIntegration } from './console-logs.js';
+export type { ConsoleLoggingOptions } from './console-logs.js';
+export { createConsolaReporter } from '@probara/error-core';
 export type {
-  Attachment,
-  Breadcrumb,
-  CheckIn,
-  CrontabSchedule,
-  EventHint,
-  EventProcessor,
-  ExceptionValue,
-  FeatureFlag,
-  Integration,
-  IntegrationsOption,
-  IntervalSchedule,
-  IntervalUnit,
-  Level,
-  Mechanism,
-  MonitorConfig,
-  MonitorSchedule,
-  Pattern,
-  ProbaraEvent,
-  Scope,
-  ScopeData,
-  StackFrame,
-  TransportResponse,
-  User,
+  ConsolaLog,
+  ConsolaReporter,
+  ConsolaReporterOptions,
+  ConsoleLogLevel,
+} from '@probara/error-core';
+export { browserProfilingIntegration, uiProfiler } from './profiling.js';
+export { elementTimingIntegration } from './tracing/element-timing.js';
+export { interactionsIntegration } from './tracing/interactions.js';
+export { userTimingIntegration } from './tracing/user-timing.js';
+export {
+  continueTrace,
+  getActiveSpan,
+  getRootSpan,
+  getTraceData,
+  getTraceMetaTags,
+  logger,
+  metrics,
+  setHttpStatus,
+  setMeasurement,
+  spanToJSON,
+  startInactiveSpan,
+  startNewTrace,
+  startSpan,
+  startSpanManual,
+  suppressTracing,
+  updateSpanName,
+  withActiveSpan,
+} from '@probara/error-core';
+export type {
+  AttributeValue,
+  AttributeWithUnit,
+  Attributes,
+  CollectBehavior,
+  DataCollectionOptions,
+  FormattedMessage,
+  IgnoreSpanRule,
+  IncomingTrace,
+  Log,
+  LogLevel,
+  Logger,
+  Metric,
+  MetricOptions,
+  MetricType,
+  SamplingContext,
+  Span,
+  SpanJson,
+  SpanLink,
+  SpanStatus,
+  SpanTime,
+  SpanView,
+  StartSpanOptions,
+  TelemetryOptions,
+  TraceData,
+  TracesSampler,
+  TypedAttribute,
+  TypedAttributes,
 } from '@probara/error-core';

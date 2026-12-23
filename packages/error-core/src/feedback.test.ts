@@ -1,6 +1,6 @@
 /**
  * User feedback through the error client: the `feedback` envelope item in Sentry's user feedback
- * shape, its own `feedback` rate-limit category, and the replay of the session linked to it.
+ * shape and its own `feedback` rate-limit category.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -11,7 +11,6 @@ import {
   createClient,
   parseRateLimits,
   type ClientOptions,
-  type ReplayProvider,
   type TransportResponse,
 } from './index.js';
 
@@ -90,20 +89,6 @@ function setUp(options: Partial<ClientOptions> = {}, respond?: (sent: Sent) => T
   };
 }
 
-function replayOf(bytes: Uint8Array | null): ReplayProvider & { taken: () => number } {
-  let taken = 0;
-  return {
-    taken: () => taken,
-    replayId: () => 'abcdefabcdefabcdefabcdefabcdef12',
-    continuous: () => false,
-    begin: () => undefined,
-    take: () => {
-      taken += 1;
-      return Promise.resolve(bytes);
-    },
-  };
-}
-
 describe('user feedback', () => {
   it('sends a feedback item in the user feedback shape, its id in the envelope header', async () => {
     const { client, sent, feedback } = setUp({ release: 'shop@1.0.0', environment: 'production' });
@@ -141,6 +126,7 @@ describe('user feedback', () => {
             associated_event_id: 'a'.repeat(32),
             source: 'widget',
           },
+          trace: client.traceContext(),
         },
       },
     ]);
@@ -200,7 +186,7 @@ describe('user feedback', () => {
     const { client, feedback, sent, reports } = setUp({}, (envelope) =>
       envelope.items[0]?.header['type'] === 'feedback'
         ? { status: 200, rateLimits: '60:feedback', body: {} }
-        : { status: 200, body: { id: 'x', replay: 'skip' } },
+        : { status: 200, body: { id: 'x' } },
     );
     client.captureFeedback({ message: 'first' });
     await client.flush();
@@ -220,59 +206,6 @@ describe('user feedback', () => {
 
   it('reads the feedback category of the rate limits header', () => {
     expect(parseRateLimits('30:feedback;replay', 0)).toEqual({ feedback: 30_000, replay: 30_000 });
-  });
-
-  it('uploads the last minute of the replay in the same envelope of every feedback, linked by its own replay_id', async () => {
-    const replay = replayOf(new Uint8Array([31, 139, 8]));
-    const { client, sent, feedback } = setUp({ replay });
-    const id = client.captureFeedback({ message: 'Broken', withReplay: true });
-    const again = client.captureFeedback({ message: 'Again', withReplay: true });
-    await client.flush();
-    for (const eventId of [id, again]) {
-      expect(
-        sent
-          .find((envelope) => envelope.header['event_id'] === eventId)
-          ?.items.map((item) => item.header),
-      ).toEqual([
-        { type: 'feedback', length: expect.any(Number) as number },
-        { type: 'replay', content_type: 'application/gzip', length: 3 },
-      ]);
-    }
-    const replayIdOf = (message: string) =>
-      feedback().find((item) => item.contexts.feedback['message'] === message)?.contexts.feedback[
-        'replay_id'
-      ];
-    const ids = [replayIdOf('Broken'), replayIdOf('Again')];
-    for (const replayId of ids) expect(replayId).toMatch(/^[0-9a-f]{32}$/);
-    expect(new Set([...ids, id, again, 'abcdefabcdefabcdefabcdefabcdef12']).size).toBe(5);
-    expect(replay.taken()).toBe(2);
-  });
-
-  it('sends no replay without one held, without withReplay, or while replays are rate limited', async () => {
-    const empty = setUp({ replay: replayOf(null) });
-    empty.client.captureFeedback({ message: 'none held', withReplay: true });
-    await empty.client.flush();
-    expect(empty.sent[0]?.items.map((item) => item.header['type'])).toEqual(['feedback']);
-    expect(empty.feedback()[0]?.contexts.feedback['replay_id']).toBeUndefined();
-
-    const notAsked = replayOf(new Uint8Array([1]));
-    const plain = setUp({ replay: notAsked });
-    plain.client.captureFeedback({ message: 'no replay' });
-    await plain.client.flush();
-    expect(notAsked.taken()).toBe(0);
-
-    const limited = replayOf(new Uint8Array([1]));
-    const { client, feedback } = setUp({ replay: limited }, () => ({
-      status: 200,
-      rateLimits: '60:replay',
-      body: { id: 'x', replay: 'skip' },
-    }));
-    client.captureMessage('limits replays');
-    await client.flush();
-    client.captureFeedback({ message: 'limited', withReplay: true });
-    await client.flush();
-    expect(limited.taken()).toBe(0);
-    expect(feedback()[0]?.contexts.feedback['replay_id']).toBeUndefined();
   });
 
   it('sends the files given in attachments after the feedback item, in the same envelope, leaving out those over the size caps', async () => {

@@ -1,4 +1,5 @@
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { SourceMap } from 'node:module';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -213,6 +214,73 @@ export const APP_SOURCES: Readonly<Record<string, string>> = {
   'src/main.js': [
     "import { total } from './total.js';",
     'globalThis.probaraTestTotal = total;',
+    '',
+  ].join('\n'),
+};
+
+/** An app of React components, with `h` for `React.createElement`, at `src/pay.jsx`. */
+export const COMPONENT_SOURCES: Readonly<Record<string, string>> = {
+  'src/pay.jsx': [
+    'const h = (tag, props, ...children) => ({ tag, props: { ...props }, children });',
+    'const Chart = () => <svg />;',
+    'function PayForm() {',
+    '  return (',
+    '    <form>',
+    "      <button onClick={() => { throw new Error('declined'); }} />",
+    '      <Chart />',
+    '    </form>',
+    '  );',
+    '}',
+    'globalThis.probaraTestForm = PayForm();',
+    'globalThis.probaraTestChart = Chart();',
+    '',
+  ].join('\n'),
+};
+
+/** The attributes the build gave what the components of `COMPONENT_SOURCES` return. */
+export const COMPONENT_NAMES = {
+  form: { 'data-sentry-component': 'PayForm', 'data-sentry-source-file': 'pay.jsx' },
+  chart: { 'data-sentry-component': 'Chart', 'data-sentry-source-file': 'pay.jsx' },
+  chartInForm: { 'data-sentry-element': 'Chart', 'data-sentry-source-file': 'pay.jsx' },
+};
+
+interface RenderedElement {
+  props: Record<string, unknown>;
+  children: RenderedElement[];
+}
+
+/** What the components of `COMPONENT_SOURCES` were given, from the scope the built app ran in. */
+export function renderedNames(scope: Record<string, unknown>): unknown {
+  const form = scope.probaraTestForm as RenderedElement;
+  return {
+    form: form.props,
+    chart: (scope.probaraTestChart as RenderedElement).props,
+    chartInForm: form.children[1]?.props,
+  };
+}
+
+/** Where `text` of `code` was written, as `map` says: its file name, and what is there. */
+export function writtenAt(code: string, map: unknown, text: string): [string, string] | undefined {
+  const { sources, sourcesContent } = map as { sources: string[]; sourcesContent: string[] };
+  const before = code.slice(0, code.indexOf(text)).split('\n');
+  const entry = new SourceMap(map as SourceMap['payload']).findEntry(
+    before.length - 1,
+    before.at(-1)?.length ?? 0,
+  );
+  if (!('originalSource' in entry)) return undefined;
+  const line =
+    sourcesContent[sources.indexOf(entry.originalSource)]?.split('\n')[entry.originalLine];
+  return [
+    entry.originalSource.split('/').at(-1) ?? '',
+    line?.slice(entry.originalColumn, entry.originalColumn + text.length) ?? '',
+  ];
+}
+
+/** An app that keeps what the SDK reads each build flag for, as `@probara/browser` writes it. */
+export const FLAG_SOURCES: Readonly<Record<string, string>> = {
+  'src/flags.js': [
+    "if (!globalThis.__PROBARA_NO_DEBUG__) globalThis.probaraTestDebug = 'debug statements';",
+    "if (!globalThis.__PROBARA_NO_WORKER__) globalThis.probaraTestWorker = 'replay worker';",
     '',
   ].join('\n'),
 };

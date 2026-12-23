@@ -2,8 +2,9 @@
  * The browser SDK: `init` once, then the window's uncaught errors and unhandled rejections are
  * sent as events, with the breadcrumbs of what led to them, and the page can capture its own. The
  * console, network and user events come from the page's shared capture, which Probara Vis uses
- * too, so a page running both records them once; the replay, when on, comes from the same capture.
+ * too, so a page running both records them once.
  */
+import type {} from './build-flags.js';
 import {
   builtIn,
   createClient,
@@ -14,19 +15,26 @@ import {
   injectedRelease,
   isTextContentType,
   MAX_ATTACHMENT_BYTES,
-  newSpanId,
+  BAGGAGE_HEADER,
+  contextAttributes,
+  getCurrentClient,
+  matchesPropagationTarget,
   parseTraceHeader,
   responseExcerpt,
-  traceHeaderValue,
+  optionsGiven,
+  setCurrentClient,
+  telemetryOptions,
+  traceHeaders,
   TRACE_HEADER,
   parseDsn,
-  parseReplayLinkId,
-  REPLAY_EVENT_HEADER,
-  REPLAY_ID_HEADER,
   Scope,
   checkInIdOf,
   randomId,
+  type ActiveSpan,
   type Attachment,
+  type AttributeValue,
+  type AttributeWithUnit,
+  type Attributes,
   type Breadcrumb,
   type CheckIn,
   type Client,
@@ -41,11 +49,13 @@ import {
   type ScopeData,
   type SdkInfo,
   type SessionTracker,
+  type Span,
+  type TelemetryOptions,
+  type TraceData,
   type User,
 } from '@probara/error-core';
 import {
   attachSharedCapture,
-  gzipNdjson,
   matchesUrl,
   propagateHeader,
   redactString,
@@ -60,29 +70,15 @@ import { instrumentBrowserApis, withoutWrapperFrames } from './instrument.js';
 import type { FeedbackLocale } from './feedback-i18n.js';
 import { loadFeedbackWidget } from './feedback-loader.js';
 import type { FeedbackPosition, FeedbackUi } from './feedback-widget.js';
-import { createOfflineStore } from './offline-store.js';
-import { loadReplayModule } from './replay-loader.js';
-import { replayLines } from './replay-payload.js';
-import {
-  REPLAY_LOOKBACK_MS,
-  REPLAY_SEGMENT_INTERVAL_MS,
-  createReplayUploader,
-  type ReplayUploader,
-} from './replay-uploader.js';
-import { tabSession } from './session.js';
+import { TELEMETRY_DATABASE, createOfflineStore } from './offline-store.js';
+import { tellPage } from './page-listeners.js';
+import { tabSessionId } from './session.js';
 import {
   createBrowserTransport,
   type BrowserTransport,
   type TransportFactory,
 } from './transport.js';
 import { VERSION } from './version.js';
-
-export {
-  REPLAY_IDLE_MS,
-  REPLAY_LOOKBACK_MS,
-  REPLAY_MAX_DURATION_MS,
-  REPLAY_SEGMENT_INTERVAL_MS,
-} from './replay-uploader.js';
 
 /** HTTP statuses never sent as events, whatever `httpErrors` says. */
 export const NEVER_CAPTURED_STATUSES: readonly number[] = Object.freeze([400, 401, 404]);
@@ -115,7 +111,7 @@ export function getDefaultIntegrations(): Integration[] {
 
 export type ReportType = 'crash' | 'deprecation' | 'intervention';
 
-export interface BrowserOptions {
+export interface BrowserOptions extends TelemetryOptions {
   /** `https://<key>@<host>/1`: the project's public ingest key and the Probara API. */
   dsn: string;
   /** Leaves the SDK off when false. */
@@ -169,30 +165,8 @@ export interface BrowserOptions {
   /** How many breadcrumbs an event carries at most: 100 unless given. */
   maxBreadcrumbs?: number;
   initialScope?: ScopeData;
-  /**
-   * Records a rolling replay of the page. Off unless enabled. When the server asks for the replay of
-   * an event, uploads its last minute, then keeps uploading the tab's replay every few seconds, also
-   * after a reload, for up to an hour (`REPLAY_MAX_DURATION_MS`), until 15 minutes pass without
-   * user activity (`REPLAY_IDLE_MS`) or the server stops it; the next events of the tab link to
-   * it. While it records, every event carries `contexts.replay.replay_id`, and requests to
-   * `propagationTargets` (the `httpErrors` targets unless given) carry the `probara-replay-id`
-   * header, so a server error they cause, sent by `@probara/node`, shows this replay; a
-   * cross-origin server must allow that header.
-   */
-  replay?: {
-    enabled: boolean;
-    propagationTargets?: readonly UrlPattern[];
-    /**
-     * The share of page loads, from 0 to 1, whose replay is uploaded from their first event on,
-     * with the minute before it, without waiting for the server to ask. 0 unless given.
-     */
-    sessionSampleRate?: number;
-    /**
-     * The share of the other page loads, from 0 to 1, that record a replay for the server to ask
-     * for when an event happens; the rest record none. 1 unless given.
-     */
-    onErrorSampleRate?: number;
-  };
+  replaysSessionSampleRate?: number;
+  replaysOnErrorSampleRate?: number;
   /**
    * Sends failed requests to these URLs as events. HTTP 5xx are only breadcrumbs unless their URL
    * is one of `targets`; `statuses` are the statuses or ranges sent, 500–599 unless given; 400,
@@ -209,11 +183,12 @@ export interface BrowserOptions {
     captureResponseBody?: boolean;
   };
   /**
-   * Cross-origin URLs that also get the `probara-trace` header, which same-origin requests always
-   * get, so a server error they cause, sent by `@probara/node`, links to the page's events. Their
-   * server must allow that header (`Access-Control-Allow-Headers`). None unless given.
+   * The URLs whose requests carry the trace, in the `sentry-trace` and `baggage` headers, so that
+   * the errors and spans they cause on a server link to the page's: strings match any part of the
+   * full URL, ignoring case, and same-origin URLs also match by their path. Another origin must
+   * allow both headers (`Access-Control-Allow-Headers`). The page's own origin unless given.
    */
-  tracePropagationTargets?: readonly UrlPattern[];
+  tracePropagationTargets?: readonly Pattern[];
   /**
    * The feedback widget: a launcher button, unless `autoInject` is false, that opens a form for a
    * name, an email and a message, sent as user feedback. Off unless enabled; its code loads only
@@ -244,6 +219,28 @@ export interface BrowserOptions {
   sdk?: SdkInfo;
 }
 
+/** The options the client takes as they are given. */
+const CLIENT_OPTIONS = [
+  'tunnel',
+  'dist',
+  'environment',
+  'sampleRate',
+  'ignoreErrors',
+  'allowUrls',
+  'denyUrls',
+  'beforeSend',
+  'beforeBreadcrumb',
+  'maxBreadcrumbs',
+  'initialScope',
+  'sendDefaultPii',
+  'normalizeDepth',
+  'maxValueLength',
+  'attachStacktrace',
+  'sendClientReports',
+  'replaysSessionSampleRate',
+  'replaysOnErrorSampleRate',
+] as const satisfies readonly (keyof BrowserOptions)[];
+
 /** The SDK events report: `sdk` when a framework SDK gives one, listing this package last. */
 function sdkOf(sdk: SdkInfo | undefined): SdkInfo {
   const own = { name: 'npm:@probara/browser', version: VERSION };
@@ -265,16 +262,16 @@ export interface BrowserFeedback {
   attachments?: readonly Attachment[];
 }
 
+/** Reads a header a request already has. */
+export type CurrentHeaders = (name: string) => string | undefined;
+
 interface Active {
   client: Client;
-  /** A `probara-trace` value for a request to `url`; `undefined` when it is not a target. */
-  traceFor(url: string): string | undefined;
-  uploader: ReplayUploader | undefined;
+  /** The trace headers to append to a request to `url`; none when it is not a target. */
+  headersFor(url: string, current: CurrentHeaders): TraceData;
   feedback: { position: FeedbackPosition; locale?: FeedbackLocale; screenshot: boolean };
   launcher?: FeedbackUi;
   form?: FeedbackUi;
-  capture: SharedCapture | undefined;
-  replayLoad: Promise<void>;
   attachStacktrace: boolean;
   stop(): void;
 }
@@ -289,10 +286,6 @@ function statusMatches(
   return statuses.some((rule) =>
     typeof rule === 'number' ? rule === status : status >= rule[0] && status <= rule[1],
   );
-}
-
-function canCompress(): boolean {
-  return typeof CompressionStream === 'function' && typeof MutationObserver === 'function';
 }
 
 function debugLog(message: string): void {
@@ -352,39 +345,44 @@ function observeReports(client: Client, types: readonly ReportType[]): () => voi
   };
 }
 
+/** Whether requests to the absolute `url` carry the trace: the page's origin, or `targets`. */
+function carriesTrace(url: string, targets: readonly Pattern[] | undefined): boolean {
+  let path: string | undefined;
+  try {
+    const { origin, pathname } = new URL(url);
+    if (origin === location.origin && origin !== 'null') path = pathname;
+  } catch {
+    path = undefined;
+  }
+  if (targets === undefined) return path !== undefined;
+  return (
+    matchesPropagationTarget(url, targets) ||
+    (path !== undefined && matchesPropagationTarget(path, targets))
+  );
+}
+
 /**
  * Starts error monitoring on this page. A second call replaces the first. A DSN that cannot be read
  * leaves the SDK off; nothing here throws into the page.
  */
-type ReplayMode = 'off' | 'session' | 'error';
-
-/** How a page load records its replay; a continuing replay keeps recording. */
-function replayModeOf(replay: BrowserOptions['replay'], continuing: boolean): ReplayMode {
-  if (replay?.enabled !== true) return 'off';
-  if (Math.random() < (replay.sessionSampleRate ?? 0)) return 'session';
-  if (continuing || Math.random() < (replay.onErrorSampleRate ?? 1)) return 'error';
-  return 'off';
-}
-
 export function init(options: BrowserOptions): void {
   void close();
-  const log = options.debug === true ? debugLog : undefined;
+  const log = !globalThis.__PROBARA_NO_DEBUG__ && options.debug === true ? debugLog : undefined;
   if (options.enabled === false) {
-    log?.('The SDK is off: enabled is false.');
+    if (!globalThis.__PROBARA_NO_DEBUG__) log?.('The SDK is off: enabled is false.');
     return;
   }
   const dsn = parseDsn(options.dsn);
   if (dsn === null) {
-    log?.('The SDK is off: the DSN cannot be read.');
+    if (!globalThis.__PROBARA_NO_DEBUG__) log?.('The SDK is off: the DSN cannot be read.');
     return;
   }
   const integrations = resolveIntegrations(getDefaultIntegrations(), options);
   const on = (name: string): boolean =>
     integrations.some((integration) => integration.name === name);
-  const session = tabSession();
   const contexts = {
     ...(on('BrowserContext') ? browserContexts() : {}),
-    session: { id: session.id },
+    session: { id: tabSessionId() },
   };
   const withContext = (event: ProbaraEvent): ProbaraEvent =>
     on('HttpContext')
@@ -399,84 +397,34 @@ export function init(options: BrowserOptions): void {
   if (sender === undefined) return;
   let capture: SharedCapture | undefined;
   let sessions: SessionTracker | undefined;
-  const replayMode = replayModeOf(options.replay, session.continuous() !== undefined);
-  const replayOn = replayMode !== 'off';
-  let recording = false;
-  let replayStarting = false;
-  let uploader: ReplayUploader | undefined;
-  /** The replay id events and requests carry: a reload continuing a replay links before rrweb loads. */
-  const linkedReplayId = (): string | undefined =>
-    recording || (replayStarting && uploader?.continuous() === true)
-      ? session.replayId()
-      : undefined;
   const client = createClient({
     dsn: options.dsn,
     platform: 'browser',
     sdk: sdkOf(options.sdk),
     send: (body) => sender.send(body),
     scrub: redactString,
-    enrich: (event) => withoutWrapperFrames(withTestRun(withContext(event))),
+    /** In this order: a minifier (webpack 5.114) loses `withContext` as the argument of the other. */
+    enrich: (event) => withoutWrapperFrames(withContext(withTestRun(event))),
     integrations,
     maxEventsPerMinute: options.maxEventsPerMinute ?? DEFAULT_MAX_EVENTS_PER_MINUTE,
     onCaptured: (event) => {
       sessions?.captured(event);
     },
     store: createOfflineStore(),
+    telemetryStore: createOfflineStore({ database: TELEMETRY_DATABASE }),
+    segmentAttributes: () => contextAttributes(contexts),
+    location: () => globalThis.location,
+    ...telemetryOptions(options),
     isOnline: () => navigator.onLine,
-    ...(log === undefined ? {} : { log }),
-    ...(options.tunnel === undefined ? {} : { tunnel: options.tunnel }),
+    ...(log && { log }),
+    ...optionsGiven(options, CLIENT_OPTIONS),
     ...(release === undefined ? {} : { release }),
-    ...(options.dist === undefined ? {} : { dist: options.dist }),
-    ...(options.environment === undefined ? {} : { environment: options.environment }),
-    ...(options.sampleRate === undefined ? {} : { sampleRate: options.sampleRate }),
-    ...(options.ignoreErrors === undefined ? {} : { ignoreErrors: options.ignoreErrors }),
-    ...(options.allowUrls === undefined ? {} : { allowUrls: options.allowUrls }),
-    ...(options.denyUrls === undefined ? {} : { denyUrls: options.denyUrls }),
-    ...(options.beforeSend === undefined ? {} : { beforeSend: options.beforeSend }),
-    ...(options.beforeBreadcrumb === undefined
-      ? {}
-      : { beforeBreadcrumb: options.beforeBreadcrumb }),
-    ...(options.maxBreadcrumbs === undefined ? {} : { maxBreadcrumbs: options.maxBreadcrumbs }),
-    ...(options.initialScope === undefined ? {} : { initialScope: options.initialScope }),
-    ...(options.sendDefaultPii === undefined ? {} : { sendDefaultPii: options.sendDefaultPii }),
-    ...(options.normalizeDepth === undefined ? {} : { normalizeDepth: options.normalizeDepth }),
-    ...(options.maxValueLength === undefined ? {} : { maxValueLength: options.maxValueLength }),
-    ...(options.attachStacktrace === undefined
-      ? {}
-      : { attachStacktrace: options.attachStacktrace }),
-    ...(options.sendClientReports === undefined
-      ? {}
-      : { sendClientReports: options.sendClientReports }),
-    ...(replayOn
-      ? {
-          replay: {
-            replayId: linkedReplayId,
-            continuous: () => uploader?.continuous() === true,
-            eager: () => replayMode === 'session',
-            begin: (eventId: string) => {
-              if (recording) uploader?.begin(eventId);
-            },
-            take: async () => {
-              const held = capture?.snapshot({ lookbackMs: REPLAY_LOOKBACK_MS }) ?? null;
-              return held === null ? null : gzipNdjson(replayLines(held));
-            },
-          },
-        }
-      : {}),
   });
   if (client === null) {
     transport?.close();
     return;
   }
-  if (replayOn) {
-    uploader = createReplayUploader({
-      session,
-      capture: () => capture,
-      send: (segment, persist) => client.sendReplaySegment(segment, { persist }),
-      now: () => Date.now(),
-    });
-    uploader.resume();
-  }
+  setCurrentClient(client);
   if (options.autoSessionTracking !== false) {
     sessions = createSessionTracker({
       send: (session) => {
@@ -517,17 +465,19 @@ export function init(options: BrowserOptions): void {
     if (record.stream === 'events' && record.entry.type === 'navigation') {
       if (record.entry.url !== previousUrl) {
         sessions?.start();
-        client.startTrace();
+        const tracing: unknown[] = [];
+        tellPage(client, (listener) => {
+          if (listener.navigated?.() === true) tracing.push(listener);
+        });
+        if (tracing.length === 0) client.startTrace();
       }
       previousUrl = record.entry.url;
     }
     if (crumb !== null && breadcrumbs) client.addBreadcrumb(crumb);
-    uploader?.record(record);
     onConsole(record);
     const rules = options.httpErrors;
     if (rules === undefined || !isRequest(record)) return;
     const { status, url: requestUrl, method } = record.entry;
-    if (parseReplayLinkId(record.entry.responseHeaders[REPLAY_EVENT_HEADER]) !== undefined) return;
     if (status === null || !statusMatches(status, rules.statuses ?? [[500, 599]])) return;
     if (!matchesUrl(requestUrl, rules.targets)) return;
     const body = record.entry.responseBody;
@@ -557,50 +507,28 @@ export function init(options: BrowserOptions): void {
     capture = undefined;
   }
 
-  let replayLoad: Promise<void> = Promise.resolve();
-  if (replayOn && capture !== undefined && canCompress()) {
-    const target = capture;
-    replayStarting = true;
-    replayLoad = loadReplayModule()
-      .then((module) => {
-        target.startReplay(module);
-        recording = true;
-      })
-      .catch(() => undefined);
-  }
-  const propagationTargets =
-    options.replay?.propagationTargets ?? options.httpErrors?.targets ?? [];
-  const stopPropagation =
-    replayOn && propagationTargets.length > 0
-      ? propagateHeader({
-          header: REPLAY_ID_HEADER,
-          value: linkedReplayId,
-          targets: propagationTargets,
-          ignoreUrls: ignoredUrls,
-          responseHeader: REPLAY_EVENT_HEADER,
-          onResponseHeader: (value) => {
-            const eventId = parseReplayLinkId(value);
-            if (eventId !== undefined && active?.client === client) {
-              client.offerReplay(eventId, session.replayId());
-            }
+  const headersFor = (url: string, currentHeader: CurrentHeaders, span?: ActiveSpan): TraceData =>
+    matchesUrl(url, ignoredUrls) || !carriesTrace(url, options.tracePropagationTargets)
+      ? {}
+      : traceHeaders(
+          client,
+          {
+            sentryTrace: currentHeader(TRACE_HEADER),
+            baggage: currentHeader(BAGGAGE_HEADER),
           },
-        })
-      : () => undefined;
-
-  const traceTargets: UrlPattern[] = [...(options.tracePropagationTargets ?? [])];
-  try {
-    traceTargets.unshift(`${location.origin}/`);
-  } catch {
-    traceTargets.splice(0);
-  }
-  const traceFor = (url: string): string | undefined => {
-    if (!matchesUrl(url, traceTargets) || matchesUrl(url, ignoredUrls)) return undefined;
-    return traceHeaderValue(client.traceContext().trace_id, newSpanId());
-  };
+          span,
+        );
   const stopTracePropagation = propagateHeader({
-    header: TRACE_HEADER,
-    value: () => traceHeaderValue(client.traceContext().trace_id, newSpanId()),
-    targets: traceTargets,
+    headers(url, currentHeader, request) {
+      let span: Span | undefined;
+      tellPage(client, (listener) => {
+        span ??= listener.requestStarted?.(request);
+      });
+      return { ...headersFor(url, currentHeader, span as ActiveSpan | undefined) };
+    },
+    onEnd(request, end) {
+      tellPage(client, (listener) => listener.requestEnded?.(request, end));
+    },
     ignoreUrls: ignoredUrls,
   });
 
@@ -647,19 +575,14 @@ export function init(options: BrowserOptions): void {
   };
   const onVisibility = (): void => {
     if (document.visibilityState !== 'hidden') return;
+    tellPage(client, (listener) => listener.hidden?.(false));
+    void client.flush();
     client.sendClientReport();
-    uploader?.upload(true);
   };
   const onPageHide = (): void => {
-    uploader?.upload(true);
+    tellPage(client, (listener) => listener.hidden?.(true));
+    void client.flush();
   };
-  const segments = uploader;
-  const segmentTimer =
-    segments === undefined
-      ? undefined
-      : setInterval(() => {
-          segments.upload(false);
-        }, REPLAY_SEGMENT_INTERVAL_MS);
   const globalHandlers = on('GlobalHandlers');
   if (globalHandlers) {
     window.addEventListener('error', onError);
@@ -683,22 +606,23 @@ export function init(options: BrowserOptions): void {
           options.reportingObserver.types ?? ['crash', 'deprecation', 'intervention'],
         );
   sessions?.start();
+  tellPage(client, (listener) => {
+    listener.start();
+  });
   void client.retryQueued();
-  log?.(
-    `Initialized ${SDK_NAME} ${VERSION} with integrations: ${integrations.map((integration) => integration.name).join(', ') || 'none'}`,
-  );
+  if (!globalThis.__PROBARA_NO_DEBUG__)
+    log?.(
+      `Initialized ${SDK_NAME} ${VERSION} with integrations: ${integrations.map((integration) => integration.name).join(', ') || 'none'}`,
+    );
 
   const current: Active = {
     client,
-    traceFor,
-    uploader,
+    headersFor,
     feedback: {
       position: options.feedback?.position ?? 'bottom-right',
       screenshot: options.feedback?.enableScreenshot !== false,
       ...(options.feedback?.locale === undefined ? {} : { locale: options.feedback.locale }),
     },
-    capture,
-    replayLoad,
     attachStacktrace: options.attachStacktrace === true,
     stop() {
       window.removeEventListener('error', onError);
@@ -706,11 +630,11 @@ export function init(options: BrowserOptions): void {
       window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', onPageHide);
-      if (segmentTimer !== undefined) clearInterval(segmentTimer);
       instrumentBrowserApis(undefined);
       stopReports();
-      stopPropagation();
       stopTracePropagation();
+      tellPage(client, (listener) => listener.stop?.());
+      if (getCurrentClient() === client) setCurrentClient(undefined);
       current.launcher?.remove();
       current.form?.remove();
       client.stopRetries();
@@ -742,30 +666,31 @@ function pageUrl(): string | undefined {
   }
 }
 
+const FEEDBACK_FIELDS = [
+  'name',
+  'email',
+  'associatedEventId',
+  'url',
+  'tags',
+  'attachments',
+] as const;
+
 function sendFeedback(
   current: Active,
   feedback: BrowserFeedback,
   source: 'api' | 'widget' | 'crash_report_dialog',
 ): string {
-  const { message, name, email, associatedEventId, tags, attachments } = feedback;
-  const url = feedback.url ?? pageUrl();
   return current.client.captureFeedback({
-    message,
+    message: feedback.message,
     source,
-    withReplay: true,
-    ...(name === undefined ? {} : { name }),
-    ...(email === undefined ? {} : { email }),
-    ...(associatedEventId === undefined ? {} : { associatedEventId }),
-    ...(url === undefined ? {} : { url }),
-    ...(tags === undefined ? {} : { tags }),
-    ...(attachments === undefined ? {} : { attachments }),
+    ...optionsGiven({ ...feedback, url: feedback.url ?? pageUrl() }, FEEDBACK_FIELDS),
   });
 }
 
 /**
- * Sends user feedback with the page, the scope's tags and opaque user, and the last minute of the
- * replay when the replay is on. Never counted as an error event. Returns its id, empty for an empty
- * message or while the SDK is off.
+ * Sends user feedback with the page, the scope's tags and opaque user, and the id of the replay
+ * while one records. Never counted as an error event. Returns its id, empty for an empty message or
+ * while the SDK is off.
  */
 export function captureFeedback(feedback: BrowserFeedback): string {
   const current = active;
@@ -803,6 +728,9 @@ function showForm(kind: 'feedback' | 'crash', locale?: FeedbackLocale, eventId?:
         },
       });
       current.form = form;
+      if (kind === 'feedback') {
+        current.client.addBreadcrumb({ category: 'sentry.feedback.open', level: 'info' });
+      }
     })
     .catch(() => undefined);
 }
@@ -847,12 +775,7 @@ export async function close(): Promise<void> {
 
 /** Resolves once everything captured so far was sent or dropped. */
 export async function flush(): Promise<void> {
-  const current = active;
-  if (current === undefined) return;
-  await current.replayLoad;
-  await current.client.flush();
-  await current.uploader?.idle();
-  await current.client.flush();
+  await active?.client.flush();
 }
 
 /** A failed HTTP request, as `captureHttpError` reads it. */
@@ -864,7 +787,7 @@ export interface HttpErrorRequest {
   responseBody?: string;
   /** The body was already cut before it was given. */
   responseTruncated?: boolean;
-  /** The `probara-trace` header the request was sent with. */
+  /** The `sentry-trace` header the request was sent with. */
   trace?: string;
 }
 
@@ -903,12 +826,13 @@ export function captureHttpError(request: HttpErrorRequest, mechanism = 'http.cl
 }
 
 /**
- * A `probara-trace` header value for a request to `url` (absolute), with a new span: for a
- * framework's HTTP client that sets the header itself, such as `@probara/angular`. `undefined`
- * when `url` is not same-origin nor one of `tracePropagationTargets`, or while the SDK is off.
+ * The trace headers to append to a request to `url` (absolute) that has the headers `current`
+ * reads: for a framework's HTTP client that sets them itself, such as `@probara/angular`. None when
+ * `url` is not one of `tracePropagationTargets`, the request already carries a trace, or the SDK
+ * is off.
  */
-export function traceHeaderFor(url: string): string | undefined {
-  return active?.traceFor(url);
+export function traceHeadersFor(url: string, current: CurrentHeaders = () => undefined): TraceData {
+  return active?.headersFor(url, current) ?? {};
 }
 
 /** Sends `exception` as a handled error; returns its event id, empty while the SDK is off. */
@@ -963,7 +887,9 @@ export function withMonitor<T>(
  * list the last 100 flags evaluated in `contexts.flags`.
  */
 export function addFeatureFlag(name: string, result: boolean): void {
-  active?.client.scope.addFeatureFlag(name, result);
+  active?.client.updateScope((scope) => {
+    scope.addFeatureFlag(name, result);
+  });
 }
 
 /** An OpenFeature hook that records each boolean flag evaluated with `addFeatureFlag`. */
@@ -988,48 +914,83 @@ export function captureEvent(event: ProbaraEvent, hint?: EventHint): string {
 
 /** Sets the user of the next events, or clears it with `null`: only `id`, `username`, `segment`. */
 export function setUser(user: User | null): void {
-  active?.client.scope.setUser(user);
+  active?.client.updateScope((scope) => {
+    scope.setUser(user);
+  });
 }
 
 /** Sends `attachment` with every later event of the current scope. */
 export function addAttachment(attachment: Attachment): void {
-  active?.client.scope.addAttachment(attachment);
+  active?.client.updateScope((scope) => {
+    scope.addAttachment(attachment);
+  });
 }
 
 export function setTag(key: string, value: string | number | boolean): void {
-  active?.client.scope.setTag(key, value);
+  active?.client.updateScope((scope) => {
+    scope.setTag(key, value);
+  });
 }
 
 export function setTags(tags: Record<string, string | number | boolean>): void {
-  active?.client.scope.setTags(tags);
+  active?.client.updateScope((scope) => {
+    scope.setTags(tags);
+  });
 }
 
 /** Sets a named context of the next events, or removes it with `null`. */
 export function setContext(name: string, context: Record<string, unknown> | null): void {
-  active?.client.scope.setContext(name, context);
+  active?.client.updateScope((scope) => {
+    scope.setContext(name, context);
+  });
 }
 
 export function setExtra(key: string, value: unknown): void {
-  active?.client.scope.setExtra(key, value);
+  active?.client.updateScope((scope) => {
+    scope.setExtra(key, value);
+  });
 }
 
 export function setExtras(extras: Record<string, unknown>): void {
-  active?.client.scope.setExtras(extras);
+  active?.client.updateScope((scope) => {
+    scope.setExtras(extras);
+  });
 }
 
 /** Every next event gets this level. */
 export function setLevel(level: Level): void {
-  active?.client.scope.setLevel(level);
+  active?.client.updateScope((scope) => {
+    scope.setLevel(level);
+  });
 }
 
 /** Groups the next events by these parts; `{{ default }}` stands for the usual grouping. */
 export function setFingerprint(fingerprint: string[]): void {
-  active?.client.scope.setFingerprint(fingerprint);
+  active?.client.updateScope((scope) => {
+    scope.setFingerprint(fingerprint);
+  });
 }
 
 /** The id of the last event captured; `undefined` before any, or while the SDK is off. */
 export function lastEventId(): string | undefined {
   return active?.client.lastEventId();
+}
+
+/** Sends `value` with every next span, log and metric. */
+export function setAttribute(
+  key: string,
+  value: AttributeValue | AttributeWithUnit | undefined,
+): void {
+  active?.client.isolationScope.setAttribute(key, value);
+}
+
+export function setAttributes(attributes: Attributes): void {
+  active?.client.isolationScope.setAttributes(attributes);
+}
+
+/** The scope under every other: what it holds goes with everything captured. */
+export function getGlobalScope(): Scope {
+  return active?.client.globalScope ?? new Scope();
 }
 
 /** The scope the next events get: the one `withScope` runs with, or the page's. */

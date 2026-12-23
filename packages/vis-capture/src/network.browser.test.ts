@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import type { NetworkEntry } from './entries.js';
-import { createNetworkCapture, type NetworkCaptureOptions } from './network.js';
+import { createNetworkCapture, propagateHeader, type NetworkCaptureOptions } from './network.js';
 import { SANITIZER_REDACTED } from './sanitize.js';
 import { createRecordingSession, type RecordingSession } from './session.js';
 
@@ -544,5 +544,64 @@ describe('start and stop', () => {
     const wrapped = read(win, 'fetch');
     capture.start();
     expect(read(win, 'fetch')).toBe(wrapped);
+  });
+});
+
+describe('the requests propagateHeader sees end', () => {
+  it('says how fetch and XHR ended, once each, without reading the response nor changing the failure', async () => {
+    const win = newFrame();
+    const ends: string[] = [];
+    const errors: (string | null)[] = [];
+    stops.push(
+      propagateHeader({
+        headers: () => ({}),
+        onEnd: ({ kind, url }, { status, error }) => {
+          ends.push(`${kind} ${/probara-([a-z]+)/.exec(url)?.[1] ?? url} ${String(status)}`);
+          errors.push(error);
+          throw new Error('callback');
+        },
+        target: win,
+      }),
+    );
+    const answered = await win.fetch(missing('answered'));
+    expect([answered.status, answered.bodyUsed]).toEqual([404, false]);
+    await answered.text();
+    const controller = new win.AbortController();
+    const aborted = win.fetch(missing('aborted'), { signal: controller.signal });
+    controller.abort();
+    await expect(aborted).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(win.fetch('blob:nothing')).rejects.toThrow('Failed to fetch');
+    const loaded = async (url: string, during?: (xhr: XMLHttpRequest) => void): Promise<void> => {
+      const xhr = new win.XMLHttpRequest();
+      const ended = new Promise((resolve) => {
+        xhr.addEventListener('loadend', resolve);
+      });
+      xhr.open('GET', url);
+      xhr.send();
+      during?.(xhr);
+      await ended;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    };
+    await loaded(missing('loaded'));
+    await loaded(missing('stopped'), (xhr) => {
+      xhr.abort();
+    });
+    await loaded('blob:nothing');
+    expect(ends).toEqual([
+      'fetch answered 404',
+      'fetch aborted null',
+      'fetch blob:nothing null',
+      'xhr loaded 404',
+      'xhr stopped null',
+      'xhr blob:nothing null',
+    ]);
+    expect(errors).toEqual([
+      null,
+      expect.stringMatching(/^AbortError/),
+      'TypeError: Failed to fetch',
+      null,
+      'Aborted',
+      'Network error',
+    ]);
   });
 });

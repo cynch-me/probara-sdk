@@ -2,7 +2,7 @@
  * The event of a failed HTTP request an SDK made (browser fetch and XHR, Angular's HttpClient,
  * Node's fetch): titled and grouped by its method, its path template and its status.
  */
-import type { TraceContext } from './trace.js';
+import type { TraceContext } from './propagation.js';
 import type { ProbaraEvent } from './types.js';
 
 /** The longest response excerpt an event carries. */

@@ -2,13 +2,25 @@
  * What leaves the server about a request: no credentials, cookies or client IP addresses, and no
  * secrets in query strings.
  */
-import type { RequestInfo } from '@probara/error-core';
+import {
+  collects,
+  type Attributes,
+  type CollectBehavior,
+  type DataCollection,
+  type RequestInfo,
+} from '@probara/error-core';
+
+/** What the request of an event may carry. */
+export type RequestCollection = Pick<
+  DataCollection,
+  'userInfo' | 'cookies' | 'httpHeaders' | 'urlQueryParams'
+>;
 
 /** What replaces a secret value. */
 export const FILTERED = '[Filtered]';
 
 const SECRET_QUERY_KEY =
-  /pass|secret|token|api[-_]?key|auth|session|signature|credential|jwt|^sig$|^code$|^key$/i;
+  /pass|pwd|secret|token|api[-_]?key|auth|session|signature|credential|jwt|^(?:sig|sid|code|key|otp|state|ticket)$/i;
 
 const SECRET_HEADER =
   /authorization|cookie|token|secret|password|api[-_]?key|session|auth|signature|csrf|xsrf/i;
@@ -25,17 +37,29 @@ const IP_HEADERS = new Set([
   'fastly-client-ip',
 ]);
 
-/** `url` with the values of secret query parameters replaced by `[Filtered]`. */
-export function scrubUrl(url: string): string {
+/**
+ * `url` with the values of secret query parameters, and of those `collected` leaves out, replaced
+ * by `[Filtered]`; without its query string when it collects none, nor a fragment with values, as
+ * the one that hands a token to a page.
+ */
+export function scrubUrl(url: string, collected: CollectBehavior = true): string {
   let parsed: URL;
   try {
     parsed = new URL(url);
   } catch {
-    return url.replace(/\?.*$/, '');
+    return url.replace(/[?#].*$/s, '');
   }
   let changed = false;
+  if (collected === false && parsed.search !== '') {
+    parsed.search = '';
+    changed = true;
+  }
+  if (parsed.hash.includes('=')) {
+    parsed.hash = '';
+    changed = true;
+  }
   for (const key of new Set(parsed.searchParams.keys())) {
-    if (!SECRET_QUERY_KEY.test(key)) continue;
+    if (!SECRET_QUERY_KEY.test(key) && collects(collected, key)) continue;
     parsed.searchParams.set(key, FILTERED);
     changed = true;
   }
@@ -49,23 +73,102 @@ export function scrubUrl(url: string): string {
 
 type HeaderSource = Headers | Record<string, string | string[] | number | undefined>;
 
-/** The headers safe to send: without credentials, and without cookies or the client's IP address unless `sendDefaultPii`. */
-export function scrubHeaders(
+const VALUES = /[?#]\S*=|\/\/[^/\s]*@/;
+
+/** `text` without the secrets of the URL it is, when it is one, such as `referer` or `location`. */
+function scrubHeaderUrl(text: string, collected: CollectBehavior): string {
+  return VALUES.test(text) ? scrubUrl(text, collected) : text;
+}
+
+/** `header` with the values of the cookies `collected` leaves out replaced by `[Filtered]`. */
+function scrubCookies(header: string, collected: CollectBehavior): string {
+  return header
+    .split(';')
+    .map((part) => {
+      const [name = '', ...value] = part.trim().split('=');
+      return collects(collected, name) ? [name, ...value].join('=') : `${name}=${FILTERED}`;
+    })
+    .join('; ');
+}
+
+/**
+ * The headers safe to send: never credentials; cookies and the client's IP address only when
+ * collected, and the values of the headers left out by a list replaced by `[Filtered]`.
+ */
+function scrubHeaders(
   headers: HeaderSource,
-  sendDefaultPii = false,
+  { userInfo, cookies, httpHeaders, urlQueryParams }: RequestCollection,
+  direction: 'request' | 'response' = 'request',
 ): Record<string, string> {
+  const collected = httpHeaders[direction];
   const entries: [string, unknown][] =
     headers instanceof Headers ? [...headers.entries()] : Object.entries(headers);
   const out: Record<string, string> = {};
   for (const [rawName, value] of entries) {
     const name = rawName.toLowerCase();
     if (value === undefined) continue;
-    const personal = IP_HEADERS.has(name) || name === 'cookie';
-    if (personal ? !sendDefaultPii : SECRET_HEADER.test(name)) continue;
-    if (Array.isArray(value)) out[name] = value.join(', ');
-    else if (typeof value === 'string' || typeof value === 'number') out[name] = String(value);
+    const text = Array.isArray(value)
+      ? value.join(name === 'cookie' ? '; ' : ', ')
+      : typeof value === 'string' || typeof value === 'number'
+        ? String(value)
+        : undefined;
+    if (text === undefined) continue;
+    if (name === 'cookie') {
+      if (cookies !== false) out[name] = scrubCookies(text, cookies);
+    } else if (IP_HEADERS.has(name)) {
+      if (userInfo) out[name] = text;
+    } else if (collected !== false && !SECRET_HEADER.test(name)) {
+      out[name] = collects(collected, name) ? scrubHeaderUrl(text, urlQueryParams) : FILTERED;
+    }
   }
   return out;
+}
+
+/** The headers of a request or response as `http.<direction>.header.<name>`, scrubbed. */
+export function headerAttributes(
+  direction: 'request' | 'response',
+  headers: HeaderSource,
+  collection: RequestCollection,
+): Attributes {
+  const out: Attributes = {};
+  for (const [name, value] of Object.entries(scrubHeaders(headers, collection, direction))) {
+    if (!name.startsWith(':')) out[`http.${direction}.header.${name}`] = [value];
+  }
+  return out;
+}
+
+/** The address of the client the proxies in front of this server name, when they do. */
+export function clientAddress(
+  headers: Record<string, string | string[] | undefined>,
+): string | undefined {
+  for (const name of IP_HEADERS) {
+    const value = headers[name];
+    const text = Array.isArray(value) ? value[0] : value;
+    const first = text?.split(/[,;]/)[0]?.trim().replace(/^for=/i, '').replace(/"/g, '');
+    if (first !== undefined && first !== '') return first;
+  }
+  return undefined;
+}
+
+/** `url` as the `url.*` attributes of a span, scrubbed; `data:` URLs without their content. */
+export function urlAttributes(url: string, collected: CollectBehavior): Attributes {
+  if (url.startsWith('data:')) {
+    return { 'url.full': url.split(',')[0] ?? 'data:', 'url.scheme': 'data' };
+  }
+  const full = scrubUrl(url, collected);
+  let parsed: URL;
+  try {
+    parsed = new URL(full);
+  } catch {
+    return { 'url.full': full };
+  }
+  return {
+    'url.full': full,
+    'url.scheme': parsed.protocol.replace(':', ''),
+    'url.path': parsed.pathname,
+    'url.query': parsed.search === '' ? undefined : parsed.search.slice(1),
+    'url.fragment': parsed.hash === '' ? undefined : parsed.hash.slice(1),
+  };
 }
 
 /** `url` split into the URL without query string and fragment, and the query string. */
@@ -84,14 +187,14 @@ export function requestInfo(
   method: string,
   url: string,
   headers: HeaderSource,
-  sendDefaultPii = false,
+  collection: RequestCollection,
 ): RequestInfo {
-  const split = splitUrl(scrubUrl(url));
+  const split = splitUrl(scrubUrl(url, collection.urlQueryParams));
   return {
     method: method.toUpperCase(),
     url: split.url,
     ...(split.query === undefined ? {} : { query_string: split.query }),
-    headers: scrubHeaders(headers, sendDefaultPii),
+    headers: scrubHeaders(headers, collection),
   };
 }
 

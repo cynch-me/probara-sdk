@@ -1,11 +1,12 @@
 {
-  // The sources the package ships: Node code, no DOM library. tsdown reads this file for the types.
+  // The sources the package ships: Node code, no DOM library. tsdown reads this file for the types:
+  // it names the error core's sources too, which would each cost a compilation of their own.
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "types": ["node"],
     "rootDir": "..",
     "outDir": "dist"
   },
-  "include": ["src"],
-  "exclude": ["src/**/*.test.ts"]
+  "include": ["src", "../error-core/src"],
+  "exclude": ["src/**/*.test.ts", "../error-core/src/**/*.test.ts"]
 }

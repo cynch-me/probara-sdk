@@ -17,7 +17,7 @@ export interface PageCaptureOptions extends Sanitizers {
   /** Elements whose events are not recorded: the recorder's overlay. */
   ignore: (element: Element) => boolean;
   /** Whether request and response bodies and WebSocket messages are kept; always unless given. */
-  captureBodies?: () => boolean;
+  captureBodies?: (url?: string) => boolean;
   /** Whether failed responses' bodies are read while bodies are not kept; never unless given. */
   captureFailedResponseBodies?: () => boolean;
 }

@@ -1,7 +1,7 @@
 {
   "name": "@probara/browser",
   "version": "0.7.0",
-  "description": "Probara error monitoring for the browser: uncaught errors, unhandled rejections and captured errors with breadcrumbs and context, and a replay of what led to an error, sharing one capture engine with Probara Vis.",
+  "description": "Probara error monitoring for the browser: uncaught errors, unhandled rejections and captured errors with breadcrumbs and context, and session replays, sharing one capture engine with Probara Vis.",
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
@@ -10,6 +10,8 @@
       "default": "./dist/index.js"
     },
     "./iife": "./dist/probara.browser.min.js",
+    "./iife/telemetry": "./dist/probara.browser.telemetry.min.js",
+    "./replay-worker": "./dist/replay-worker.js",
     "./package.json": "./package.json"
   },
   "types": "./dist/index.d.ts",
@@ -21,7 +23,9 @@
     "LICENSE"
   ],
   "sideEffects": [
-    "./dist/probara.browser.min.js"
+    "./dist/probara.browser.min.js",
+    "./dist/probara.browser.telemetry.min.js",
+    "./dist/replay-worker.js"
   ],
   "publishConfig": {
     "access": "public"
@@ -52,9 +56,11 @@
   "devDependencies": {
     "@probara/error-core": "workspace:*",
     "@vitest/browser-playwright": "5.0.2",
+    "consola": "^3.4.2",
     "playwright": "1.63.0",
     "tsdown": "^0.23.7",
     "typescript": "~5.9.3",
-    "vitest": "^5.0.2"
+    "vitest": "^5.0.2",
+    "webpack": "^5.114.2"
   }
 }

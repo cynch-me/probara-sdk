@@ -5,6 +5,7 @@
  */
 import type { Breadcrumb, Level } from '@probara/error-core';
 import type { CaptureRecord, ConsoleLevel, NetworkEntry } from '@probara/vis-capture';
+import { componentNameOf } from './component-names.js';
 
 export const DEBUG_PREFIX = '[probara]';
 
@@ -63,21 +64,19 @@ export function breadcrumbOf(record: CaptureRecord, previousUrl: string): Breadc
   }
   if (record.stream === 'events') {
     const { type, target, url, files } = record.entry;
+    const { tag = '', selector = tag, label, id = null, name = null } = target ?? {};
+    const component = componentNameOf(record.element);
+    const data = { selector, ...(component && { 'ui.component_name': component }) };
     if (type === 'click') {
-      const selector = target?.selector ?? target?.tag ?? '';
-      const label = target?.label;
       return {
         timestamp,
         type: 'default',
         category: 'ui.click',
-        message: label === undefined ? selector : `${target?.tag ?? ''} "${label}"`,
-        data: label === undefined ? { selector } : { selector, label },
+        message: label === undefined ? (component ?? selector) : `${component ?? tag} "${label}"`,
+        data: label === undefined ? data : { ...data, label },
       };
     }
     if (type === 'input' && files !== undefined) {
-      const selector = target?.selector ?? '';
-      const id = target?.id ?? null;
-      const name = target?.name ?? null;
       const input = id !== null ? `#${id}` : name !== null ? `[name=${name}]` : selector;
       const count = `${String(files.count)} ${files.count === 1 ? 'file' : 'files'}`;
       return {
@@ -85,19 +84,12 @@ export function breadcrumbOf(record: CaptureRecord, previousUrl: string): Breadc
         type: 'default',
         category: 'ui.input',
         message: `file input ${input}: ${count}`,
-        data: { selector, id, name, files: files.count, types: [...files.types] },
+        data: { ...data, id, name, files: files.count, types: [...files.types] },
       };
     }
     if (type === 'input') {
-      const selector = target?.selector ?? target?.tag ?? '';
       if (selector === '') return null;
-      return {
-        timestamp,
-        type: 'default',
-        category: 'ui.input',
-        message: selector,
-        data: { selector },
-      };
+      return { timestamp, type: 'default', category: 'ui.input', message: selector, data };
     }
     if (type === 'navigation') {
       return {

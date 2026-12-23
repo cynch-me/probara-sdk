@@ -7,6 +7,8 @@ import {
 } from '@probara/error-core';
 
 export const OFFLINE_DATABASE = 'probara-errors';
+/** Apart from the errors, which spans and logs would otherwise displace. */
+export const TELEMETRY_DATABASE = 'probara-telemetry';
 const STORE = 'envelopes';
 
 function promised<T>(request: IDBRequest<T>): Promise<T> {
@@ -20,8 +22,8 @@ function promised<T>(request: IDBRequest<T>): Promise<T> {
   });
 }
 
-function openDatabase(): Promise<IDBDatabase> {
-  const request = indexedDB.open(OFFLINE_DATABASE, 1);
+function openDatabase(name: string): Promise<IDBDatabase> {
+  const request = indexedDB.open(name, 1);
   request.onupgradeneeded = () => {
     request.result.createObjectStore(STORE);
   };
@@ -46,15 +48,15 @@ function isStored(value: unknown): value is StoredEnvelope {
 }
 
 export function createOfflineStore(
-  limits: { maxEnvelopes?: number; maxBytes?: number } = {},
+  options: { database?: string; maxEnvelopes?: number; maxBytes?: number } = {},
 ): EnvelopeStore {
-  const maxEnvelopes = limits.maxEnvelopes ?? MAX_QUEUED_ENVELOPES;
-  const maxBytes = limits.maxBytes ?? MAX_QUEUED_BYTES;
-  const fallback = createMemoryStore(limits);
+  const maxEnvelopes = options.maxEnvelopes ?? MAX_QUEUED_ENVELOPES;
+  const maxBytes = options.maxBytes ?? MAX_QUEUED_BYTES;
+  const fallback = createMemoryStore(options);
   let database: Promise<IDBDatabase> | undefined;
 
   async function withStore<T>(work: (store: IDBObjectStore) => Promise<T>): Promise<T> {
-    database ??= openDatabase();
+    database ??= openDatabase(options.database ?? OFFLINE_DATABASE);
     const db = await database;
     const transaction = db.transaction(STORE, 'readwrite');
     const done = new Promise<void>((resolve, reject) => {

@@ -172,7 +172,7 @@ describe('the module graph of @probara/vis-capture', () => {
     const packages = graphOf(REPLAY).flatMap((file) =>
       specifiersOf(file).filter((specifier) => !specifier.startsWith('.')),
     );
-    expect([...new Set(packages)]).toEqual(['@rrweb/record', '@rrweb/types']);
+    expect([...new Set(packages)].sort()).toEqual(['@rrweb/record', '@rrweb/types']);
     expect(graphOf(ENTRY)).not.toContain(REPLAY);
   });
 });

@@ -1,8 +1,7 @@
 /**
  * The error client: captures errors and messages into events with the scope added, filters them on
  * the client as the SDK options say, and sends them as envelopes, silently: a failure never
- * reaches the app. When the server asks for the replay of an event, the replay provider begins
- * uploading it continuously, in segments.
+ * reaches the app.
  */
 import {
   checkInIdOf,
@@ -11,7 +10,10 @@ import {
   type CheckIn,
   type MonitorConfig,
 } from './check-in.js';
+import { wellFormed, type Attributes } from './attributes.js';
+import { resolveDataCollection } from './data-collection.js';
 import { withDebugImages } from './debug-ids.js';
+import { createDiscards } from './discards.js';
 import { parseDsn, type Dsn } from './dsn.js';
 import { utf8, type EnvelopeItem } from './envelope.js';
 import { exceptionValues } from './exception.js';
@@ -33,17 +35,21 @@ import {
 } from './filters.js';
 import { randomId } from './ids.js';
 import { DEFAULT_NORMALIZE_DEPTH, normalize, truncate } from './normalize.js';
+import type { TelemetryOptions } from './options.js';
+import { newPropagationContext, type PropagationContext } from './propagation.js';
+import type { DynamicSamplingContext, TraceContext } from './propagation.js';
 import { Scope, type ScopeData } from './scope.js';
-import { newTrace, type TraceContext } from './trace.js';
+import { createScopes, type ScopeIsolation } from './scopes.js';
+import type { ReplayEvent, ReplayLink, ReplayOutcome } from './replay.js';
 import { sessionPayload, type Session, type SessionAggregate } from './session.js';
 import { parseStackTrace } from './stack.js';
+import type { TelemetryHost } from './telemetry-host.js';
 import {
   createMemoryStore,
   createTransport,
   defaultSchedule,
   type DataCategory,
   type DiscardReason,
-  type DiscardedEvents,
   type EnvelopeStore,
   type Schedule,
   type SendRequest,
@@ -65,8 +71,8 @@ export const MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024;
 /** The most attachment bytes sent with one event; the attachments past it are left out. */
 export const MAX_EVENT_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 
-/** The server refuses a client report that totals more discarded events than this. */
-const CLIENT_REPORT_MAX_QUANTITY = 10_000;
+const MICROSECONDS = 1000;
+const MAX_CLOCK_DRIFT_MS = 1000;
 
 /** Breadcrumbs kept unless `maxBreadcrumbs` says otherwise. */
 export const DEFAULT_MAX_BREADCRUMBS = 100;
@@ -75,54 +81,17 @@ export const DEFAULT_MAX_BREADCRUMBS = 100;
 export const RATE_LIMIT_EVENTS = 10;
 export const RATE_LIMIT_WINDOW_MS = 60_000;
 
-/** How long the browser waits before asking again for a replay offer the server holds as pending. */
-export const REPLAY_OFFER_RETRY_DELAYS_MS: readonly number[] = Object.freeze([
-  1000, 2000, 4000, 8000,
-]);
-
 /** How long sending pauses after a `429` without a readable `Retry-After`. */
 export const DEFAULT_RETRY_AFTER_MS = 60_000;
 
-/**
- * Where the current scope lives when the platform runs many things at once (a Node server's
- * requests): `get` hands out the scope of the running task, `run` runs `callback` with `scope`.
- */
-export interface ScopeIsolation {
-  get(): Scope | undefined;
-  run<T>(scope: Scope, callback: () => T): T;
+export interface ClientListener {
+  eventSent?(event: ProbaraEvent): void;
+  breadcrumbAdded?(breadcrumb: Breadcrumb): void;
+  feedbackCaptured?(feedback: FeedbackPayload): void;
+  segmentEnded?(segment: { traceId: string; name: string }): void;
 }
 
-/** The replay of the tab, uploaded continuously once the server asks for it. */
-export interface ReplayProvider {
-  /** The id of the replay being recorded, which every event carries; `undefined` while none records. */
-  replayId(): string | undefined;
-  /** The replay is being uploaded in segments: no offer is sent and nothing new begins. */
-  continuous(): boolean;
-  /** The server asked for the replay of `eventId`: uploads it from now on, segment by segment. */
-  begin(eventId: string): void;
-  /** The gzip-compressed last minute, sent with user feedback; `null` when none is held. */
-  take(): Promise<Uint8Array | null>;
-  /** Begins uploading after each sent event, without waiting for the server to ask. */
-  eager?(): boolean;
-}
-
-/** One piece of a continuous replay; times are milliseconds since the epoch. */
-export interface ReplaySegment {
-  replayId: string;
-  /** From 0, one more for each segment of the replay. */
-  segmentId: number;
-  /** Segment 0 only: the event the server asked the replay for. */
-  eventId?: string;
-  start: number;
-  end: number;
-  /** Gzip-compressed NDJSON of the replay's events. */
-  payload: Uint8Array;
-}
-
-/** `continue`: the server took the segment; `stop`: it ended the replay; `failed`: not sent. */
-export type ReplaySegmentOutcome = 'continue' | 'stop' | 'failed';
-
-export interface ClientOptions {
+export interface ClientOptions extends TelemetryOptions {
   dsn: string;
   platform: Platform;
   sdk: SdkInfo;
@@ -163,7 +132,6 @@ export interface ClientOptions {
   scrub?: (text: string) => string;
   /** Adds what the platform knows (contexts, request) to each event. */
   enrich?: (event: ProbaraEvent) => ProbaraEvent;
-  replay?: ReplayProvider;
   /**
    * Gives each event a new trace unless its scope or itself sets one, for a server whose events
    * outside a request are unrelated; one trace per client unless true.
@@ -177,17 +145,22 @@ export interface ClientOptions {
   integrations?: readonly Integration[];
   /** Sees each event that passed the filters, sampling and `beforeSend`, before it is sent. */
   onCaptured?: (event: ProbaraEvent) => void;
-  /**
-   * Called with the id of each event handed to the transport, after the filters, sampling,
-   * `beforeSend` and the rate limits, and the isolation scope it was captured in.
-   */
-  onSent?: (eventId: string, isolationScope: Scope) => void;
+  replaysSessionSampleRate?: number;
+  replaysOnErrorSampleRate?: number;
   /** Hands out the scope of the running task; without it, one scope holds for the whole page. */
   isolation?: ScopeIsolation;
   /** The most events sent a minute: `RATE_LIMIT_EVENTS` unless given. */
   maxEventsPerMinute?: number;
   /** Where envelopes that failed to send wait for their retry: in memory unless given. */
   store?: EnvelopeStore;
+  /** Where the envelopes of spans, logs and metrics wait, so that they never displace errors. */
+  telemetryStore?: EnvelopeStore;
+  /** Added to every log and metric, such as the name of the server. */
+  telemetryAttributes?: () => Attributes;
+  /** Added to the first span of each trace, such as the browser and its system. */
+  segmentAttributes?: () => Attributes;
+  /** Where the app is, for `tracesSampler`. */
+  location?: () => unknown;
   /** Whether the platform is online; envelopes wait in the store while it is not. */
   isOnline?: () => boolean;
   schedule?: Schedule;
@@ -201,6 +174,11 @@ export interface Client {
   readonly scope: Scope;
   /** The scope of the page, or of the request running. */
   readonly isolationScope: Scope;
+  /** The scope under every other: what it holds goes with everything captured. */
+  readonly globalScope: Scope;
+  readonly telemetry: TelemetryHost;
+  /** Changes the current scope for good, also when a span started since runs with a copy of it. */
+  updateScope(change: (scope: Scope) => void): void;
   captureException(exception: unknown, hint?: EventHint): string;
   captureMessage(message: string, level?: Level, hint?: EventHint): string;
   captureEvent(event: ProbaraEvent, hint?: EventHint): string;
@@ -211,30 +189,18 @@ export interface Client {
   withIsolationScope<T>(callback: (scope: Scope) => T): T;
   /** The id of the last event captured. */
   lastEventId(): string | undefined;
-  /** The trace every event carries in `contexts.trace` unless its scope or itself sets one. */
+  /** The trace events carry in `contexts.trace` unless their scope or themselves set one. */
   traceContext(): TraceContext;
-  /** Starts a new trace, such as on a page navigation. */
-  startTrace(): void;
+  /** Starts a new trace, such as on a page navigation, or continues `context`. */
+  startTrace(context?: PropagationContext): void;
   /**
-   * Sends user feedback, with the scope's tags and opaque user, and the replay of the session in
-   * the same envelope when `withReplay` asks and one is held and allowed; returns its id, empty
-   * for an empty message.
+   * Sends user feedback, with the scope's tags, opaque user and replay; returns its id, empty for
+   * an empty message.
    */
   captureFeedback(input: FeedbackInput): string;
-  /**
-   * Offers the replay `replayId` for `eventId`, an event another SDK sent (a server's), and begins
-   * uploading it continuously when the server asks for it. Nothing while the replay is uploaded
-   * continuously, an offer for `eventId` is in flight, or replays are rate limited.
-   */
-  offerReplay(eventId: string, replayId: string): void;
-  /**
-   * Sends a segment of a continuous replay; a failed one is kept for a retry only with `persist`.
-   * Nothing is sent while replays are rate limited.
-   */
-  sendReplaySegment(
-    segment: ReplaySegment,
-    options?: { persist?: boolean },
-  ): Promise<ReplaySegmentOutcome>;
+  linkReplay(link: ReplayLink | undefined): void;
+  sendReplaySegment(segment: ReplayEvent, recording: Uint8Array): Promise<ReplayOutcome>;
+  listen(listener: ClientListener): void;
   /** Sends an update of a release health session; never without a release. */
   captureSession(session: Session): void;
   /** Sends request sessions counted per minute; never without a release, nor when empty. */
@@ -312,33 +278,9 @@ function attachmentItems(attachments: readonly Attachment[]): EnvelopeItem[] {
   return items;
 }
 
-function replayAnswer(body: unknown): unknown {
-  return typeof body === 'object' && body !== null
-    ? (body as { replay?: unknown }).replay
-    : undefined;
-}
-
-function withReplayId(event: ProbaraEvent, replayId: string | undefined): ProbaraEvent {
-  if (replayId === undefined || event.contexts?.['replay']?.['replay_id'] !== undefined)
-    return event;
-  return {
-    ...event,
-    contexts: {
-      ...event.contexts,
-      replay: { ...event.contexts?.['replay'], replay_id: replayId },
-    },
-  };
-}
-
 function withTrace(event: ProbaraEvent, trace: TraceContext): ProbaraEvent {
   if (event.contexts?.['trace'] !== undefined) return event;
   return { ...event, contexts: { ...event.contexts, trace: { ...trace } } };
-}
-
-function replayRequested(body: unknown): string | null {
-  if (typeof body !== 'object' || body === null) return null;
-  const { id, replay } = body as { id?: unknown; replay?: unknown };
-  return replay === 'requested' && typeof id === 'string' ? id : null;
 }
 
 function withoutPii(user: User): User {
@@ -346,6 +288,20 @@ function withoutPii(user: User): User {
   delete out.email;
   delete out.ip_address;
   return out;
+}
+
+interface Clock {
+  timeOrigin: number;
+  now(): number;
+}
+
+/** Milliseconds since the epoch, unless a suspended machine left the precise clock behind. */
+function preciseNow(): number {
+  const wall = Date.now();
+  const clock = (globalThis as unknown as { performance?: Clock }).performance;
+  if (clock === undefined) return wall;
+  const precise = clock.timeOrigin + clock.now();
+  return Math.abs(precise - wall) > MAX_CLOCK_DRIFT_MS ? wall : precise;
 }
 
 function callerFrames(synthetic: Error | undefined) {
@@ -379,51 +335,45 @@ export function createClient(options: ClientOptions): Client | null {
   const processors: EventProcessor[] = [];
   const dedupe = coreOn('Dedupe');
   const linkedErrors = coreOn('LinkedErrors');
-  const root = new Scope(options.initialScope);
-  const isolationOf = new WeakMap<Scope, Scope>([[root, root]]);
-  let current = root;
-  const scopeNow = (): Scope => options.isolation?.get() ?? current;
-  const isolationNow = (): Scope => {
-    const scope = scopeNow();
-    return isolationOf.get(scope) ?? scope;
-  };
+  const scopes = createScopes({
+    initialScope: options.initialScope,
+    isolation: options.isolation,
+    separateTraces: options.traceEachEvent === true,
+    random,
+  });
+  const scopeNow = (): Scope => scopes.now();
+  const quietScope = new Scope().setActiveSpan(null).setTracingSuppressed(true);
+  const schedule = options.schedule ?? defaultSchedule;
+  const sendDefaultPii = options.sendDefaultPii === true;
   const maxEvents = options.maxEventsPerMinute ?? RATE_LIMIT_EVENTS;
   const captured = new WeakSet<object>();
-  const discarded = new Map<string, DiscardedEvents>();
-  let trace = newTrace();
-
-  function takeDiscardedEvents(): DiscardedEvents[] {
-    const taken: DiscardedEvents[] = [];
-    let room = CLIENT_REPORT_MAX_QUANTITY;
-    for (const [key, entry] of discarded) {
-      if (room === 0) break;
-      const quantity = Math.min(entry.quantity, room);
-      taken.push({ ...entry, quantity });
-      room -= quantity;
-      if (quantity === entry.quantity) discarded.delete(key);
-      else entry.quantity -= quantity;
-    }
-    return taken;
-  }
+  const discards = createDiscards();
+  const drains: (() => void)[] = [];
+  let waitingForRoom: (() => void)[] = [];
   let previous: string | undefined;
   let lastEventId: string | undefined;
   const sentAt: number[] = [];
   const pending = new Set<Promise<void>>();
+  const listeners: ClientListener[] = [];
+  let replay: ReplayLink | undefined;
 
   function record(reason: DiscardReason, category: DataCategory, quantity = 1): void {
     log(`Dropped ${String(quantity)} ${category} (${reason})`);
     if (options.sendClientReports === false) return;
-    const key = `${reason}:${category}`;
-    const entry = discarded.get(key);
-    if (entry === undefined) discarded.set(key, { reason, category, quantity });
-    else entry.quantity += quantity;
+    discards.add(reason, category, quantity);
   }
 
   const transport = createTransport({
-    request: (body) => options.send(body),
+    request: (body) => scopes.run(quietScope, () => options.send(body)),
     record,
     store: options.store ?? createMemoryStore(),
-    schedule: options.schedule ?? defaultSchedule,
+    telemetryStore: options.telemetryStore ?? createMemoryStore(),
+    onRoom() {
+      const waiting = waitingForRoom;
+      waitingForRoom = [];
+      for (const callback of waiting) callback();
+    },
+    schedule,
     now,
     random,
     ...(options.isOnline === undefined ? {} : { isOnline: options.isOnline }),
@@ -436,6 +386,16 @@ export function createClient(options: ClientOptions): Client | null {
       sdk: options.sdk,
       ...(options.tunnel === undefined ? {} : { dsn: options.dsn }),
     };
+  }
+
+  function notify(tell: (listener: ClientListener) => void): void {
+    for (const listener of listeners) {
+      try {
+        tell(listener);
+      } catch {
+        log('A listener of the client threw');
+      }
+    }
   }
 
   function track(work: Promise<unknown>): void {
@@ -515,7 +475,9 @@ export function createClient(options: ClientOptions): Client | null {
     if (out.request?.url !== undefined) {
       out.request = { ...out.request, url: truncate(out.request.url, options.maxValueLength) };
     }
-    if (out.user !== undefined && options.sendDefaultPii !== true) out.user = withoutPii(out.user);
+    if (out.user !== undefined && !telemetry.dataCollection.userInfo) {
+      out.user = withoutPii(out.user);
+    }
     return out;
   }
 
@@ -523,9 +485,11 @@ export function createClient(options: ClientOptions): Client | null {
     event: ProbaraEvent,
     eventId: string,
     attachments: readonly Attachment[],
+    trace: DynamicSamplingContext | undefined,
   ): Promise<void> {
     log(`Sending event ${eventId}`);
-    const response = await transport.send(envelopeHeader(eventId), [
+    const header = { ...envelopeHeader(eventId), ...(trace === undefined ? {} : { trace }) };
+    const response = await transport.send(header, [
       { header: { type: 'event' }, payload: JSON.stringify(event) },
       ...attachmentItems(attachments),
     ]);
@@ -535,67 +499,21 @@ export function createClient(options: ClientOptions): Client | null {
         : `Sent event ${eventId}: HTTP ${String(response.status)}`,
     );
     if (response === undefined || response.status < 200 || response.status >= 300) return;
-    const replay = options.replay;
-    const requested =
-      replayRequested(response.body) ?? (replay?.eager?.() === true ? eventId : null);
-    if (requested === null || replay === undefined || replay.continuous()) return;
-    replay.begin(requested);
-  }
-
-  const offering = new Set<string>();
-
-  function wait(ms: number): Promise<void> {
-    const schedule = options.schedule ?? defaultSchedule;
-    return new Promise((resolve) => {
-      schedule(resolve, ms);
-    });
-  }
-
-  async function offer(replay: ReplayProvider, eventId: string, replayId: string): Promise<void> {
-    const header = { ...envelopeHeader(eventId), replay_id: replayId };
-    for (let attempt = 0; ; attempt += 1) {
-      if (replay.continuous()) return;
-      if (transport.isLimited('replay')) {
-        record('ratelimit_backoff', 'replay');
-        return;
-      }
-      const response = await transport.send({ ...header, sent_at: new Date(now()).toISOString() }, [
-        { header: { type: 'replay_offer' }, payload: '{}' },
-      ]);
-      const answer = replayAnswer(response?.body);
-      if (answer === 'requested') {
-        if (!replay.continuous()) replay.begin(eventId);
-        return;
-      }
-      const delay = REPLAY_OFFER_RETRY_DELAYS_MS[attempt];
-      if (answer !== 'pending' || delay === undefined) return;
-      await wait(delay);
-    }
+    notify((listener) => listener.eventSent?.(event));
   }
 
   async function deliverFeedback(
     payload: FeedbackPayload,
-    withReplay: boolean,
     attachments: readonly Attachment[],
   ): Promise<void> {
     if (transport.isLimited('feedback')) {
       record('ratelimit_backoff', 'feedback');
       return;
     }
-    const items: EnvelopeItem[] = [];
-    const replay = options.replay;
-    if (withReplay && replay !== undefined && !transport.isLimited('replay')) {
-      const bytes = await replay.take();
-      if (bytes !== null && bytes.length > 0) {
-        payload.contexts.feedback.replay_id = randomId();
-        items.push({
-          header: { type: 'replay', content_type: 'application/gzip' },
-          payload: bytes,
-        });
-      }
-    }
-    items.unshift({ header: { type: 'feedback' }, payload: JSON.stringify(payload) });
-    items.push(...attachmentItems(attachments));
+    const items: EnvelopeItem[] = [
+      { header: { type: 'feedback' }, payload: JSON.stringify(payload) },
+      ...attachmentItems(attachments),
+    ];
     await transport.send(envelopeHeader(payload.event_id), items);
   }
 
@@ -621,10 +539,9 @@ export function createClient(options: ClientOptions): Client | null {
       if (options.release !== undefined) event.release ??= options.release;
       if (options.dist !== undefined) event.dist ??= options.dist;
       if (options.environment !== undefined) event.environment ??= options.environment;
-      event = scope.applyTo(event);
+      event = scopes.applyTo(event, scope);
       if (options.enrich !== undefined) event = options.enrich(event);
-      event = withTrace(event, options.traceEachEvent === true ? newTrace() : trace);
-      event = withReplayId(event, options.replay?.replayId());
+      event = withTrace(event, scopes.eventTrace(scope));
       event = withDebugImages(event);
       const kept = processed(event, hint, scope);
       if (kept === null) {
@@ -664,17 +581,17 @@ export function createClient(options: ClientOptions): Client | null {
         record('ratelimit_backoff', 'error');
         return eventId;
       }
-      track(deliver(event, eventId, [...scope.getAttachments(), ...(hint.attachments ?? [])]));
+      const attachments = [
+        ...scopes.global.getAttachments(),
+        ...scope.getAttachments(),
+        ...(hint.attachments ?? []),
+      ];
+      const trace = telemetry.dynamicSamplingContext(scope);
+      const ofEvent = (event.contexts?.['trace'] as { trace_id?: unknown } | undefined)?.trace_id;
+      track(deliver(event, eventId, attachments, trace.trace_id === ofEvent ? trace : undefined));
     } catch {
       record('internal_sdk_error', 'error');
       return eventId;
-    }
-    if (options.onSent !== undefined && !transport.isLimited('error')) {
-      try {
-        options.onSent(eventId, isolationOf.get(scope) ?? scope);
-      } catch {
-        log('onSent threw');
-      }
     }
     return eventId;
   }
@@ -693,7 +610,7 @@ export function createClient(options: ClientOptions): Client | null {
           ? []
           : [(current: ProbaraEvent) => processEvent(current, hint, client)];
       }),
-      ...[...processors, ...scope.getEventProcessors()].map(
+      ...[...processors, ...scopes.global.getEventProcessors(), ...scope.getEventProcessors()].map(
         (processor) => (current: ProbaraEvent) => processor(current, hint),
       ),
     ];
@@ -728,13 +645,74 @@ export function createClient(options: ClientOptions): Client | null {
     return { ...hint, syntheticException: synthetic };
   }
 
+  function scopedTrace(scoped: ProbaraEvent): TraceContext {
+    const given = scoped.contexts?.['trace'] as TraceContext | undefined;
+    return given ?? scopes.traceContext(scopeNow());
+  }
+
+  const orgId = options.orgId === undefined ? dsn.orgId : String(options.orgId);
+
+  const telemetry: TelemetryHost = {
+    options,
+    dataCollection: resolveDataCollection(options.dataCollection, sendDefaultPii),
+    scopes,
+    orgId,
+    schedule,
+    random,
+    timestamp: () =>
+      Math.round((options.now?.() ?? preciseNow()) * MICROSECONDS) / (MICROSECONDS * 1000),
+    clean: (text) => wellFormed(scrub(text)),
+    integrations: () => [...installed.keys()],
+    replay: () => replay,
+    segmentEnded(segment) {
+      notify((listener) => listener.segmentEnded?.(segment));
+    },
+    traceInfo(traceId) {
+      const replayId = replay?.buffering() === false ? replay.replayId() : undefined;
+      return {
+        trace_id: traceId,
+        public_key: dsn.key,
+        ...(options.release === undefined ? {} : { release: options.release }),
+        environment: options.environment ?? 'production',
+        ...(orgId === undefined ? {} : { org_id: orgId }),
+        ...(replayId === undefined ? {} : { replay_id: replayId }),
+      };
+    },
+    dynamicSamplingContext(scope): DynamicSamplingContext {
+      const span = scopes.activeSpan(scope);
+      const ofSpan =
+        span?.spanContext().traceFlags === 1 ? span.dynamicSamplingContext() : undefined;
+      if (ofSpan !== undefined) return ofSpan;
+      const { dsc, traceId } = scopes.propagationOf(scope);
+      return dsc ?? telemetry.traceInfo(traceId);
+    },
+    send(items, trace) {
+      const header = { ...envelopeHeader(), ...(trace === undefined ? {} : { trace }) };
+      track(transport.send(header, items, { telemetry: true }));
+    },
+    track,
+    record,
+    isBusy: () => transport.isBusy(),
+    whenFree(callback) {
+      waitingForRoom.push(callback);
+    },
+    addDrain(drain) {
+      drains.push(drain);
+    },
+  };
+
   const client: Client = {
     dsn,
     get scope() {
       return scopeNow();
     },
     get isolationScope() {
-      return isolationNow();
+      return scopes.isolationOf(scopeNow());
+    },
+    globalScope: scopes.global,
+    telemetry,
+    updateScope: (change) => {
+      scopes.update(change);
     },
     captureException(exception, given) {
       if (typeof exception === 'object' && exception !== null) {
@@ -779,34 +757,41 @@ export function createClient(options: ClientOptions): Client | null {
       try {
         let crumb: Breadcrumb | null = { timestamp: now() / 1000, ...breadcrumb };
         if (options.beforeBreadcrumb !== undefined) crumb = options.beforeBreadcrumb(crumb, hint);
-        if (crumb !== null && maxBreadcrumbs > 0) scopeNow().addBreadcrumb(crumb, maxBreadcrumbs);
+        const kept = crumb;
+        if (kept === null || maxBreadcrumbs === 0) return;
+        scopes.update((scope) => {
+          scope.addBreadcrumb(kept, maxBreadcrumbs);
+        });
+        notify((listener) => listener.breadcrumbAdded?.(kept));
       } catch {
         // A failing beforeBreadcrumb drops the breadcrumb.
       }
     },
     withScope(callback) {
-      const parent = scopeNow();
-      const forked = parent.clone();
-      isolationOf.set(forked, isolationOf.get(parent) ?? parent);
-      return runIn(forked, callback);
+      const forked = scopes.fork();
+      return scopes.run(forked, () => callback(forked));
     },
     withIsolationScope(callback) {
-      const forked = scopeNow().clone();
-      isolationOf.set(forked, forked);
-      return runIn(forked, callback);
+      const forked = scopes.forkIsolation();
+      return scopes.run(forked, () => callback(forked));
     },
     lastEventId: () => lastEventId,
-    traceContext: () => ({ ...trace }),
-    startTrace() {
-      trace = newTrace();
+    traceContext: () => scopes.traceContext(scopeNow()),
+    startTrace(context) {
+      scopes.setDefaultPropagation(context ?? newPropagationContext(random));
     },
     captureFeedback(input) {
       try {
         const context = feedbackContext(input, scrub);
         if (context === null) return '';
         const eventId = randomId();
-        const scoped = scopeNow().applyTo(input.tags === undefined ? {} : { tags: input.tags });
+        const scoped = scopes.applyTo(
+          input.tags === undefined ? {} : { tags: input.tags },
+          scopeNow(),
+        );
         const user = opaqueUser(scoped.user);
+        const replayId = replay?.replayId();
+        if (replayId !== undefined) context.replay_id = replayId;
         const payload: FeedbackPayload = {
           event_id: eventId,
           timestamp: now() / 1000,
@@ -815,29 +800,26 @@ export function createClient(options: ClientOptions): Client | null {
           ...(options.environment === undefined ? {} : { environment: options.environment }),
           ...(user === undefined ? {} : { user }),
           ...(scoped.tags === undefined ? {} : { tags: scoped.tags }),
-          contexts: { feedback: context },
+          contexts: { feedback: context, trace: scopedTrace(scoped) },
         };
-        track(deliverFeedback(payload, input.withReplay === true, input.attachments ?? []));
+        track(deliverFeedback(payload, input.attachments ?? []));
+        notify((listener) => listener.feedbackCaptured?.(payload));
         return eventId;
       } catch {
         record('internal_sdk_error', 'feedback');
         return '';
       }
     },
-    offerReplay(eventId, replayId) {
-      const replay = options.replay;
-      if (replay === undefined || offering.has(eventId) || replay.continuous()) return;
-      offering.add(eventId);
-      track(
-        offer(replay, eventId, replayId).finally(() => {
-          offering.delete(eventId);
-        }),
-      );
+    linkReplay(link) {
+      replay = link;
     },
-    sendReplaySegment(segment, sending = {}) {
-      const work = sendSegment(segment, sending.persist === true);
+    sendReplaySegment(segment, recording) {
+      const work = sendSegment(segment, recording);
       track(work);
       return work;
+    },
+    listen(listener) {
+      listeners.push(listener);
     },
     captureSession(session) {
       sendSessionItem('session', (attrs) => sessionPayload(session, attrs));
@@ -847,37 +829,33 @@ export function createClient(options: ClientOptions): Client | null {
       sendSessionItem('sessions', (attrs) => ({ aggregates, attrs }));
     },
     sendClientReport() {
-      if (options.sendClientReports === false || discarded.size === 0) return;
-      const discardedEvents = takeDiscardedEvents();
-      const item: EnvelopeItem = {
-        header: { type: 'client_report' },
-        payload: JSON.stringify({ timestamp: now() / 1000, discarded_events: discardedEvents }),
-      };
-      track(transport.send(envelopeHeader(), [item]));
+      if (options.sendClientReports === false) return;
+      for (const discardedEvents of discards.take()) {
+        const item: EnvelopeItem = {
+          header: { type: 'client_report' },
+          payload: JSON.stringify({ timestamp: now() / 1000, discarded_events: discardedEvents }),
+        };
+        track(transport.send(envelopeHeader(), [item]));
+      }
     },
     captureCheckIn(checkIn, monitorConfig) {
       const checkInId = checkInIdOf(checkIn) ?? randomId();
       try {
-        const scoped = scopeNow().applyTo({});
-        const scopedTrace = scoped.contexts?.['trace'] as TraceContext | undefined;
+        const trace = scopedTrace(scopes.applyTo({}, scopeNow()));
         const payload = checkInPayload(
           checkIn,
           checkInId,
           {
             release: options.release,
             environment: options.environment,
-            trace: scopedTrace ?? { ...trace },
+            trace,
           },
           monitorConfig,
         );
+        const known = telemetry.dynamicSamplingContext(scopeNow());
         const header = {
           ...envelopeHeader(),
-          trace: {
-            trace_id: payload.contexts?.trace.trace_id,
-            public_key: dsn.key,
-            ...(options.release === undefined ? {} : { release: options.release }),
-            ...(options.environment === undefined ? {} : { environment: options.environment }),
-          },
+          trace: known['trace_id'] === trace.trace_id ? known : telemetry.traceInfo(trace.trace_id),
         };
         track(
           transport.send(header, [
@@ -891,7 +869,12 @@ export function createClient(options: ClientOptions): Client | null {
     },
     withMonitor(monitorSlug, callback, monitorConfig) {
       return client.withIsolationScope((scope) => {
-        if (monitorConfig?.isolateTrace === true) scope.setContext('trace', { ...newTrace() });
+        if (monitorConfig?.isolateTrace === true) {
+          scope
+            .setContext('trace', null)
+            .setActiveSpan(null)
+            .setPropagationContext(newPropagationContext(random));
+        }
         const checkInId = client.captureCheckIn(
           { monitorSlug, status: 'in_progress' },
           monitorConfig,
@@ -933,7 +916,11 @@ export function createClient(options: ClientOptions): Client | null {
       transport.stop();
     },
     async flush() {
-      while (pending.size > 0) await Promise.all([...pending]);
+      for (;;) {
+        for (const drain of drains) drain();
+        if (pending.size === 0) return;
+        await Promise.all([...pending]);
+      }
     },
     addEventProcessor(processor) {
       processors.push(processor);
@@ -976,47 +963,43 @@ export function createClient(options: ClientOptions): Client | null {
     );
   }
 
-  async function sendSegment(
-    segment: ReplaySegment,
-    persist: boolean,
-  ): Promise<ReplaySegmentOutcome> {
+  async function sendSegment(segment: ReplayEvent, recording: Uint8Array): Promise<ReplayOutcome> {
     if (transport.isLimited('replay')) {
       record('ratelimit_backoff', 'replay');
-      return 'failed';
+      return 'refused';
     }
-    const response = await transport.send(
+    const scope = scopeNow();
+    const scoped = scopes.applyTo(
       {
-        replay_id: segment.replayId,
-        ...envelopeHeader(segment.eventId),
+        ...segment,
+        event_id: segment.replay_id,
+        timestamp: segment.timestamp ?? now() / 1000,
+        sdk: sdkWithIntegrations(),
+        ...(options.release === undefined ? {} : { release: options.release }),
+        ...(options.dist === undefined ? {} : { dist: options.dist }),
+        environment: options.environment ?? 'production',
       },
-      [
-        {
-          header: {
-            type: 'replay',
-            content_type: 'application/gzip',
-            segment_id: segment.segmentId,
-            timestamp_start: segment.start,
-            timestamp_end: segment.end,
-          },
-          payload: segment.payload,
-        },
-      ],
-      { persist },
+      scope,
     );
-    if (response === undefined || response.status < 200 || response.status >= 300) return 'failed';
-    return replayAnswer(response.body) === 'stop' ? 'stop' : 'continue';
-  }
-
-  function runIn<T>(forked: Scope, callback: (scope: Scope) => T): T {
-    const isolation = options.isolation;
-    if (isolation !== undefined) return isolation.run(forked, () => callback(forked));
-    const outer = current;
-    current = forked;
-    try {
-      return callback(forked);
-    } finally {
-      current = outer;
+    for (const unused of ['breadcrumbs', 'extra', 'fingerprint', 'level'] as const) {
+      Reflect.deleteProperty(scoped, unused);
     }
+    const kept = processed(options.enrich?.(scoped) ?? scoped, {}, scope);
+    if (kept === null) {
+      record('event_processor', 'replay');
+      return 'dropped';
+    }
+    const event = { ...scrubbed(normalized(kept)), platform: 'javascript' };
+    const response = await transport.send(
+      envelopeHeader(segment.replay_id),
+      [
+        { header: { type: 'replay_event' }, payload: JSON.stringify(event) },
+        { header: { type: 'replay_recording' }, payload: recording, quantities: {} },
+      ],
+      { telemetry: true },
+    );
+    if (response === undefined) return 'waiting';
+    return response.status >= 400 || transport.isLimited('replay') ? 'refused' : 'sent';
   }
 
   return client;

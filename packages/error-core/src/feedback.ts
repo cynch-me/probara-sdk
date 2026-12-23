@@ -3,6 +3,7 @@
  * links live in `contexts.feedback`. The user stays opaque (id and username); an email is sent only
  * as `contact_email`, when the visitor typed it.
  */
+import type { TraceContext } from './propagation.js';
 import type { Attachment, Platform, User } from './types.js';
 
 export const MAX_FEEDBACK_MESSAGE_LENGTH = 4096;
@@ -23,8 +24,6 @@ export interface FeedbackInput {
   tags?: Record<string, string>;
   /** `api` unless given. */
   source?: FeedbackSource;
-  /** Uploads the replay of the session with the feedback, when one is held and allowed. */
-  withReplay?: boolean;
   /** Files sent with the feedback, such as a screenshot; those over the size caps are left out. */
   attachments?: readonly Attachment[];
 }
@@ -47,7 +46,7 @@ export interface FeedbackPayload {
   environment?: string;
   user?: Pick<User, 'id' | 'username'>;
   tags?: Record<string, string>;
-  contexts: { feedback: FeedbackContext };
+  contexts: { feedback: FeedbackContext; trace?: TraceContext };
 }
 
 const EVENT_ID = /^[0-9a-f]{32}$/;

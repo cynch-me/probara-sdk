@@ -42,7 +42,7 @@ export interface NetworkCaptureOptions extends Partial<BodyLimits> {
    * Whether the request and response bodies of a request starting now are read; always unless
    * given. Without them, both are `null` and the response is never cloned.
    */
-  captureBodies?: () => boolean;
+  captureBodies?: (url: string) => boolean;
   /**
    * Whether the response body of a failed request (status 400 or more) is read even while
    * `captureBodies` is off; never unless given.
@@ -186,33 +186,69 @@ type Method = (...args: never[]) => unknown;
 type XhrState = { method: string; url: string; headers: Record<string, string> };
 
 /** What `propagateHeader` adds to requests, and reads from their responses. */
-export interface HeaderPropagationOptions {
-  /** The request header added. */
+export type HeaderPropagationOptions = PropagationOptions & (SingleHeader | DecidedHeaders);
+
+interface SingleHeader {
+  /** The request header added, unless the page set it. */
   header: string;
   /** Its value for a request starting now; nothing is added while `undefined`. */
   value: () => string | undefined;
   /** The URLs it is added to. */
   targets: readonly UrlPattern[];
+}
+
+interface DecidedHeaders {
+  /**
+   * The headers to append to a request to the absolute `url` starting now; `current` reads those
+   * the page set.
+   */
+  headers: (
+    url: string,
+    current: (name: string) => string | undefined,
+    request: PropagatedRequest,
+  ) => Readonly<Record<string, string>>;
+}
+
+/** A request starting now; the same object names it once it ends. */
+interface PropagatedRequest {
+  readonly kind: 'fetch' | 'xhr';
+  /** In upper case. */
+  readonly method: string;
+  /** Absolute. */
+  readonly url: string;
+}
+
+interface PropagationOptions {
   /** URLs it is never added to, even when one of `targets` matches them. */
   ignoreUrls?: readonly UrlPattern[];
   /** The response header read from the requests the header was added to. */
   responseHeader?: string;
   onResponseHeader?: (value: string, url: string) => void;
+  /**
+   * Called once for each request that is not ignored, when its response starts (`fetch`) or was
+   * loaded (XHR), or when it fails; `status` is `null` without a response the page can read.
+   */
+  onEnd?: (
+    request: PropagatedRequest,
+    end: { status: number | null; error: string | null },
+  ) => void;
   target?: Pick<NetworkCaptureTarget, 'fetch' | 'XMLHttpRequest' | 'location'>;
 }
 
 /**
- * Adds a header to the `fetch` and `XMLHttpRequest` requests to `targets`, never replacing one
- * the page set, and hands over a header of their responses. Separate from the network capture, so
+ * Adds headers to the `fetch` and `XMLHttpRequest` requests to `targets`, never replacing one the
+ * page set, and hands over a header of their responses. Separate from the network capture, so
  * nothing is added unless an SDK asks; returns what puts `fetch` and `XMLHttpRequest` back.
  */
 export function propagateHeader(options: HeaderPropagationOptions): () => void {
   const target = options.target ?? globalThis;
-  const name = options.header.toLowerCase();
   const ignoreUrls = options.ignoreUrls ?? [];
   const responseHeader = options.responseHeader?.toLowerCase();
   const restores: (() => void)[] = [];
-  const xhrStates = new WeakMap<XMLHttpRequest, { url: string; set: boolean }>();
+  const xhrStates = new WeakMap<
+    XMLHttpRequest,
+    { request: PropagatedRequest; headers: Record<string, string>; abandon?: () => void }
+  >();
 
   function absolute(url: string): string {
     try {
@@ -222,9 +258,15 @@ export function propagateHeader(options: HeaderPropagationOptions): () => void {
     }
   }
 
-  function valueFor(url: string): string | undefined {
-    if (!matchesUrl(url, options.targets) || matchesUrl(url, ignoreUrls)) return undefined;
-    return options.value();
+  function added(
+    request: PropagatedRequest,
+    current: (name: string) => string | undefined,
+  ): (readonly [string, string])[] {
+    const { url } = request;
+    if ('headers' in options) return Object.entries(options.headers(url, current, request));
+    if (!matchesUrl(url, options.targets) || current(options.header) !== undefined) return [];
+    const value = options.value();
+    return value === undefined ? [] : [[options.header, value]];
   }
 
   function answered(value: string | null, url: string): void {
@@ -236,38 +278,98 @@ export function propagateHeader(options: HeaderPropagationOptions): () => void {
     }
   }
 
+  function ended(request: PropagatedRequest, status: number | null, error: string | null): void {
+    try {
+      options.onEnd?.(request, { status, error });
+    } catch {
+      // Never throw into the page.
+    }
+  }
+
   function wrapFetch(original: typeof fetch): typeof fetch {
     return function fetch(this: unknown, ...args: Parameters<typeof globalThis.fetch>) {
-      let added: string | undefined;
+      let started: PropagatedRequest | undefined;
+      let changed = false;
       try {
         const input: unknown = args[0];
         const init = args[1];
         const request = tagOf(input) === 'Request' ? (input as Request) : undefined;
         const url = absolute(request?.url ?? String(input));
-        const value = valueFor(url);
-        if (value !== undefined) {
-          const headers = new Headers(init?.headers ?? request?.headers);
-          if (!headers.has(name)) {
-            headers.set(name, value);
+        const headers = new Headers(init?.headers ?? request?.headers);
+        if (!matchesUrl(url, ignoreUrls)) {
+          const method: unknown = init?.method ?? request?.method ?? 'GET';
+          started = { kind: 'fetch', method: String(method).toUpperCase(), url };
+          const additions = added(started, (name) => headers.get(name) ?? undefined);
+          if (additions.length > 0) {
+            for (const [name, value] of additions) headers.append(name, value);
             args[1] = { ...init, headers };
-            added = url;
+            changed = true;
           }
         }
       } catch {
-        added = undefined;
+        changed = false;
       }
-      const result = original.apply(this, args);
-      if (added === undefined || responseHeader === undefined) return result;
-      const url = added;
-      return result.then((response) => {
+      const reads = changed ? responseHeader : undefined;
+      if (started === undefined || (reads === undefined && options.onEnd === undefined)) {
+        return original.apply(this, args);
+      }
+      const request = started;
+      const failed = (error: unknown): never => {
+        ended(request, null, describeError(error));
+        throw error;
+      };
+      let result: ReturnType<typeof globalThis.fetch>;
+      try {
+        result = original.apply(this, args);
+      } catch (error) {
+        return failed(error);
+      }
+      const succeeded = (response: Response): Response => {
+        let status: number | null = null;
         try {
-          answered(response.headers.get(responseHeader), url);
+          status = response.status === 0 ? null : response.status;
+          if (reads !== undefined) answered(response.headers.get(reads), request.url);
         } catch {
           // Never throw into the page.
         }
+        ended(request, status, null);
         return response;
-      });
+      };
+      try {
+        return result.then(succeeded, failed);
+      } catch {
+        // A fetch the page replaced may return no promise.
+        ended(request, null, null);
+        return result;
+      }
     };
+  }
+
+  /** Tells how the request `xhr` is about to send ends; returns what says so when no event will. */
+  function watchEnd(
+    xhr: XMLHttpRequest,
+    request: PropagatedRequest,
+  ): (error: string | null) => void {
+    const failures: Partial<Record<string, string>> = {
+      error: 'Network error',
+      abort: 'Aborted',
+      timeout: 'Timeout',
+    };
+    const types = [...Object.keys(failures), 'loadend'];
+    let failure: string | null = null;
+    let open = true;
+    const end = (error: string | null): void => {
+      if (!open) return;
+      open = false;
+      for (const type of types) xhr.removeEventListener(type, onEvent);
+      ended(request, error !== null || xhr.status === 0 ? null : xhr.status, error);
+    };
+    const onEvent = (event: Event): void => {
+      if (event.type === 'loadend') end(failure);
+      else failure = failures[event.type] ?? null;
+    };
+    for (const type of types) xhr.addEventListener(type, onEvent);
+    return end;
   }
 
   function patchXhr(proto: XMLHttpRequest): void {
@@ -278,7 +380,11 @@ export function propagateHeader(options: HeaderPropagationOptions): () => void {
     restores.push(
       replaceProperty(proto, 'open', function (this: XMLHttpRequest, ...args: unknown[]) {
         try {
-          xhrStates.set(this, { url: absolute(String(args[1])), set: false });
+          // Opening it again drops a request in flight without any event.
+          xhrStates.get(this)?.abandon?.();
+          const method = String(args[0]).toUpperCase();
+          const url = absolute(String(args[1]));
+          xhrStates.set(this, { request: { kind: 'xhr', method, url }, headers: {} });
         } catch {
           // Never throw into the page.
         }
@@ -290,7 +396,12 @@ export function propagateHeader(options: HeaderPropagationOptions): () => void {
         function (this: XMLHttpRequest, ...args: unknown[]) {
           try {
             const state = xhrStates.get(this);
-            if (state !== undefined && String(args[0]).toLowerCase() === name) state.set = true;
+            if (state !== undefined) {
+              const name = String(args[0]).toLowerCase();
+              const before = state.headers[name];
+              const value = String(args[1]);
+              state.headers[name] = before === undefined ? value : `${before}, ${value}`;
+            }
           } catch {
             // Never throw into the page.
           }
@@ -298,19 +409,29 @@ export function propagateHeader(options: HeaderPropagationOptions): () => void {
         },
       ),
       replaceProperty(proto, 'send', function (this: XMLHttpRequest, ...args: unknown[]) {
+        let end: ((error: string | null) => void) | undefined;
         try {
           const state = xhrStates.get(this);
-          const value = state === undefined || state.set ? undefined : valueFor(state.url);
-          if (state !== undefined && value !== undefined) {
-            setRequestHeader.apply(this, [options.header, value] as never[]);
-            state.set = true;
+          const ignored = state === undefined || matchesUrl(state.request.url, ignoreUrls);
+          if (!ignored && options.onEnd !== undefined) {
+            const watched = watchEnd(this, state.request);
+            state.abandon = () => {
+              watched('Aborted');
+            };
+            end = watched;
+          }
+          const additions = ignored
+            ? []
+            : added(state.request, (name) => state.headers[name.toLowerCase()]);
+          if (state !== undefined && additions.length > 0) {
+            for (const addition of additions) setRequestHeader.apply(this, addition as never);
             if (responseHeader !== undefined) {
               this.addEventListener('loadend', function (this: XMLHttpRequest) {
                 try {
                   // getResponseHeader logs every header a cross-origin response does not expose.
                   answered(
                     parseHeaderLines(this.getAllResponseHeaders())[responseHeader] ?? null,
-                    state.url,
+                    state.request.url,
                   );
                 } catch {
                   // Never throw into the page.
@@ -321,7 +442,12 @@ export function propagateHeader(options: HeaderPropagationOptions): () => void {
         } catch {
           // Never throw into the page.
         }
-        return send.apply(this, args as never[]);
+        try {
+          return send.apply(this, args as never[]);
+        } catch (error) {
+          end?.(describeError(error));
+          throw error;
+        }
       }),
     );
   }
@@ -402,7 +528,7 @@ export function createNetworkCapture(
     requestBody: () => Promise<NetworkBody | null>,
   ): Pending | undefined {
     if (matchesUrl(url, ignoreUrls)) return undefined;
-    const bodies = captureBodies();
+    const bodies = captureBodies(url);
     const body = bodies
       ? requestBody().catch(() => omittedBody('unsupported', null))
       : Promise.resolve(null);
@@ -517,7 +643,7 @@ export function createNetworkCapture(
       request !== undefined &&
       request.body !== null &&
       !request.bodyUsed &&
-      captureBodies()
+      captureBodies(url)
     ) {
       // Cloned now, before `fetch` consumes the request's body.
       const clone = request.clone();

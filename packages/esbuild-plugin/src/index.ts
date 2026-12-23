@@ -1,5 +1,12 @@
-import { dirname, resolve } from 'node:path';
-import { createBuildHandler, type ProbaraBundlerPluginOptions } from '@probara/bundler-plugin-core';
+import { readFile } from 'node:fs/promises';
+import { basename, dirname, extname, resolve } from 'node:path';
+import {
+  annotateComponents,
+  annotationOptionsOf,
+  buildFlagsOf,
+  createBuildHandler,
+  type ProbaraBundlerPluginOptions,
+} from '@probara/bundler-plugin-core';
 
 export type ProbaraEsbuildPluginOptions = ProbaraBundlerPluginOptions;
 
@@ -10,7 +17,16 @@ export interface EsbuildBuildLike {
     outdir?: string | undefined;
     outfile?: string | undefined;
     absWorkingDir?: string | undefined;
+    define?: Record<string, string> | undefined;
+    loader?: Record<string, string> | undefined;
   };
+  onLoad(
+    options: { filter: RegExp; namespace: 'file' },
+    callback: (file: {
+      path: string;
+      with?: Record<string, string> | undefined;
+    }) => Promise<{ contents: string; loader: 'jsx' | 'tsx'; resolveDir: string } | undefined>,
+  ): void;
   onEnd(
     callback: (result: {
       errors: readonly unknown[];
@@ -29,11 +45,37 @@ export function probaraEsbuildPlugin(
 ): ProbaraEsbuildPlugin {
   const name = '@probara/esbuild-plugin';
   const handle = createBuildHandler(options, { name });
+  const annotation = annotationOptionsOf(options);
+  const flags = buildFlagsOf(options);
   return {
     name: 'probara-esbuild-plugin',
     setup(build) {
       const initial = build.initialOptions;
       initial.metafile = true;
+      if (flags !== undefined) initial.define = { ...flags, ...initial.define };
+      if (annotation !== undefined) {
+        build.onLoad({ filter: /\.[jt]sx$/, namespace: 'file' }, async (file) => {
+          const { path } = file;
+          // Imported as text or the like, with `type`.
+          if (file.with?.['type'] !== undefined) return undefined;
+          const extension = extname(path);
+          const loader = initial.loader?.[extension] ?? extension.slice(1);
+          if (loader !== 'jsx' && loader !== 'tsx') return undefined;
+          const annotated = await annotateComponents(
+            await readFile(path, 'utf8'),
+            path,
+            annotation,
+          );
+          if (annotated === undefined) return undefined;
+          // esbuild reads the path of a source from the directory of the file.
+          annotated.map.sources = [basename(path)];
+          return {
+            contents: `${annotated.code}\n//# sourceMappingURL=${annotated.map.toUrl()}`,
+            loader,
+            resolveDir: dirname(path),
+          };
+        });
+      }
       build.onEnd(async (result) => {
         if (options.disable === true || result.errors.length > 0) return;
         if (initial.write === false) {

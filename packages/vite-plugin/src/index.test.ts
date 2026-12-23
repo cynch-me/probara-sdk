@@ -5,11 +5,16 @@ import { build as viteBuild } from 'vite';
 import { probaraVitePlugin } from './index.js';
 import {
   APP_SOURCES,
+  COMPONENT_NAMES,
+  COMPONENT_SOURCES,
   emittedJavaScript,
+  FLAG_SOURCES,
   PROJECT,
+  renderedNames,
   startFakeSourceMapApi,
   tempProject,
   TOKEN,
+  writtenAt,
   type FakeSourceMapApi,
   type TempProject,
 } from '@probara/bundler-plugin-core/testing';
@@ -66,16 +71,18 @@ function run(code: string): Record<string, unknown> {
 async function build(
   options: Parameters<typeof probaraVitePlugin>[0],
   sourcemap?: boolean | 'hidden',
+  input = 'src/main.js',
 ) {
   await viteBuild({
     root: project.dir,
     configFile: false,
     logLevel: 'silent',
+    oxc: { jsx: { runtime: 'classic', pragma: 'h', development: false } },
     build: {
       outDir: 'dist',
       emptyOutDir: true,
       ...(sourcemap === undefined ? {} : { sourcemap }),
-      rollupOptions: { input: project.path('src/main.js') },
+      rollupOptions: { input: project.path(input) },
     },
     plugins: [probaraVitePlugin(options)],
   });
@@ -140,5 +147,57 @@ describe('probaraVitePlugin', () => {
     expect(chunk?.debugId).toBeUndefined();
     expect(chunk?.hasMap).toBe(false);
     expect(api.uploads).toEqual([]);
+  });
+
+  it('names the components in the page with reactComponentAnnotation, and keeps the source maps right', async () => {
+    await project.write(COMPONENT_SOURCES);
+    await build(
+      { ...configured(), reactComponentAnnotation: { enabled: true } },
+      true,
+      'src/pay.jsx',
+    );
+    const [chunk] = await emittedJavaScript(project.path('dist'));
+    const code = chunk?.code ?? '';
+    expect(renderedNames(run(code))).toEqual(COMPONENT_NAMES);
+    expect(writtenAt(code, await mapOf(chunk?.file ?? ''), 'throw')).toEqual(['pay.jsx', 'throw']);
+  });
+
+  it('names no component that is ignored, nor any without the option', async () => {
+    await project.write(COMPONENT_SOURCES);
+    const names = async (reactComponentAnnotation?: {
+      enabled?: boolean;
+      ignoredComponents?: string[];
+    }) => {
+      await build({ ...configured(), reactComponentAnnotation }, true, 'src/pay.jsx');
+      const [chunk] = await emittedJavaScript(project.path('dist'));
+      return renderedNames(run(chunk?.code ?? ''));
+    };
+    const none = { form: {}, chart: {}, chartInForm: {} };
+    expect(await names({ enabled: true, ignoredComponents: ['Chart'] })).toEqual({
+      ...none,
+      form: COMPONENT_NAMES.form,
+    });
+    expect(await names()).toEqual(none);
+    expect(await names({ ignoredComponents: [] })).toEqual(none);
+  });
+
+  it('leaves out what bundleSizeOptimizations names, and nothing else', async () => {
+    await project.write(FLAG_SOURCES);
+    const kept = async (options: Parameters<typeof probaraVitePlugin>[0]) => {
+      await build({ ...configured(), ...options }, true, 'src/flags.js');
+      const [chunk] = await emittedJavaScript(project.path('dist'));
+      const code = chunk?.code ?? '';
+      return ['debug statements', 'replay worker'].filter((text) => code.includes(text));
+    };
+    expect(await kept({ bundleSizeOptimizations: { excludeDebugStatements: true } })).toEqual([
+      'replay worker',
+    ]);
+    expect(await kept({ bundleSizeOptimizations: { excludeReplayWorker: true } })).toEqual([
+      'debug statements',
+    ]);
+    expect(await kept({})).toHaveLength(2);
+    expect(
+      await kept({ disable: true, bundleSizeOptimizations: { excludeReplayWorker: true } }),
+    ).toHaveLength(2);
   });
 });

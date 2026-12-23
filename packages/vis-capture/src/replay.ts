@@ -13,9 +13,17 @@
 import { record } from '@rrweb/record';
 import { EventType, IncrementalSource, type eventWithTime } from '@rrweb/types';
 import { createBusyMeter, type BusyMeter, type ReplayBudget } from './replay-budget.js';
+import type { ReplayNodes } from './replay-privacy.js';
 import { mustInlineStylesheets } from './replay-stylesheets.js';
 
 export { REPLAY_BUDGET, type ReplayBudget } from './replay-budget.js';
+export { createReplayPrivacy } from './replay-privacy.js';
+export type {
+  DescribedElement,
+  ReplayNodes,
+  ReplayPrivacy,
+  ReplayPrivacyOptions,
+} from './replay-privacy.js';
 
 /** One rrweb event. */
 export type ReplayEvent = eventWithTime;
@@ -166,6 +174,15 @@ export interface ReplayRecorder {
    * from next.
    */
   eventsSince(sequence: number): ReplayEventsSince;
+  watch(watcher: ReplayWatcher): () => void;
+  nodeOf(id: number): Node | null;
+  idOf(node: Node): number;
+}
+
+export interface ReplayWatcher {
+  event(event: ReplayEvent, nodes: ReplayNodes): void;
+  mutated?(records: number): void;
+  dropped?(): void;
 }
 
 /** The events recorded after a sequence number (`ReplayRecorder.eventsSince`). */
@@ -254,6 +271,21 @@ export function createReplayRecorder(options: ReplayRecorderOptions): ReplayReco
   let resumedAt = 0;
   let meter: BusyMeter | undefined;
   let sequence = 0;
+  const watchers = new Set<ReplayWatcher>();
+  const nodes: ReplayNodes = {
+    nodeOf: (id) => record.mirror.getNode(id),
+    idOf: (node) => record.mirror.getId(node),
+  };
+
+  function tell(notify: (watcher: ReplayWatcher) => void): void {
+    for (const watcher of [...watchers]) {
+      try {
+        notify(watcher);
+      } catch {
+        continue;
+      }
+    }
+  }
 
   /** How many DOM mutation records an event holds. */
   function mutationsOf(event: ReplayEvent): number {
@@ -305,6 +337,9 @@ export function createReplayRecorder(options: ReplayRecorderOptions): ReplayReco
     // Full snapshots are bounded by the checkouts: only DOM changes count against the budget.
     const busy = records > 0 && budget !== undefined ? meter?.spent(reached, spent) : null;
     if (busy && budget !== undefined) pause(budget, busy.mainThreadMs);
+    tell((watcher) => {
+      watcher.event(event, nodes);
+    });
   }
 
   function hold(held: Held): void {
@@ -429,6 +464,7 @@ export function createReplayRecorder(options: ReplayRecorderOptions): ReplayReco
         queueMicrotask(() => {
           mutationStart = 0;
         });
+        tell((watcher) => watcher.mutated?.(mutations.length));
       });
       timer.observe(document, {
         childList: true,
@@ -509,6 +545,7 @@ export function createReplayRecorder(options: ReplayRecorderOptions): ReplayReco
       unsubscribe = blur?.subscribe(() => {
         if (!active) return;
         if (mode === 'rolling') segments = [emptySegment()];
+        tell((watcher) => watcher.dropped?.());
         if (paused) return;
         end();
         begin();
@@ -547,6 +584,11 @@ export function createReplayRecorder(options: ReplayRecorderOptions): ReplayReco
         gap: after < Math.min(oldest - 1, sequence),
       };
     },
+    watch(watcher) {
+      watchers.add(watcher);
+      return () => watchers.delete(watcher);
+    },
+    ...nodes,
     events() {
       return segments.flatMap((segment) =>
         segment.events.map((held) => JSON.parse(held.json) as ReplayEvent),

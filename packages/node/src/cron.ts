@@ -3,7 +3,7 @@
  * `ok` or `error` one, with the job's schedule as the monitor config when a monitor reads it as
  * the library runs it.
  */
-import { newTrace, type MonitorConfig } from '@probara/error-core';
+import { newPropagationContext, type MonitorConfig } from '@probara/error-core';
 import { cronMonitorConfig, readsLikeNodeCron3, type CronDialect } from './cron-schedule.js';
 import { captureException, withMonitor, withScope } from './sdk.js';
 
@@ -47,13 +47,26 @@ const NODE_CRON_NEEDS_NAME =
 const NODE_SCHEDULE_NEEDS_NAME_AND_CRONTAB =
   "Automatic instrumentation of 'node-schedule' requires the first parameter of 'scheduleJob' to be a job name string and the second parameter to be a crontab string";
 
-function configOf(
-  expression: string,
+/** The schedule of a monitor as the library runs `expression`, when a monitor can read it. */
+export function monitorConfigOf(
+  expression: unknown,
   timezone: unknown,
   dialect: CronDialect,
   readsAlike: (expression: string) => boolean = () => true,
 ): MonitorConfig | undefined {
-  return readsAlike(expression) ? cronMonitorConfig(expression, timezone, dialect) : undefined;
+  return typeof expression === 'string' && readsAlike(expression)
+    ? cronMonitorConfig(expression, timezone, dialect)
+    : undefined;
+}
+
+const checkingIn = new WeakSet<object>();
+
+/** Whether `task` checks in by itself, so that nothing else checks in for it. */
+export const isMonitored = (task: object): boolean => checkingIn.has(task);
+
+function checksIn<T extends object>(task: T): T {
+  checkingIn.add(task);
+  return task;
 }
 
 function capturedAndRethrown(mechanismType: string): (error: unknown) => never {
@@ -77,7 +90,7 @@ export function instrumentCron<T>(lib: T & CronJobConstructor, monitorSlug: stri
     return cronTime;
   };
   const monitored = (onTick: Tick, config: MonitorConfig | undefined): Tick =>
-    function monitoredTick(this: unknown, context, onComplete) {
+    checksIn(function monitoredTick(this: unknown, context: unknown, onComplete?: unknown) {
       return withMonitor(
         monitorSlug,
         async () => {
@@ -87,10 +100,10 @@ export function instrumentCron<T>(lib: T & CronJobConstructor, monitorSlug: stri
         },
         config,
       );
-    };
+    });
   const configFor = (cronTime: string, timeZone: unknown, utcOffset: unknown) =>
     utcOffset === null || utcOffset === undefined
-      ? configOf(cronTime, timeZone, 'cron')
+      ? monitorConfigOf(cronTime, timeZone, 'cron')
       : undefined;
 
   return new Proxy(lib, {
@@ -139,7 +152,7 @@ export function instrumentNodeCron<T>(
       ) {
         const name = taskOptions?.name;
         if (typeof name !== 'string' || name === '') throw new Error(NODE_CRON_NEEDS_NAME);
-        const schedule5 = configOf(
+        const schedule5 = monitorConfigOf(
           expression,
           taskOptions?.timezone,
           'node-cron',
@@ -158,11 +171,11 @@ export function instrumentNodeCron<T>(
             );
           if (config !== undefined || options.isolateTrace !== true) return run();
           return withScope((scope) => {
-            scope.setContext('trace', { ...newTrace() });
+            scope.setPropagationContext(newPropagationContext());
             return run();
           });
         };
-        return schedule.call(this, expression, monitoredTask, taskOptions);
+        return schedule.call(this, expression, checksIn(monitoredTask), taskOptions);
       };
     },
   });
@@ -191,7 +204,7 @@ export function instrumentNodeSchedule<T>(lib: T & NodeSchedule): T {
         ) {
           throw new Error(NODE_SCHEDULE_NEEDS_NAME_AND_CRONTAB);
         }
-        const config = configOf(ruleOrCallback, undefined, 'cron-parser');
+        const config = monitorConfigOf(ruleOrCallback, undefined, 'cron-parser');
         const monitoredCallback = (...args: unknown[]): Promise<void> =>
           withMonitor(
             nameOrRule,
@@ -200,7 +213,7 @@ export function instrumentNodeSchedule<T>(lib: T & NodeSchedule): T {
             },
             config,
           );
-        return scheduleJob.call(this, nameOrRule, ruleOrCallback, monitoredCallback);
+        return scheduleJob.call(this, nameOrRule, ruleOrCallback, checksIn(monitoredCallback));
       };
     },
   });

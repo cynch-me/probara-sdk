@@ -50,12 +50,15 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@babel/parser": "^7.29.9",
     "@probara/core": "workspace:*",
+    "magic-string": "^1.5.2",
     "tinyglobby": "^0.2.17"
   },
   "devDependencies": {
     "@probara/bundler-plugin-core": "workspace:*",
-    "webpack": "^5.113.0",
+    "esbuild-loader": "^4.5.0",
+    "webpack": "^5.114.2",
     "tsdown": "^0.23.7",
     "typescript": "~5.9.3",
     "vitest": "^5.0.2"

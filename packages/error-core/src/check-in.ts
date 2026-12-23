@@ -3,7 +3,7 @@
  * (`in_progress`) and how it ended (`ok`, `error`), under one `check_in_id`, and may create or
  * update its monitor with `monitor_config`.
  */
-import type { TraceContext } from './trace.js';
+import type { TraceContext } from './propagation.js';
 
 export interface CrontabSchedule {
   type: 'crontab';

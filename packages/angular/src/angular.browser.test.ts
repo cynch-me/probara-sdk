@@ -23,6 +23,7 @@ import {
   flush,
   probaraHttpInterceptor,
   provideProbara,
+  startSpan,
   type ProbaraAngularOptions,
   type ProbaraEvent,
   VERSION,
@@ -228,7 +229,7 @@ describe('@probara/angular', () => {
     ) => {
       const pending = request().catch(() => undefined);
       const expected = backend.expectOne(url);
-      traces.push(expected.request.headers.get('probara-trace'));
+      traces.push(expected.request.headers.get('sentry-trace'));
       expected.flush(body as string, { status, statusText: 'Failed' });
       await pending;
     };
@@ -288,14 +289,14 @@ describe('@probara/angular', () => {
     );
   });
 
-  it('sends probara-trace cross-origin only to tracePropagationTargets', async () => {
+  it('sends the trace cross-origin only to tracePropagationTargets', async () => {
     const injector = await start({ tracePropagationTargets: ['https://api.shop.test/'] });
     const http = injector.get(HttpClient);
     const backend = injector.get(HttpTestingController);
     const headerOf = (url: string): string | null => {
       void firstValueFrom(http.get(url)).catch(() => undefined);
       const request = backend.expectOne(url);
-      const header = request.request.headers.get('probara-trace');
+      const header = request.request.headers.get('sentry-trace');
       request.flush('{}');
       return header;
     };
@@ -303,51 +304,28 @@ describe('@probara/angular', () => {
     expect(headerOf('https://cdn.shop.test/app.json')).toBeNull();
   });
 
-  it('leaves out an HttpClient failure whose server already sent the event, naming it in probara-replay-event', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const injector = await start({ httpErrors: { targets: ['https://api.shop.test/'] } });
+  it('carries the trace beside the baggage of the request, and leaves a request that has one', async () => {
+    const injector = await start({ release: 'shop@2.0.0', tracesSampleRate: 1 });
     const http = injector.get(HttpClient);
     const backend = injector.get(HttpTestingController);
-    const failures: unknown[] = [];
-    const pending = firstValueFrom(http.get('https://api.shop.test/orders')).catch(
-      (error: unknown) => failures.push(error),
-    );
-    backend.expectOne('https://api.shop.test/orders').flush('down', {
-      status: 500,
-      statusText: 'Failed',
-      headers: { 'probara-replay-event': '0123456789abcdef0123456789abcdef' },
-    });
-    await pending;
-    for (const failure of failures) injector.get(ErrorHandler).handleError(failure);
-    await flush();
-    expect(failures).toHaveLength(1);
-    expect(sent).toEqual([]);
-  });
-
-  it('sends the replay id to the httpErrors targets by default', async () => {
-    const originalFetch = globalThis.fetch;
-    const replayIds: [string, string | null][] = [];
-    globalThis.fetch = (input: RequestInfo | URL, init: RequestInit = {}) => {
-      const url = input instanceof Request ? input.url : String(input);
-      replayIds.push([url, new Headers(init.headers).get('probara-replay-id')]);
-      return Promise.resolve(new Response('{}'));
+    const url = `${location.origin}/api/orders`;
+    const headersOf = (headers: Record<string, string>) => {
+      void firstValueFrom(http.get(url, { headers })).catch(() => undefined);
+      const request = backend.expectOne(url);
+      request.flush('{}');
+      return {
+        trace: request.request.headers.get('sentry-trace'),
+        baggage: request.request.headers.getAll('baggage')?.join(','),
+      };
     };
-    try {
-      await start({
-        replay: { enabled: true },
-        httpErrors: { targets: ['https://api.shop.test/'] },
-      });
-      await flush();
-      await fetch('https://api.shop.test/orders');
-      await fetch('https://cdn.shop.test/app.js');
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
-    const tabId = (JSON.parse(sessionStorage.getItem('probara.session') ?? '{}') as { id?: string })
-      .id;
-    expect(replayIds.filter(([url]) => !url.includes('ingest.probara.test'))).toEqual([
-      ['https://api.shop.test/orders', tabId],
-      ['https://cdn.shop.test/app.js', null],
+    const [context, sent] = startSpan({ name: 'load' }, (span) => [
+      span.spanContext(),
+      headersOf({ baggage: 'vendor=1' }),
     ]);
+    expect(sent.trace).toBe(`${context.traceId}-${context.spanId}-1`);
+    expect(sent.baggage).toMatch(/^vendor=1,/);
+    expect(sent.baggage).toContain(`sentry-trace_id=${context.traceId}`);
+    expect(sent.baggage).toContain('sentry-release=shop%402.0.0');
+    expect(headersOf({ 'sentry-trace': 'mine' })).toEqual({ trace: 'mine', baggage: undefined });
   });
 });

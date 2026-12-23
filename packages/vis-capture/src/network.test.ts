@@ -64,7 +64,8 @@ describe('propagateHeader', () => {
         this.url = url;
       }
       setRequestHeader(name: string, value: string) {
-        this.headers[name.toLowerCase()] = value;
+        const before = this.headers[name.toLowerCase()];
+        this.headers[name.toLowerCase()] = before === undefined ? value : `${before}, ${value}`;
       }
       addEventListener(type: string, listener: () => void) {
         if (type === 'loadend') this.listeners.push(listener);
@@ -154,6 +155,51 @@ describe('propagateHeader', () => {
     expect(page.sent[1]?.headers['x-a']).toBe('1');
   });
 
+  it('appends the headers a function decides from the URL and those of the request', async () => {
+    const page = fakePage();
+    const seen: [string, string | undefined][] = [];
+    const stop = propagateHeader({
+      headers: (url, current) => {
+        seen.push([url, current('X-Trace')]);
+        if (url.includes('/none')) return {};
+        if (url.includes('/throws')) throw new Error('callback');
+        return current('x-trace') === undefined ? { 'x-trace': 't', baggage: 'b=2' } : {};
+      },
+      ignoreUrls: ['https://api.test/ingest'],
+      target: page.target,
+    });
+    await page.target.fetch('/plain');
+    await page.target.fetch(new Request('https://api.test/req', { headers: { baggage: 'a=1' } }));
+    await page.target.fetch('https://api.test/own', { headers: { 'x-trace': 'mine' } });
+    await page.target.fetch('https://api.test/none');
+    await page.target.fetch('https://api.test/throws');
+    await page.target.fetch('https://api.test/ingest');
+    page.xhr('https://api.test/xhr', { Baggage: 'a=1' });
+    page.xhr('https://api.test/xhr-own', { 'X-Trace': 'mine' });
+    stop();
+    expect(
+      page.sent.map(({ url, headers }) => [url, headers['x-trace'], headers['baggage']]),
+    ).toEqual([
+      ['https://app.test/plain', 't', 'b=2'],
+      ['https://api.test/req', 't', 'a=1, b=2'],
+      ['https://api.test/own', 'mine', undefined],
+      ['https://api.test/none', undefined, undefined],
+      ['https://api.test/throws', undefined, undefined],
+      ['https://api.test/ingest', undefined, undefined],
+      ['https://api.test/xhr', 't', 'a=1, b=2'],
+      ['https://api.test/xhr-own', 'mine', undefined],
+    ]);
+    expect(seen).toEqual([
+      ['https://app.test/plain', undefined],
+      ['https://api.test/req', undefined],
+      ['https://api.test/own', 'mine'],
+      ['https://api.test/none', undefined],
+      ['https://api.test/throws', undefined],
+      ['https://api.test/xhr', undefined],
+      ['https://api.test/xhr-own', 'mine'],
+    ]);
+  });
+
   it('hands over the response header of the requests it added the header to', async () => {
     const page = fakePage();
     const answers: [string, string][] = [];
@@ -197,6 +243,98 @@ describe('propagateHeader', () => {
     refused.mockRestore();
     expect(answers).toEqual([[LINKED, 'https://api.test/exposed']]);
     expect(logged).toEqual([]);
+  });
+
+  it('leaves the promise of a request it adds nothing to as fetch returned it', async () => {
+    const page = fakePage();
+    const answer = Promise.resolve(new Response(''));
+    page.target.fetch = () => answer;
+    const stop = propagateHeader({ headers: () => ({}), target: page.target });
+    expect(page.target.fetch('/plain')).toBe(answer);
+    stop();
+    await answer;
+  });
+
+  it('tells how each request it saw start ended, once, whatever the callback does', async () => {
+    const page = fakePage();
+    const started: unknown[] = [];
+    const ends: unknown[][] = [];
+    class EndingXhr extends EventTarget {
+      status = 0;
+      url = '';
+      open(_method: string, url: string) {
+        this.url = url;
+      }
+      setRequestHeader() {
+        return;
+      }
+      send() {
+        if (this.url.includes('/refused')) throw new TypeError('refused');
+        if (this.url.includes('/pending')) return;
+        const failure = /error|abort|timeout/.exec(this.url)?.[0];
+        this.status = failure === undefined ? 201 : 0;
+        if (failure !== undefined) this.dispatchEvent(new Event(failure));
+        this.dispatchEvent(new Event('loadend'));
+        this.dispatchEvent(new Event('loadend'));
+      }
+    }
+    page.target.XMLHttpRequest = EndingXhr as unknown as typeof XMLHttpRequest;
+    const stop = propagateHeader({
+      headers: (_url, _current, request) => {
+        started.push(request);
+        return {};
+      },
+      onEnd: (request, end) => {
+        ends.push([started.indexOf(request), request.kind, request.method, request.url, end]);
+        throw new Error('callback');
+      },
+      ignoreUrls: ['https://api.test/ingest'],
+      target: page.target,
+    });
+    const send = (method: string, ...urls: string[]): void => {
+      const xhr = new page.target.XMLHttpRequest();
+      for (const url of urls) {
+        xhr.open(method, url);
+        xhr.send();
+      }
+    };
+    await page.target.fetch('/plain', { method: 'post' });
+    await page.target.fetch('https://api.test/ingest');
+    send('get', 'https://api.test/ok');
+    send('GET', 'https://api.test/error');
+    send('GET', 'https://api.test/abort');
+    send('GET', 'https://api.test/timeout');
+    send('GET', 'https://api.test/pending', 'https://api.test/again');
+    expect(() => {
+      send('GET', 'https://api.test/refused');
+    }).toThrow('refused');
+    stop();
+    expect(ends).toEqual([
+      [0, 'fetch', 'POST', 'https://app.test/plain', { status: 200, error: null }],
+      [1, 'xhr', 'GET', 'https://api.test/ok', { status: 201, error: null }],
+      [2, 'xhr', 'GET', 'https://api.test/error', { status: null, error: 'Network error' }],
+      [3, 'xhr', 'GET', 'https://api.test/abort', { status: null, error: 'Aborted' }],
+      [4, 'xhr', 'GET', 'https://api.test/timeout', { status: null, error: 'Timeout' }],
+      [5, 'xhr', 'GET', 'https://api.test/pending', { status: null, error: 'Aborted' }],
+      [6, 'xhr', 'GET', 'https://api.test/again', { status: 201, error: null }],
+      [7, 'xhr', 'GET', 'https://api.test/refused', { status: null, error: 'TypeError: refused' }],
+    ]);
+  });
+
+  it('returns what a fetch the page replaced returns, whatever it is', async () => {
+    const page = fakePage();
+    const ends: unknown[] = [];
+    const answers = [undefined, Promise.resolve(undefined)];
+    page.target.fetch = () => answers.shift() as unknown as Promise<Response>;
+    const stop = propagateHeader({
+      headers: () => ({}),
+      onEnd: (_request, end) => ends.push(end),
+      target: page.target,
+    });
+    expect(page.target.fetch('/nothing')).toBeUndefined();
+    await expect(page.target.fetch('/empty')).resolves.toBeUndefined();
+    stop();
+    expect(ends).toEqual(Array(2).fill({ status: null, error: null }));
   });
 
   it('puts fetch and XHR back when stopped', () => {

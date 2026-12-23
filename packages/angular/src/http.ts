@@ -1,9 +1,8 @@
 /**
- * The HttpClient interceptor: requests to same-origin URLs and `tracePropagationTargets` get the
- * `probara-trace` header, and failed responses of the URLs `httpErrors` names are sent as events
+ * The HttpClient interceptor: requests to the page's origin, or to `tracePropagationTargets`, get the
+ * `sentry-trace` and `baggage` headers, and failed responses of the URLs `httpErrors` names are sent as events
  * titled `<METHOD> <path> → <status>`, linked to that trace, and the ErrorHandler then leaves them
- * out. A response naming the event its server already sent (`probara-replay-event`) is never sent
- * again. Every request is already a breadcrumb: the browser SDK records the fetch or XHR request
+ * out. Every request is already a breadcrumb: the browser SDK records the fetch or XHR request
  * underneath, so the interceptor adds none.
  */
 import {
@@ -13,13 +12,7 @@ import {
   type HttpRequest,
 } from '@angular/common/http';
 import { InjectionToken, inject } from '@angular/core';
-import {
-  REPLAY_EVENT_HEADER,
-  TRACE_HEADER,
-  captureHttpError,
-  parseReplayLinkId,
-  traceHeaderFor,
-} from '@probara/browser';
+import { TRACE_HEADER, captureHttpError, traceHeadersFor } from '@probara/browser';
 import { tap, type Observable } from 'rxjs';
 import { markReported } from './errors.js';
 
@@ -80,12 +73,17 @@ function bodyText(body: unknown): string | undefined {
   }
 }
 
-/** `request` with the `probara-trace` header when its URL is a propagation target. */
+/** `request` with the headers of the current trace when its URL is a propagation target. */
 function traced(request: HttpRequest<unknown>): HttpRequest<unknown> {
   try {
-    if (request.headers.has(TRACE_HEADER)) return request;
-    const trace = traceHeaderFor(absolute(request.urlWithParams));
-    return trace === undefined ? request : request.clone({ setHeaders: { [TRACE_HEADER]: trace } });
+    const added = Object.entries(
+      traceHeadersFor(
+        absolute(request.urlWithParams),
+        (name) => request.headers.getAll(name)?.join(',') ?? undefined,
+      ),
+    ) as [string, string][];
+    const headers = added.reduce((all, [name, value]) => all.append(name, value), request.headers);
+    return added.length === 0 ? request : request.clone({ headers });
   } catch {
     return request;
   }
@@ -102,10 +100,6 @@ export function probaraHttpInterceptor(
     tap({
       error: (error: unknown) => {
         if (!(error instanceof HttpErrorResponse)) return;
-        if (parseReplayLinkId(error.headers.get(REPLAY_EVENT_HEADER)) !== undefined) {
-          markReported(error);
-          return;
-        }
         if (rules === null) return;
         const url = error.url ?? request.urlWithParams;
         if (!statusMatches(error.status, rules.statuses ?? [[500, 599]])) return;

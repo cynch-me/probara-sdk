@@ -50,7 +50,9 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@babel/parser": "^7.29.9",
     "@probara/core": "workspace:*",
+    "magic-string": "^1.5.2",
     "tinyglobby": "^0.2.17"
   },
   "devDependencies": {

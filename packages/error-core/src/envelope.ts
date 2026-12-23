@@ -2,6 +2,8 @@
  * Envelopes: one JSON header line, then for each item a JSON header line, holding the payload's
  * length in bytes, and the payload.
  */
+import type { Quantities } from './transport.js';
+
 interface Utf8Encoder {
   encode(input: string): Uint8Array;
 }
@@ -20,11 +22,14 @@ export interface EnvelopeItem {
     content_type?: string;
     filename?: string;
     attachment_type?: string;
-    segment_id?: number;
-    timestamp_start?: number;
-    timestamp_end?: number;
+    /** How many entries the payload of a span, log or metric item holds. */
+    item_count?: number;
+    /** What the profile of a profile item ran on. */
+    platform?: 'javascript' | 'node';
   };
   payload: string | Uint8Array;
+  /** What the item counts as when it is dropped: one item of its category unless given. */
+  quantities?: Quantities;
 }
 
 /** The bytes of an envelope. */

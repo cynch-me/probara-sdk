@@ -2,7 +2,7 @@
  * The exit code of the real `playwright test` with quarantined tests and repeated new tests, against
  * a fake Probara: 0 only when nothing but them failed, and Probara recorded it.
  */
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { startFakeProbara, type FakeProbara } from '@probara/test-support/fake-probara';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -274,6 +274,188 @@ describe('quarantine and repeats in playwright test', () => {
       },
       TIMEOUT,
     );
+
+    describe('by how long the first attempt took', () => {
+      const MEASURED = "import { expect, test } from '@probara/playwright-reporter/repeats';\n";
+      const STEPS = [
+        { underMs: 3_000, repeats: 10 },
+        { underMs: 20_000, repeats: 2 },
+        { underMs: 60_000, repeats: 1 },
+      ];
+      const SLOW = "test('is slow', () => new Promise((end) => setTimeout(end, 3_300)));\n";
+      const measure = async (
+        content: string,
+        { config = '', args = [] as string[], failOnFlaky = false, head = MEASURED } = {},
+      ) => {
+        fake.setStability('PRB', {
+          repeatNewTests: { ...REPEATS, failOnFlaky, steps: STEPS },
+          knownTests: [known('passes')],
+        });
+        const dir = `run-${(count += 1)}`;
+        await mkdir(join(workspace.dir, dir));
+        await writeFile(join(workspace.dir, dir, 'cart.spec.js'), head + PASSES + content);
+        await writeFile(
+          join(workspace.dir, dir, 'playwright.config.js'),
+          `export default { repeatEach: 11, reporter: [['json', { outputFile: 'out.json' }], ['@probara/playwright-reporter']], ${config} };\n`,
+        );
+        return workspace.playwright(['test', '-c', dir, ...args], {
+          ...probaraEnv(fake.baseUrl),
+          PROBARA_REPEAT_NEW_TESTS: '1',
+          PROBARA_CLOSE_RUN: 'false',
+        });
+      };
+      const times = () => {
+        const counts: Record<string, number> = {};
+        for (const [key] of entries()) {
+          const name = String(key).split(' > ').at(-1) ?? '';
+          counts[name] = (counts[name] ?? 0) + 1;
+        }
+        return counts;
+      };
+
+      it.each([
+        ['one worker', 'workers: 1'],
+        ['copies that begin with the first attempt', 'workers: 6, fullyParallel: true'],
+      ])(
+        'repeats a fast test ten times and a slow one twice, with %s',
+        async (_name, config) => {
+          const result = await measure(`test('is fast', () => {});\n${SLOW}`, { config });
+          expect(result.exitCode, result.stderr).toBe(0);
+          expect(times()).toEqual({ passes: 1, 'is fast': 11, 'is slow': 3 });
+          expect(entries().every(([, , , status]) => status === 'passed')).toBe(true);
+          expect(result.stderr).toContain('Repeating 2 new tests');
+          expect(result.stderr).not.toContain('by their timeout');
+        },
+        TIMEOUT,
+      );
+
+      it(
+        'measures a test without a timeout, and goes by the timeout without the import',
+        async () => {
+          const content = "test('is fast', () => {});\n";
+          await measure(content, { config: 'timeout: 0' });
+          expect(times()).toEqual({ passes: 1, 'is fast': 11 });
+          await fake.close();
+          fake = await startFakeProbara({ token: TOKEN });
+          const plain = await measure(content, { head: TEST });
+          expect(times()).toEqual({ passes: 1, 'is fast': 2 });
+          expect(plain.stderr).toContain('@probara/playwright-reporter/repeats');
+          await fake.close();
+          fake = await startFakeProbara({ token: TOKEN });
+          await measure(content, { head: TEST, config: 'timeout: 0' });
+          expect(times()).toEqual({ passes: 1, 'is fast': 1 });
+        },
+        TIMEOUT,
+      );
+
+      it(
+        'runs no beforeEach for a copy that is one too many, nor fails for its afterEach',
+        async () => {
+          const content =
+            "import { appendFileSync } from 'node:fs';\n" +
+            "let cart;\ntest.beforeEach(() => { cart = { close() {} }; appendFileSync('hooks.txt', 'x'); });\n" +
+            'test.afterEach(() => { cart.close(); });\n' +
+            SLOW;
+          const result = await measure(content, { config: 'workers: 2' });
+          expect(result.exitCode, result.stderr).toBe(0);
+          expect(times()).toEqual({ passes: 1, 'is slow': 3 });
+          expect(await readFile(join(workspace.dir, 'hooks.txt'), 'utf8')).toBe('xxxx');
+        },
+        TIMEOUT,
+      );
+
+      it.each<[string, string, string, number]>([
+        ['always fails', "throw new Error('no');", '', 1],
+        ['fails with a retry', "throw new Error('no');", 'retries: 1', 1],
+        ['fails once', "if (info.repeatEachIndex === 7) throw new Error('no');", 'workers: 4', 0],
+      ])(
+        'decides by the attempts that ran when a test %s',
+        async (_name, body, config, exitCode) => {
+          const content = `test('is new', ({}, info) => { ${body} });\n`;
+          const result = await measure(content, { config });
+          expect(result.exitCode, result.stderr).toBe(exitCode);
+          if (exitCode === 0) {
+            expect(entries().filter(([, , , status]) => status === 'failed')).toHaveLength(1);
+            expect((await measure(content, { config, failOnFlaky: true })).exitCode).toBe(1);
+          }
+        },
+        TIMEOUT,
+      );
+
+      it(
+        'measures each project, a serial group and fixtures of the user',
+        async () => {
+          const result = await measure(
+            "test.describe.serial('group', () => {\n" +
+              "  test('opens', () => {});\n" +
+              "  test('closes', async ({ project }) => { if (project === 'b') await new Promise((end) => setTimeout(end, 3_300)); });\n" +
+              '});\n',
+            {
+              head:
+                "import { mergeTests, test as base } from '@playwright/test';\n" +
+                "import { test as repeats } from '@probara/playwright-reporter/repeats';\n" +
+                'const own = base.extend({ project: async ({}, use, info) => { await use(info.project.name); } });\n' +
+                'const test = mergeTests(own, repeats);\n',
+              config: "workers: 4, projects: [{ name: 'a' }, { name: 'b' }]",
+            },
+          );
+          expect(result.exitCode, result.stderr).toBe(0);
+          expect(times()).toEqual({ passes: 2, opens: 22, closes: 14 });
+        },
+        TIMEOUT,
+      );
+
+      it(
+        'leaves the time of beforeAll out of the first attempt',
+        async () => {
+          const result = await measure(
+            "test.describe('group', () => {\n" +
+              '  test.beforeAll(() => new Promise((end) => setTimeout(end, 3_300)));\n' +
+              "  test('is fast', () => {});\n" +
+              '});\n',
+            { config: 'workers: 6' },
+          );
+          expect(result.exitCode, result.stderr).toBe(0);
+          expect(times()).toEqual({ passes: 1, 'is fast': 11 });
+        },
+        TIMEOUT,
+      );
+
+      it(
+        'does not hold the run when a first attempt never runs',
+        async () => {
+          const started = Date.now();
+          const result = await measure(
+            "test.describe.serial('group', () => {\n" +
+              "  test('opens', ({}, info) => { if (info.repeatEachIndex === 0) throw new Error('no'); });\n" +
+              "  test('closes', () => {});\n" +
+              '});\n',
+            { config: 'workers: 4' },
+          );
+          expect(result.exitCode, result.stderr).toBe(1);
+          expect(Date.now() - started).toBeLessThan(30_000);
+        },
+        TIMEOUT,
+      );
+
+      it(
+        'does not wait in a shard for a first attempt of another shard',
+        async () => {
+          const content = "test('is fast', () => {});\n";
+          for (const shard of ['1/3', '2/3', '3/3']) {
+            const result = await measure(content, {
+              config: 'workers: 2, fullyParallel: true',
+              args: ['--shard', shard],
+            });
+            expect(result.exitCode, result.stderr).toBe(0);
+          }
+          const { 'is fast': fast = 0 } = times();
+          expect(fast).toBeGreaterThanOrEqual(2);
+          expect(fast).toBeLessThanOrEqual(11);
+        },
+        TIMEOUT,
+      );
+    });
 
     it(
       'takes a test linked to a case that never ran for a new one, and repeats none that opts out',

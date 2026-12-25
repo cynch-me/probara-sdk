@@ -13,6 +13,7 @@ import { resolve } from 'node:path';
 import {
   buildAutomationKey,
   createAdapterSession,
+  createRepeatRules,
   createReporter,
   loadRepeatPlan,
   logAdapterError,
@@ -29,6 +30,7 @@ import {
 import { repeatNewTestsRequested, resolveSetup, type ProbaraPlaywrightOptions } from './options.js';
 import { CASE_ANNOTATION } from './metadata.js';
 import { runOutcomeOf } from './outcome.js';
+import { LEFT_OUT_ANNOTATION, RepeatLimits } from './repeat-limits.js';
 import { keyOf, selectRepeats } from './repeats.js';
 import { readSnapScreenshots } from './snap.js';
 import {
@@ -110,6 +112,9 @@ function snapTestOf(
 const REPEAT_EACH_MISSING =
   'repeatNewTests needs the copies of repeatEach: set repeatEach: 11 in playwright.config, and only the new tests use them';
 
+const REPEATS_FIXTURE_MISSING =
+  'import test from @probara/playwright-reporter/repeats to repeat by how long the first attempt took';
+
 const PREPROCESS_MISSING =
   'repeatNewTests needs Playwright 1.62 or later: no copy of repeatEach was left out, and none is reported as a repeat';
 
@@ -173,6 +178,10 @@ export default class ProbaraPlaywrightReporter implements Reporter {
   /** The keys of the new tests this run repeats. */
   private repeatedKeys: ReadonlySet<string> = new Set();
   private failOnFlakyNewTests = false;
+  /** Tells the copies of the new tests whether to run, by how long the first attempt took. */
+  private limits: RepeatLimits | undefined;
+  /** The copies that ended without running. */
+  private readonly leftOut = new Set<TestCase>();
   /** `preprocess` chose which copies of `repeatEach` run. */
   private copiesChosen = false;
   /** The file the run of the test context is handed to the workers in. */
@@ -211,6 +220,12 @@ export default class ProbaraPlaywrightReporter implements Reporter {
       for (const test of selection.excluded) testRun.exclude(test);
       this.repeatedKeys = selection.repeatedKeys;
       this.failOnFlakyNewTests = plan?.failOnFlaky === true;
+      if (plan !== undefined && selection.measured.length > 0) {
+        const rules = createRepeatRules(plan);
+        this.limits = new RepeatLimits(selection.measured, (durationMs) =>
+          rules.repeatsAfter(durationMs),
+        );
+      }
       if (selection.tooMany) {
         setup.core.logger?.warn(
           `${selection.newTests} tests look new, too many to trust the list: none is repeated`,
@@ -219,6 +234,11 @@ export default class ProbaraPlaywrightReporter implements Reporter {
         setup.core.logger?.info(
           `Repeating ${selection.repeatedKeys.size} new ${selection.repeatedKeys.size === 1 ? 'test' : 'tests'}`,
         );
+        if (selection.byTimeout > 0) {
+          setup.core.logger?.info(
+            `${selection.byTimeout} of them by their timeout: ${REPEATS_FIXTURE_MISSING}`,
+          );
+        }
       } else if (selection.newTests > 0 && !suite.allTests().some(isCopy)) {
         setup.core.logger?.warn(REPEAT_EACH_MISSING);
       }
@@ -231,6 +251,7 @@ export default class ProbaraPlaywrightReporter implements Reporter {
     try {
       this.config = config;
       this.suite = suite;
+      this.limits?.runsHere(new Set(suite?.allTests().map(({ id }) => id)));
       const options: unknown = this.options;
       if (typeof options !== 'object' || options === null) {
         // Core turns reporting off with a problem for options that are not an object.
@@ -259,7 +280,10 @@ export default class ProbaraPlaywrightReporter implements Reporter {
         statusRules: setup.statusRules,
         projectCodes: setup.projectCodes,
       });
-      if (testContextRequested() && resolveConfig(setup.core, setup.core.env ?? process.env, { forkReports: true }).ok) {
+      if (
+        testContextRequested() &&
+        resolveConfig(setup.core, setup.core.env ?? process.env, { forkReports: true }).ok
+      ) {
         this.openTestContextRun(setup);
       } else {
         this.probara = createReporter(setup.core);
@@ -271,8 +295,27 @@ export default class ProbaraPlaywrightReporter implements Reporter {
     }
   }
 
+  onTestBegin(test: TestCase): void {
+    try {
+      this.limits?.began(test.id);
+    } catch (error) {
+      this.logError(`Could not limit the repeats of ${titleOf(test)}: ${messageOf(error)}`);
+    }
+  }
+
   /** Called once per attempt: every retry is a result of its own, in attempt order. */
   onTestEnd(test: TestCase, result: TestResult): void {
+    try {
+      if (result.retry === 0) {
+        this.limits?.ended(test.id, result.status === 'skipped' ? undefined : result.duration);
+      }
+      if (annotationsOf(test, result).some(({ type }) => type === LEFT_OUT_ANNOTATION)) {
+        this.leftOut.add(test);
+        return;
+      }
+    } catch (error) {
+      this.logError(`Could not limit the repeats of ${titleOf(test)}: ${messageOf(error)}`);
+    }
     if (this.opening !== undefined) {
       this.waiting.push([test, result]);
       return;
@@ -314,14 +357,29 @@ export default class ProbaraPlaywrightReporter implements Reporter {
       await this.opening;
       this.closeTestContext();
       this.logResults();
-      const summary = await this.probara?.complete(this.outcome(result));
+      const outcome = this.outcome(result);
+      const summary = await this.probara?.complete(outcome);
       await this.uploadSnaps(summary?.run?.ulid);
-      return summary?.quarantine?.status === 'excused' ? { status: 'passed' } : undefined;
+      const onlyLeftOutFailed = result?.status === 'failed' && outcome?.originalExitCode === 0;
+      return onlyLeftOutFailed || summary?.quarantine?.status === 'excused'
+        ? { status: 'passed' }
+        : undefined;
     } catch (error) {
       // `complete()` never rejects; this only guards the reporter's own code.
       this.logError(`Could not finish reporting: ${messageOf(error)}`);
       return undefined;
+    } finally {
+      this.closeLimits();
     }
+  }
+
+  private closeLimits(): void {
+    try {
+      this.limits?.close();
+    } catch {
+      // A folder left in the temp directory never breaks the run.
+    }
+    this.limits = undefined;
   }
 
   private outcome(result: FullResult | undefined): ReturnType<typeof runOutcomeOf> | undefined {
@@ -333,6 +391,7 @@ export default class ProbaraPlaywrightReporter implements Reporter {
       status: result.status,
       errors: this.errors,
       failedAttempts: this.failedAttempts,
+      leftOut: this.leftOut,
       repeated: {
         failOnFlaky: this.failOnFlakyNewTests,
         groupOf: (test) => {

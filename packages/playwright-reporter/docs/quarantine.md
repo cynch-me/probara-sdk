@@ -94,6 +94,18 @@ export default defineConfig({
 });
 ```
 
+Then take `test` and `expect` from the reporter in your tests, or in the file with your fixtures:
+
+```ts
+import { expect, test } from '@probara/playwright-reporter/repeats';
+```
+
+With it, the first attempt of a new test decides how many of its copies run. The others end as skipped in
+Playwright's own report, without their `beforeEach` hooks, their fixtures or their body; Probara does not
+receive them, and they do not change the exit code. If you have a `test` of your own, join both with
+[`mergeTests`](https://playwright.dev/docs/test-fixtures#combine-custom-fixtures-from-multiple-modules).
+The `test` of `@probara/playwright-reporter/test-context` already does it.
+
 Every attempt is a result in Probara, marked as a repeat. A new test passes when any attempt passed,
 unless the project says that a flaky new test fails the job.
 
@@ -105,8 +117,11 @@ unless the project says that a flaky new test fails the job.
   `probara_no_repeat`: `test('pays', { annotation: { type: 'probara_no_repeat' } }, …)`.
 - Only a case id in a title or in a `probara_case` annotation counts here: `probara.id()` runs with the
   test, after Playwright knows how many times to run it.
-- The number of repeats comes from the test's timeout, not from its first attempt, which has not run
-  yet: with the default timeout of 30 seconds, a new test runs two more times.
+- A test with the `test` of `@playwright/test` is repeated by its timeout instead, the longest it can
+  take: two more times with the default 30 seconds, none without a timeout. So is a copy that `--shard`
+  puts in another shard than its first attempt.
+- A copy that starts before the first attempt ends waits for it, and keeps its worker meanwhile. Each copy
+  has a worker process of its own, so `beforeAll` and `afterAll` run even for one that is left out.
 - Without `repeatEach`, or before Playwright 1.62, one warning says that nothing is repeated.
 - Do not set `repeatEach: 11` without `repeatNewTests`: every test would run 11 times.
 

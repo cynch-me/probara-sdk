@@ -10,6 +10,31 @@ import {
   type RepeatableTest,
   type RepeatPlan,
 } from '@probara/core';
+import { REPEATS_FIXTURE, type MeasuredTest } from './repeat-limits.js';
+
+/** The part of a test that says which fixtures it uses; Playwright gives a reporter no public one. */
+interface WithFixtures {
+  _testType?: { fixtures?: Iterable<{ fixtures?: object }> };
+}
+
+/**
+ * Whether the copies of a test ask before they run (`@probara/playwright-reporter/repeats`). When
+ * Playwright does not say, they do not: its timeout decides then, which never repeats too much.
+ */
+function asksBeforeRepeating(test: TestCase): boolean {
+  try {
+    const added = [...((test as WithFixtures)._testType?.fixtures ?? [])];
+    return added.some(({ fixtures }) => fixtures !== undefined && REPEATS_FIXTURE in fixtures);
+  } catch {
+    return false;
+  }
+}
+
+/** The place of a test in its project, the same for each of its copies. */
+function placeOf(test: TestCase): string {
+  const { file, line, column } = test.location;
+  return JSON.stringify([test.titlePath(), file, line, column]);
+}
 
 /** What `preprocess` keeps for the rest of the run. */
 export interface RepeatSelection {
@@ -17,6 +42,10 @@ export interface RepeatSelection {
   excluded: TestCase[];
   /** The automation keys of the new tests that run more than once. */
   repeatedKeys: ReadonlySet<string>;
+  /** The new tests whose first attempt decides how many of their copies run. */
+  measured: MeasuredTest[];
+  /** How many new tests are repeated by their timeout. */
+  byTimeout: number;
   /** How many tests the project does not know, and why none is repeated although some are new. */
   newTests: number;
   tooMany: boolean;
@@ -28,9 +57,10 @@ export function keyOf(test: RepeatableTest): string {
 }
 
 /**
- * Which copies of the tests in `suite` run: every first copy, and those of a new test up to the
- * number of repeats its timeout allows. The timeout is the longest its first attempt can last, so a
- * slow test is never repeated more than the project asks for. Without a plan, only first copies run.
+ * Which copies of the tests in `suite` run: every first copy, and those of a new test. When its copies
+ * ask before they run, as many as the project repeats the fastest test; else as many as its timeout
+ * allows, the longest its first attempt can last, so a slow test is never repeated more than the
+ * project asks for. Without a plan, only first copies run.
  */
 export function selectRepeats(
   suite: Suite,
@@ -52,13 +82,35 @@ export function selectRepeats(
   );
   const tooMany = repeater?.tooManyNew(fresh.size, first.length) === true;
   const repeatedKeys = new Set<string>();
+  const measured = new Map<string, MeasuredTest & { copyIds: string[] }>();
+  if (repeater !== undefined && !tooMany) {
+    for (const test of first) {
+      if (!asksBeforeRepeating(test) || !fresh.has(keyOf(options.identityOf(test)))) continue;
+      const repeatsByTimeout = test.timeout > 0 ? repeater.repeatsAfter(test.timeout) : 0;
+      measured.set(placeOf(test), { id: test.id, copyIds: [], repeatsByTimeout });
+    }
+  }
+  const byTimeout = new Set<string>();
   const excluded = copies.filter((test) => {
     if (repeater === undefined || tooMany) return true;
     const key = keyOf(options.identityOf(test));
-    const repeats = test.timeout > 0 ? repeater.repeatsAfter(test.timeout) : 0;
-    if (!fresh.has(key) || test.repeatEachIndex > repeats) return true;
+    if (!fresh.has(key)) return true;
+    const asking = measured.get(placeOf(test));
+    const timeoutRepeats = test.timeout > 0 ? repeater.repeatsAfter(test.timeout) : 0;
+    if (test.repeatEachIndex > (asking === undefined ? timeoutRepeats : repeater.maxRepeats)) {
+      return true;
+    }
+    if (asking === undefined) byTimeout.add(key);
+    else asking.copyIds.push(test.id);
     repeatedKeys.add(key);
     return false;
   });
-  return { excluded, repeatedKeys, newTests: fresh.size, tooMany };
+  return {
+    excluded,
+    repeatedKeys,
+    measured: [...measured.values()].filter(({ copyIds }) => copyIds.length > 0),
+    byTimeout: byTimeout.size,
+    newTests: fresh.size,
+    tooMany,
+  };
 }

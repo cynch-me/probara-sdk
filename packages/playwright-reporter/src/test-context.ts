@@ -15,7 +15,7 @@
  * it reports the test with. Without the reporter, or without a run, nothing is added, and nothing
  * here ever fails a test.
  */
-import { test as base, expect, type Route, type TestInfo } from '@playwright/test';
+import type { Route, TestInfo } from '@playwright/test';
 import {
   buildAutomationKey,
   TEST_CONTEXT_GLOBAL,
@@ -29,6 +29,7 @@ import {
   TEST_CONTEXT_FILE_ENV,
   type TestContextRun,
 } from './test-context-run.js';
+import { expect, test as base } from './repeats-fixture.js';
 import { titlePathIdentity } from './translate.js';
 
 requestTestContext();

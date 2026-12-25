@@ -21,6 +21,8 @@ export interface RunFacts {
   errors: readonly string[];
   /** The last failed attempt of each test, as it was handed to core. */
   failedAttempts: ReadonlyMap<TestCase, TestResultInput>;
+  /** The copies of new tests that ended without running: they say nothing, not even in a hook. */
+  leftOut?: ReadonlySet<TestCase> | undefined;
   /** The new tests that were repeated, by identity, and whether a flaky one fails the run. */
   repeated?: { groupOf(test: TestCase): string | undefined; failOnFlaky: boolean } | undefined;
 }
@@ -71,8 +73,9 @@ function named(tests: readonly TestCase[]): string {
 }
 
 export function runOutcomeOf(facts: RunFacts): RunOutcome {
-  const { config, status, errors, failedAttempts, repeated } = facts;
-  const tests = facts.suite.allTests();
+  const { config, status, errors, failedAttempts, repeated, leftOut } = facts;
+  const all = facts.suite.allTests();
+  const tests = all.filter((test) => leftOut?.has(test) !== true);
   const otherFailures: string[] = [...errors];
   if (status === 'interrupted') otherFailures.push('The run was interrupted');
   if (status === 'timedout') otherFailures.push('The run reached its globalTimeout');
@@ -115,10 +118,14 @@ export function runOutcomeOf(facts: RunFacts): RunOutcome {
       group !== undefined && repeated?.failOnFlaky === false && passedOnce.has(group);
     (flakyNew ? flakyNewTests : failures).push(input);
   }
+  const nothingFailed = failures.length + flakyNewTests.length + otherFailures.length === 0;
+  // Playwright fails the run for an `afterEach` hook of a copy that did not run, too.
+  const onlyLeftOut =
+    nothingFailed && status === 'failed' && all.some((test) => leftOut?.has(test) && !test.ok());
   return {
     failures,
     flakyNewTests,
     otherFailures,
-    originalExitCode: EXIT_CODES[status],
+    originalExitCode: onlyLeftOut ? 0 : EXIT_CODES[status],
   };
 }

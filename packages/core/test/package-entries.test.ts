@@ -112,6 +112,7 @@ console.log(JSON.stringify({ core: describe(core), metadata: describe(metadata),
 
     expect(cjs.exports).toEqual([
       'CASE_ANNOTATION:string',
+      'NO_REPEAT_ANNOTATION:string',
       'applyMetadataMessage:function',
       'buildAutomationKey:function',
       'createMetadataRecorder:function',

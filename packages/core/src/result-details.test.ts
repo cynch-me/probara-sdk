@@ -252,7 +252,7 @@ describe('toReportEntry case', () => {
     const { entry, warnings } = convert({
       case: {
         description: '  Pays with a card.\r\n  ',
-        tags: [' smoke ', 'payments', 'Smoke', ' '],
+        tags: [' smoke ', 'payments', 'Smoke', ' ', '@payments', '@'],
         fields: {
           ' Severity ': 'critical',
           priority: 'high',
@@ -306,6 +306,7 @@ describe('toReportEntry case', () => {
     expect(created?.steps).toHaveLength(MAX_CASE_STEPS);
     expect(created?.steps?.[0]?.expected).toHaveLength(2000);
     expect(warnings).toEqual([
+      'Cut a case tag longer than 80 characters',
       `Dropped the case tags beyond the first ${MAX_CASE_TAGS}`,
       'Ignored a case field whose name is longer than 200 characters',
       'Ignored a case field whose name repeats another once trimmed and compared ignoring case',

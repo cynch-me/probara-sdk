@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readMetadataMessages } from './metadata.js';
-import { caseOf, linkedCaseIds, metadataResultFields } from './metadata-result.js';
+import { caseOf, linkedCaseIds, metadataResultFields, nativeTagsOf } from './metadata-result.js';
 
 describe('linkedCaseIds', () => {
   it('lists the explicit ids first, then the title ids, each once', () => {
@@ -40,7 +40,41 @@ describe('caseOf', () => {
   });
 });
 
+describe('nativeTagsOf', () => {
+  it('drops the leading @, the blank tags, the ones that say something to Probara and the repeated ones', () => {
+    expect(
+      nativeTagsOf(
+        [
+          '@smoke',
+          ' slow ',
+          'Smoke',
+          '@',
+          ' ',
+          '@probara_no_repeat',
+          '@probara:SHOP-12',
+          '@SHOP-41',
+          'WEB_7',
+          '@JIRA-3',
+          '@SHOP-41-flow',
+          '@probaraments',
+        ],
+        ['SHOP', 'WEB'],
+      ),
+    ).toEqual(['smoke', 'slow', 'JIRA-3', 'SHOP-41-flow', 'probaraments']);
+  });
+});
+
 describe('metadataResultFields', () => {
+  it('adds the native tags to the case, after those of the helpers, each once', () => {
+    const { metadata } = readMetadataMessages([{ type: 'tags', value: ['Smoke', '@cart'] }]);
+    expect(
+      metadataResultFields(metadata, { nativeTags: ['smoke', 'cart', 'slow'] }).case?.tags,
+    ).toEqual(['Smoke', '@cart', 'slow']);
+    expect(
+      metadataResultFields(readMetadataMessages([]).metadata, { nativeTags: ['slow'] }),
+    ).toEqual({ case: { tags: ['slow'] } });
+  });
+
   it('gives the parts of a result the metadata decides, with its case links', () => {
     const { metadata } = readMetadataMessages([
       { type: 'title', value: 'Pays' },

@@ -61,7 +61,7 @@ export interface Probara {
   noRepeat(): Probara;
   /** Parameters shown with the result, merged by name. Never part of the automation key. */
   parameters(parameters: ProbaraValues): Probara;
-  /** Tags of the case the report creates, accumulated. */
+  /** Tags of the case, accumulated: a case that exists gets the ones it does not have. */
   tags(...tags: string[]): Probara;
   /**
    * Fields of the case the report creates (`description`, `severity`, `priority`, `type`, `layer`,

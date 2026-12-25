@@ -230,6 +230,7 @@ export {
   type MetadataValues,
 } from './metadata-recorder.js';
 export {
+  nativeTagsOf,
   caseOf,
   linkedCaseIds,
   metadataResultFields,

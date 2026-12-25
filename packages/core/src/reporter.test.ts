@@ -217,6 +217,15 @@ describe('createReporter', () => {
     ]);
   });
 
+  it('sends the tags of a result linked to a case that exists', async () => {
+    const { reporter, server } = setup();
+    reporter.addResult(testResult(1, { caseDisplayId: 'SHOP-7', case: { tags: ['@smoke'] } }));
+    await reporter.complete();
+    expect(server.reports()[0]?.results).toMatchObject([
+      { caseDisplayId: 'SHOP-7', case: { tags: ['smoke'] } },
+    ]);
+  });
+
   it('sends the parameters, steps and case of each result, and warns once about what it left out', async () => {
     const { reporter, server, log } = setup();
     const details: Partial<TestResultInput> = {

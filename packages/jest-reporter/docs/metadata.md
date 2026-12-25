@@ -25,7 +25,7 @@ In a test file compiled from ES modules (Babel, `ts-jest`), `import { probara } 
 | `comment(text)`                       | A comment, first in the notes of the result, before the error                      | The last one wins  |
 | `ignore()`                            | Leaves this attempt out: it is not reported                                        | —                  |
 | `noRepeat()`                          | Runs the test once, even when it is [new](quarantine.md#repeat-new-tests)          | —                  |
-| `tags(...names)`                      | Tags of the case the report creates                                                | Add up, each once  |
+| `tags(...names)`                      | Tags of the case ([created cases only](#created-cases-only))                       | Add up, each once  |
 | `fields(record)`                      | Fields of the case the report creates: system fields, custom fields, `description` | Merged by name     |
 | `parameters(record)`                  | Parameters of the result, shown with it                                            | Merged by name     |
 | `link(url, name?)`, `issue(id)`       | Links of the result ([links](links.md))                                            | Add up             |
@@ -38,8 +38,8 @@ attempt only: a retry starts empty.
 ## Created cases only
 
 `title`, `suite`, `tags`, `fields` and the case steps describe the case a report **creates**, the
-first time a test is reported. An existing case never changes: Probara keeps what people wrote
-there. The automation key never changes either ([keys](linking.md#automation-keys)), so a new title
+first time a test is reported. An existing case keeps what people wrote there, with one
+exception: it gets the tags it does not have. A report never removes a tag. The automation key never changes either ([keys](linking.md#automation-keys)), so a new title
 still matches the same case.
 
 <!-- project: created -->

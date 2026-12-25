@@ -125,7 +125,7 @@ export interface TestResultInput {
   links?: readonly ResultLink[];
   /**
    * What the case starts with when the report creates it (description, tags, fields, steps).
-   * Ignored when the result matches an existing case: a report never changes a case.
+   * An existing case only gets the tags it does not have: a report changes nothing else of it.
    */
   case?: TestCaseInput;
 }

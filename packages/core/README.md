@@ -99,7 +99,7 @@ The reporter API:
 | `attachments`    | no       | Files `{ name?, fileName?, contentType?, path?, body? }` (see [Attachments](#attachments))  |
 | `parameters`     | no       | `{ browser: 'chromium' }`: sent with the result, never part of the key (see below)          |
 | `steps`          | no       | The step tree (see [steps](#steps-parameters-and-the-created-case))                         |
-| `case`           | no       | `{ description?, tags?, fields?, steps? }` of a case the report creates                     |
+| `case`           | no       | `{ description?, tags?, fields?, steps? }` of a case the report creates (tags: of any case) |
 | `links`          | no       | `[{ url, name? }]`: an issue, a TMS page, a build log (see [links](#links))                 |
 
 #### Steps, parameters and the created case
@@ -122,7 +122,8 @@ result's (see [Attachments](#attachments)).
 ones are added to the organization's tags), `fields` by name (`priority`, `severity`, `type`,
 `layer`, `behavior`, `status`, `preconditions`, `postconditions`, or the title of a
 custom field; option values by name) and `steps` (`{ action, expected?, data? }`). Probara applies
-it only when the entry creates the case: an existing case is never changed. A field or value it
+it only when the entry creates the case, but for the tags: an existing case gets the ones it does not
+have, and a report never removes one. A field or value it
 cannot resolve is skipped, and listed in the summary's `warnings`.
 
 ```ts
@@ -1038,6 +1039,7 @@ staged refs to the result at positions `0..n-1`.
 | `createMetadataRecorder(sink, warn)`             | The checked `probara.*` helpers, handing each call to an adapter's transport as one message                                                                                  |
 | `metadataResultFields(metadata, opts)`           | The parts of a `TestResultInput` the metadata decides: case links, title, suites, comment, parameters, case, links                                                           |
 | `linkedCaseIds(explicit, titleIds)`              | The cases an attempt links: explicit id lists, then title ids, each once                                                                                                     |
+| `nativeTagsOf(tags, projectCodes)`               | The tags a test has in its own tool, as tags of its case                                                                                                                     |
 | `caseOf(metadata, caseSteps)`                    | The case a report creates from the metadata's tags and fields and the case steps                                                                                             |
 | `resolveAdapterSetup`, `createAdapterSession`, … | The setup, counts, `Sending N results` line and error log of an adapter ([bookkeeping](#the-adapters-own-bookkeeping))                                                       |
 | `projectOfCase(caseDisplayId, config)`           | The project a result goes to, or `undefined` when it is dropped ([several projects](#several-projects))                                                                      |

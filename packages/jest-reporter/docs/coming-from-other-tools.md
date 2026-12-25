@@ -303,7 +303,7 @@ test('refunds an order', async () => {
 | `testCaseId()`, `historyId()`              | The key comes from the file and the names, the same as `probara import junit`'s; link a case by its id instead                                    |
 | Setup and teardown fixtures from hooks     | Hooks are how a test runs, not what it specifies; wrap what matters in `probara.step()`                                                           |
 | `broken` status                            | A guess from the error's type; Probara keeps four statuses and the whole error                                                                    |
-| `categories`, known, muted and flaky flags | Triage lives in Probara, on the results and defects; every attempt is a result, so flakiness shows in the history                                 |
+| `categories`, known, muted and flaky flags | Probara finds the flaky tests, and a [quarantined](quarantine.md) one does not fail the job                                                       |
 | `owner()`                                  | A Probara case has no owner field; assign failed results instead ([assign failed results](assign-failed.md))                                      |
 | Masked, hidden and excluded parameters     | Parameters are shown with the result and never part of the key: leave a secret out rather than masking it                                         |
 | `logStep()` with a failed or broken status | A step's status is what its body did: a step that throws fails                                                                                    |

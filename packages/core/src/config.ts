@@ -913,6 +913,7 @@ function resolveSource(
 ): CiSource {
   if (option === false) return detected.ci === undefined ? {} : { ci: detected.ci };
   const merged: Record<string, unknown> = {};
+  let isNamed = false;
   for (const [field, type] of SOURCE_FIELDS) {
     const explicit: unknown = option?.[field];
     if (explicit !== undefined && typeof explicit !== type) {
@@ -924,6 +925,11 @@ function resolveSource(
     const value = typeof explicit === 'string' && explicit.trim() === '' ? undefined : explicit;
     const chosen = value ?? detected[field];
     if (chosen !== undefined) merged[field] = chosen;
+    // Naming the CI says there is one, as PROBARA_CI_PROVIDER does.
+    if (field === 'provider' && value !== undefined) isNamed = true;
+  }
+  if (isNamed && option?.ci === undefined && settings.read('PROBARA_CI') === undefined) {
+    merged.ci = true;
   }
   return sanitizeRunSource(merged, (message) => settings.warnings.push(message));
 }

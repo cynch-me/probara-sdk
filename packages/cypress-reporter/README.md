@@ -65,6 +65,8 @@ created, and the run is closed once everything is in. Built on
   ([run options](docs/runs.md)); one run for every shard of a sharded CI job
   ([sharding](docs/ci/sharding.md)); failures assigned with `assignFailedTo`
   ([assign failed](docs/assign-failed.md)).
+- **Quarantine**: with `probara run -- cypress run`, a failure of a test quarantined in Probara no
+  longer fails the job ([quarantine](docs/quarantine.md)).
 - **Never breaks your test run**: a reporting problem is logged, never thrown, and `cypress run`
   still ends with the number of its own failed tests. What could not be sent can be kept in a file
   and sent later with `probara import results 'probara-results*.json'`.
@@ -256,6 +258,7 @@ nothing is added and no test fails.
 | [Statuses](docs/statuses.md)                                    | How attempts become statuses; `it.skip`, hooks, specs that fail; mapping and filter             |
 | [Specs](docs/specs.md)                                          | `--spec`, `it.only`, retries, specs that cannot run, the spec as a suite                        |
 | [Retries and flaky tests](docs/retries.md)                      | Every attempt is a result                                                                       |
+| [Quarantine](docs/quarantine.md)                                | Failures that no longer fail the job, with `probara run`                                        |
 | [Run options](docs/runs.md)                                     | Name, description, environment, milestone, plan, configurations, tags, an existing run, closing |
 | [Sharding and CI](docs/ci/sharding.md)                          | One run for every shard                                                                         |
 | [Cypress and Probara projects](docs/projects.md)                | Results to other Probara projects, `keyIncludesFile`, the browser as a parameter                |
@@ -283,7 +286,7 @@ covers the card, its app tokens and what Probara shows.
 ## Reporting never breaks your test run
 
 The reporter never throws into Cypress and never changes its exit code: a failed test still fails
-the command, a reporting problem does not. Every problem (a wrong setting, Probara unreachable, a
+the command, a reporting problem does not. To let the tests quarantined in Probara fail without failing the command, run it with [`probara run`](docs/quarantine.md). Every problem (a wrong setting, Probara unreachable, a
 refused token) is logged, and the tests keep their outcome. `probara.*` calls never throw into a
 test either: a call Probara cannot use is left out with a warning. There is no option to fail the
 command on a reporting error; to keep what could not be sent, set a results file

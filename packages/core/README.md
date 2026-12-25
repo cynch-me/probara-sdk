@@ -388,42 +388,47 @@ and each message of `errors` and `warnings` starts with its project (`WEB: ...`)
 Precedence is **options > environment > defaults**. An option set to `undefined` never overrides
 the environment. Booleans accept `true/1/yes/on` and `false/0/no/off`.
 
-| Option                   | Variable                                                | Default                                                                              |
-| ------------------------ | ------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `enabled`                | `PROBARA_ENABLED`                                       | on (`false` turns reporting off)                                                     |
-| `apiToken`               | `PROBARA_API_TOKEN`                                     | none (required). An app token: see the quick path.                                   |
-| `projectId`              | `PROBARA_PROJECT`                                       | none (required). The project code (capital letters and digits), such as `SHOP`.      |
-| `baseUrl`                | `PROBARA_BASE_URL`                                      | `https://app.probara.net`                                                            |
-| `run.ulid`               | `PROBARA_RUN_ULID`                                      | none, so core creates a run                                                          |
-| `run.name`               | `PROBARA_RUN_NAME`                                      | the CI build name (`CI #42`), else `Automated run <date> <time> UTC`                 |
-| `run.description`        | `PROBARA_RUN_DESCRIPTION`                               | none                                                                                 |
-| `run.environmentId`      | `PROBARA_ENVIRONMENT_ID`                                | none                                                                                 |
-| `run.environment`        | `PROBARA_ENVIRONMENT`                                   | none. By name: created in the project when none matches.                             |
-| `run.milestoneId`        | `PROBARA_MILESTONE_ID`                                  | none                                                                                 |
-| `run.milestone`          | `PROBARA_MILESTONE`                                     | none. A display id (`M-3`) or the exact name.                                        |
-| `run.plan`               | `PROBARA_PLAN`                                          | none. A display id (`PLAN-2`) or the exact name: the run starts with its cases.      |
-| `run.configurationUlids` | `PROBARA_CONFIGURATION_ULIDS`                           | none (comma-separated)                                                               |
-| `run.configurations`     | `PROBARA_CONFIGURATIONS`                                | none. `[{ group, name }]`, or `Browser=Chrome,OS=Linux`, each group once.            |
-| `run.tags`               | `PROBARA_RUN_TAGS`                                      | none (comma-separated)                                                               |
-| `source`                 | `PROBARA_BRANCH`, `PROBARA_COMMIT`, `PROBARA_BUILD_URL` | detected from CI. A blank field is unset. `false` sends none.                        |
-| `createMissingCases`     | `PROBARA_CREATE_MISSING_CASES`                          | `true`                                                                               |
-| `suiteUlid`              | `PROBARA_SUITE_ULID`                                    | the project root                                                                     |
-| `closeRun`               | `PROBARA_CLOSE_RUN`                                     | `true` for a created run, `false` for a reused one                                   |
-| `closeRuns`              | none                                                    | none. `{ SHOP: true, WEB: false }`: per project, when `closeRun` is unset.           |
-| `debug`                  | `PROBARA_DEBUG`                                         | `false`                                                                              |
-| `rootDir`                | none                                                    | `process.cwd()`. File paths in keys are relative to it.                              |
-| `clientName`             | none                                                    | none. Sent first in the User-Agent.                                                  |
-| `chunkSize`              | none                                                    | `500` (1..500)                                                                       |
-| `timeoutMs`              | none                                                    | `30000` per attempt, body included (1..600000)                                       |
-| `maxRetries`             | none                                                    | `4` (0..10)                                                                          |
-| `uploadAttachments`      | `PROBARA_UPLOAD_ATTACHMENTS`                            | `true`. `false` uploads no attachment.                                               |
-| `attachmentConcurrency`  | none                                                    | `2` results uploading at a time (1..8)                                               |
-| `statusMapping`          | `PROBARA_STATUS_MAPPING`                                | none ([statuses](#status-mapping-and-filter))                                        |
-| `statusFilter`           | `PROBARA_STATUS_FILTER`                                 | none ([statuses](#status-mapping-and-filter))                                        |
-| `projects`               | `PROBARA_PROJECTS`                                      | none (comma-separated project codes: [several projects](#several-projects))          |
-| `run.ulids`              | `PROBARA_RUN_ULIDS`                                     | none (`WEB=<ulid>,API=<ulid>`: [several projects](#several-projects))                |
-| `resultsFile`            | `PROBARA_RESULTS_FILE`                                  | none ([results file](#results-file))                                                 |
-| `assignFailedTo`         | `PROBARA_ASSIGN_FAILED_TO`                              | none (comma-separated emails: [assigning failed results](#assigning-failed-results)) |
+| Option                   | Variable                                                                                | Default                                                                                     |
+| ------------------------ | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `enabled`                | `PROBARA_ENABLED`                                                                       | on (`false` turns reporting off)                                                            |
+| `apiToken`               | `PROBARA_API_TOKEN`                                                                     | none (required). An app token: see the quick path.                                          |
+| `githubToken`            | `PROBARA_GITHUB_TOKEN`                                                                  | `GITHUB_TOKEN`. Only for a pull request [from a fork](#pull-requests-from-forks).           |
+| `projectId`              | `PROBARA_PROJECT`                                                                       | none (required). The project code (capital letters and digits), such as `SHOP`.             |
+| `baseUrl`                | `PROBARA_BASE_URL`                                                                      | `https://app.probara.net`                                                                   |
+| `run.ulid`               | `PROBARA_RUN_ULID`                                                                      | none, so core creates a run                                                                 |
+| `run.name`               | `PROBARA_RUN_NAME`                                                                      | the CI build name (`CI #42`), else `Automated run <date> <time> UTC`                        |
+| `run.description`        | `PROBARA_RUN_DESCRIPTION`                                                               | none                                                                                        |
+| `run.environmentId`      | `PROBARA_ENVIRONMENT_ID`                                                                | none                                                                                        |
+| `run.environment`        | `PROBARA_ENVIRONMENT`                                                                   | none. By name: created in the project when none matches.                                    |
+| `run.milestoneId`        | `PROBARA_MILESTONE_ID`                                                                  | none                                                                                        |
+| `run.milestone`          | `PROBARA_MILESTONE`                                                                     | none. A display id (`M-3`) or the exact name.                                               |
+| `run.plan`               | `PROBARA_PLAN`                                                                          | none. A display id (`PLAN-2`) or the exact name: the run starts with its cases.             |
+| `run.configurationUlids` | `PROBARA_CONFIGURATION_ULIDS`                                                           | none (comma-separated)                                                                      |
+| `run.configurations`     | `PROBARA_CONFIGURATIONS`                                                                | none. `[{ group, name }]`, or `Browser=Chrome,OS=Linux`, each group once.                   |
+| `run.tags`               | `PROBARA_RUN_TAGS`                                                                      | none (comma-separated)                                                                      |
+| `source`                 | `PROBARA_BRANCH`, `PROBARA_COMMIT`, `PROBARA_BUILD_URL` and [the others](#ci-detection) | detected from CI. A blank field is unset. `false` sends none.                               |
+| `variant`                | `PROBARA_VARIANT`                                                                       | none. Names one leg of a matrix, whose tests have a history of their own.                   |
+| `codeowners`             | `PROBARA_CODEOWNERS`                                                                    | the CODEOWNERS of `.github/`, the root or `docs/`                                           |
+| `quarantine`             | `PROBARA_QUARANTINE`                                                                    | on. `false` never touches the exit code, `'dry-run'` only logs ([quarantine](#quarantine)). |
+| `repeatNewTests`         | `PROBARA_REPEAT_NEW_TESTS`                                                              | as the project says. `false` never repeats ([new tests](#new-tests)).                       |
+| `createMissingCases`     | `PROBARA_CREATE_MISSING_CASES`                                                          | `true`                                                                                      |
+| `suiteUlid`              | `PROBARA_SUITE_ULID`                                                                    | the project root                                                                            |
+| `closeRun`               | `PROBARA_CLOSE_RUN`                                                                     | `true` for a created run, `false` for a reused one                                          |
+| `closeRuns`              | none                                                                                    | none. `{ SHOP: true, WEB: false }`: per project, when `closeRun` is unset.                  |
+| `debug`                  | `PROBARA_DEBUG`                                                                         | `false`                                                                                     |
+| `rootDir`                | none                                                                                    | `process.cwd()`. File paths in keys are relative to it.                                     |
+| `clientName`             | none                                                                                    | none. Sent first in the User-Agent.                                                         |
+| `chunkSize`              | none                                                                                    | `500` (1..500)                                                                              |
+| `timeoutMs`              | none                                                                                    | `30000` per attempt, body included (1..600000)                                              |
+| `maxRetries`             | none                                                                                    | `4` (0..10)                                                                                 |
+| `uploadAttachments`      | `PROBARA_UPLOAD_ATTACHMENTS`                                                            | `true`. `false` uploads no attachment.                                                      |
+| `attachmentConcurrency`  | none                                                                                    | `2` results uploading at a time (1..8)                                                      |
+| `statusMapping`          | `PROBARA_STATUS_MAPPING`                                                                | none ([statuses](#status-mapping-and-filter))                                               |
+| `statusFilter`           | `PROBARA_STATUS_FILTER`                                                                 | none ([statuses](#status-mapping-and-filter))                                               |
+| `projects`               | `PROBARA_PROJECTS`                                                                      | none (comma-separated project codes: [several projects](#several-projects))                 |
+| `run.ulids`              | `PROBARA_RUN_ULIDS`                                                                     | none (`WEB=<ulid>,API=<ulid>`: [several projects](#several-projects))                       |
+| `resultsFile`            | `PROBARA_RESULTS_FILE`                                                                  | none ([results file](#results-file))                                                        |
+| `assignFailedTo`         | `PROBARA_ASSIGN_FAILED_TO`                                                              | none (comma-separated emails: [assigning failed results](#assigning-failed-results))        |
 
 The options for creating a run (`run.name`, `run.environmentId`, and the others) are ignored, with
 a warning, when `run.ulid` is set.
@@ -618,6 +623,54 @@ text field become U+FFFD, so the body is always valid UTF-8:
 
 Warnings never echo the value they are about. The limits are exported (`MAX_TITLE_LENGTH`,
 `ULID_PATTERN`, and the others).
+
+## Quarantine
+
+A test quarantined in Probara still runs and is still reported, but its failure no longer fails the job.
+An adapter tells `complete()` what failed, and gets the decision in `summary.quarantine`:
+
+```ts
+const summary = await reporter.complete({
+  // The tests that fail the run after their retries, as they were given to addResult.
+  failures,
+  // Everything else that failed: a hook, a file that did not load, an interruption. One line each.
+  otherFailures,
+  originalExitCode: 1,
+});
+if (summary.quarantine?.status === 'excused') process.exitCode = summary.quarantine.exitCode;
+```
+
+The status is `excused` (exit code 0) only when the project uses quarantine, every failure is of a
+quarantined test, `otherFailures` is empty and Probara recorded those results. Otherwise it is `blocked`,
+`unavailable` (Probara could not say what is quarantined), `off` or `dry_run`, and the exit code is the
+original one. An adapter must list whatever it cannot explain in `otherFailures`: a failure is never
+excused by omission. Core logs the decision with the names, the reasons and the links.
+
+An adapter that cannot change the exit code of its tool says so in `exitCodeFixed`; its users run the tool
+with `probara run`, which applies the decision.
+
+## New tests
+
+When the project asks for it, a test Probara does not know runs several times. `loadRepeatPlan(options)`
+reads the known tests, and `createNewTestRepeater(plan, { rootDir })` answers which tests are new
+(`isNew`), how many times one repeats after its first attempt (`repeatsAfter`), and whether too many look
+new to repeat any (`tooManyNew`). The plan is `undefined` when the project does not repeat, or Probara
+cannot say what it knows: then nothing is repeated. Report every attempt with its `attempt` and
+`repeat: 'new_test'`.
+
+## Pull requests from forks
+
+GitHub gives the job of a pull request from a fork no secrets. When there is no API token, the job is a
+GitHub Actions `pull_request` and it has a GitHub token (`githubToken`, `PROBARA_GITHUB_TOKEN` or
+`GITHUB_TOKEN`), core exchanges that token for a short credential, once per process. It reads the
+quarantine and the known tests and sends reports; attachments are not sent, and `createRun`, `closeRun`
+and `listRunCaseKeys` still need an API token.
+
+- The GitHub token goes to the Probara base URL only, over https (or to this machine), never to a
+  redirect, and never into a log, an error or a results file.
+- The project must accept reports from forks, with the GitHub App connected and the repository linked. When
+  Probara refuses, core warns once and the exit code of the tests stays.
+- An explicit project is needed (`projectId` or `PROBARA_PROJECT`), and an API token always wins.
 
 ## Results file
 
@@ -1162,7 +1215,10 @@ core stops at the first failure. Nothing throws: `complete()` always resolves, a
 | Bitbucket       | `BITBUCKET_BUILD_NUMBER` | `BITBUCKET_BRANCH`, `BITBUCKET_COMMIT`, the pipeline URL                                         |
 | Buildkite       | `BUILDKITE=true`         | `BUILDKITE_BRANCH`, `BUILDKITE_COMMIT`, `BUILDKITE_BUILD_URL`                                    |
 
-The first match wins. A tag build sends no branch (GitHub `GITHUB_REF_TYPE=tag`, GitLab
+Travis CI, TeamCity, AWS CodeBuild, Google Cloud Build, Drone and Semaphore are detected too, and any
+other CI by `CI=true`. The first match wins. On a pull request build the branch and the commit are those of
+the pull request, not the temporary merge commit. Outside a CI they come from Git, and the results say they
+are no CI's. A tag build sends no branch (GitHub `GITHUB_REF_TYPE=tag`, GitLab
 `CI_COMMIT_TAG` outside a merge request, Azure `refs/tags/`, Jenkins and Buildkite when the branch
 is the tag). `PROBARA_BRANCH`, `PROBARA_COMMIT` and `PROBARA_BUILD_URL` override the
 detected values. Invalid values are dropped, never sent. `detectCiSource(env)` exposes the same
@@ -1181,13 +1237,35 @@ the workflow run ([one run per workflow run](#github-actions-one-run-per-workflo
 | `ciRunAttempt`      | `GITHUB_RUN_ATTEMPT`, a positive integer (else left out: 1) |
 | `ciJob`             | `GITHUB_JOB`                                                |
 
-With `provider: github_actions` the commit must be a 7 to 40 character hex SHA. The `source`
-option overrides any of these fields one by one; other providers send none of them.
+With `provider: github_actions` the commit must be a 7 to 40 character hex SHA. Every provider sends what it
+knows of these fields, plus the pull request's page, the job's page, the shard and the `machine` (what
+identifies this execution of the job: Probara compares two reports of one CI attempt only when it is the
+same). The `source` option overrides them one by one, and so does each variable:
+
+| Source field        | Variable                      |
+| ------------------- | ----------------------------- |
+| `ci`                | `PROBARA_CI`                  |
+| `provider`          | `PROBARA_CI_PROVIDER`         |
+| `repository`        | `PROBARA_REPOSITORY`          |
+| `commitAuthor`      | `PROBARA_COMMIT_AUTHOR`       |
+| `pullRequestNumber` | `PROBARA_PULL_REQUEST_NUMBER` |
+| `pullRequestUrl`    | `PROBARA_PULL_REQUEST_URL`    |
+| `workflow`          | `PROBARA_WORKFLOW`            |
+| `ciRunId`           | `PROBARA_CI_RUN_ID`           |
+| `ciRunAttempt`      | `PROBARA_CI_RUN_ATTEMPT`      |
+| `ciJob`             | `PROBARA_CI_JOB`              |
+| `ciJobUrl`          | `PROBARA_CI_JOB_URL`          |
+| `shard`             | `PROBARA_SHARD`               |
+| `machine`           | `PROBARA_MACHINE`             |
+
+The repository is read without the credentials its URL may hold.
 
 ## Security
 
 - The token is only sent in the `Authorization` header. Every log line, error message and summary
   string is redacted against it, including server messages that echo it back.
+- The GitHub token of a fork's job is only sent to exchange it ([forks](#pull-requests-from-forks)), and
+  is redacted the same way.
 - Config problems and warnings name the option or variable at fault. They never print its value.
 - Keep `PROBARA_API_TOKEN` in your CI secret store, not in the repository. Use an app token from
   the **JUnit XML** card in **Integrations**: it can only report, it is not tied to a person, and

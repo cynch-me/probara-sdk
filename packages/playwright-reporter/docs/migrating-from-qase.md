@@ -184,7 +184,7 @@ test('SHOP-12 pays with a card', async () => {
 | When reporting fails  | `fallback` to a local report                                                                                          | A results file, sent later by `probara import results` into the same runs                                                    |
 | Strings in `attach()` | A string that looks like base64 is decoded                                                                            | A string is sent as it is; pass a `Buffer` for binary content                                                                |
 | Error of a result     | The error context text in a field of its own                                                                          | Every error in the notes; `error-context.md` as a file                                                                       |
-| Flaky attempts        | `framework.markAsFlaky` flags a passing retry                                                                         | Every attempt is a result; no flag ([retries](retries.md))                                                                   |
+| Flaky attempts        | `framework.markAsFlaky` flags a passing retry                                                                         | Every attempt is a result, and Probara finds the flaky tests ([retries](retries.md))                                         |
 
 ## Not ported
 
@@ -197,7 +197,7 @@ test('SHOP-12 pays with a card', async () => {
 | A separate error field (`error_context`)      | Errors go in the notes, and the error context is attached as a file, so nothing is cut at a field's size                         |
 | `qase.mute()`                                 | Documented by Qase, but it does not exist in its reporter                                                                        |
 | Creating configurations (`createIfNotExists`) | Configurations are part of a project's planning; an unknown one is refused, so a typo never creates a new one                    |
-| `framework.markAsFlaky`                       | Every attempt is a result: the history shows flakiness without a flag                                                            |
+| `framework.markAsFlaky`                       | Every attempt is a result: Probara finds the flaky tests on its own                                                              |
 | Logging to a file (`logging.file`)            | Logs go to stderr, where CI keeps them; redirect stderr to keep a file                                                           |
 
 ## See also

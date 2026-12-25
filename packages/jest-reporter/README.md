@@ -47,8 +47,9 @@ created, and the run is closed once everything is in. Built on
 - **Runs** by name, with an environment, milestone, test plan, configurations and tags
   ([run options](docs/runs.md)); one run for every shard of a sharded CI job
   ([sharding](docs/ci/sharding.md)); one run per `--watch` session ([watch mode](docs/watch.md)).
-- **Never breaks your test run**: a reporting problem is logged, never thrown, and Jest's exit code
-  stays the tests' own. What could not be sent can be kept in a file and sent later with
+- **Quarantine**: a failure of a test quarantined in Probara no longer fails the job, and new tests can
+  run several times to show whether they are flaky ([quarantine](docs/quarantine.md)).
+- **Never breaks your test run**: a reporting problem is logged, never thrown, and Jest's exit code stays the tests' own. What could not be sent can be kept in a file and sent later with
   `probara import results 'probara-results*.json'`.
 
 More framework reporters are on the way. Until then, any tool that writes JUnit XML reports through
@@ -204,6 +205,7 @@ Either way, a test keeps its case and its history when you switch from the JUnit
 | [Links](docs/links.md)                                          | `probara.link()`, `probara.issue()` and `issueUrlTemplate`                                      |
 | [Statuses](docs/statuses.md)                                    | How attempts become statuses; todo, `test.failing`, `afterAll`; mapping and filter              |
 | [Retries and flaky tests](docs/retries.md)                      | Every attempt is a result                                                                       |
+| [Quarantine and new tests](docs/quarantine.md)                  | Failures that no longer fail the job, repeats of new tests, matrix jobs                         |
 | [Run options](docs/runs.md)                                     | Name, description, environment, milestone, plan, configurations, tags, an existing run, closing |
 | [Sharding and CI](docs/ci/sharding.md)                          | One run for every shard                                                                         |
 | [Jest and Probara projects](docs/projects.md)                   | Jest `projects`, `{displayName}`, results that go to other Probara projects                     |
@@ -230,8 +232,8 @@ covers the card, its app tokens and what Probara shows.
 
 ## Reporting never breaks your test run
 
-The reporter never throws into Jest and never changes its exit code: a failed test fails the
-command, a reporting problem does not. Every problem (a wrong setting, Probara unreachable, a
+The reporter never throws into Jest, and a reporting problem never fails the command: only failed tests do, except the
+ones [quarantined in Probara](docs/quarantine.md). Every problem (a wrong setting, Probara unreachable, a
 refused token) is logged on stderr, and the tests keep their outcome. `probara.*` calls never throw
 into a test either: a call Probara cannot use is left out with a warning. There is no option to
 fail the command on a reporting error; to keep what could not be sent, set a results file

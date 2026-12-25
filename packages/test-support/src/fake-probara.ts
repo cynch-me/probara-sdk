@@ -933,7 +933,11 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
         continue;
       }
       const key = entry.automationKey ?? '';
-      const known = entry.caseDisplayId !== undefined || keys.has(key);
+      const { quarantined = [], knownTests: listed = [] } = stability.get(projectId) ?? {};
+      const known =
+        entry.caseDisplayId !== undefined ||
+        keys.has(key) ||
+        [...quarantined, ...listed].some((test) => test.automationKey === key);
       if (!known && !createMissing) {
         response.results.push({ outcome: 'unmatched', reason: 'case_not_found' });
         response.summary.unmatched += 1;

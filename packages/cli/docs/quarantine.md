@@ -24,7 +24,7 @@ $ probara run --junit test-reports/junit.xml -- pytest --junitxml=test-reports/j
 [probara] Base URL: https://app.probara.net
 [probara] Missing cases: created
 [probara] Attachments: on
-[probara] Recorded 2 results (2 new cases, 0 unmatched) in R-1 (closed): https://app.probara.net/projects/SHOP/runs/R-1
+[probara] Recorded 2 results (1 new case, 0 unmatched) in R-1 (closed): https://app.probara.net/projects/SHOP/runs/R-1
 [probara] 1 failure is quarantined in Probara:
 [probara]   - Cart > pays by card (SHOP-41): flaky, quarantined automatically, https://app.probara.net/projects/SHOP?case=SHOP-41
 [probara] Exit code 0 instead of 1: only quarantined tests failed

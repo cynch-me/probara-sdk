@@ -140,17 +140,41 @@ sets them:
 | CI run        | `GITHUB_RUN_ID`, attempt `GITHUB_RUN_ATTEMPT`                                         |
 | CI job        | `GITHUB_JOB`                                                                          |
 
-On `pull_request` events `GITHUB_SHA` is the merge commit GitHub made, not the branch's last
-commit. To record the latter, add `PROBARA_COMMIT: ${{ github.event.pull_request.head.sha }}`.
+On `pull_request` events the commit is the branch's last one, read from the event
+(`GITHUB_EVENT_PATH`): `GITHUB_SHA` is the merge commit GitHub made.
 In GitHub Actions the commit must be a 7 to 40 character hex SHA; another value is left out
 with a warning.
 
 ## Fork pull requests
 
-Workflows triggered by a pull request from a fork get empty secrets. Without a token the reporter
-stays off and quiet, so fork builds run their tests and report nothing, with no extra setting. Do
-not use `pull_request_target` to get the secret into a fork build: it runs the fork's code with
-your secrets.
+GitHub gives a workflow of a pull request from a fork no secrets, so there is no Probara token and the reporter stays off. Such
+a job can still report with the token GitHub gives every job:
+
+1. In Probara, connect the GitHub App, link the repository to the project, and turn on reports from forks
+   in the project's stability settings. It is off by default.
+2. Pass `GITHUB_TOKEN` to the test step, with the permissions Probara checks it with:
+
+```yaml
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+
+env:
+  PROBARA_API_TOKEN: ${{ secrets.PROBARA_API_TOKEN }}
+  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  PROBARA_PROJECT: SHOP
+```
+
+The job exchanges that token with Probara for a short credential that can only report this workflow run
+and read the quarantine. A `PROBARA_API_TOKEN` always wins.
+
+- Results of a fork show in Probara, but never change the state of a test, create a case or count in the
+  rates. Attachments are not sent.
+- Quarantine works: a quarantined failure does not fail the job.
+- When Probara refuses, one warning says so and the tests keep their exit code.
+- It works for `pull_request` only. Do not use `pull_request_target` to get the secret into a fork build:
+  it runs the fork's code with your secrets.
 
 ## See also
 

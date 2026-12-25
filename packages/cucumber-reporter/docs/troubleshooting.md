@@ -70,6 +70,6 @@ with `needs` and `if: always()`
 
 ## Debugging
 
-Set `debug: true` (or `PROBARA_DEBUG=true`) to log every request, without the token. Reporting never
-changes the exit code of the run: a failing run exits with its own code, and a passing run exits 0
-even when Probara cannot be reached.
+Set `debug: true` (or `PROBARA_DEBUG=true`) to log every request, without the token. A reporting
+problem never changes the exit code of the run: a passing run exits 0 even when Probara cannot be reached.
+A failing run exits 0 only when [quarantined](quarantine.md) scenarios alone failed.

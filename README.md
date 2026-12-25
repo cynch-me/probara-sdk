@@ -318,11 +318,12 @@ Skills teach a coding agent, such as Claude Code, Codex or Cursor, to work with
 npx skills add cynch-me/probara-sdk
 ```
 
-| Skill                                                        | What the agent does with it                                                             |
-| ------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
-| [`probara-snap-setup`](skills/probara-snap-setup/SKILL.md)   | Adds visual tests to a project: package, stable captures, CI credentials, shards        |
-| [`probara-snap-review`](skills/probara-snap-review/SKILL.md) | Reviews the build of a pull request: looks at each change, comments, submits one review |
-| [`probara-snap-flaky`](skills/probara-snap-flaky/SKILL.md)   | Finds the unstable tests, and fixes, stabilizes, ignores or resolves each one           |
+| Skill                                                                  | What the agent does with it                                                                   |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| [`probara-snap-setup`](skills/probara-snap-setup/SKILL.md)             | Adds visual tests to a project: package, stable captures, CI credentials, shards              |
+| [`probara-snap-review`](skills/probara-snap-review/SKILL.md)           | Reviews the build of a pull request: looks at each change, comments, submits one review       |
+| [`probara-snap-flaky`](skills/probara-snap-flaky/SKILL.md)             | Finds the unstable tests, and fixes, stabilizes, ignores or resolves each one                 |
+| [`probara-snap-automations`](skills/probara-snap-automations/SKILL.md) | Builds a rule that posts, emails or asks for a review after a build, tests it and turns it on |
 
 The last two need the [MCP server of Probara](https://docs.probara.net/en/developers/mcp/) connected to the agent. Then ask
 for it: _Review the visual changes of this pull request with probara-snap-review. I decide._

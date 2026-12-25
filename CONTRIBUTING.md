@@ -230,9 +230,21 @@ range, install that version in a folder outside the repository and name the fold
 PROBARA_TEST_STORYBOOK_INSTALL=/path/to/folder pnpm exec vitest run test/test-runner.test.ts
 ```
 
-The folder needs `storybook`, `@storybook/html-vite`, `@storybook/test-runner`, `playwright` and `vite`,
+The range starts at Storybook 8.0.0 with `@storybook/test-runner@0.17.0`. The folder needs `storybook`, `@storybook/html-vite`, `@storybook/test-runner`, `playwright` and `vite`,
 and for `test/vitest.test.ts` also `@storybook/addon-vitest`, `vitest` and `@vitest/browser-playwright`. The
 tests copy the built packages into its `node_modules/@probara`. Run both ends of a range before widening it.
+
+### Another version of Cypress
+
+The same goes for `packages/cypress-reporter`, whose peer range starts at Cypress 12.0.0. The folder needs `cypress`, and
+its binary in `cache`:
+
+```bash
+CYPRESS_CACHE_FOLDER=/path/to/folder/cache npm install --prefix /path/to/folder cypress@12.0.0
+PROBARA_TEST_CYPRESS_INSTALL=/path/to/folder pnpm exec vitest run test/cypress-snap.test.ts test/cypress-run.test.ts
+```
+
+On Cypress 12 the tests of a run without the plugin fail: its Node.js has no `fetch`, and the reporter says so.
 
 ## Commits and pull requests
 

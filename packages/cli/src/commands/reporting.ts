@@ -223,6 +223,7 @@ export function runtimeOf(io: CliIO, logger: CommandContext['logger']) {
     logger,
     env: io.env,
     ...(io.fetch === undefined ? {} : { fetch: io.fetch }),
+    ...(io.git === undefined ? {} : { git: io.git }),
     ...(io.sleep === undefined ? {} : { sleep: io.sleep }),
     ...(io.now === undefined ? {} : { now: io.now }),
   };

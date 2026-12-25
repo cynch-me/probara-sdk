@@ -1,5 +1,5 @@
 /** Where the CLI writes: logs on stderr, machine output on stdout. The token never reaches either. */
-import { redact, type Logger } from '@probara/core';
+import { redact, type GitReader, type Logger } from '@probara/core';
 
 export interface Writable {
   write(text: string): unknown;
@@ -17,6 +17,8 @@ export interface CliIO {
   stderr: Writable;
   /** Defaults to the global `fetch`. */
   fetch?: typeof fetch;
+  /** Reads the checkout the reports come from. Defaults to git itself. */
+  git?: GitReader;
   /** Waits between retries. Defaults to a timer. */
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** The clock of the default run name. */

@@ -37,7 +37,7 @@ async function load(
       error: (message) => warnings.push(message),
     },
     fetch: (url) => {
-      const { pathname, searchParams } = new URL(url as string | URL);
+      const { pathname, searchParams } = new URL(url instanceof Request ? url.url : url);
       paths.push(pathname);
       if (pathname.endsWith('/ci-policy')) {
         const policy: StabilityPolicyPage = {

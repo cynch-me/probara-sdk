@@ -1486,6 +1486,8 @@ function activeReporter(
     // Whatever failed above, the results that were not sent are kept (this never throws).
     await writeUnsent(ordered);
     logQuarantine();
+    // Never leaves a git process behind, even when nothing was sent.
+    await facts;
     return summary;
   }
 

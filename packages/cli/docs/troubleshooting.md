@@ -83,7 +83,9 @@ $ probara import junit junit.xml
 **Why.** CI systems do not give secrets to builds of pull requests from forks, so the token is
 empty there.
 
-**Solution.** Turn reporting off when the token is missing: `PROBARA_ENABLED=false` makes the
+**Solution.** In GitHub Actions, a project can take the reports of forks without a secret: pass
+`GITHUB_TOKEN` to the job ([fork pull requests](ci/github-actions.md#fork-pull-requests)). Anywhere else,
+or to report nothing from forks, turn reporting off when the token is missing: `PROBARA_ENABLED=false` makes the
 import exit 0 without sending anything. Each [CI guide](../README.md#documentation) shows how, for
 example in GitHub Actions:
 

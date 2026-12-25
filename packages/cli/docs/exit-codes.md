@@ -159,7 +159,8 @@ a run: the log says so and links the project's runs.
 
 **3**
 
-- `import junit` or `import cucumber --fail-on-failed-tests`, the results were sent, and at least one was `failed` or
+- `import junit`, `import cucumber`, `import bazel` or `import xcresult` with
+  `--fail-on-failed-tests`: the results were sent, and at least one that is not quarantined was `failed` or
   `blocked`, or Vitest 5 left out an unhandled error (see [Vitest](junit.md#vitest)). It also exits
   3 with `PROBARA_ENABLED=false`, for the same reasons. A dry run never exits 3.
 

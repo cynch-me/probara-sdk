@@ -882,7 +882,8 @@ function activeReporter(
     if (existing !== undefined) return existing;
     if (projectId === config.projectId) {
       return newSession(projectId, config.run, {
-        closeRun: config.closeRun,
+        // Probara ignores the close of a fork, whose credential only sends results.
+        closeRun: config.closeRun && config.fork === undefined,
         createMissingCases: config.createMissingCases,
         suiteUlid: config.suiteUlid,
       });
@@ -890,7 +891,7 @@ function activeReporter(
     const project = config.projects.find((candidate) => candidate.projectId === projectId);
     if (project === undefined) return undefined;
     return newSession(projectId, project.run, {
-      closeRun: project.closeRun,
+      closeRun: project.closeRun && config.fork === undefined,
       createMissingCases: false,
       suiteUlid: undefined,
     });

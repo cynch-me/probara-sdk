@@ -146,7 +146,7 @@ describe('the reports of a pull request from a fork', () => {
       expect(authorization).toBe(`Bearer ${FORK_TOKEN}`);
       expect(JSON.stringify(body)).not.toContain(GITHUB_TOKEN);
     }
-    expect(calls.at(-1)?.body).toMatchObject({ options: { close: true } });
+    expect(calls.at(-1)?.body).toMatchObject({ options: { close: false } });
 
     await loadRepeatPlan({
       env: env(),

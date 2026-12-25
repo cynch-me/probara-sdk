@@ -241,7 +241,8 @@ and read the quarantine. A `PROBARA_API_TOKEN` always wins. Remove the
 `PROBARA_ENABLED` line of the workflows above then: it turns reporting off when the secret is missing.
 
 - Results of a fork show in Probara, but never change the state of a test, create a case or count in the
-  rates. Attachments are not sent.
+  rates. Attachments are not sent, and the job does not close
+  its run.
 - Quarantine works: a quarantined failure does not fail the job.
 - When Probara refuses, one warning says so and the tests keep their exit code.
 - It works for `pull_request` only. Do not use `pull_request_target` to get the secret into a fork build:

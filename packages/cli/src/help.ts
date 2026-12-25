@@ -17,6 +17,11 @@ const TOKEN_VARIABLE = [
   'PROBARA_API_TOKEN',
   'The API token (required). There is no flag for it: a command line leaks.',
 ] as const;
+/** What reports a pull request from a fork, whose job has no secret. */
+const FORK_TOKEN_VARIABLE = [
+  'PROBARA_GITHUB_TOKEN',
+  'Else GITHUB_TOKEN. Without PROBARA_API_TOKEN, reports a pull request from a fork in GitHub Actions, when the project takes them.',
+] as const;
 /** The Vis endpoints act as a person: an app token, bound to a reporting app, is refused there. */
 const VIS_TOKEN_VARIABLE = [
   'PROBARA_API_TOKEN',
@@ -59,7 +64,7 @@ export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
       'probara run --bazel bep.json -- bazel test //... --build_event_json_file=bep.json',
       'probara run -- cypress run',
     ],
-    environment: [TOKEN_VARIABLE, ENABLED_RUN_VARIABLE],
+    environment: [TOKEN_VARIABLE, FORK_TOKEN_VARIABLE, ENABLED_RUN_VARIABLE],
   },
   'import junit': {
     usage: 'probara import junit [options] <paths...>',
@@ -69,7 +74,7 @@ export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
       'Tests link to cases by a probara_case property or by a <PROJECT>-<n> id in their name; the others match by automation key, and missing cases are created.',
       QUARANTINE_GATE,
     ],
-    environment: [TOKEN_VARIABLE, IMPORT_ENABLED_VARIABLE],
+    environment: [TOKEN_VARIABLE, FORK_TOKEN_VARIABLE, IMPORT_ENABLED_VARIABLE],
   },
   'import results': {
     usage: 'probara import results [options] <paths...>',
@@ -85,11 +90,11 @@ export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
     usage: 'probara import cucumber [options] <paths...>',
     summary: 'Import Cucumber JSON reports as the results of their scenarios',
     details: [
-      'Reads the Cucumber JSON that cucumber-js (--format json), Cucumber-JVM, Reqnroll and playwright-bdd write. Each path is a file, a directory (every *.json beneath it) or a glob, relative to the current directory. Every file is read and checked before anything is sent: one invalid file sends nothing.',
+      'Reads the Cucumber JSON that cucumber-js (--format json), Cucumber-JVM and playwright-bdd write. Each path is a file, a directory (every *.json beneath it) or a glob, relative to the current directory. Every file is read and checked before anything is sent: one invalid file sends nothing.',
       'A scenario is keyed the way probara sync gherkin keys it: its feature file, read under --root-dir, gives its Feature and Scenario names, and each row of a Scenario Outline is a result with the Examples values as its parameters. A feature file that is not there keys the scenarios by the names in the report.',
       QUARANTINE_GATE,
     ],
-    environment: [TOKEN_VARIABLE, IMPORT_ENABLED_VARIABLE],
+    environment: [TOKEN_VARIABLE, FORK_TOKEN_VARIABLE, IMPORT_ENABLED_VARIABLE],
   },
   'import bazel': {
     usage: 'probara import bazel [options] <paths...>',
@@ -103,7 +108,7 @@ export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
       'bazel test //... --build_event_json_file=bep.json || true',
       'probara import bazel bep.json --fail-on-failed-tests',
     ],
-    environment: [TOKEN_VARIABLE, IMPORT_ENABLED_VARIABLE],
+    environment: [TOKEN_VARIABLE, FORK_TOKEN_VARIABLE, IMPORT_ENABLED_VARIABLE],
   },
   'import xcresult': {
     usage: 'probara import xcresult [options] <paths...>',
@@ -114,7 +119,7 @@ export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
       QUARANTINE_GATE,
     ],
     example: ['probara import xcresult build/App.xcresult --fail-on-failed-tests'],
-    environment: [TOKEN_VARIABLE, IMPORT_ENABLED_VARIABLE],
+    environment: [TOKEN_VARIABLE, FORK_TOKEN_VARIABLE, IMPORT_ENABLED_VARIABLE],
   },
   'validate junit': {
     usage: 'probara validate junit [options] <paths...>',

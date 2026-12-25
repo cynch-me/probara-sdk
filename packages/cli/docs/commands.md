@@ -389,8 +389,11 @@ Options:
   -h, --help                       Show this help
 
 Environment:
-  PROBARA_API_TOKEN  The API token (required). There is no flag for it: a command line leaks.
-  PROBARA_ENABLED    false turns reporting off: nothing is sent, and the exit code is the command's.
+  PROBARA_API_TOKEN     The API token (required). There is no flag for it: a command line leaks.
+  PROBARA_GITHUB_TOKEN  Else GITHUB_TOKEN. Without PROBARA_API_TOKEN, reports a pull request from a
+                        fork in GitHub Actions, when the project takes them.
+  PROBARA_ENABLED       false turns reporting off: nothing is sent, and the exit code is the
+                        command's.
 
 Exit codes:
   0                             The command exited 0, or failed only because of tests quarantined in
@@ -593,10 +596,12 @@ Options:
   -h, --help                      Show this help
 
 Environment:
-  PROBARA_API_TOKEN  The API token (required). There is no flag for it: a command line leaks.
-  PROBARA_ENABLED    false turns reporting off: nothing is sent. The files are still read, so a
-                     missing or invalid file exits 2, and --fail-on-failed-tests still exits 3 when
-                     a test failed or an unhandled error was left out.
+  PROBARA_API_TOKEN     The API token (required). There is no flag for it: a command line leaks.
+  PROBARA_GITHUB_TOKEN  Else GITHUB_TOKEN. Without PROBARA_API_TOKEN, reports a pull request from a
+                        fork in GitHub Actions, when the project takes them.
+  PROBARA_ENABLED       false turns reporting off: nothing is sent. The files are still read, so a
+                        missing or invalid file exits 2, and --fail-on-failed-tests still exits 3
+                        when a test failed or an unhandled error was left out.
 
 Exit codes:
   0  Done (reported, created or closed); or disabled by PROBARA_ENABLED=false; or a dry run. With
@@ -900,8 +905,8 @@ Usage: probara import cucumber [options] <paths...>
 
 Import Cucumber JSON reports as the results of their scenarios.
 
-Reads the Cucumber JSON that cucumber-js (--format json), Cucumber-JVM, Reqnroll and playwright-bdd
-write. Each path is a file, a directory (every *.json beneath it) or a glob, relative to the current
+Reads the Cucumber JSON that cucumber-js (--format json), Cucumber-JVM and playwright-bdd write.
+Each path is a file, a directory (every *.json beneath it) or a glob, relative to the current
 directory. Every file is read and checked before anything is sent: one invalid file sends nothing.
 
 A scenario is keyed the way probara sync gherkin keys it: its feature file, read under --root-dir,
@@ -1038,10 +1043,12 @@ Options:
   -h, --help                      Show this help
 
 Environment:
-  PROBARA_API_TOKEN  The API token (required). There is no flag for it: a command line leaks.
-  PROBARA_ENABLED    false turns reporting off: nothing is sent. The files are still read, so a
-                     missing or invalid file exits 2, and --fail-on-failed-tests still exits 3 when
-                     a test failed or an unhandled error was left out.
+  PROBARA_API_TOKEN     The API token (required). There is no flag for it: a command line leaks.
+  PROBARA_GITHUB_TOKEN  Else GITHUB_TOKEN. Without PROBARA_API_TOKEN, reports a pull request from a
+                        fork in GitHub Actions, when the project takes them.
+  PROBARA_ENABLED       false turns reporting off: nothing is sent. The files are still read, so a
+                        missing or invalid file exits 2, and --fail-on-failed-tests still exits 3
+                        when a test failed or an unhandled error was left out.
 
 Exit codes:
   0  Done (reported, created or closed); or disabled by PROBARA_ENABLED=false; or a dry run. With
@@ -1266,10 +1273,12 @@ Options:
   -h, --help                      Show this help
 
 Environment:
-  PROBARA_API_TOKEN  The API token (required). There is no flag for it: a command line leaks.
-  PROBARA_ENABLED    false turns reporting off: nothing is sent. The files are still read, so a
-                     missing or invalid file exits 2, and --fail-on-failed-tests still exits 3 when
-                     a test failed or an unhandled error was left out.
+  PROBARA_API_TOKEN     The API token (required). There is no flag for it: a command line leaks.
+  PROBARA_GITHUB_TOKEN  Else GITHUB_TOKEN. Without PROBARA_API_TOKEN, reports a pull request from a
+                        fork in GitHub Actions, when the project takes them.
+  PROBARA_ENABLED       false turns reporting off: nothing is sent. The files are still read, so a
+                        missing or invalid file exits 2, and --fail-on-failed-tests still exits 3
+                        when a test failed or an unhandled error was left out.
 
 Exit codes:
   0  Done (reported, created or closed); or disabled by PROBARA_ENABLED=false; or a dry run. With
@@ -1456,10 +1465,12 @@ Options:
   -h, --help                      Show this help
 
 Environment:
-  PROBARA_API_TOKEN  The API token (required). There is no flag for it: a command line leaks.
-  PROBARA_ENABLED    false turns reporting off: nothing is sent. The files are still read, so a
-                     missing or invalid file exits 2, and --fail-on-failed-tests still exits 3 when
-                     a test failed or an unhandled error was left out.
+  PROBARA_API_TOKEN     The API token (required). There is no flag for it: a command line leaks.
+  PROBARA_GITHUB_TOKEN  Else GITHUB_TOKEN. Without PROBARA_API_TOKEN, reports a pull request from a
+                        fork in GitHub Actions, when the project takes them.
+  PROBARA_ENABLED       false turns reporting off: nothing is sent. The files are still read, so a
+                        missing or invalid file exits 2, and --fail-on-failed-tests still exits 3
+                        when a test failed or an unhandled error was left out.
 
 Exit codes:
   0  Done (reported, created or closed); or disabled by PROBARA_ENABLED=false; or a dry run. With

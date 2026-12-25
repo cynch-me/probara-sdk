@@ -1,8 +1,8 @@
 # Quarantine and new tests
 
 A scenario quarantined in Probara still runs and is still reported as failed, but it no longer fails the
-job. Probara quarantines the flaky and broken tests of a project by its rules, or a person does it by
-hand in **Stability**. With the formatter there is nothing to set up: it reads the list and corrects the exit
+job. Probara quarantines the flaky tests of a project by its rules. A broken test is only
+quarantined by hand, in **Stability**. With the formatter there is nothing to set up: it reads the list and corrects the exit
 code of `npx cucumber-js`.
 
 ## What it looks like

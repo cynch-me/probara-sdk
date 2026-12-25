@@ -1,8 +1,8 @@
 # Quarantine
 
 A test quarantined in Probara still runs and is still reported, but its failure no longer fails the
-job. Probara quarantines the flaky and broken tests of a project by its rules, or a person does it by
-hand in **Stability**. The CLI reads that list when a test failed, and decides the exit code.
+job. Probara quarantines the flaky tests of a project by its rules. A broken test is only
+quarantined by hand, in **Stability**. The CLI reads that list when a test failed, and decides the exit code.
 
 ## Two ways to use it
 

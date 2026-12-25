@@ -250,10 +250,11 @@ splits at commas: `--metadata note=a,b` is the value `a,b`.
 
 Variables without a flag:
 
-| Variable            | Meaning                                                                                                                                                                     |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PROBARA_API_TOKEN` | The app token ([get a token](#get-a-token)). Required, except for a dry run. The `vis` commands need a personal API token instead ([Probara Vis](commands.md#probara-vis)). |
-| `PROBARA_ENABLED`   | `false` turns reporting off: nothing is sent ([details](#turning-reporting-off)).                                                                                           |
+| Variable               | Meaning                                                                                                                                                                     |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PROBARA_API_TOKEN`    | The app token ([get a token](#get-a-token)). Required, except for a dry run. The `vis` commands need a personal API token instead ([Probara Vis](commands.md#probara-vis)). |
+| `PROBARA_GITHUB_TOKEN` | Else `GITHUB_TOKEN`. The token of a GitHub Actions job, to report a pull request [from a fork](ci/github-actions.md#fork-pull-requests), which has no app token             |
+| `PROBARA_ENABLED`      | `false` turns reporting off: nothing is sent ([details](#turning-reporting-off)).                                                                                           |
 
 ### Options of a new run
 

@@ -15,6 +15,7 @@ import {
   type ReporterOptions,
   type SnapScreenshotInput,
   type TestResultInput,
+  type UploadSnapOptions,
 } from '@probara/core';
 import { resolveSetup, type ProbaraPlaywrightOptions } from './options.js';
 import { CASE_ANNOTATION } from './metadata.js';
@@ -123,7 +124,8 @@ export default class ProbaraPlaywrightReporter implements Reporter {
   /** Core's options once the run began: the connection the Snap upload shares with the reports. */
   private core: ReporterOptions | undefined;
   /** The Snap build name and nonce of the options, when set. */
-  private snapBuild: { buildName?: string; nonce?: string } = {};
+  private snapBuild: Pick<UploadSnapOptions, 'buildName' | 'nonce' | 'baseBranch' | 'pullRequest'> =
+    {};
   /** The `snap` option: a shard of a sharded run is sent even without screenshots. */
   private snap = false;
   /** The Playwright of the run, as the automation library of each screenshot. */
@@ -161,6 +163,8 @@ export default class ProbaraPlaywrightReporter implements Reporter {
       this.snapBuild = {
         ...(setup.snapBuildName === undefined ? {} : { buildName: setup.snapBuildName }),
         ...(setup.snapNonce === undefined ? {} : { nonce: setup.snapNonce }),
+        ...(setup.snapBaseBranch === undefined ? {} : { baseBranch: setup.snapBaseBranch }),
+        ...(setup.snapPullRequest === undefined ? {} : { pullRequest: setup.snapPullRequest }),
       };
       this.snap = setup.snap;
       this.shard = snapShardOf(config);
@@ -304,12 +308,13 @@ export default class ProbaraPlaywrightReporter implements Reporter {
   /**
    * Sends the screenshots as one shard of a Snap build; core logs the build or the failure. With
    * the `snap` option, a shard of a sharded run is sent without screenshots too: its build waits
-   * for every shard. Without it, a run that took none sends and logs nothing.
+   * for every shard, and so is a job that joins a build by a nonce that was set. Without it, a run that took none sends and logs nothing.
    */
   private async uploadSnaps(runUlid: string | undefined): Promise<void> {
     const screenshots = [...this.snaps.values()].flat();
     const sharded = this.shard !== undefined && this.shard.total > 1;
-    if (this.core === undefined || (screenshots.length === 0 && !(sharded && this.snap))) return;
+    const joins = sharded || (this.shard === undefined && this.snapBuild.nonce !== undefined);
+    if (this.core === undefined || (screenshots.length === 0 && !(joins && this.snap))) return;
     if (sharded && !this.snap) this.logger?.warn(SNAP_OPTION_MISSING);
     await uploadSnapScreenshots({
       ...this.core,

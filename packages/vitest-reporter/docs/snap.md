@@ -85,12 +85,32 @@ instead of from every test, give it an attribute: `<time data-probara-snap-hide>
 
 ## The commit and the branch
 
-A build belongs to a commit and a branch, read from the CI ([run source](runs.md#run-source)). On a
-GitHub Actions `pull_request` event the commit is the head of the pull request, not the merge commit
-GitHub checks out, and the base branch and the pull request number are sent too. A GitHub merge queue run (`merge_group`) sends its queue
-branch as it is, with the branch it merges into as the base branch and the number of its pull
-request. Outside a known CI,
-set `PROBARA_COMMIT` (the full 40-character SHA) and `PROBARA_BRANCH`.
+A build belongs to a commit and a branch, read from the CI ([run source](runs.md#run-source)), and
+to the pull or merge request the CI names. Probara Snap reads more than a run does:
+
+- The commit of a pull request is its head, never the merge commit a CI builds: that is where the
+  status of the build goes. On GitHub Actions this holds for `pull_request`,
+  `pull_request_target`, `workflow_run` and `check_run`. A merge queue run (`merge_group`) keeps its
+  own commit and queue branch, with the branch it merges into as the base branch and the number of
+  its pull request.
+- On a GitHub `push`, the open pull request of the commit is looked up when the job has
+  `GITHUB_TOKEN` in its environment (with `pull-requests: read`), except on the default branch.
+- Travis CI, Bitrise and Heroku CI are read too. Outside a CI, the commit and the branch are the ones
+  git has checked out.
+
+Each value has an override. The option wins over its variable, and the variable over the CI:
+
+| Value        | Option            | Variable                    |
+| ------------ | ----------------- | --------------------------- |
+| Commit       | `source.commit`   | `PROBARA_COMMIT`            |
+| Branch       | `source.branch`   | `PROBARA_BRANCH`            |
+| Pull request | `snapPullRequest` | `PROBARA_SNAP_PULL_REQUEST` |
+| Base branch  | `snapBaseBranch`  | `PROBARA_SNAP_BASE_BRANCH`  |
+| Build name   | `snapBuildName`   | `PROBARA_SNAP_BUILD_NAME`   |
+| Nonce        | `snapNonce`       | `PROBARA_SNAP_NONCE`        |
+
+The commit must be the full 40-character SHA. `false` as the pull request is none, so
+`PROBARA_SNAP_PULL_REQUEST` takes the variable of a CI that says `false` outside of one.
 
 One run sends one build, named `default`. To send several builds for one commit (a desktop and a
 mobile suite, say), give each `vitest run` its own `snapBuildName` (`PROBARA_SNAP_BUILD_NAME`).
@@ -98,12 +118,17 @@ mobile suite, say), give each `vitest run` its own `snapBuildName` (`PROBARA_SNA
 ## The baseline
 
 Probara compares a build with a baseline build of an earlier commit, which it picks from the git
-history: the reporter sends the merge base of the commit and the base branch of its pull request, then
-its ancestors, at most 300 (on a push without a pull request, the commit and its ancestors). It
-reads them from the checkout and fetches more history from `origin` when the clone is shallow, so
-the CI checkout needs no `fetch-depth: 0`. When git is missing or the history cannot be read, the
-build is still sent, without them: Probara then only takes an approved build of the same commit and
-branch as its baseline.
+history. The reporter sends the merge base of the commit and its base branch, then its ancestors, at
+most 300. The base branch is `snapBaseBranch` (`PROBARA_SNAP_BASE_BRANCH`), else the one the pull
+request targets, else the default branch of the repository. So a branch without a pull request is
+compared with the default branch, never with its own earlier builds; on the default branch the list
+starts at the commit itself. In a job that checked out the test merge of a pull request, it starts at
+the commit of the base branch that was merged.
+
+The history is read from the checkout, and more of it is fetched from `origin` when the clone is
+shallow, so the CI checkout needs no `fetch-depth: 0`. When git is missing or the history cannot be
+read, the build is still sent, and one warning says why: Probara then only takes an approved build of
+the same commit and branch as its baseline.
 
 On GitHub, Probara posts the outcome of the comparison as a status on the commit. To gate another
 CI on it, run
@@ -142,7 +167,17 @@ may never complete; a run that takes no screenshot sends nothing to Probara Snap
 
 A `--shard` run carries its total, so the build completes with its last shard:
 [`probara snap finalize`](https://github.com/cynch-me/probara-sdk/blob/main/packages/cli/docs/commands.md#probara-snap-finalize)
-is not needed. That command is for Cypress machines, which join a build without a total.
+is not needed.
+
+## Jobs that share a nonce
+
+A run without `--shard` and without a nonce is a build of its own, complete at once: the nonce the CI gives
+is only read in a sharded run. When you set `PROBARA_SNAP_NONCE` (`snapNonce`) in jobs that are not
+shards, they join one build, and nothing says how many they are. The build then waits for a last job
+that runs
+[`probara snap finalize`](https://github.com/cynch-me/probara-sdk/blob/main/packages/cli/docs/commands.md#probara-snap-finalize)
+with the same nonce, and expires without it. Turn `snap` on in every one of them, so a job without
+screenshots joins too.
 
 ## Failure screenshots
 

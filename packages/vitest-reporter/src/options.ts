@@ -69,9 +69,21 @@ export interface ProbaraVitestOptions extends ProbaraOptions, RuntimeOptions {
   snapBuildName?: string | undefined;
   /**
    * `PROBARA_SNAP_NONCE`: what the shards of one CI run share, so their screenshots join one Probara Snap build.
-   * Defaults to what the CI gives (the run id and attempt on GitHub Actions, else the provider's pipeline id).
+   * In a sharded run it defaults to what the CI gives (the run id and attempt on GitHub Actions, else the provider's
+   * pipeline id). Set in a run without `--shard`, the run joins the build of the nonce, which `probara snap finalize`
+   * completes.
    */
   snapNonce?: string | undefined;
+  /**
+   * `PROBARA_SNAP_BASE_BRANCH`: the branch the Probara Snap build is compared with. Defaults to the one the
+   * pull request targets, else to the default branch of the repository.
+   */
+  snapBaseBranch?: string | undefined;
+  /**
+   * `PROBARA_SNAP_PULL_REQUEST`: the number of the pull or merge request of the Probara Snap build, or `false`
+   * for none. Defaults to what the CI says.
+   */
+  snapPullRequest?: number | false | undefined;
 }
 
 /** What the reporter needs once Vitest began: core's adapter setup, and its own. */
@@ -88,6 +100,10 @@ export interface Setup extends AdapterSetup {
   snapBuildName: string | undefined;
   /** What the shards of the run share (`snapNonce`); the CI's when unset. */
   snapNonce: string | undefined;
+  /** The branch the Snap build is compared with (`snapBaseBranch`); the CI's or the repository's when unset. */
+  snapBaseBranch: string | undefined;
+  /** The pull request of the Snap build (`snapPullRequest`); the CI's when unset, none when `false`. */
+  snapPullRequest: number | false | undefined;
   /** Options the reporter does not know, one line each: reporting stays on. */
   warnings: string[];
 }
@@ -116,6 +132,8 @@ export function resolveSetup(options: ProbaraVitestOptions, context: SetupContex
     snap: snapOption,
     snapBuildName: buildNameOption,
     snapNonce: nonceOption,
+    snapBaseBranch,
+    snapPullRequest,
     ...rest
   } = options;
   const { core, warnings } = splitCoreOptions(rest, '@probara/vitest-reporter');
@@ -152,7 +170,13 @@ export function resolveSetup(options: ProbaraVitestOptions, context: SetupContex
     env,
   );
   const snap = resolveSnapSettings(
-    { snap: snapOption, snapBuildName: buildNameOption, snapNonce: nonceOption },
+    {
+      snap: snapOption,
+      snapBuildName: buildNameOption,
+      snapNonce: nonceOption,
+      snapBaseBranch,
+      snapPullRequest,
+    },
     env,
   );
   const setup = resolveAdapterSetup(
@@ -180,6 +204,8 @@ export function resolveSetup(options: ProbaraVitestOptions, context: SetupContex
     snap: snap.snap,
     snapBuildName: snap.buildName,
     snapNonce: snap.nonce,
+    snapBaseBranch: snap.baseBranch,
+    snapPullRequest: snap.pullRequest,
     warnings,
   };
 }

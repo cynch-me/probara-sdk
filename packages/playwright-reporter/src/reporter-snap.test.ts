@@ -47,7 +47,9 @@ describe('ProbaraPlaywrightReporter with Snap screenshots', () => {
     logger = {
       debug: () => undefined,
       info: (message) => lines.push(`info: ${message}`),
-      warn: (message) => lines.push(`warn: ${message}`),
+      warn: (message) => {
+        if (!message.includes('may get no baseline')) lines.push(`warn: ${message}`);
+      },
       error: (message) => lines.push(`error: ${message}`),
     };
   });
@@ -345,16 +347,44 @@ describe('ProbaraPlaywrightReporter with Snap screenshots', () => {
     expect(lines.filter((line) => line.startsWith('error: '))).toEqual([]);
   });
 
-  it('sends a run without shards as a build of one shard', async () => {
-    const reporter = reporterOf({ PROBARA_SNAP_NONCE: 'nightly-7' });
+  it('sends a run without shards and without a nonce as a whole build, complete at once', async () => {
+    const reporter = reporterOf({ GITLAB_CI: 'true', CI_PIPELINE_ID: '4521' });
     reporter.onTestEnd(fakeTest(), fakeResult({ attachments: await snapped(['home', 1]) }));
 
     await reporter.onEnd();
 
-    expect(fake.requestsTo('snapCreateBuild')[0]?.body).toMatchObject({
-      shard: { index: 0, total: 1 },
-    });
+    expect(fake.requestsTo('snapCreateBuild')[0]?.body).not.toHaveProperty('ciNonce');
     expect(fake.snapBuilds()[0]).toMatchObject({ jobStatus: 'progress' });
+  });
+
+  it('joins the build of a nonce that was set without a shard, without screenshots too when snap is on', async () => {
+    const first = reporterOf({ PROBARA_SNAP_NONCE: 'nightly-7' });
+    first.onTestEnd(fakeTest(), fakeResult({ attachments: await snapped(['home', 1]) }));
+    await first.onEnd();
+    const second = reporterOf({ PROBARA_SNAP_NONCE: 'nightly-7', PROBARA_SNAP: 'true' });
+    second.onTestEnd(fakeTest(), fakeResult());
+    await second.onEnd();
+
+    expect(fake.snapBuilds()).toMatchObject([
+      { ciNonce: 'nightly-7', shardTotal: null, jobStatus: 'pending' },
+    ]);
+    expect(fake.snapBuilds()[0]?.shards).toHaveLength(2);
+  });
+
+  it('sends the base branch, the pull request and the run source of the options over their variables', async () => {
+    const reporter = reporterOf(
+      { PROBARA_SNAP_BASE_BRANCH: 'develop', PROBARA_SNAP_PULL_REQUEST: '40' },
+      {},
+      { snapBaseBranch: 'release', source: { branch: 'fix/cart' } },
+    );
+    reporter.onTestEnd(fakeTest(), fakeResult({ attachments: await snapped(['home', 1]) }));
+    await reporter.onEnd();
+
+    expect(fake.requestsTo('snapCreateBuild')[0]?.body).toMatchObject({
+      branch: 'fix/cart',
+      baseBranch: 'release',
+      pullRequestNumber: 40,
+    });
   });
 
   it('names the build and its nonce from snapBuildName and snapNonce, or their variables', async () => {

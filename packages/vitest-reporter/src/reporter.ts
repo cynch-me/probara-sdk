@@ -738,8 +738,8 @@ export default class ProbaraVitestReporter implements Reporter {
 
   /**
    * Sends the screenshots as one shard of a Snap build; core logs the build or the failure. With the `snap` option, a
-   * shard of a sharded run is sent without screenshots too: its build waits for every shard. Without it, a run that took
-   * none sends and logs nothing. A shard that writes a blob sends nothing: the merge run holds its screenshots.
+   * shard of a sharded run is sent without screenshots too: its build waits for every shard, and so is a job that joins
+   * a build by a nonce that was set. Without it, a run that took none sends and logs nothing. A shard that writes a blob sends nothing: the merge run holds its screenshots.
    */
   private async uploadSnaps(summary: ReportSummary | undefined): Promise<void> {
     const setup = this.setup;
@@ -750,7 +750,8 @@ export default class ProbaraVitestReporter implements Reporter {
     if (this.watch) return;
     const shard = this.snapShard;
     const split = shard !== undefined && shard.total > 1;
-    if (screenshots.length === 0 && !(split && setup.snap)) return;
+    const joins = split || (shard === undefined && setup.snapNonce !== undefined);
+    if (screenshots.length === 0 && !(joins && setup.snap)) return;
     if (split && !setup.snap) this.logger?.warn(SNAP_OPTION_MISSING);
     const runUlid = summary?.run?.ulid;
     await uploadSnapScreenshots({
@@ -759,6 +760,8 @@ export default class ProbaraVitestReporter implements Reporter {
       screenshots,
       ...(setup.snapBuildName === undefined ? {} : { buildName: setup.snapBuildName }),
       ...(setup.snapNonce === undefined ? {} : { nonce: setup.snapNonce }),
+      baseBranch: setup.snapBaseBranch,
+      pullRequest: setup.snapPullRequest,
       ...(shard === undefined ? {} : { shard }),
       ...(runUlid === undefined ? {} : { runUlid }),
     });

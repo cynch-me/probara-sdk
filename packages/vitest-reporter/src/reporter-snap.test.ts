@@ -153,7 +153,8 @@ describe('ProbaraVitestReporter with Snap screenshots', () => {
   }
 
   const snapRequests = () => fake.requests.filter(({ route }) => route.startsWith('snap'));
-  const snapLines = () => lines.filter((line) => /snap/i.test(line));
+  const snapLines = () =>
+    lines.filter((line) => /snap/i.test(line) && !line.includes('may get no baseline'));
 
   it('uploads the screenshots at the end of the run as one build, each with its test and the browser, linked to the run', async () => {
     await run([
@@ -313,6 +314,32 @@ describe('ProbaraVitestReporter with Snap screenshots', () => {
       { screenshots: [] },
     ]);
     expect(snapLines()).toEqual([]);
+  });
+
+  it('joins the build of a nonce that was set without a shard, without screenshots too when snap is on', async () => {
+    await run([moduleOf('cart.test.ts', 'renders', filesDir, [snapped(filesDir, 'cart', 1)])], {
+      env: { PROBARA_SNAP_NONCE: 'nightly-7' },
+    });
+    await run([moduleOf('cart.test.ts', 'renders', filesDir, [[]])], {
+      options: { snap: true, snapNonce: 'nightly-7' },
+    });
+
+    expect(fake.snapBuilds()).toMatchObject([
+      { ciNonce: 'nightly-7', shardTotal: null, jobStatus: 'pending' },
+    ]);
+    expect(fake.snapBuilds()[0]?.shards).toHaveLength(2);
+  });
+
+  it('sends the base branch and the pull request of the options over their variables', async () => {
+    await run([moduleOf('cart.test.ts', 'renders', filesDir, [snapped(filesDir, 'cart', 1)])], {
+      env: { PROBARA_SNAP_BASE_BRANCH: 'develop', PROBARA_SNAP_PULL_REQUEST: '40' },
+      options: { snapBaseBranch: 'release' },
+    });
+
+    expect(fake.requestsTo('snapCreateBuild')[0]?.body).toMatchObject({
+      baseBranch: 'release',
+      pullRequestNumber: 40,
+    });
   });
 
   it('uploads the screenshots of a shard without the snap option, and warns once that the build needs it', async () => {

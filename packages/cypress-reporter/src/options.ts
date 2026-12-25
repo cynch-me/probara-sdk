@@ -26,7 +26,8 @@ export const LOG_STREAM: LogStream = 'stdout';
 /**
  * The options of `reporter: '@probara/cypress-reporter'` in `cypress.config`: every option of
  * `@probara/core` under the same name, plus `keyIncludesFile`, `captureOutput`, `attachScreenshots`,
- * `attachVideos`, `browserAsParameter`, `issueUrlTemplate`, `runCasesOnly`, `snap`, `snapBuildName` and `snapNonce`. Each falls back to
+ * `attachVideos`, `browserAsParameter`, `issueUrlTemplate`, `runCasesOnly`, `snap`, `snapBuildName`, `snapNonce`, `snapBaseBranch` and
+ * `snapPullRequest`. Each falls back to
  * its `PROBARA_*` variable, then to its default.
  */
 export interface ProbaraCypressOptions extends ProbaraOptions, RuntimeOptions {
@@ -91,9 +92,20 @@ export interface ProbaraCypressOptions extends ProbaraOptions, RuntimeOptions {
   snap?: boolean | undefined;
   /**
    * `PROBARA_SNAP_NONCE`: what the machines of one run share, so their screenshots join one Probara Snap build
-   * (`snap`). What the CI gives when unset: the run id and attempt on GitHub Actions, else the pipeline id.
+   * once a last job runs `probara snap finalize`. Setting it joins the build without `snap` too. With `snap`, what the
+   * CI gives when unset: the run id and attempt on GitHub Actions, else the pipeline id.
    */
   snapNonce?: string | undefined;
+  /**
+   * `PROBARA_SNAP_BASE_BRANCH`: the branch the Probara Snap build is compared with. Defaults to the one the
+   * pull request targets, else to the default branch of the repository.
+   */
+  snapBaseBranch?: string | undefined;
+  /**
+   * `PROBARA_SNAP_PULL_REQUEST`: the number of the pull or merge request of the Probara Snap build, or `false`
+   * for none. Defaults to what the CI says.
+   */
+  snapPullRequest?: number | false | undefined;
 }
 
 /** What the reporter and the plugin need once Cypress began the run: core's setup, and their own. */
@@ -112,6 +124,10 @@ export interface Setup extends AdapterSetup {
   snap: boolean;
   /** What the machines of the run share (`snapNonce`); the CI's when unset. */
   snapNonce: string | undefined;
+  /** The branch the Snap build is compared with (`snapBaseBranch`); the CI's or the repository's when unset. */
+  snapBaseBranch: string | undefined;
+  /** The pull request of the Snap build (`snapPullRequest`); the CI's when unset, none when `false`. */
+  snapPullRequest: number | false | undefined;
   /** Problems of the options that leave reporting on, one line each. */
   warnings: string[];
 }
@@ -134,6 +150,8 @@ export function resolveSetup(options: ProbaraCypressOptions, rootDir: string): S
     snapBuildName: buildNameOption,
     snap: snapOption,
     snapNonce: nonceOption,
+    snapBaseBranch,
+    snapPullRequest,
     ...rest
   } = options;
   const { core, warnings } = splitCoreOptions(rest, '@probara/cypress-reporter');
@@ -181,7 +199,13 @@ export function resolveSetup(options: ProbaraCypressOptions, rootDir: string): S
     env,
   );
   const snap = resolveSnapSettings(
-    { snap: snapOption, snapBuildName: buildNameOption, snapNonce: nonceOption },
+    {
+      snap: snapOption,
+      snapBuildName: buildNameOption,
+      snapNonce: nonceOption,
+      snapBaseBranch,
+      snapPullRequest,
+    },
     env,
   );
   const setup = resolveAdapterSetup(core, {
@@ -211,6 +235,8 @@ export function resolveSetup(options: ProbaraCypressOptions, rootDir: string): S
     snapBuildName: snap.buildName,
     snap: snap.snap,
     snapNonce: snap.nonce,
+    snapBaseBranch: snap.baseBranch,
+    snapPullRequest: snap.pullRequest,
     warnings,
   };
 }

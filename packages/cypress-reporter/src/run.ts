@@ -279,17 +279,17 @@ const SNAP_OPTION_MISSING =
 /**
  * Sends the screenshots of the run to Probara Snap; core logs the build or the failure. With `snap`, the run is one
  * machine of several: it joins their build by the nonce they share, without screenshots too, and
- * `probara snap finalize` completes the build. Without it, the run is a build of its own, and one that took no
- * screenshot sends and logs nothing; a machine of a parallel run (`--parallel`) that took some joins the build of
+ * `probara snap finalize` completes the build. Without it, the run is a build of its own unless a nonce was set, and
+ * one that took no screenshot sends and logs nothing; a machine of a parallel run (`--parallel`) that took some joins the build of
  * the run all the same, and says once what it misses. A session of `cypress open` sends none.
  */
 async function uploadSnaps(run: RunState, summary: ReportSummary | undefined): Promise<void> {
   const screenshots = [...run.snaps.values()].flat();
   run.snaps.clear();
-  const { snap, snapBuildName, snapNonce } = run.setup;
+  const { snap, snapBuildName, snapNonce, snapBaseBranch, snapPullRequest } = run.setup;
   if (run.interactive || !run.reporter.enabled) return;
   if (screenshots.length === 0 && !snap) return;
-  const joins = snap || run.parallel;
+  const joins = snap || run.parallel || snapNonce !== undefined;
   if (run.parallel && !snap) run.logger.warn(SNAP_OPTION_MISSING);
   const runUlid = summary?.run?.ulid;
   await uploadSnapScreenshots({
@@ -298,7 +298,9 @@ async function uploadSnaps(run: RunState, summary: ReportSummary | undefined): P
     screenshots,
     parallel: joins,
     ...(snapBuildName === undefined ? {} : { buildName: snapBuildName }),
-    ...(joins && snapNonce !== undefined ? { nonce: snapNonce } : {}),
+    ...(snapNonce === undefined ? {} : { nonce: snapNonce }),
+    baseBranch: snapBaseBranch,
+    pullRequest: snapPullRequest,
     ...(runUlid === undefined ? {} : { runUlid }),
   });
 }

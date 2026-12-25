@@ -123,7 +123,10 @@ function reporterEnv(events: FakePlugin): Record<string, string> {
 }
 
 function snapLines(): string[] {
-  return lines.filter((line) => /snap/i.test(line) && !line.startsWith('debug:'));
+  return lines.filter(
+    (line) =>
+      /snap/i.test(line) && !line.startsWith('debug:') && !line.includes('may get no baseline'),
+  );
 }
 
 beforeEach(async () => {
@@ -278,6 +281,30 @@ describe('the plugin of a run whose tests call cy.probaraSnap', () => {
     expect(snapLines()).toEqual([
       `info: Sent 1 screenshot to the Snap build #1 (1 new file), which waits for "probara snap finalize": ${fake.baseUrl}/projects/SHOP/snap/${fake.snapBuilds()[0]?.ulid ?? ''}`,
     ]);
+  });
+
+  it('joins the build of a nonce that was set, without the snap option too', async () => {
+    const events = plugin();
+    Object.assign(reporterEnv(events), { PROBARA_SNAP_NONCE: 'nightly-7' });
+    await run(events, [resultOf('Cart adds an item', 'passed', snapped('cart', 1))]);
+
+    expect(fake.snapBuilds()).toMatchObject([
+      { ciNonce: 'nightly-7', shardTotal: null, jobStatus: 'pending' },
+    ]);
+  });
+
+  it('sends the base branch and the pull request of the options over their variables', async () => {
+    const events = plugin({ snapPullRequest: 50 });
+    Object.assign(reporterEnv(events), {
+      PROBARA_SNAP_BASE_BRANCH: 'develop',
+      PROBARA_SNAP_PULL_REQUEST: '40',
+    });
+    await run(events, [resultOf('Cart adds an item', 'passed', snapped('cart', 1))]);
+
+    expect(fake.requestsTo('snapCreateBuild')[0]?.body).toMatchObject({
+      baseBranch: 'develop',
+      pullRequestNumber: 50,
+    });
   });
 
   it('takes the nonce the CI gives, or PROBARA_SNAP_NONCE, when snap is on', async () => {

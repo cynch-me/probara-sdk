@@ -33,10 +33,21 @@ export interface ProbaraPlaywrightOptions extends ProbaraOptions, RuntimeOptions
   snapBuildName?: string | undefined;
   /**
    * `PROBARA_SNAP_NONCE`: what the shards of one CI run share, so their screenshots join one
-   * Probara Snap build. Defaults to what the CI gives (the run id and attempt on GitHub Actions,
-   * else the provider's pipeline id).
+   * Probara Snap build. In a sharded run it defaults to what the CI gives (the run id and attempt on
+   * GitHub Actions, else the provider's pipeline id). Set in a run without `--shard`, the run joins
+   * the build of the nonce, which `probara snap finalize` completes.
    */
   snapNonce?: string | undefined;
+  /**
+   * `PROBARA_SNAP_BASE_BRANCH`: the branch the Probara Snap build is compared with. Defaults to the one the
+   * pull request targets, else to the default branch of the repository.
+   */
+  snapBaseBranch?: string | undefined;
+  /**
+   * `PROBARA_SNAP_PULL_REQUEST`: the number of the pull or merge request of the Probara Snap build, or `false`
+   * for none. Defaults to what the CI says.
+   */
+  snapPullRequest?: number | false | undefined;
 }
 
 /** What the reporter needs once Playwright began the run: core's adapter setup, and its own. */
@@ -45,6 +56,8 @@ export interface Setup extends AdapterSetup {
   snap: boolean;
   snapBuildName?: string;
   snapNonce?: string;
+  snapBaseBranch?: string;
+  snapPullRequest?: number | false;
 }
 
 /** Options Playwright adds to every reporter's (`configDir`, `_mode`...): never core's. */
@@ -63,6 +76,8 @@ export function resolveSetup(options: ProbaraPlaywrightOptions, rootDir: string)
     snap: snapOption,
     snapBuildName,
     snapNonce,
+    snapBaseBranch,
+    snapPullRequest,
     ...rest
   } = options;
   const own = Object.fromEntries(
@@ -75,7 +90,10 @@ export function resolveSetup(options: ProbaraPlaywrightOptions, rootDir: string)
     'PROBARA_CAPTURE_OUTPUT',
     env,
   );
-  const snap = resolveSnapSettings({ snap: snapOption, snapBuildName, snapNonce }, env);
+  const snap = resolveSnapSettings(
+    { snap: snapOption, snapBuildName, snapNonce, snapBaseBranch, snapPullRequest },
+    env,
+  );
   const setup = resolveAdapterSetup(own, {
     rootDir,
     clientName: CLIENT_NAME,
@@ -87,5 +105,7 @@ export function resolveSetup(options: ProbaraPlaywrightOptions, rootDir: string)
     snap: snap.snap,
     ...(snap.buildName === undefined ? {} : { snapBuildName: snap.buildName }),
     ...(snap.nonce === undefined ? {} : { snapNonce: snap.nonce }),
+    ...(snap.baseBranch === undefined ? {} : { snapBaseBranch: snap.baseBranch }),
+    ...(snap.pullRequest === undefined ? {} : { snapPullRequest: snap.pullRequest }),
   };
 }

@@ -18,7 +18,7 @@ import { commandOf, normalize, pageOf, type DocProject, type Page } from './exam
 import { PACKAGE_DIR, userDocs } from './markdown.js';
 import { writeBlobReports } from './jobs.js';
 import { createDocsWorkspace, docsEnv } from './runner.js';
-import { SCENARIOS } from './scenarios.js';
+import { scenarioEnv, SCENARIOS } from './scenarios.js';
 
 const TIMEOUT = 120_000;
 /** A project with this file is merged from blob reports instead of run. */
@@ -58,7 +58,7 @@ async function execute(project: DocProject | undefined, scenario: string): Promi
     const workspace = await createDocsWorkspace(project);
     try {
       setup.setup?.(fake);
-      const env = docsEnv(fake, setup.env);
+      const env = docsEnv(fake, scenarioEnv(setup, workspace.dir));
       // A config for `merge-reports` runs there, over the blob reports of two shards.
       if (project?.files.has(MERGE_CONFIG) === true) {
         await writeBlobReports(workspace, 'all-blob-reports', env);
@@ -129,7 +129,7 @@ describe('the examples of the docs', () => {
         const workspace = await createDocsWorkspace(project);
         try {
           scenario?.setup?.(fake);
-          const env = docsEnv(fake, scenario?.env);
+          const env = docsEnv(fake, scenarioEnv(scenario, workspace.dir));
           for (const { command, expected } of example.commands) {
             const parsed = await commandOf(command, env);
             expect(['playwright', 'probara'], command).toContain(parsed.kind);

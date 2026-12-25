@@ -61,6 +61,8 @@ function probe(options: ProbaraPlaywrightOptions, env: Record<string, string>) {
       snap: setup.snap,
       snapBuildName: setup.snapBuildName,
       snapNonce: setup.snapNonce,
+      snapBaseBranch: setup.snapBaseBranch,
+      snapPullRequest: setup.snapPullRequest,
       problems: setup.core.adapterProblems,
     }),
   ) as unknown;
@@ -105,6 +107,8 @@ const SAMPLES: Readonly<
   PROBARA_SNAP: { env: 'true', option: true },
   PROBARA_SNAP_BUILD_NAME: { env: 'mobile', option: 'mobile' },
   PROBARA_SNAP_NONCE: { env: 'nightly-7', option: 'nightly-7' },
+  PROBARA_SNAP_BASE_BRANCH: { env: 'develop', option: 'develop' },
+  PROBARA_SNAP_PULL_REQUEST: { env: '40', option: 40 },
   PROBARA_STATUS_MAPPING: { env: 'failed=blocked', option: { failed: 'blocked' } },
   PROBARA_STATUS_FILTER: { env: 'skipped', option: ['skipped'] },
   PROBARA_RESULTS_FILE: { env: 'probara-results.json', option: 'probara-results.json' },

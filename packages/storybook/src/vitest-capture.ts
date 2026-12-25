@@ -1,4 +1,4 @@
-import { probaraSnap } from '@probara/vitest-reporter/browser';
+import { probaraSnap, type ProbaraSnapOptions } from '@probara/vitest-reporter/browser';
 import type { SnapSize } from '@probara/core/browser';
 import { addons } from 'storybook/preview-api';
 import { afterEach, beforeEach, inject, type TestContext } from 'vitest';
@@ -17,6 +17,7 @@ import {
   manualCaptureOf,
   type PlanSettings,
   type StoryCapture,
+  STORYBOOK_MARKUP,
   type StoryFacts,
 } from './plan.js';
 import { SETTINGS_KEY } from './vitest-settings.js';
@@ -81,9 +82,26 @@ function announce(id: string): void {
   addons.getChannel().emit('storyRendered', id);
 }
 
+/** The first match in the story, else the first one it renders outside of its root, as a portal does. */
+function inStory(selector: string, root: HTMLElement): { selector: string; element(): Element } {
+  return {
+    selector,
+    element() {
+      const found = [...document.querySelectorAll(selector)].filter(
+        (each) => each.closest(STORYBOOK_MARKUP) === null,
+      );
+      const element = found.find((each) => root.contains(each)) ?? found[0];
+      if (element === undefined) {
+        throw new TypeError(`probaraSnap(): no element matches "${selector}"`);
+      }
+      return element;
+    },
+  };
+}
+
 async function snap(
   story: ProbaraStoryContext,
-  { name, options }: Pick<StoryCapture, 'name' | 'options'>,
+  { name, options }: { name: string; options: ProbaraSnapOptions },
   context: Omit<ProbaraStoryHookContext, 'storyId'>,
 ): Promise<void> {
   announce(story.id);
@@ -159,11 +177,21 @@ const slot: CaptureSlot = {
       options,
     });
     if (capture === undefined) return;
-    await snap(context, capture, {
-      globals: context.globals ?? {},
-      canvasElement: context.canvasElement ?? testRoot(),
-      ...(mode === undefined ? {} : { mode }),
-    });
+    const canvasElement = context.canvasElement ?? testRoot();
+    const { element } = options;
+    const how = {
+      ...capture.options,
+      ...(element === undefined ? {} : { element: inStory(element, canvasElement) }),
+    };
+    await snap(
+      context,
+      { name: capture.name, options: how },
+      {
+        globals: context.globals ?? {},
+        canvasElement,
+        ...(mode === undefined ? {} : { mode }),
+      },
+    );
   },
 };
 Reflect.set(globalThis, CAPTURE_SLOT, slot);

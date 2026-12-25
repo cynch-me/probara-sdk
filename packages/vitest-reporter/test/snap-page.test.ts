@@ -444,6 +444,21 @@ describe('the page of a capture', () => {
     expect(await markup()).toBe(before);
   });
 
+  it('says whether an element can be seen: it has a size and is not hidden', async () => {
+    await page.setContent(`<style>i { display: block; width: 9px; height: 9px }</style>
+      <i id="shown"></i><i id="clear" style="opacity: 0"></i>
+      <i id="flat" style="height: 0"></i><i id="gone" style="display: none"></i>
+      <div style="visibility: hidden"><i id="hidden"></i><i id="back" style="visibility: visible"></i></div>`);
+    const snap = await snapPage();
+
+    const shown = await snap.evaluate(
+      (held, elements) => elements.map((each) => held.shown(each)),
+      await page.$$('i'),
+    );
+
+    expect(shown).toEqual([true, true, false, false, false, true]);
+  });
+
   it('says the size, the language, the color scheme and the media of the page', async () => {
     const snap = await snapPage();
     const facts = () => snap.evaluate((target) => target.facts());

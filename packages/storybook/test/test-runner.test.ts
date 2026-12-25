@@ -95,7 +95,7 @@ describe('the stories of a built Storybook, visited by its test runner', () => {
 
   it('keeps the results of the stories: only the broken one fails', () => {
     expect(run.exitCode).toBe(1);
-    expect(run.output).toContain('1 failed, 12 passed, 13 total');
+    expect(run.output).toContain('1 failed, 13 passed, 14 total');
   });
 
   it('fits a story to its content, or captures its whole page', () => {
@@ -104,6 +104,12 @@ describe('the stories of a built Storybook, visited by its test runner', () => {
     const [width, height] = sizeOf(fake, 'whole');
     expect(width).toBe(1280);
     expect(height).toBeGreaterThanOrEqual(1420);
+  });
+
+  it('looks for an element in the story, then outside of it, and refuses one nobody sees', () => {
+    expect(sizeOf(fake, 'element/button')).toEqual([108, 28]);
+    expect(sizeOf(fake, 'element/portal')).toEqual([60, 30]);
+    expect(run.output).not.toContain('was refused with');
   });
 
   it('renders each mode with its globals, its viewport and its color scheme, and gives them back', () => {

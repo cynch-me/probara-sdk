@@ -67,8 +67,9 @@ error was left out.
 - A Snap command without a token whose job Probara did not let in: the log says what to turn on
   ([CI page](ci/snap.md#when-probara-refuses-the-job)).
 - `snap skip`: Probara refused the build, or retries ran out.
-- `snap download`: no build matched, or it is not compared yet; Probara refused a screenshot (an
-  app token gets 403), or retries ran out. The files already read stay in the directory.
+- `snap download`: no build matched, or it is not compared yet; Probara refused a screenshot (a
+  token without access to them gets 403), or retries ran out. The files already read stay in the
+  directory.
 - `sourcemaps inject`: a map that is not a source map (not JSON, or an index map with sections);
   its file is left as it was, and the others are injected.
 - `sourcemaps upload`: Probara refused a map (such as one over 25 MB), or retries ran out; the

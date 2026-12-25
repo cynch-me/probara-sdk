@@ -23,8 +23,21 @@ function json(status: number, payload: unknown): Response {
   });
 }
 
+/** A page of comparisons, each with the screenshot the build holds or none. */
+function comparisons(compared: readonly boolean[], nextCursor: string | null = null): Response {
+  const items = compared.map((held, index) => ({
+    ulid: `diff-${index}`,
+    status: held ? 'added' : 'removed',
+    base: null,
+    compare: held ? { ulid: `shot-${index}` } : null,
+  }));
+  return json(200, { items, nextCursor });
+}
+
 function setup(answer: () => Response, options: Partial<FinalizeSnapOptions> = {}) {
   const requests: { method: string; url: string; body: unknown; key: string | null }[] = [];
+  const lists: string[] = [];
+  let pages: Response[] = [];
   const lines: string[] = [];
   const logger: Logger = {
     debug: (message) => lines.push(`debug: ${message}`),
@@ -33,9 +46,14 @@ function setup(answer: () => Response, options: Partial<FinalizeSnapOptions> = {
     error: (message) => lines.push(`error: ${message}`),
   };
   const fetchImpl: typeof fetch = (input, init = {}) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (new URL(url).pathname.endsWith('/diffs')) {
+      lists.push(new URL(url).searchParams.get('cursor') ?? '');
+      return Promise.resolve(pages.shift() ?? comparisons([true, true, true]));
+    }
     requests.push({
       method: init.method ?? 'GET',
-      url: typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
+      url,
       body: JSON.parse(init.body as string) as unknown,
       key: new Headers(init.headers).get('idempotency-key'),
     });
@@ -53,6 +71,10 @@ function setup(answer: () => Response, options: Partial<FinalizeSnapOptions> = {
   return {
     finalize,
     requests,
+    lists,
+    answerLists: (...answers: Response[]) => {
+      pages = answers;
+    },
     lines: { all: lines, loud: () => lines.filter((line) => !line.startsWith('debug: ')) },
   };
 }
@@ -74,6 +96,32 @@ describe('finalizeSnapBuildByNonce', () => {
     expect(lines.loud()).toEqual([
       `info: Finalized the Snap build #4 (3 screenshots): ${BUILD_URL}`,
     ]);
+  });
+
+  it('counts every screenshot of the build, the ones Probara does not charge too, and none it lost', async () => {
+    const { finalize, lines, lists, answerLists } = setup(
+      () => json(200, { ...BUILD, screenshotCount: 1 }),
+      { nonce: 'run-42' },
+    );
+    answerLists(comparisons([true, false, true], 'next'), comparisons([true]));
+
+    await finalize();
+    await finalize();
+
+    expect(lists).toEqual(['', 'next', '']);
+    expect(lines.loud()).toEqual([
+      `info: Finalized the Snap build #4 (3 screenshots): ${BUILD_URL}`,
+      `info: Finalized the Snap build #4 (3 screenshots): ${BUILD_URL}`,
+    ]);
+  });
+
+  it('is finalized without a count when the screenshots cannot be listed', async () => {
+    const { finalize, lines, answerLists } = setup(() => json(200, BUILD), { nonce: 'run-42' });
+    answerLists(json(403, { error: { code: 'forbidden', message: 'no' } }));
+
+    await expect(finalize()).resolves.toMatchObject({ status: 'finalized' });
+
+    expect(lines.loud()).toEqual([`info: Finalized the Snap build #4: ${BUILD_URL}`]);
   });
 
   it('names the build, and takes the nonce the CI gives when none is set', async () => {

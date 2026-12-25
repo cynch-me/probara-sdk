@@ -747,7 +747,7 @@ describe('the Snap routes of the fake Probara', () => {
     const aria = { ...image, kind: 'aria', parentName: 'home' };
     expect(await finalize([image, aria])).toMatchObject({
       status: 200,
-      body: { screenshotCount: 2 },
+      body: { screenshotCount: 1 },
     });
   });
 

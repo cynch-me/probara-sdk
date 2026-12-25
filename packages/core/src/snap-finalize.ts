@@ -4,7 +4,7 @@
  */
 import type { SnapBuild } from './api.js';
 import { envReader } from './ci.js';
-import { createIdempotencyKey, ProbaraApiError } from './client.js';
+import { createIdempotencyKey, ProbaraApiError, type ProbaraClient } from './client.js';
 import type { ProbaraOptions } from './config.js';
 import { createConsoleLogger, redact, type Logger } from './logger.js';
 import {
@@ -17,6 +17,7 @@ import {
   secretsOf,
   type RuntimeOptions,
 } from './runtime.js';
+import { snapComparisonsOf } from './snap-comparisons.js';
 import {
   explainSnapRefusal,
   resolveSnapConnection,
@@ -107,6 +108,17 @@ export async function finalizeSnapBuildByNonce(
   }
 }
 
+/** How many screenshots the build holds, as a message says it: `screenshotCount` leaves out the ones not charged. */
+async function heldBy(client: ProbaraClient, projectId: string, build: SnapBuild): Promise<string> {
+  try {
+    const comparisons = await snapComparisonsOf(client, projectId, build.ulid);
+    const count = comparisons.filter(({ compare }) => compare !== null).length;
+    return ` (${count} ${count === 1 ? 'screenshot' : 'screenshots'})`;
+  } catch {
+    return '';
+  }
+}
+
 async function finalize(
   options: FinalizeSnapOptions,
   secrets: string[],
@@ -143,20 +155,15 @@ async function finalize(
   const session = await signInForCommit({ login, config, options, logger, secrets });
 
   const name = options.buildName ?? envReader(env)('PROBARA_SNAP_BUILD_NAME');
-  const build = await clientOf(
-    session.config,
-    options,
-    logger,
-    session.apiToken,
-  ).finalizeSnapBuildByNonce(
-    session.config.projectId,
+  const client = clientOf(session.config, options, logger, session.apiToken);
+  const { projectId } = session.config;
+  const build = await client.finalizeSnapBuildByNonce(
+    projectId,
     { ...(name === undefined ? {} : { name }), ciNonce },
     { idempotencyKey: createIdempotencyKey() },
   );
-  const count = build.screenshotCount;
-  logger.info(
-    `Finalized the Snap build #${build.number} (${count} ${count === 1 ? 'screenshot' : 'screenshots'}): ${build.url}`,
-  );
+  const held = await heldBy(client, projectId, build);
+  logger.info(`Finalized the Snap build #${build.number}${held}: ${build.url}`);
   return {
     status: 'finalized',
     build: { ulid: build.ulid, number: build.number, url: build.url, jobStatus: build.jobStatus },

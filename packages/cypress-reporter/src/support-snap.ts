@@ -9,6 +9,7 @@ import {
   checkSnapName,
   checkSnapOptions,
   duplicateSnapName,
+  hiddenSnapElement,
   settleSnapPage,
   SNAP_CONTENT_TYPE,
   SNAP_IMAGE_CONTENT_TYPE,
@@ -217,6 +218,9 @@ export function installSnapCommand(
       );
       cy.then(() => {
         if (facts === undefined || held === undefined) return;
+        if (element && !held.shown((subject as { 0: unknown })[0])) {
+          throw hiddenSnapElement(subject);
+        }
         const { viewport } = facts;
         const opened = context.windowSize();
         if (opened !== undefined && viewport.width > opened.width) {

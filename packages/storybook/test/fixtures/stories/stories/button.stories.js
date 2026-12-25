@@ -101,6 +101,40 @@ export const Hooks = {
   },
 };
 
+async function refused(context, element, reason) {
+  const said = await probaraSnap(context, reason, { element, padding: 4, timeout: 500 }).then(
+    () => 'nothing',
+    (error) => String(error),
+  );
+  if (isProbaraSnap() && !(said.includes(element) && said.includes(reason))) {
+    throw new Error(`the element "${element}" was refused with: ${said}`);
+  }
+}
+
+/** Markup outside of the story, before it and with a button of its own, as a menu in a portal has. */
+export const Element = {
+  play: async (context) => {
+    const portal = globalThis.document.createElement('div');
+    portal.className = 'portal';
+    portal.style.cssText = 'width: 60px; height: 30px';
+    portal.append(box({ width: 50, height: 10, color: 'gold' }));
+    globalThis.document.body.prepend(portal);
+    const hidden = globalThis.document.createElement('i');
+    hidden.className = 'hidden';
+    hidden.style.cssText = 'display: block; width: 50px; height: 50px; visibility: hidden';
+    context.canvasElement.append(hidden);
+    try {
+      await probaraSnap(context, 'button', { element: 'button', padding: 4 });
+      await probaraSnap(context, 'portal', { element: '.portal' });
+      await refused(context, '.hidden', 'is hidden or has no size');
+      await refused(context, '.sb-wrapper button', 'no element matches');
+    } finally {
+      portal.remove();
+      hidden.remove();
+    }
+  },
+};
+
 export const Captured = {
   render: () => box({ width: isProbaraSnap() ? 130 : 70 }),
   parameters: { probara: { fitToContent: { padding: 0, zoom: 1 }, ariaSnapshot: true } },

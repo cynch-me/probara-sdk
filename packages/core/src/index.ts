@@ -61,6 +61,7 @@ export {
   type FinalizeSnapOptions,
   type SnapFinalizeSummary,
 } from './snap-finalize.js';
+export { snapComparisonsOf } from './snap-comparisons.js';
 export {
   isSnapAttachment,
   snapCapturesOf,
@@ -85,6 +86,7 @@ export {
 export {
   checkSnapName,
   duplicateSnapName,
+  hiddenSnapElement,
   SNAP_CONTENT_TYPE,
   SNAP_IMAGE_CONTENT_TYPE,
   SNAP_MASK_COLOR,

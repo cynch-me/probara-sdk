@@ -532,7 +532,7 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
       shardTotal: build.shardTotal,
       runUlid: build.runUlid,
       shardsFinalized: shards.filter((shard) => shard.screenshots !== undefined).length,
-      screenshotCount: screenshots.length,
+      screenshotCount: screenshots.filter(({ parentName }) => parentName === undefined).length,
       diffCounts: { ...build.diffCounts },
       url: `${address}/projects/${encodeURIComponent(projectId)}/snap/${build.ulid}`,
       createdAt: 1_790_000_000_000,

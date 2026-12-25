@@ -9,6 +9,7 @@ import {
   checkSnapName,
   checkSnapOptions,
   duplicateSnapName,
+  hiddenSnapElement,
   SNAP_CONTENT_TYPE,
   SNAP_IMAGE_CONTENT_TYPE,
   SNAP_MASK_COLOR,
@@ -150,13 +151,27 @@ function elementOf(target: SnapTarget, options: SnapElementOptions): Element | u
 }
 
 /** The document the target is in: the page, or the frame of a frame or an element. */
-async function scopeOf(target: SnapTarget, options: SnapElementOptions): Promise<Page | Frame> {
+async function scopeOf(
+  target: SnapTarget,
+  options: SnapElementOptions,
+  timeout: number,
+): Promise<Page | Frame> {
   if (isPage(target) || isFrame(target)) {
     if (options.element === undefined || typeof options.element === 'string') return target;
   }
   const element = elementOf(target, options) as Element;
-  const handle = isHandle(element) ? element : await element.elementHandle();
+  const handle = isHandle(element)
+    ? element
+    : await element.elementHandle({ timeout }).catch((error: unknown) => {
+        if (isTimeout(error)) return fail(`no element matches "${String(element)}"`);
+        throw error;
+      });
   return (await handle.ownerFrame()) ?? fail('the element is not in a page');
+}
+
+/** By its name: under Jest, the errors of Playwright are of another realm. */
+function isTimeout(error: unknown): boolean {
+  return (error as { name?: unknown } | null)?.name === 'TimeoutError';
 }
 
 function pageOf(target: SnapTarget): Page {
@@ -308,6 +323,23 @@ async function paddedClip(
   return visible ? { clip: inView, fullPage: false } : { clip: area, fullPage: true };
 }
 
+/** Waits for an element to show: a picture of one nobody sees would be empty. */
+async function waitUntilShown(element: Element, options: ProbaraSnapOptions): Promise<void> {
+  const timeout = options.timeout ?? SETTLE_MS;
+  try {
+    if (isHandle(element)) await element.waitForElementState('visible', { timeout });
+    else await element.waitFor({ state: 'visible', timeout });
+  } catch (error) {
+    if (!isTimeout(error)) throw error;
+    const selector =
+      typeof options.element === 'string' ? options.element : String(element as unknown);
+    if (!isHandle(element) && (await element.count()) === 0) {
+      fail(`no element matches "${selector}"`);
+    }
+    throw hiddenSnapElement(selector);
+  }
+}
+
 async function shoot(
   page: Page,
   scope: Page | Frame,
@@ -332,6 +364,7 @@ async function shoot(
     const fullPage = options.fullPage === true;
     return page.screenshot({ ...common, fullPage, ...(clip === undefined ? {} : { clip }) });
   }
+  await waitUntilShown(element, options);
   if (padding === undefined) return element.screenshot(common);
   return page.screenshot({ ...common, ...(await paddedClip(page, element, padding)) });
 }
@@ -364,7 +397,7 @@ async function captureOnce(
     ...(options.stabilize === undefined ? {} : { stabilize: options.stabilize }),
   };
   const still = async () => {
-    const scope = await scopeOf(target, options);
+    const scope = await scopeOf(target, options, timeoutMs);
     return { scope, ...(await hold(scope, context, options, timeoutMs)) };
   };
 

@@ -1,7 +1,7 @@
 /**
  * `probara snap download`: the images of a compared Snap build as files, all of its screenshots or
- * only what differs from the baseline. The API gives images to a personal token, never to the one
- * of a CI.
+ * only what differs from the baseline. It takes any token that reads the project, and never the
+ * sign-in of a CI job without one.
  */
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -9,12 +9,12 @@ import {
   findSnapBuild,
   ProbaraApiError,
   resolveSnapSource,
+  snapComparisonsOf,
   SnapBuildNotFound,
   snapNonceOf,
   type ProbaraClient,
   type SnapBuild,
   type SnapDiffItem,
-  type SnapDiffPage,
 } from '@probara/core';
 import { EXIT_OK, EXIT_REPORTING_FAILED, EXIT_USAGE } from '../exit-codes.js';
 import { stringOf, UsageError, type ParsedCommandLine } from '../options.js';
@@ -26,9 +26,8 @@ import { BUILD_UNKNOWN, buildUlidOf, snapSettingsOf } from './snap.js';
 import { isProbaraError } from './vis.js';
 
 const CONCURRENCY = 4;
-const PAGE_SIZE = 100;
-const PERSONAL_TOKEN =
-  'An app token cannot read the images of a Snap build: snap download needs a personal API token in PROBARA_API_TOKEN';
+const TOKEN_REFUSED =
+  'The token in PROBARA_API_TOKEN cannot read the images of this project: snap download takes an app token with the test-reporting scope, an upload key of the project, or the personal API token of a person with access to it';
 
 /** An image to write: its path from the directory, and how to read it. */
 interface Image {
@@ -89,24 +88,6 @@ function uniquePaths(): (screenshot: Taken) => string {
     taken.add(keyOf(unique));
     return unique;
   };
-}
-
-async function comparisonsOf(
-  client: ProbaraClient,
-  projectId: string,
-  buildUlid: string,
-): Promise<SnapDiffItem[]> {
-  const items: SnapDiffItem[] = [];
-  let cursor: string | null = null;
-  do {
-    const page: SnapDiffPage = await client.listSnapBuildDiffs(projectId, buildUlid, {
-      limit: PAGE_SIZE,
-      ...(cursor === null ? {} : { cursor }),
-    });
-    items.push(...page.items);
-    cursor = page.nextCursor;
-  } while (cursor !== null);
-  return items;
 }
 
 function imagesOf(
@@ -209,7 +190,7 @@ export async function downloadSnapCommand(
       logger.error(refusalOf(build));
       return EXIT_REPORTING_FAILED;
     }
-    const items = await comparisonsOf(client, projectId, build.ulid);
+    const items = await snapComparisonsOf(client, projectId, build.ulid);
     const diffs = parsed.values.get('diffs') === true;
     const images = imagesOf(client, projectId, build.ulid, { items, diffs });
     await writeAll(images, directory);
@@ -228,7 +209,7 @@ export async function downloadSnapCommand(
   } catch (error) {
     if (!isProbaraError(error) && !(error instanceof SnapBuildNotFound)) throw error;
     logger.error(`Could not download the Snap build: ${error.message}`);
-    if (error instanceof ProbaraApiError && error.status === 403) logger.error(PERSONAL_TOKEN);
+    if (error instanceof ProbaraApiError && error.status === 403) logger.error(TOKEN_REFUSED);
     if (json) output.json({ status: 'failed', error: { message: error.message } });
     return EXIT_REPORTING_FAILED;
   }

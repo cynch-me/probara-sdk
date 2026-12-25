@@ -49,7 +49,7 @@ describe('the stories of a Storybook, run by its Vitest addon', () => {
   it('keeps the results of the stories: only the broken one fails', () => {
     expect(run.exitCode).toBe(1);
     expect(run.output).toContain('the play function failed');
-    expect(run.output).toMatch(/Tests\s+1 failed \| 12 passed/);
+    expect(run.output).toMatch(/Tests\s+1 failed \| 13 passed/);
   });
 
   it('fits a story to its content, with its padding and its zoom, however wide it is', () => {
@@ -85,6 +85,12 @@ describe('the stories of a Storybook, run by its Vitest addon', () => {
     expect(size('clicked')).toEqual([(200 + 20 + 32) * 2, (20 + 20 + 32) * 2]);
     expect(size('clicked/open')).toEqual([220, 40]);
     expect(size('clicked-in-modes/open [dark]')).toEqual([220, 40]);
+  });
+
+  it('looks for an element in the story, then outside of it, and refuses one nobody sees', () => {
+    expect(size('element/button')).toEqual([108, 28]);
+    expect(size('element/portal')).toEqual([60, 30]);
+    expect(run.output).not.toContain('was refused with');
   });
 
   it('calls the hooks in the page, and tells the story that it is captured', () => {

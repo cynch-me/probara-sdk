@@ -121,6 +121,36 @@ test('captures an element, by selector, locator or handle, with its filters and 
   );
 });
 
+test('refuses an element nobody sees, by its selector, and waits for one that shows', async ({
+  page,
+}, info) => {
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      '<b style="display: block; width: 0; height: 0"></b><i style="visibility: hidden">Gone</i>',
+    );
+  });
+  const timeout = 300;
+  const refused = (name, options) =>
+    expect(probaraSnap(page, name, { timeout, ...options })).rejects;
+
+  await refused('empty', { element: 'b', padding: 4 }).toThrow('element "b" is hidden');
+  await refused('gone', { element: 'i', padding: 4 }).toThrow('element "i" is hidden');
+  await refused('locator', { element: page.locator('i') }).toThrow("locator('i')");
+  await refused('handle', { element: await page.$('i') }).toThrow('is hidden');
+  await refused('missing', { element: 'u', padding: 4 }).toThrow('no element matches "u"');
+  await refused('no-locator', { element: page.locator('u') }).toThrow('no element matches');
+  expect(captures(info)).toEqual([]);
+
+  await page.evaluate(() => {
+    setTimeout(() => {
+      document.querySelector('i').style.visibility = 'visible';
+    }, 100);
+  });
+  await probaraSnap(page, 'late', { element: 'i', padding: 4 });
+  expect(captures(info)).toHaveLength(1);
+});
+
 test('captures a part of the page, the whole page, and a frame', async ({ page }, info) => {
   await probaraSnap(page, 'clip', { clip: { x: 0, y: 0, width: 60, height: 20 } });
   await probaraSnap(page, 'whole', { fullPage: true });

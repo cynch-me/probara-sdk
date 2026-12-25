@@ -132,6 +132,8 @@ use: {
 | `locale`       | `string`                                  | the `lang` of `<html>` | The language of the page, such as `es-CO`                                                                                |
 | `baseName`     | `string \| string[]`                      | its own name           | The names of the screenshots to compare with, the first that has a baseline                                              |
 
+An `element` that is missing, hidden or without a size fails the test once `timeout` has passed: an image of it would show nothing.
+
 The first argument may be a page, a frame or a locator:
 
 ```ts

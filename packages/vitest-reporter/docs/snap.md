@@ -129,6 +129,8 @@ Set `test.browser.viewport` in the Vitest config, so every run takes its screens
 | `locale`       | `string`                                  | the `lang` of `<html>` | The language of the page, such as `es-CO`                                                                                |
 | `baseName`     | `string \| string[]`                      | its own name           | The names of the screenshots to compare with, the first that has a baseline                                              |
 
+An `element` that is missing, hidden or without a size fails the test: an image of it would show nothing.
+
 To treat an element the same in every test, mark it in the page:
 
 | Attribute                         | In every capture, the element                                                   |

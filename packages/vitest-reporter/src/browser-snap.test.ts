@@ -13,6 +13,7 @@ import type { CurrentTest, RunningTest } from './current-test-slot.js';
 const PNG = btoa('\u0089PNG');
 const ROOT = { tag: 'html' };
 const BUTTON = { tag: 'button' };
+const HIDDEN = { tag: 'i' };
 
 function harness({ url = 'about:blank' } = {}) {
   const suite = { name: 'cart', suite: { name: 'cart.test.ts', filepath: '/work/cart.test.ts' } };
@@ -47,6 +48,7 @@ function harness({ url = 'about:blank' } = {}) {
       calls.push(['cover', [targets, color]]);
     },
     frame: (target) => ({ frame: target }),
+    shown: (element) => element !== HIDDEN,
     facts: () => ({
       viewport: size,
       document: { width: 414, height: 1400 },
@@ -66,7 +68,8 @@ function harness({ url = 'about:blank' } = {}) {
     document: () => ({
       documentElement: ROOT,
       body: { tag: 'body' },
-      querySelector: (selector) => (selector === 'button' ? BUTTON : null),
+      querySelector: (selector) =>
+        selector === 'button' ? BUTTON : selector === '.hidden' ? HIDDEN : null,
     }),
     attach: (file) => {
       attached.push(file);
@@ -125,6 +128,23 @@ describe('probaraSnap in a browser', () => {
       },
     ]);
     expect([...(attached[1]?.body as Uint8Array)].slice(1, 4)).toEqual([0x50, 0x4e, 0x47]);
+  });
+
+  it('refuses an element that is hidden, by its selector, and gives the page back', async () => {
+    const { probaraSnap, probaraAriaSnapshot, attached, calls } = harness();
+    const reason = 'the element ".hidden" is hidden or has no size';
+
+    await expect(probaraSnap('selector', { element: '.hidden', padding: 4 })).rejects.toThrow(
+      reason,
+    );
+    await expect(
+      probaraSnap('locator', { element: { selector: '.hidden', element: () => HIDDEN } }),
+    ).rejects.toThrow(reason);
+
+    expect(attached).toEqual([]);
+    expect(calls.at(-1)).toEqual(['restore']);
+    await probaraAriaSnapshot('tree', { element: '.hidden' });
+    expect(attached).toHaveLength(2);
   });
 
   it('describes the page of an http or https URL, and leaves out any other', async () => {

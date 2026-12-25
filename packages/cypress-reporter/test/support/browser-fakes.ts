@@ -93,6 +93,9 @@ export interface FakeCapture {
 /** The element `frame` answers: the area around an element, with its padding. */
 export const FRAME = 'the frame around the element';
 
+/** An element nobody sees, as `cy.get('.hidden')` yields it. */
+export const HIDDEN = { 0: { nodeType: 1 }, length: 1, selector: '.hidden' };
+
 /** What a fake browser knows of its page, its Cypress and its browser. */
 export interface FakeBrowserFacts {
   href?: string;
@@ -152,6 +155,7 @@ export function fakeBrowser({
       asked.push(['frame', target]);
       return FRAME;
     },
+    shown: (element) => element !== HIDDEN[0],
     facts: () => ({
       viewport,
       document: { width: 800, height: 1600 },

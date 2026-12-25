@@ -17,6 +17,7 @@ import {
   capturesOf,
   manualCaptureOf,
   type ManualOptions,
+  STORYBOOK_MARKUP,
   type PlanSettings,
   type StoryCapture,
   type StoryFacts,
@@ -69,13 +70,15 @@ interface PageRequest {
   options: ManualOptions;
 }
 
-type SnapTarget = Parameters<ReturnType<typeof createSnapHelpers>['probaraSnap']>[0];
+type ProbaraSnap = ReturnType<typeof createSnapHelpers>['probaraSnap'];
+type SnapPage = Extract<Parameters<ProbaraSnap>[0], { viewportSize(): unknown }>;
+type SnapOptions = NonNullable<Parameters<ProbaraSnap>[2]>;
 
 /** The visit of a story: what it captured so far, and the mode it is rendered in now. */
 interface Visit {
   attachments: CaptureFile[];
   mode: string | undefined;
-  snap: ReturnType<typeof createSnapHelpers>['probaraSnap'];
+  snap: ProbaraSnap;
 }
 
 const BINDING = '__probaraStorybookSnap';
@@ -101,6 +104,16 @@ function ownViewport({ parameters, globals }: StoryFacts): SnapSize {
   } catch {
     return DEFAULT_VIEWPORT;
   }
+}
+
+/** The first match in the story, else the first one it renders outside of its root, as a portal does. */
+async function inStory(page: RunnerPage, selector: string): Promise<SnapOptions['element']> {
+  const opened = page as unknown as SnapPage;
+  const matches = opened.locator(selector);
+  const inside = matches.and(opened.locator(`:is(${ROOT}, ${ROOT} *)`));
+  const outside = matches.and(opened.locator(`:not(${STORYBOOK_MARKUP}, ${STORYBOOK_MARKUP} *)`));
+  const found = ((await inside.count()) > 0 ? inside : outside).first();
+  return typeof found.describe === 'function' ? found.describe(selector) : found;
 }
 
 async function resize(page: RunnerPage, size: SnapSize): Promise<void> {
@@ -137,9 +150,9 @@ export function probaraTestRunner(options: ProbaraTestRunnerOptions = {}): Proba
     page: RunnerPage,
     { snap: probaraSnap, mode }: Visit,
     id: string,
-    { name, options: how }: Pick<StoryCapture, 'name' | 'options'>,
+    { name, options: how }: { name: string; options: SnapOptions },
   ): Promise<void> {
-    await probaraSnap(page as unknown as SnapTarget, name, {
+    await probaraSnap(page as unknown as SnapPage, name, {
       ...how,
       before: () => page.evaluate(callHook, { storyId: id, mode, hook: 'before' as const }),
       after: () => page.evaluate(callHook, { storyId: id, mode, hook: 'after' as const }),
@@ -194,7 +207,14 @@ export function probaraTestRunner(options: ProbaraTestRunnerOptions = {}): Proba
           });
           if (capture === undefined) return;
           if (visit.mode === undefined) await resize(page, ownViewport(story));
-          await snap(page, visit, id, capture);
+          const { element } = how;
+          await snap(page, visit, id, {
+            name: capture.name,
+            options: {
+              ...capture.options,
+              ...(element === undefined ? {} : { element: await inStory(page, element) }),
+            },
+          });
         });
       }
       await page.evaluate(markPage, { slot: CAPTURE_SLOT, binding: BINDING });

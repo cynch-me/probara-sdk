@@ -58,6 +58,7 @@ export {
 export {
   checkSnapName,
   duplicateSnapName,
+  hiddenSnapElement,
   SNAP_CONTENT_TYPE,
   SNAP_IMAGE_CONTENT_TYPE,
   SNAP_MASK_COLOR,

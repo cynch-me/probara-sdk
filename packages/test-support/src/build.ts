@@ -422,7 +422,7 @@ function tsdown(dir: string): Promise<void> {
 /** `@probara/vis-capture`, by its own `tsdown` build: its ES modules, scripts and types. */
 export const VIS_CAPTURE_BUILD: PackageBuild = {
   dir: join(PACKAGES_DIR, 'vis-capture'),
-  inputs: ['src', 'tsdown.config.ts', 'tsconfig.build.json', 'package.json'],
+  inputs: ['src', 'tsdown.config.ts', 'tsconfig.build.json', 'package.json', BASE_CONFIG],
   outputs: [
     'dist/index.js',
     'dist/index.d.ts',

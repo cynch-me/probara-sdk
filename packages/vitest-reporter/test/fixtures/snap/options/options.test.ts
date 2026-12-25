@@ -23,6 +23,14 @@ it('captures what its options say', async () => {
   expect([innerWidth, innerHeight]).toEqual(size);
 });
 
+it('refuses an element nobody sees, by its selector', async () => {
+  document.body.innerHTML =
+    '<b style="display: block; width: 0; height: 0"></b><i style="display: none">Gone</i>';
+  await expect(probaraSnap('empty', { element: 'b', padding: 4 })).rejects.toThrow('element "b"');
+  await expect(probaraSnap('gone', { element: 'i' })).rejects.toThrow('element "i"');
+  await expect(probaraSnap('missing', { element: 'u' })).rejects.toThrow('"u"');
+});
+
 it('captures what does not fit in its frame', async () => {
   const size = [innerWidth, innerHeight];
   for (const color of ['red', 'blue']) {

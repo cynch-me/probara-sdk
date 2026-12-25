@@ -165,6 +165,11 @@ This sends `menu--opened/closed`, `menu--opened/button` and `menu--opened`. Its 
 parameters above, over the ones of the story, with `element` (a CSS selector) and `padding` to capture
 one element. In a story with modes, it is taken in each mode. In Storybook itself it does nothing.
 
+`element` takes the first match inside the story. When the story holds none, it takes the first one in
+the rest of the page, so the menu or the dialog a story opens in a portal is found, and never what
+Storybook itself keeps there. An element that is missing, hidden or without a size fails the story.
+`mask`, `hide` and `remove` apply to the whole page.
+
 `isProbaraSnap()` says whether a story renders for a capture, to leave out what differs every time,
 such as a random value or the animation of a library. Call it while the story renders.
 

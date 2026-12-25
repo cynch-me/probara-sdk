@@ -1692,16 +1692,17 @@ Options:
   -h, --help           Show this help
 
 Environment:
-  PROBARA_API_TOKEN  A personal API token (required): app tokens (probara_app_...) cannot read the
-                     screenshots of a build. There is no flag for it: a command line leaks.
+  PROBARA_API_TOKEN  The API token (required): an app token with the test-reporting scope, an upload
+                     key of the project, or a personal one. There is no flag for it: a command line
+                     leaks.
   PROBARA_ENABLED    false turns reporting off: nothing is sent, and the exit code is 0 unless the
                      command line is wrong (exit 2).
 
 Exit codes:
   0  Done: the screenshots are in the directory; or disabled by PROBARA_ENABLED=false.
-  1  No build matched, or it is not compared; or Probara refused a screenshot (403 for an app token)
-     or could not be reached after the retries. The screenshots read before a failure stay in the
-     directory.
+  1  No build matched, or it is not compared; or Probara refused a screenshot (403 for a token
+     without access to them) or could not be reached after the retries. The screenshots read before
+     a failure stay in the directory.
   2  Usage or configuration error (unknown option, not configured, a --build that is not a ULID,
      nothing that names the build, a directory that is not empty). Nothing was written.
 ```
@@ -1711,10 +1712,10 @@ probara snap download --output latest-screenshots
 probara snap download --diffs --output snap-diffs --json
 ```
 
-- It needs a **personal API token** of a person with access to the project
-  ([API tokens](https://docs.probara.net/en/developers/authentication/)): Probara refuses the images
-  to an app token with `403 forbidden`. Run it from your machine, or keep such a token as a secret of
-  its own.
+- It takes the token that uploads: an app token (one of the **Probara CLI** app needs the
+  `test-reporting` scope), an upload key of the project, or the personal API token of a person with
+  access to it ([API tokens](https://docs.probara.net/en/developers/authentication/)). The sign-in of
+  a CI job without a token does not cover it.
 - Characters a file name cannot hold (`:`, `?`, `*`...) become `-`, and no name leaves the
   directory.
 - Without `--diffs`, the removed screenshots are left out, since the build does not hold them. With

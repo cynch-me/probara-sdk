@@ -160,14 +160,14 @@ describe('probara snap download', () => {
     expect(filesUnder('out')).toEqual([]);
   });
 
-  it('exits 1 and says which token it needs when the one of the CI is refused', async () => {
+  it('exits 1 and says which token it needs when its own is refused', async () => {
     await sendBuild(['home']);
     fake.fail('snapListDiffs', { status: 403, body: { error: { code: 'forbidden' } } });
     const result = await probara(['snap', 'download']);
 
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain(
-      'An app token cannot read the images of a Snap build: snap download needs a personal API token in PROBARA_API_TOKEN',
+      'The token in PROBARA_API_TOKEN cannot read the images of this project: snap download takes an app token with the test-reporting scope, an upload key of the project, or the personal API token of a person with access to it',
     );
     expect(existsSync(join(workspace, 'probara-snap-1'))).toBe(false);
   });

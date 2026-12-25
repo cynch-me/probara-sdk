@@ -60,7 +60,7 @@ describe.skipIf(!chromiumInstalled())('the options of probaraSnap on real Chromi
       );
 
       const output = run.stdout + run.stderr;
-      expect(output).toContain('10 passed');
+      expect(output).toContain('11 passed');
       expect(run.exitCode).toBe(0);
       const sizes = fake
         .snapBuilds()[0]

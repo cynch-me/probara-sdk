@@ -77,6 +77,9 @@ export interface ManualRequest {
   options?: ManualOptions | undefined;
 }
 
+/** What Storybook itself has in the page of a story, such as the buttons it hides: never what a capture asks for. */
+export const STORYBOOK_MARKUP = ':is(.sb-wrapper, #storybook-docs)';
+
 const FIT = { padding: 16, zoom: 2 } as const;
 
 function inStory<T>(id: string, read: () => T): T {

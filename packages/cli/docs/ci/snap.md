@@ -54,7 +54,8 @@ jobs:
 `pull_request_target`, `workflow_run` or tags, nor on GitHub Enterprise Server.
 
 The job gets a token of 10 minutes, renewed while it uploads. It reaches only the Snap builds of its
-commit, so `probara snap download` still needs a personal token.
+commit. `probara snap download` does not sign in this way: give that step an app token, an upload key
+of the project or a personal API token in `PROBARA_API_TOKEN`.
 
 ### Forks
 

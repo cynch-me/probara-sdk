@@ -115,7 +115,7 @@ export const EXIT_CODES: readonly ExitCode[] = [
     code: EXIT_REPORTING_FAILED,
     commands: ['snap download'],
     meaning:
-      'No build matched, or it is not compared; or Probara refused a screenshot (403 for an app token) or could not be reached after the retries. The screenshots read before a failure stay in the directory.',
+      'No build matched, or it is not compared; or Probara refused a screenshot (403 for a token without access to them) or could not be reached after the retries. The screenshots read before a failure stay in the directory.',
   },
   {
     code: EXIT_USAGE,

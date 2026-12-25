@@ -504,6 +504,16 @@ describe('Snap', { retries: 0 }, () => {
     cy.screenshot('plain', { capture: 'viewport' });
   });
 
+  it('refuses an element nobody sees', () => {
+    cy.document().then((page) => {
+      page.body.insertAdjacentHTML('beforeend', '<b class="empty" style="display: block; height: 0"></b>');
+    });
+    cy.on('fail', (error) => {
+      expect(error.message).to.contain('the element ".empty" is hidden or has no size');
+    });
+    cy.get('.empty').probaraSnap('empty', { padding: 4 });
+  });
+
   it('fails after its screenshot', () => {
     cy.probaraSnap('before-the-failure');
     cy.get('h1').should('have.text', 'Checkout');

@@ -29,6 +29,9 @@ export const EXPECTED = [
   'button--clicked-in-modes [dark]',
   'button--clicked-in-modes/open [dark]',
   'button--clicked/open',
+  'button--element',
+  'button--element/button',
+  'button--element/portal',
   'button--hooks',
   'button--media [day]',
   'button--media [night]',
@@ -52,7 +55,13 @@ export function screenshotOf(fake: FakeProbara, name: string): Screenshot | unde
 
 /** The width and the height of its PNG. */
 export function sizeOf(fake: FakeProbara, name: string): (number | undefined)[] {
-  const taken = screenshotOf(fake, name);
+  return imageSizeOf(fake, screenshotOf(fake, name));
+}
+
+export function imageSizeOf(
+  fake: FakeProbara,
+  taken: Screenshot | undefined,
+): (number | undefined)[] {
   const { width, height } =
     fake
       .requestsTo('snapUploadFile')

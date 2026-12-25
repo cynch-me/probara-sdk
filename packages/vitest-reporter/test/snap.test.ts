@@ -228,6 +228,7 @@ describe.each(BROWSER_VERSIONS)('the options of probaraSnap on $name', (vitest) 
       const output = run.stdout + run.stderr;
 
       expect(run.exitCode, output).toBe(0);
+      expect(output).not.toContain('missing source');
       const sizes = new Map(
         fake
           .requestsTo('snapUploadFile')

@@ -101,7 +101,8 @@ describe('Cart', () => {
 });
 ```
 
-After a command that yields no element, such as `cy.visit()`, it captures the page.
+After a command that yields no element, such as `cy.visit()`, it captures the page. An element that is
+hidden or without a size fails the test: an image of it would show nothing.
 
 ## Options
 
@@ -338,6 +339,50 @@ module.exports = defineConfig({
 2. A final job runs `npx @probara/cli snap finalize` after every machine, **even when tests
    failed**. Until then the build waits and nothing is compared.
 
+The results of the machines need one run too. In GitHub Actions they share the one of the workflow
+run, and the first machine that ends closes it: Probara then refuses the results of the others (409
+`ci_run_closed`). Set `PROBARA_CLOSE_RUN: false` on every machine, and close the run in the final job:
+
+```yaml
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        spec: ['cypress/e2e/cart/**', 'cypress/e2e/login/**']
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx cypress run --spec '${{ matrix.spec }}'
+        env:
+          PROBARA_API_TOKEN: ${{ secrets.PROBARA_API_TOKEN }}
+          PROBARA_PROJECT: SHOP
+          PROBARA_SNAP: true
+          PROBARA_CLOSE_RUN: false
+
+  probara:
+    needs: test
+    if: always()
+    runs-on: ubuntu-latest
+    env:
+      PROBARA_API_TOKEN: ${{ secrets.PROBARA_API_TOKEN }}
+      PROBARA_PROJECT: SHOP
+    steps:
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npx @probara/cli snap finalize
+      - run: npx @probara/cli run close
+        if: always()
+```
+
+On another CI each machine makes a run of its own, unless they share a `PROBARA_RUN_ULID`
+([sharding](ci/sharding.md#create-the-run-report-from-each-machine-close-it)).
+
 This works however Cypress splits the specs: Cypress Cloud `--record --parallel`, or `--spec` per
 machine.
 
@@ -359,9 +404,6 @@ The final job resolves the nonce and the build name the way the machines do, so 
   the finalize finds no build when none of them took any.
 - A machine that joins after the finalize is refused. Re-running the pipeline is a new attempt on
   GitHub Actions and a new pipeline elsewhere, so it gets a new nonce and a new build.
-
-See [sharding](ci/sharding.md#how-the-specs-get-split) for how the results of the machines reach
-one Probara run.
 
 ## `cypress open`
 

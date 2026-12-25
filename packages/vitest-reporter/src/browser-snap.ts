@@ -9,6 +9,7 @@ import {
   checkSnapName,
   checkSnapOptions,
   duplicateSnapName,
+  hiddenSnapElement,
   settleSnapPage,
   SNAP_CONTENT_TYPE,
   SNAP_IMAGE_CONTENT_TYPE,
@@ -238,6 +239,13 @@ export function createSnapHelpers(runtime: SnapRuntime): SnapHelpers {
       options.maskColor ?? SNAP_MASK_COLOR,
     );
     let element = targetOf(options.element);
+    if (options.element !== undefined && !held.shown(element)) {
+      throw hiddenSnapElement(
+        typeof options.element === 'string' || 'selector' in options.element
+          ? options.element
+          : element,
+      );
+    }
     if (element !== undefined && padding !== undefined) {
       const { top, right, bottom, left } = snapPaddingOf(padding);
       element = held.frame({ element, padding: [top, right, bottom, left] });

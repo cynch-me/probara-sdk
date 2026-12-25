@@ -40,7 +40,7 @@ function png(seed: number): Uint8Array {
 /** What one machine of a split run sends: its screenshots, joined to the build of the nonce. */
 async function machine(
   nonce: string,
-  screenshots: readonly { name: string; body: Uint8Array }[],
+  screenshots: readonly { name: string; body: Uint8Array; kind?: 'aria'; parentName?: string }[],
   buildName?: string,
 ): Promise<void> {
   const silent = () => undefined;
@@ -104,6 +104,19 @@ describe('probara snap finalize', () => {
     expect(build?.jobStatus).toBe('progress');
     expect(build?.screenshots.map((screenshot) => screenshot['name'])).toEqual(['home', 'cart']);
     expect(sent()).toEqual([{ ciNonce: 'pipeline-7' }]);
+  });
+
+  it('counts what the machines sent, an ARIA snapshot of a screenshot too', async () => {
+    const tree = new TextEncoder().encode('- button "Pay"');
+    await machine('pipeline-7', [
+      { name: 'cart', body: png(1) },
+      { name: 'cart', body: tree, kind: 'aria', parentName: 'cart' },
+    ]);
+    await machine('pipeline-7', [{ name: 'photo', body: png(2) }]);
+
+    const result = await probara(['snap', 'finalize', '--nonce', 'pipeline-7']);
+
+    expect(result.stderr).toContain('Finalized the Snap build #1 (3 screenshots): ');
   });
 
   it('takes the nonce and the build name from their variables, and the flags over them', async () => {

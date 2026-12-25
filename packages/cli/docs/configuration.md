@@ -245,10 +245,10 @@ splits at commas: `--metadata note=a,b` is the value `a,b`.
 
 Variables without a flag:
 
-| Variable            | Meaning                                                                                                                                                                                         |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PROBARA_API_TOKEN` | The app token ([get a token](#get-a-token)). Required, except for a dry run. The `vis` commands and `snap download` need a personal API token instead ([Probara Vis](commands.md#probara-vis)). |
-| `PROBARA_ENABLED`   | `false` turns reporting off: nothing is sent ([details](#turning-reporting-off)).                                                                                                               |
+| Variable            | Meaning                                                                                                                                                                     |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PROBARA_API_TOKEN` | The app token ([get a token](#get-a-token)). Required, except for a dry run. The `vis` commands need a personal API token instead ([Probara Vis](commands.md#probara-vis)). |
+| `PROBARA_ENABLED`   | `false` turns reporting off: nothing is sent ([details](#turning-reporting-off)).                                                                                           |
 
 ### Options of a new run
 

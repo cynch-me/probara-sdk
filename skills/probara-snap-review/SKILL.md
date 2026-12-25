@@ -73,7 +73,7 @@ token. They stop working after ten minutes: ask again, do not store or share the
 
 For a longer text, run `get_snap_screenshot_text` for `base` and for `compare`, and check `truncated`.
 
-With a terminal and a personal API token in `PROBARA_API_TOKEN`, one command brings them all:
+With a terminal and `PROBARA_API_TOKEN` (an app token, an upload key of the project or a personal API token), one command brings them all:
 
 ```bash
 npx @probara/cli snap download --build 01J9Z3K4M5N6P7Q8R9S0T1V2W3 --diffs --output snap-diffs

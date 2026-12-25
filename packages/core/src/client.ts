@@ -446,7 +446,6 @@ export interface ProbaraClient {
 
   /**
    * Lists the comparisons of a build (`GET .../snap/builds/{buildUlid}/diffs`), a page at a time.
-   * A CI token cannot read them: 403.
    */
   listSnapBuildDiffs(
     projectId: string,
@@ -457,7 +456,6 @@ export interface ProbaraClient {
 
   /**
    * The file of a screenshot, in the type it was uploaded (`GET .../snap/builds/{buildUlid}/screenshots/{screenshotUlid}/image`).
-   * A CI token cannot read it: 403.
    */
   getSnapScreenshotImage(
     projectId: string,
@@ -468,7 +466,7 @@ export interface ProbaraClient {
 
   /**
    * Any screenshot of a build whole, a text or ARIA snapshot too
-   * (`GET .../snap/builds/{buildUlid}/screenshots/{screenshotUlid}/file`). A CI token cannot read it: 403.
+   * (`GET .../snap/builds/{buildUlid}/screenshots/{screenshotUlid}/file`).
    */
   getSnapScreenshotFile(
     projectId: string,
@@ -479,7 +477,7 @@ export interface ProbaraClient {
 
   /**
    * The PNG that marks what changed in a comparison
-   * (`GET .../snap/builds/{buildUlid}/diffs/{diffUlid}/mask`). A CI token cannot read it: 403.
+   * (`GET .../snap/builds/{buildUlid}/diffs/{diffUlid}/mask`).
    */
   getSnapDiffMask(
     projectId: string,

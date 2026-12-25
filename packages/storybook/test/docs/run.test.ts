@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { startFakeProbara, type FakeProbara } from '@probara/test-support/fake-probara';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { screenshotsOf } from '../support/screenshots.js';
+import { imageSizeOf, screenshotsOf } from '../support/screenshots.js';
 import {
   createWorkspace,
   installOf,
@@ -65,5 +65,23 @@ describe('the examples of the docs', () => {
       'page--home',
       'scrolled--focused',
     ]);
+  });
+
+  it('capture what the pages say', () => {
+    const taken = (name: string) => screenshotsOf(fake).find((each) => each.name === name);
+    const [width = 0, height = 0] = imageSizeOf(fake, taken('menu--opened/button'));
+    const [fittedWidth = 0, fittedHeight = 0] = imageSizeOf(fake, taken('menu--opened/closed'));
+    // The button at the corner of the page, with 4 pixels where the page has room; the story is enlarged twice.
+    expect(width).toBeGreaterThan(40);
+    expect(height).toBeGreaterThan(20);
+    expect(fittedWidth).toBeGreaterThan((width - 4) * 2);
+    expect(fittedHeight).toBeGreaterThan((height - 4) * 2);
+    expect(fittedWidth).toBeLessThan(200);
+    expect(taken('menu--opened')?.sha256).toBe(taken('menu--opened/closed')?.sha256);
+    expect(taken('checkout--default [phone]')?.viewport?.width).toBe(390);
+    expect(taken('checkout--default [dark]')?.colorMode).toBe('dark');
+    expect(taken('checkout--default [light]')?.colorMode).toBe('light');
+    const { viewport } = taken('page--home') ?? {};
+    expect(imageSizeOf(fake, taken('page--home'))).toEqual([viewport?.width, viewport?.height]);
   });
 });

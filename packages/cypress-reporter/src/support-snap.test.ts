@@ -8,6 +8,7 @@ import { installSupport } from './support-api.js';
 import {
   FRAME,
   fakeBrowser,
+  HIDDEN,
   settingsOf,
   type FakeBrowser,
   type FakeBrowserFacts,
@@ -195,6 +196,17 @@ describe('cy.probaraSnap', () => {
     await expect(
       snap(fake, 'wrong', { clip: { x: 0, y: 0, width: 1, height: 1 } }, BUTTON),
     ).rejects.toThrow('clip needs a page, not an element');
+  });
+
+  it('refuses an element that is hidden, by its selector', async () => {
+    const fake = browser();
+
+    await expect(snap(fake, 'hidden', { padding: 4 }, HIDDEN)).rejects.toThrow(
+      'the element ".hidden" is hidden or has no size',
+    );
+
+    expect(fake.screenshots).toEqual([]);
+    expect(described(fake)).toEqual([]);
   });
 
   it('takes one screenshot per viewport under one name, then gives the page the size it had', async () => {

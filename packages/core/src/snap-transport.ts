@@ -146,6 +146,21 @@ export function checkSnapName(name: unknown): asserts name is string {
   }
 }
 
+function calledInMessage(element: unknown): string {
+  if (typeof element === 'string') return `"${element}"`;
+  const { selector, tagName, id } = element as Record<'selector' | 'tagName' | 'id', unknown>;
+  if (typeof selector === 'string' && selector !== '') return `"${selector}"`;
+  if (typeof tagName !== 'string') return 'to capture';
+  return `<${tagName.toLowerCase()}${typeof id === 'string' && id !== '' ? ` id="${id}"` : ''}>`;
+}
+
+/** The error of an element nobody sees, named by its selector (given as such, or by a locator or a jQuery collection), else by its tag. */
+export function hiddenSnapElement(element: unknown): Error {
+  return new Error(
+    `probaraSnap(): the element ${calledInMessage(element)} is hidden or has no size, so there is nothing to capture`,
+  );
+}
+
 /** The error of a name used twice in one test. */
 export function duplicateSnapName(name: string): Error {
   return new Error(

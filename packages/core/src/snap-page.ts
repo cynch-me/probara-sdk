@@ -48,6 +48,8 @@ export interface SnapPage {
       | { area: { x: number; y: number } & SnapSize }
       | { element: unknown; padding: readonly number[] },
   ): unknown;
+  /** Whether an element can be seen: it has a size and is not hidden. */
+  shown(element: unknown): boolean;
   facts(): SnapPageFacts;
   restore(): void;
 }
@@ -553,6 +555,12 @@ export function createSnapPage(target: object): SnapPage {
       const box = boxAt(area, 'transparent');
       topLayer().append(box);
       return box;
+    },
+    shown(element) {
+      const node = element as PageNode;
+      const { width, height } = node.getBoundingClientRect();
+      const visibility = view.getComputedStyle(node).getPropertyValue('visibility');
+      return width > 0 && height > 0 && visibility === 'visible';
     },
     facts() {
       const scheme =

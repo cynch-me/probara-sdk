@@ -41,6 +41,7 @@ export function fakePage({
     conceal: () => undefined,
     cover: () => undefined,
     frame: () => undefined,
+    shown: () => true,
     facts: () => ({
       viewport: { width: 1, height: 1 },
       document: { width: 1280, height: 2000 },
@@ -84,7 +85,7 @@ export async function snapped(
   ...shots: [name: string, page: number | FakePageOptions][]
 ): Promise<Attachment[]> {
   const info = { attachments: [] as Attachment[] };
-  const { probaraSnap } = createSnapHelpers(() => info as unknown as TestInfo);
+  const { probaraSnap } = createSnapHelpers(() => info);
   for (const [name, options] of shots) {
     const taken =
       typeof options === 'number'

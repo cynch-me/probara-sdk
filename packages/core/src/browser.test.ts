@@ -179,6 +179,7 @@ describe('the ./browser subpath of the package', () => {
       'emptyStreamOutput',
       'extractCaseIds',
       'extractTitlePathCaseIds',
+      'hiddenSnapElement',
       'parseCaseDisplayId',
       'parseCaseIdList',
       'parseSelection',

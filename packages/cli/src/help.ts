@@ -27,10 +27,10 @@ const VIS_TOKEN_VARIABLE = [
   'PROBARA_API_TOKEN',
   'A personal API token (required): app tokens (probara_app_...) cannot use these commands. There is no flag for it: a command line leaks.',
 ] as const;
-/** Probara gives the images of a build to a person only. */
+/** What signs a job in without a token uploads only: reading the images of a build takes a token. */
 const IMAGE_TOKEN_VARIABLE = [
   'PROBARA_API_TOKEN',
-  'A personal API token (required): app tokens (probara_app_...) cannot read the screenshots of a build. There is no flag for it: a command line leaks.',
+  'The API token (required): an app token with the test-reporting scope, an upload key of the project, or a personal one. There is no flag for it: a command line leaks.',
 ] as const;
 const ENABLED_OFF = 'false turns reporting off: nothing is sent';
 /**

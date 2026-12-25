@@ -4,9 +4,11 @@ import {
   resolveAdapterSetup,
   resolveBooleanSetting,
   resolveSnapSettings,
+  snapUploadSettings,
   type AdapterSetup,
   type ProbaraOptions,
   type RuntimeOptions,
+  type SnapAdapterOptions,
 } from '@probara/core';
 import { VERSION } from './version.js';
 
@@ -18,7 +20,8 @@ export const CLIENT_NAME = `probara-playwright-reporter/${VERSION}`;
  * `@probara/core` under the same name, and `captureOutput`. Each falls back to its `PROBARA_*`
  * variable, then to its default.
  */
-export interface ProbaraPlaywrightOptions extends ProbaraOptions, RuntimeOptions {
+export interface ProbaraPlaywrightOptions
+  extends ProbaraOptions, RuntimeOptions, SnapAdapterOptions {
   /** `PROBARA_CAPTURE_OUTPUT`: attach each attempt's stdout and stderr. Defaults to `false`. */
   captureOutput?: boolean | undefined;
   /**
@@ -82,9 +85,8 @@ export interface Setup extends AdapterSetup {
   snapBuildNames: readonly string[];
   /** The build of a test, when it depends on it. */
   snapBuildNameOf?: SnapBuildNames['get'];
-  snapNonce?: string;
-  snapBaseBranch?: string;
-  snapPullRequest?: number | false;
+  /** The Snap options as core's upload takes them, the build name aside. */
+  snapUpload: Omit<ReturnType<typeof snapUploadSettings>, 'buildName'>;
 }
 
 /** Options Playwright adds to every reporter's (`configDir`, `_mode`...): never core's. */
@@ -105,6 +107,11 @@ export function resolveSetup(options: ProbaraPlaywrightOptions, rootDir: string)
     snapNonce,
     snapBaseBranch,
     snapPullRequest,
+    snapMode,
+    snapSubset,
+    snapSkipped,
+    snapReferenceBranch,
+    snapReferenceCommit,
     ...rest
   } = options;
   const own = Object.fromEntries(
@@ -126,9 +133,15 @@ export function resolveSetup(options: ProbaraPlaywrightOptions, rootDir: string)
       snapNonce,
       snapBaseBranch,
       snapPullRequest,
+      snapMode,
+      snapSubset,
+      snapSkipped,
+      snapReferenceBranch,
+      snapReferenceCommit,
     },
     env,
   );
+  const { buildName, ...snapUpload } = snapUploadSettings(snap);
   const setup = resolveAdapterSetup(own, {
     rootDir,
     clientName: CLIENT_NAME,
@@ -144,13 +157,11 @@ export function resolveSetup(options: ProbaraPlaywrightOptions, rootDir: string)
     snap: snap.snap,
     snapBuildNames:
       byTest === undefined
-        ? snap.buildName === undefined
+        ? buildName === undefined
           ? []
-          : [snap.buildName]
+          : [buildName]
         : [...new Set(byTest.values)],
     ...(byTest === undefined ? {} : { snapBuildNameOf: (test) => byTest.get(test) }),
-    ...(snap.nonce === undefined ? {} : { snapNonce: snap.nonce }),
-    ...(snap.baseBranch === undefined ? {} : { snapBaseBranch: snap.baseBranch }),
-    ...(snap.pullRequest === undefined ? {} : { snapPullRequest: snap.pullRequest }),
+    snapUpload,
   };
 }

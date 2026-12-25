@@ -337,6 +337,78 @@ describe('ProbaraPlaywrightReporter with Snap screenshots', () => {
     expect(fake.snapBuilds()[0]?.shards).toHaveLength(2);
   });
 
+  it('sends what the build is and how the tests of the shard went', async () => {
+    const reporter = reporterOf(
+      { PROBARA_SNAP_MODE: 'monitoring', PROBARA_SNAP_REFERENCE_BRANCH: 'release' },
+      {},
+      { snapSubset: true, snapReferenceBranch: 'develop' },
+    );
+    reporter.onTestEnd(fakeTest(), fakeResult({ attachments: await snapped(['home', 1]) }));
+    await reporter.onEnd({
+      status: 'failed',
+      startTime: new Date(1_790_000_000_000),
+      duration: 1500.4,
+    });
+
+    expect(fake.snapBuilds()).toMatchObject([
+      {
+        options: { mode: 'monitoring', subset: true, referenceBranch: 'develop' },
+        shards: [
+          {
+            testReport: { status: 'failed', startedAt: 1_790_000_000_000, durationMs: 1500 },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('sends a skipped build once for all the shards, and none of the screenshots', async () => {
+    for (const current of [1, 2]) {
+      const reporter = reporterOf(
+        { PROBARA_SNAP_NONCE: 'n-1' },
+        { shard: { current, total: 2 } },
+        { snapSkipped: true },
+      );
+      if (current === 1) {
+        reporter.onTestEnd(fakeTest(), fakeResult({ attachments: await snapped(['home', 1]) }));
+      }
+      await reporter.onEnd();
+    }
+
+    expect(fake.snapBuilds()).toMatchObject([
+      { options: { skipped: true }, jobStatus: 'complete', screenshots: [] },
+    ]);
+    expect(lines.filter((line) => line.startsWith('warn: '))).toEqual([]);
+  });
+
+  describe('of a command that runs a part of the tests', () => {
+    const { argv } = process;
+    afterEach(() => {
+      process.argv = argv;
+    });
+
+    it('sends a subset, also without screenshots, unless snapSubset says otherwise', async () => {
+      process.argv = ['node', 'playwright', 'test', '--last-failed'];
+      await reporterOf({}, {}, { snap: true }).onEnd();
+      const whole = reporterOf({}, {}, { snap: true, snapSubset: false });
+      whole.onTestEnd(fakeTest(), fakeResult({ attachments: await snapped(['home', 1]) }));
+      await whole.onEnd();
+
+      expect(fake.snapBuilds().map(({ options }) => options.subset)).toEqual([true, false]);
+      expect(lines.filter((line) => line.includes('--last-failed'))).toHaveLength(1);
+    });
+
+    it('says what to set for a filter by title, and sends a whole build', async () => {
+      process.argv = ['node', 'playwright', 'test', '--grep', '@visual'];
+      const reporter = reporterOf({}, {}, { snap: true });
+      reporter.onTestEnd(fakeTest(), fakeResult({ attachments: await snapped(['home', 1]) }));
+      await reporter.onEnd();
+
+      expect(fake.snapBuilds()).toMatchObject([{ options: { subset: false } }]);
+      expect(lines).toContainEqual(expect.stringContaining('set snapSubset: true'));
+    });
+  });
+
   it('sends the base branch, the pull request and the run source of the options over their variables', async () => {
     const reporter = reporterOf(
       { PROBARA_SNAP_BASE_BRANCH: 'develop', PROBARA_SNAP_PULL_REQUEST: '40' },

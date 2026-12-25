@@ -67,6 +67,8 @@ created, and the run is closed once everything is in. Built on
   ([assign failed](docs/assign-failed.md)).
 - **Quarantine**: with `probara run -- cypress run`, a failure of a test quarantined in Probara no
   longer fails the job ([quarantine](docs/quarantine.md)).
+- **New tests repeated**, when the project asks for it, to find a flaky one before it is merged
+  ([new tests](docs/quarantine.md#repeat-new-tests)).
 - **Never breaks your test run**: a reporting problem is logged, never thrown, and `cypress run`
   still ends with the number of its own failed tests. What could not be sent can be kept in a file
   and sent later with `probara import results 'probara-results*.json'`.
@@ -258,7 +260,7 @@ nothing is added and no test fails.
 | [Statuses](docs/statuses.md)                                    | How attempts become statuses; `it.skip`, hooks, specs that fail; mapping and filter             |
 | [Specs](docs/specs.md)                                          | `--spec`, `it.only`, retries, specs that cannot run, the spec as a suite                        |
 | [Retries and flaky tests](docs/retries.md)                      | Every attempt is a result                                                                       |
-| [Quarantine](docs/quarantine.md)                                | Failures that no longer fail the job, with `probara run`                                        |
+| [Quarantine and new tests](docs/quarantine.md)                  | Failures that no longer fail the job, with `probara run`; repeats of new tests                  |
 | [Run options](docs/runs.md)                                     | Name, description, environment, milestone, plan, configurations, tags, an existing run, closing |
 | [Sharding and CI](docs/ci/sharding.md)                          | One run for every shard                                                                         |
 | [Cypress and Probara projects](docs/projects.md)                | Results to other Probara projects, `keyIncludesFile`, the browser as a parameter                |

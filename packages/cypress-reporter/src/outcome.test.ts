@@ -3,7 +3,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readRunVerdicts, type TestResultInput } from '@probara/core';
 import { describe, expect, it } from 'vitest';
-import { addSpec, exitCodesOf, handOver, newTally, runOutcomeOf } from './outcome.js';
+import {
+  addSpec,
+  decidingResult,
+  exitCodesOf,
+  handOver,
+  newTally,
+  runOutcomeOf,
+} from './outcome.js';
 
 const SPEC = 'cypress/e2e/cart.cy.js';
 const WRAPPED = { PROBARA_RUN_VERDICT_FILE: '/tmp/verdict' };
@@ -11,6 +18,27 @@ const WRAPPED = { PROBARA_RUN_VERDICT_FILE: '/tmp/verdict' };
 function result(title: string, status: TestResultInput['status'] = 'failed'): TestResultInput {
   return { identity: { file: SPEC, titlePath: [title] }, status };
 }
+
+describe('the attempt that decides on a test', () => {
+  const [passed, failed] = [result('Cart', 'passed'), result('Cart', 'failed')];
+  const repeat = 'new_test' as const;
+
+  it('is the last one, as for Cypress', () => {
+    expect(decidingResult([failed, passed], false)?.status).toBe('passed');
+    expect(decidingResult([passed, failed], false)?.status).toBe('failed');
+  });
+
+  it('is any that passed when a new test was repeated, or any that failed with failOnFlaky', () => {
+    const attempts = [
+      { ...failed, repeat },
+      { ...passed, repeat },
+      { ...failed, repeat },
+    ];
+    expect(decidingResult(attempts, false)?.status).toBe('passed');
+    expect(decidingResult(attempts, true)?.status).toBe('failed');
+    expect(decidingResult([{ ...passed, repeat }], true)?.status).toBe('passed');
+  });
+});
 
 describe('what failed in a cypress run', () => {
   it('names the tests whose last attempt failed, and the code Cypress ends with', () => {

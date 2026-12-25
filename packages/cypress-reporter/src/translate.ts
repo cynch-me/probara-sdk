@@ -42,6 +42,8 @@ export interface CypressAttempt extends CypressTestNames {
   durationMs?: number | undefined;
   /** The error it failed with: the runnable's own, or the one the event carried. */
   error?: Error | undefined;
+  /** One of the attempts of a new test that the support file repeated. */
+  repeated?: boolean | undefined;
 }
 
 /** What a Mocha outcome becomes in Probara. */
@@ -113,6 +115,7 @@ export function toResultInput(
     suitePath,
     file: relativeFile(path, context.rootDir),
     ...(typeof test.attempt === 'number' ? { attempt: test.attempt } : {}),
+    ...(test.repeated === true ? { repeat: 'new_test' as const } : {}),
     ...fieldsWithoutParameters,
     ...(own === undefined ? {} : { parameters: own }),
     ...(typeof test.durationMs === 'number' ? { durationMs: test.durationMs } : {}),

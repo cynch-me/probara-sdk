@@ -67,6 +67,22 @@ export function addSpec(
   }
 }
 
+/**
+ * The result that decides on a test, out of those of its attempts: the last one, as Cypress does,
+ * unless the test is a repeated new one. That one passes with any attempt that passed, or with
+ * `failOnFlaky` only when none failed.
+ */
+export function decidingResult(
+  attempts: readonly TestResultInput[],
+  failOnFlaky: boolean,
+): TestResultInput | undefined {
+  const last = attempts.at(-1);
+  if (last?.repeat === undefined) return last;
+  const passed = attempts.findLast((attempt) => attempt.status === 'passed');
+  const failed = attempts.findLast((attempt) => attempt.status === 'failed');
+  return failOnFlaky ? (failed ?? passed) : (passed ?? failed);
+}
+
 /** The codes Cypress ends with for `failed` tests: their number, or 1 with `--posix-exit-codes`. */
 export function exitCodesOf(failed: number, env: Record<string, string | undefined>): number[] {
   const commands = [env[RUN_COMMAND_VARIABLE], env.npm_lifecycle_script];

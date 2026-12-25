@@ -698,6 +698,7 @@ describe('the settings of the run', () => {
       captureOutput: true,
       runCasesOnly: true,
       snap: false,
+      repeatNewTests: false,
     });
   });
 

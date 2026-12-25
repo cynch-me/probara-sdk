@@ -64,6 +64,7 @@ describe('the built support entry', () => {
     expect(ownModulesOf(graph)).toEqual([
       'browser-message.js',
       'support-api.js',
+      'support-new-tests.js',
       'support-snap.js',
       'support.js',
     ]);
@@ -102,6 +103,7 @@ describe('the built test context entry', () => {
     expect(ownModulesOf(graph)).toEqual([
       'browser-message.js',
       'support-api.js',
+      'support-new-tests.js',
       'support-snap.js',
       'support.js',
       'test-context.js',

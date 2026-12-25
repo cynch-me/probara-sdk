@@ -11,9 +11,18 @@
  * Without it the reporter still sends every result, one run per spec, and one warning names what
  * is missing.
  */
-import { listRunCaseKeys, redact, runUlidOf, type Logger, type RunSelection } from '@probara/core';
+import {
+  createNewTestRepeater,
+  listRunCaseKeys,
+  loadRepeatPlan,
+  redact,
+  runUlidOf,
+  type Logger,
+  type RepeatPlan,
+  type RunSelection,
+} from '@probara/core';
 import type { ProbaraExpose } from './plugin-message.js';
-import { payloadOf } from './browser-message.js';
+import { payloadOf, type RepeatsAnswer } from './browser-message.js';
 import { cypressTestIdentity, automationKeyOf } from './identity.js';
 import type {
   CypressBeforeRun,
@@ -71,6 +80,39 @@ function selectionFailed(run: string, reason: string): string {
 const SELECTION_NO_SUPPORT =
   "runCasesOnly needs the support file: require('@probara/cypress-reporter/support') in the Cypress support file, or every test runs and is reported";
 
+/** The warning of a run that repeats new tests when no spec asked which ones are. */
+const REPEATS_NO_SUPPORT =
+  "Repeating new tests needs the support file: require('@probara/cypress-reporter/support') in the Cypress support file. Every new test ran once";
+
+/**
+ * Answers which tests of a spec are new. The tests of a run are known spec by spec, so whether too
+ * many look new is judged on those of the specs so far, each counted once however often it asks.
+ */
+function newTestsOf(plan: RepeatPlan, setup: Setup) {
+  const rootDir = setup.core.rootDir ?? process.cwd();
+  const repeater = createNewTestRepeater(plan, { rootDir });
+  const { projectCodes, keyIncludesFile } = setup;
+  const specs = new Map<string, { tests: number; fresh: number }>();
+  return (file: string, tests: readonly (readonly string[])[]): RepeatsAnswer | null => {
+    const isNew = tests.map((titlePath) => {
+      const test = { suiteTitles: [], title: titlePath.join(' ').trim() };
+      const { identity, ids } = cypressTestIdentity(file, test, {
+        projectCodes,
+        keyIncludesFile,
+        rootDir,
+      });
+      return repeater.isNew({ identity, caseDisplayIds: ids });
+    });
+    specs.set(file, { tests: tests.length, fresh: isNew.filter(Boolean).length });
+    const counts = [...specs.values()];
+    const all = counts.reduce((sum, spec) => sum + spec.tests, 0);
+    const fresh = counts.reduce((sum, spec) => sum + spec.fresh, 0);
+    if (!isNew.includes(true) || repeater.tooManyNew(fresh, all)) return null;
+    const { failOnFlaky, steps, faultyMinTests, faultyPercent } = plan;
+    return { isNew, plan: { failOnFlaky, steps, faultyMinTests, faultyPercent } };
+  };
+}
+
 /** What the `cy.task('probara', …)` of the browser answers to a `select`. */
 export interface SelectionAnswer {
   selected: boolean;
@@ -123,7 +165,8 @@ export function probaraNodeEvents(
     const setup = resolveSetup(given, config.projectRoot, config.version);
     const { logger } = setup.core;
     for (const warning of setup.warnings) logger?.warn(warning);
-    openRun(setup, config.isInteractive === true);
+    const interactive = config.isInteractive === true;
+    const reports = openRun(setup, interactive) !== undefined;
     let spec = '';
     /**
      * The cases of the run, read once, from the moment the plugin loads: `before:run` waits for
@@ -138,6 +181,16 @@ export function probaraNodeEvents(
     });
     /** Whether the support file asked about the selection at all, in any spec of the run. */
     let asked = false;
+    /** How to repeat the new tests, read once like the cases; `undefined` when nothing repeats. */
+    let plan: RepeatPlan | undefined;
+    let newTests: ReturnType<typeof newTestsOf> | undefined;
+    let askedForNewTests = false;
+    const repeats = (
+      reports && !interactive ? loadRepeatPlan(setup.core) : Promise.resolve(undefined)
+    ).then((read) => {
+      plan = read;
+      newTests = read === undefined ? undefined : newTestsOf(read, setup);
+    });
     /**
      * The answer to `select`: whether the cases of the run take the test that asked. Answered from
      * what the plugin knows, never by waiting for Probara: a test waits for a task at most
@@ -155,7 +208,7 @@ export function probaraNodeEvents(
     on('before:run', async (details: CypressBeforeRun) => {
       setBrowser(details.browser?.name);
       setParallel(details.parallel === true);
-      await cases;
+      await Promise.all([cases, repeats]);
     });
 
     on('before:spec', async (given_: { relative: string }) => {
@@ -174,7 +227,7 @@ export function probaraNodeEvents(
       'after:spec',
       async (given_: { relative: string }, results: CypressSpecResults | undefined) => {
         await testContextSettled();
-        endSpec(given_.relative, videoOf(results), results?.stats);
+        endSpec(given_.relative, videoOf(results), results?.stats, plan?.failOnFlaky);
       },
     );
 
@@ -185,6 +238,7 @@ export function probaraNodeEvents(
       // The support file asked about the selection in no spec of the run: every test ran and is
       // reported, and this says what would have made the selection work.
       if (chosen !== undefined && !asked) logger?.warn(SELECTION_NO_SUPPORT);
+      if (plan !== undefined && !askedForNewTests) logger?.warn(REPEATS_NO_SUPPORT);
       // The run hands its own lines over before this answers: Cypress ends the plugin process (and
       // the pipe its output goes through) the moment it does.
       await completeRun(results);
@@ -204,12 +258,16 @@ export function probaraNodeEvents(
           return null;
         }
         if (message.kind === 'test-context') return answerTestContext(setup, message);
+        if (message.kind === 'new-tests') {
+          askedForNewTests = true;
+          return newTests?.(message.file, message.tests) ?? null;
+        }
         // The run selection: the plugin decides, with the identity the reporter itself uses.
         return selectTest(message);
       },
     });
 
-    expose(config, setup, config.isInteractive === true);
+    expose(config, setup, interactive);
     return config;
   } catch {
     // The plugin must never break the run: the reporter reports on its own, and says why.
@@ -286,6 +344,7 @@ function expose(config: CypressPluginConfig, setup: Setup, interactive: boolean)
     captureOutput: setup.captureOutput,
     runCasesOnly: setup.runCasesOnly,
     snap: !interactive,
+    repeatNewTests: !interactive && setup.core.repeatNewTests !== false,
   } satisfies ProbaraExpose;
 }
 

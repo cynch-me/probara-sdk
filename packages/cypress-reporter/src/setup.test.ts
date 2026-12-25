@@ -343,7 +343,13 @@ describe('probaraNodeEvents', () => {
     // Cypress sends the browser what `config.expose` holds when `setupNodeEvents` returns, and the
     // cases of the run can only be read after that: the browser gets the flag, and asks.
     expect(events.config.expose).toEqual({
-      probara: { version: VERSION, captureOutput: false, runCasesOnly: true, snap: true },
+      probara: {
+        version: VERSION,
+        captureOutput: false,
+        runCasesOnly: true,
+        snap: true,
+        repeatNewTests: true,
+      },
     });
     // Read once, whatever the number of specs.
     await events.emit('before:spec', { relative: 'cypress/e2e/other.cy.js' });
@@ -574,6 +580,21 @@ describe('probaraNodeEvents', () => {
     expect(log.lines.filter((line) => line.includes('runCasesOnly'))).toEqual([
       "warn: runCasesOnly needs the support file: require('@probara/cypress-reporter/support') in the Cypress support file, or every test runs and is reported",
     ]);
+  });
+
+  it('answers no new test in cypress open, with the option off, or when Probara does not know any', async () => {
+    const question = { kind: 'new-tests', file: SPEC, tests: [['Cart', 'adds']] };
+    fake.setStability('SHOP', { repeatNewTests: { enabled: true } });
+    for (const events of [
+      plugin(),
+      plugin({ repeatNewTests: false }),
+      plugin({}, { isInteractive: true }),
+    ]) {
+      probaraNodeEvents(events.on, events.config);
+      await events.emit('before:run', {});
+      expect(events.task('probara')?.(question)).toBeNull();
+    }
+    expect(log.lines.filter((line) => line.startsWith('warn'))).toEqual([]);
   });
 
   it('answers the selection of a run it could not read, so every test runs', async () => {

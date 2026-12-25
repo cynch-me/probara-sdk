@@ -42,6 +42,8 @@ export interface CypressRunnable {
   currentRetry?: (() => number) | undefined;
   /** Whether the test was skipped (`it.skip`, `this.skip()`). */
   isPending?: (() => boolean) | undefined;
+  /** How Cypress decided on the test, with what the support file left there (`RepeatMark`). */
+  _cypressTestStatusInfo?: { probara?: unknown } | undefined;
 }
 
 /** An `it` of a spec. */

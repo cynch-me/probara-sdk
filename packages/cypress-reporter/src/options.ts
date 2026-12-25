@@ -97,10 +97,6 @@ export interface ProbaraCypressOptions extends ProbaraOptions, RuntimeOptions {
 }
 
 /** What the reporter and the plugin need once Cypress began the run: core's setup, and their own. */
-/** Cypress has no hook that repeats a test that passed. */
-const REPEATS_UNSUPPORTED =
-  'repeatNewTests: Cypress has no way to repeat a test that passed: new tests run once';
-
 export interface Setup extends AdapterSetup {
   keyIncludesFile: boolean;
   captureOutput: boolean;
@@ -192,9 +188,6 @@ export function resolveSetup(
     { snap: snapOption, snapBuildName: buildNameOption, snapNonce: nonceOption },
     env,
   );
-  if (options.repeatNewTests === true || env.PROBARA_REPEAT_NEW_TESTS === '1') {
-    warnings.push(REPEATS_UNSUPPORTED);
-  }
   const setup = resolveAdapterSetup(core, {
     rootDir,
     clientName: CLIENT_NAME,

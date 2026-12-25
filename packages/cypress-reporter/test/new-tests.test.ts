@@ -1,0 +1,245 @@
+/**
+ * `repeatNewTests` in a real `cypress run`: the support file repeats each test Probara does not know,
+ * as attempts of that test, and the exit code follows them.
+ */
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { startFakeProbara, type FakeProbara } from '@probara/test-support/fake-probara';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
+import { CYPRESS_BIN, ensureCypressBinaryOnce } from './support/cypress-binary.js';
+import {
+  createWorkspace,
+  outputOf,
+  probaraEnv,
+  TOKEN,
+  writeProject,
+  type Workspace,
+} from './support/workspace.js';
+
+const TIMEOUT = 120_000;
+const SUPPORT = "require('@probara/cypress-reporter/support');\n";
+
+const FILES = {
+  'cypress.config.js': `const { defineConfig } = require('cypress');
+const { probaraNodeEvents } = require('@probara/cypress-reporter/setup');
+module.exports = defineConfig({
+  screenshotOnRunFailure: false,
+  e2e: {
+    reporter: '@probara/cypress-reporter',
+    setupNodeEvents: (on, config) => probaraNodeEvents(on, config),
+  },
+});
+`,
+  'cypress/support/e2e.js': SUPPORT,
+  'cypress/e2e/new.cy.js': `let runs = 0;
+let hooks = 0;
+it('known', () => {});
+it('flaky', () => {
+  runs += 1;
+  if (runs !== 2) throw new Error('only the second run passes');
+});
+it('SHOP-7 linked by its title', () => {});
+it('linked by the helper', () => {
+  probara.id('SHOP-8');
+});
+it.skip('skipped', () => {});
+describe('with a hook', () => {
+  beforeEach(() => {
+    hooks += 1;
+  });
+  it('steady', () => {
+    expect(hooks).to.be.greaterThan(0);
+  });
+});
+describe('one page for every test', { testIsolation: false }, () => {
+  it('shares it', () => {});
+});
+`,
+  'cypress/e2e/hooks.cy.js': `let before = 0;
+let after = 0;
+describe('before each', () => {
+  beforeEach(() => {
+    before += 1;
+    if (before === 3) throw new Error('the third time');
+  });
+  it('breaks late', () => {});
+  it('still runs after it', () => {});
+});
+describe('after each', () => {
+  afterEach(() => {
+    after += 1;
+    if (after === 2) throw new Error('the second time');
+  });
+  it('breaks once', () => {});
+});
+`,
+  'cypress/e2e/broken.cy.js': "it('never works', () => { throw new Error('no'); });\n",
+};
+
+let fake: FakeProbara;
+let ws: Workspace;
+
+/** The project repeats new tests twice, and knows `known`. */
+function stability(repeatNewTests: { failOnFlaky?: boolean; faultyMinTests?: number } = {}): void {
+  fake.setStability('SHOP', {
+    knownTests: [{ caseDisplayId: 'SHOP-1', automationKey: 'cypress/e2e/new.cy.js > known' }],
+    repeatNewTests: {
+      enabled: true,
+      steps: [{ underMs: 300_000, repeats: 2 }],
+      ...repeatNewTests,
+    },
+  });
+}
+
+beforeAll(async () => {
+  await ensureCypressBinaryOnce();
+  ws = await createWorkspace('project', { broken: false });
+  await writeProject(ws.dir, FILES);
+}, TIMEOUT);
+
+afterAll(async () => {
+  await ws.remove();
+});
+
+beforeEach(async () => {
+  fake = await startFakeProbara({ token: TOKEN });
+  stability();
+  return () => fake.close();
+});
+
+async function run(spec: string, env: Record<string, string> = {}) {
+  const command = [process.execPath, CYPRESS_BIN, 'run', '--spec', `cypress/e2e/${spec}.cy.js`];
+  const result = await ws.probara(['run', '--', ...command], {
+    ...probaraEnv(fake.baseUrl),
+    ...env,
+  });
+  const attempts: Record<string, string[]> = {};
+  for (const { automationKey, caseDisplayId, status, attempt, repeat } of fake
+    .reports()
+    .flatMap((report) => report.results)) {
+    const name = automationKey?.split(' > ').at(-1) ?? caseDisplayId ?? '?';
+    (attempts[name] ??= []).push(`${status} ${String(attempt)} ${repeat ?? '-'}`);
+  }
+  return { ...result, output: outputOf(result), attempts };
+}
+
+describe('the new tests of a cypress run', () => {
+  it(
+    'run again and pass when any attempt passed; the others run once',
+    async () => {
+      const { exitCode, output, attempts } = await run('new');
+      expect(exitCode, output).toBe(0);
+      const steady = ['passed 1 new_test', 'passed 2 new_test', 'passed 3 new_test'];
+      expect(attempts).toEqual({
+        known: ['passed 1 -'],
+        // The last attempt failed, and is reported so.
+        flaky: ['failed 1 new_test', 'passed 2 new_test', 'failed 3 new_test'],
+        'with a hook steady': steady,
+        'linked by its title': ['passed 1 -'],
+        'linked by the helper': ['passed 1 -'],
+        'one page for every test shares it': ['passed 1 -'],
+        skipped: ['skipped 1 -'],
+      });
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'are judged with their hooks, each failure where it happened',
+    async () => {
+      const { exitCode, output, attempts } = await run('hooks');
+      expect(exitCode, output).toBe(0);
+      expect(attempts).toEqual({
+        'before each breaks late': ['passed 1 new_test', 'passed 2 new_test', 'failed 3 new_test'],
+        'before each still runs after it': [
+          'passed 1 new_test',
+          'passed 2 new_test',
+          'passed 3 new_test',
+        ],
+        'after each breaks once': ['passed 1 new_test', 'failed 2 new_test', 'passed 3 new_test'],
+      });
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'repeat too when a visit to another origin loads the spec again',
+    async () => {
+      const server = createServer((_, response) => {
+        response.setHeader('content-type', 'text/html').end('<p>shop</p>');
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      onTestFinished(() => void server.close());
+      const { port } = server.address() as AddressInfo;
+      const page = (host: string) => `http://${host}:${String(port)}/`;
+      await writeProject(ws.dir, {
+        'cypress/e2e/origins.cy.js': `it('one', () => { cy.visit('${page('127.0.0.1')}'); });
+it('two', () => { cy.visit('${page('localhost')}'); });
+`,
+      });
+      const { exitCode, output, attempts } = await run('origins');
+      expect(exitCode, output).toBe(0);
+      const three = ['passed 1 new_test', 'passed 2 new_test', 'passed 3 new_test'];
+      expect(attempts).toEqual({ one: three, two: three });
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'fail the run when the project says a flaky one does',
+    async () => {
+      stability({ failOnFlaky: true });
+      const { exitCode, output, attempts } = await run('new');
+      expect(exitCode, output).toBe(1);
+      expect(output).toContain('The exit code stays 1');
+      expect(attempts.flaky).toEqual([
+        'failed 1 new_test',
+        'passed 2 new_test',
+        'failed 3 new_test',
+      ]);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'fail when no attempt passed',
+    async () => {
+      const { exitCode, attempts } = await run('broken');
+      expect(exitCode).toBe(1);
+      expect(attempts['never works']).toEqual([
+        'failed 1 new_test',
+        'failed 2 new_test',
+        'failed 3 new_test',
+      ]);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'run once when too many look new, and when the option is off',
+    async () => {
+      stability({ faultyMinTests: 1 });
+      expect((await run('new')).attempts['with a hook steady']).toEqual(['passed 1 -']);
+      stability();
+      const off = await run('new', { PROBARA_REPEAT_NEW_TESTS: '0' });
+      expect(off.attempts['with a hook steady']).toEqual(['passed 1 -', 'passed 1 -']);
+      expect(fake.requestsTo('knownTests')).toHaveLength(1);
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'run once without the support file, with one warning',
+    async () => {
+      await writeProject(ws.dir, { 'cypress/support/e2e.js': '' });
+      try {
+        const { output, attempts } = await run('broken');
+        expect(attempts['never works']).toEqual(['failed 1 -']);
+        expect(output.split('Repeating new tests needs the support file')).toHaveLength(2);
+      } finally {
+        await writeProject(ws.dir, { 'cypress/support/e2e.js': SUPPORT });
+      }
+    },
+    TIMEOUT,
+  );
+});

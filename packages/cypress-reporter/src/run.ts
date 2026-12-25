@@ -28,7 +28,14 @@ import {
 } from '@probara/core';
 import type { BrowserAttachment } from './browser-message.js';
 import type { CypressRunResults, CypressScreenshotDetails, CypressSpecStats } from './cypress.js';
-import { addSpec, handOver, newTally, runOutcomeOf, type FailureTally } from './outcome.js';
+import {
+  addSpec,
+  decidingResult,
+  handOver,
+  newTally,
+  runOutcomeOf,
+  type FailureTally,
+} from './outcome.js';
 import {
   BROWSER_FILE,
   appendLine,
@@ -229,6 +236,7 @@ export function endSpec(
   spec: string,
   video: string | null,
   stats: CypressSpecStats | undefined,
+  failOnFlaky = false,
 ): void {
   const failures = stats?.failures ?? 0;
   const current = state;
@@ -248,16 +256,17 @@ export function endSpec(
   countSelection(current, sent.selection);
   for (let index = 0; index < sent.ignored; index += 1) current.adapter.countIgnored();
   const browser = readBrowser(current.dir);
-  /** The last result of each test of the spec: the attempt Cypress goes by. */
-  const last = new Map<string, TestResultInput>();
+  /** The results of each test of the spec, one per attempt. */
+  const attempts = new Map<string, TestResultInput[]>();
   for (const { test, input: handed } of sent.results) {
     const input = takeSnaps(current, test, handed, browser);
     const result = withVideo(input, current.setup.attachVideos ? video : null);
     current.adapter.count(result, test);
     addResult(current, result);
-    last.set(test, result);
+    attempts.set(test, [...(attempts.get(test) ?? []), result]);
   }
-  addSpec(current.tally, spec, last.values(), stats);
+  const deciding = [...attempts.values()].flatMap((of) => decidingResult(of, failOnFlaky) ?? []);
+  addSpec(current.tally, spec, deciding, stats);
   writeJson(current.dir, stateFile(spec), {
     video,
     failures,

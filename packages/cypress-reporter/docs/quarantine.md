@@ -1,4 +1,4 @@
-# Quarantine
+# Quarantine and new tests
 
 A test quarantined in Probara still runs and is still reported as failed, but it no longer fails the
 job. Probara quarantines the flaky tests of a project by its rules. A broken test is only
@@ -41,10 +41,31 @@ one warning says so and the failures fail the job as usual.
 | Turn it off for a run     | `PROBARA_QUARANTINE=0`, or `quarantine: false`           |
 | Only log what it would do | `PROBARA_QUARANTINE=dry-run`, or `quarantine: 'dry-run'` |
 
-## New tests are not repeated
+## Repeat new tests
 
-The project setting that repeats new tests does nothing in Cypress: it gives a plugin no way to run a
-test again. Use [`cypress run`'s own retries](retries.md), whose attempts are all reported.
+A test Probara does not know yet can run several times, so a flaky one shows before it is merged. An
+admin turns it on in the project's stability settings; the reporter then repeats each new test 10, 5, 3
+or 2 times: the longer it takes, the fewer. One that takes over five minutes is not repeated.
+
+It needs the plugin and the reporter's support file:
+
+```js
+// cypress/support/e2e.js
+require('@probara/cypress-reporter/support');
+```
+
+Cypress shows the repeats as attempts of the test, each with its hooks, and every attempt is a result in
+Probara, marked as a repeat. A new test passes when any attempt passed, unless the project says that a
+flaky new test fails the job. Cypress counts it the same way, so its exit code follows with or without
+`probara run`.
+
+- Nothing is repeated when Probara cannot be reached, or when too many tests look new at once (over 30
+  tests and over 30% of the specs run so far, by default): that is a renamed folder, not new tests.
+- Without the support file nothing is repeated, and one warning says so.
+- These run as Cypress runs them, with its own `retries`: a test linked by a case id, a test with
+  `testIsolation: false`, and two tests of one spec with the same name. `cypress open` repeats nothing.
+
+`PROBARA_REPEAT_NEW_TESTS=0` or `repeatNewTests: false` turns the repeats off for a run.
 
 ## Matrix jobs: set the variant
 

@@ -1,0 +1,209 @@
+/**
+ * Repeating the tests Probara does not know yet, from the browser: Cypress decides after each
+ * attempt of a test whether another one follows (`calculateTestStatus`, which its own retries go
+ * through since 13), and a new test answers that question by the rules of the project. Every
+ * repeat is therefore an attempt of the same test to Cypress, with its hooks, and Cypress itself
+ * counts the test as passed or failed.
+ *
+ * Whatever is missing (the method, the answer of the plugin) leaves the test to Cypress.
+ */
+import { createRepeatRules, type RepeatRules } from '@probara/core/browser';
+import {
+  newTestsAnswerOf,
+  type RepeatedAttempt,
+  type RepeatMark,
+  type RepeatsAnswer,
+} from './browser-message.js';
+import type { SupportContext } from './support-api.js';
+
+/** What Cypress asks a test after each attempt, and in the hooks around it. */
+export interface CypressTestStatus {
+  strategy?: unknown;
+  shouldAttemptsContinue: boolean;
+  attempts: number;
+  outerStatus?: 'passed' | 'failed' | undefined;
+  /** Ours: Cypress hands the whole answer to the reporter with the test. */
+  probara?: RepeatMark;
+}
+
+/** What is read, and set, of a Mocha test of the runner. */
+export interface RunnerTest {
+  titlePath(): string[];
+  isPending?(): boolean;
+  clone(): RunnerTest;
+  currentRetry(): number;
+  calculateTestStatus?: () => CypressTestStatus;
+  state?: string | undefined;
+  err?: { message?: string; stack?: string } | undefined;
+  duration?: number | undefined;
+  wallClockStartedAt?: string | Date | undefined;
+  prevAttempts?: RunnerTest[] | undefined;
+  /** Set once the body of the attempt ran: not yet when a `beforeEach` failed. */
+  hasAttemptPassed?: boolean | undefined;
+  final?: boolean;
+  forceState?: 'passed' | undefined;
+  _retries?: number;
+  _cypressTestStatusInfo?: CypressTestStatus | undefined;
+}
+
+/** The root suite of the spec, as `Cypress.mocha.getRootSuite()` answers it. */
+export interface RunnerSuite {
+  eachTest(callback: (test: RunnerTest) => void): void;
+}
+
+export const REPEATS_UNSUPPORTED =
+  'This version of Cypress gives no way to repeat a test: new tests run once';
+
+export interface NewTestRepeats {
+  /** The test that runs links to a case of the project (`probara.id()`): it is not new. */
+  linked(): void;
+}
+
+/** Asks the plugin, once per spec, which of its tests are new, and repeats those. */
+export function installNewTests(
+  context: SupportContext,
+  warn: (message: string) => void,
+): NewTestRepeats {
+  /** The titles of the tests that turned out to be linked. */
+  const linked = new Set<string>();
+  const hooks = context.hooks();
+  let asked = false;
+  // A `beforeEach`, not a `before`: a visit to another origin loads the spec again in the middle
+  // of a test, and Cypress does not run the `before` hooks it already ran.
+  hooks?.beforeEach(() => {
+    if (asked) return;
+    asked = true;
+    try {
+      const cypress = context.cypress();
+      const root = cypress?.mocha?.getRootSuite();
+      const chain = context.cy();
+      if (cypress === undefined || root === undefined || typeof chain?.task !== 'function') return;
+      const tests = testsOf(root);
+      const [first] = tests;
+      if (first === undefined) return;
+      const supported = typeof first.calculateTestStatus === 'function';
+      const file = cypress.spec.relative;
+      const titles = tests.map((test) => test.titlePath());
+      chain.task('probara', { kind: 'new-tests', file, tests: titles }, { log: false }).then(
+        (given) => {
+          const answer = newTestsAnswerOf(given);
+          if (answer === undefined) return;
+          if (!supported) {
+            warn(REPEATS_UNSUPPORTED);
+            return;
+          }
+          const rules = createRepeatRules({ ...answer.plan, knownKeys: [] });
+          for (const test of newTestsOf(tests, answer)) {
+            repeat(test, {
+              rules,
+              // A test that shares its page with the others is a step of them, not a test to repeat.
+              alone: () => cypress.config?.('testIsolation') !== false,
+              linked: () => linked.has(keyOf(test)),
+            });
+          }
+        },
+        { log: false },
+      );
+    } catch {
+      // The tests run once, as without this.
+    }
+  });
+  return {
+    linked: () => {
+      const titlePath = context.cypress()?.currentTest?.titlePath;
+      if (titlePath !== undefined) linked.add(JSON.stringify(titlePath));
+    },
+  };
+}
+
+function testsOf(root: RunnerSuite): RunnerTest[] {
+  const tests: RunnerTest[] = [];
+  root.eachTest((test) => {
+    if (test.isPending?.() !== true) tests.push(test);
+  });
+  return tests;
+}
+
+function keyOf(test: RunnerTest): string {
+  return JSON.stringify(test.titlePath());
+}
+
+/** The new tests of the spec. Two tests of one name are one test to Probara: neither repeats. */
+function newTestsOf(tests: readonly RunnerTest[], { isNew }: RepeatsAnswer): RunnerTest[] {
+  const named = new Map<string, number>();
+  for (const test of tests) named.set(keyOf(test), (named.get(keyOf(test)) ?? 0) + 1);
+  return tests.filter((test, index) => isNew[index] === true && named.get(keyOf(test)) === 1);
+}
+
+interface RepeatTerms {
+  rules: RepeatRules;
+  alone: () => boolean;
+  linked: () => boolean;
+}
+
+/** Makes `test`, and each attempt cloned from it, answer Cypress by the rules of the project. */
+function repeat(test: RunnerTest, terms: RepeatTerms): void {
+  const native = test.calculateTestStatus?.bind(test);
+  if (native === undefined) return;
+  const clone = test.clone.bind(test);
+  test.clone = () => {
+    const next = clone();
+    repeat(next, terms);
+    return next;
+  };
+  test.calculateTestStatus = () => statusOf(test, terms) ?? native();
+}
+
+/** What a repeated test answers now; `undefined` when Cypress decides. */
+function statusOf(
+  test: RunnerTest,
+  { rules, alone, linked }: RepeatTerms,
+): CypressTestStatus | undefined {
+  // The hooks ask in the middle of an attempt too.
+  if (test.state !== 'passed' && test.state !== 'failed') return undefined;
+  if (linked() || !alone()) return undefined;
+  const previous = test.prevAttempts ?? [];
+  const repeats = rules.repeatsAfter(durationOf(previous[0] ?? test));
+  if (repeats === 0) return undefined;
+
+  const done = test.currentRetry() + 1;
+  const attempts = [...previous, test].map(attemptOf);
+  const passed = attempts.some((attempt) => attempt.passed);
+  // A `beforeEach` that fails in the last attempt would end its suite: with an attempt that
+  // passed, it fails this attempt only, and Cypress asks again when the attempt is over.
+  const inBeforeEach = test.hasAttemptPassed === undefined && passed;
+  if (done <= repeats || inBeforeEach) {
+    test.final = false;
+    test._retries = Math.max(test._retries ?? 0, done);
+    const status = { shouldAttemptsContinue: true, attempts: done, probara: { attempts } };
+    test._cypressTestStatusInfo = status;
+    return status;
+  }
+
+  const outerStatus =
+    passed && !(rules.failOnFlaky && attempts.some((attempt) => !attempt.passed))
+      ? 'passed'
+      : 'failed';
+  test.final = true;
+  // Cypress says a test passed only when its last attempt did, and fails one whose last attempt
+  // passed only when told to keep that attempt.
+  if (outerStatus === 'passed') test.state = 'passed';
+  else if (test.state === 'passed') test.forceState = 'passed';
+  return { shouldAttemptsContinue: false, attempts: done, outerStatus, probara: { attempts } };
+}
+
+/** How an attempt ended. One Cypress was told had passed still holds the error it failed with. */
+function attemptOf({ state, err }: RunnerTest): RepeatedAttempt {
+  if (state === 'passed' && err === undefined) return { passed: true };
+  return {
+    passed: false,
+    message: err?.message ?? 'The attempt failed',
+    ...(typeof err?.stack === 'string' ? { stack: err.stack } : {}),
+  };
+}
+
+function durationOf({ duration, wallClockStartedAt }: RunnerTest): number {
+  if (typeof duration === 'number' && Number.isFinite(duration)) return duration;
+  const started = wallClockStartedAt === undefined ? NaN : new Date(wallClockStartedAt).getTime();
+  return Number.isNaN(started) ? 0 : Date.now() - started;
+}

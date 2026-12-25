@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for helping. This repository is a pnpm workspace with nine published packages:
+Thank you for helping. This repository is a pnpm workspace with ten published packages:
 [`@probara/core`](packages/core/README.md), the reporting library,
 [`@probara/cli`](packages/cli/README.md), the `probara` command,
 [`@probara/playwright-reporter`](packages/playwright-reporter/README.md), the Playwright reporter,
@@ -8,6 +8,7 @@ Thank you for helping. This repository is a pnpm workspace with nine published p
 [`@probara/cypress-reporter`](packages/cypress-reporter/README.md), the Cypress reporter, and
 [`@probara/vitest-reporter`](packages/vitest-reporter/README.md), the Vitest reporter,
 [`@probara/cucumber-reporter`](packages/cucumber-reporter/README.md), the Cucumber formatter,
+[`@probara/storybook`](packages/storybook/README.md), the Storybook capture for Probara Snap,
 [`@probara/vis-capture`](packages/vis-capture/README.md), the browser capture engine of Probara Vis, and
 [`@probara/vis`](packages/vis/README.md), the browser SDK of Probara Vis (its in-page recorder and metadata API);
 `@probara/test-support` is private (the fake Probara and the docs harness helpers).

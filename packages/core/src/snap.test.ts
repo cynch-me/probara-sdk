@@ -581,6 +581,7 @@ describe('uploadSnapScreenshots', () => {
         baseName: 'old-home',
         diff: 'relaxed',
         trace: '/work/trace.zip',
+        story: { id: 'button--primary', mode: 'dark' },
       },
       { ...home, body: png(3), repeat: 1 },
       { name: 'home', kind: 'aria', body: yaml },
@@ -597,6 +598,23 @@ describe('uploadSnapScreenshots', () => {
       'warn: Probara Snap does not take 1 repeated screenshot, 2 ARIA snapshots and 1 text snapshot yet: left out',
       'warn: Probara Snap does not take the baseName, description, diff and tag of a screenshot yet: left out',
     ]);
+  });
+
+  it('keeps the stories of the screenshots out, as a debug line', async () => {
+    const { upload, to, lines } = setup();
+    const story = { id: 'button--primary', title: 'Button', tags: ['autodocs'], play: false };
+    const sdk = { name: '@probara/storybook', version: '1.2.3' };
+
+    await upload([
+      { ...home, story, sdk },
+      { ...home, name: 'about' },
+    ]);
+
+    expect((to('finalize')[0]?.body as FinalizeSnapShardRequest).screenshots).toEqual([
+      { name: 'home', sha256: sha256Of(png(1)), sdk },
+      { name: 'about', sha256: sha256Of(png(1)), sdk: CORE_SDK },
+    ]);
+    expect(lines).toContain('debug: Left the story of 1 screenshot out of Probara Snap');
   });
 
   it('creates no build for a run that only took what the Snap API does not take yet', async () => {

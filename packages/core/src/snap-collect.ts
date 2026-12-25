@@ -14,8 +14,8 @@ import {
   SNAP_TEXT_CONTENT_TYPE,
   snapPageUrl,
   type SnapDescription,
-  type SnapTool,
 } from './snap-transport.js';
+import type { SnapTool } from './snap-options.js';
 import type { AttachmentInput } from './attachments.js';
 import type { TestResultInput } from './result.js';
 

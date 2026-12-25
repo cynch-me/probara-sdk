@@ -171,6 +171,29 @@ export interface SnapStabilizeSteps {
 
 export type SnapStabilize = boolean | SnapStabilizeSteps;
 
+/** A tool and its version, such as the test framework that drove the browser. */
+export interface SnapTool {
+  name: string;
+  version: string;
+}
+
+/** The Storybook story a screenshot shows. */
+export interface SnapStory {
+  /** Such as `components-button--primary`. */
+  id: string;
+  /** The title of its component, such as `Components/Button`. */
+  title?: string;
+  /** Its own name, such as `Primary`. */
+  name?: string;
+  /** The file of its component. */
+  componentFile?: string;
+  tags?: readonly string[];
+  /** Whether it has a play function. */
+  play?: boolean;
+  /** The mode it was rendered in, such as `dark`. */
+  mode?: string;
+}
+
 /** What is said of a screenshot, and how it is compared: the same in every framework. */
 export interface SnapDetails {
   /**
@@ -188,6 +211,14 @@ export interface SnapDetails {
   locale?: string | undefined;
   /** The names of the screenshots to compare with, the first that has a baseline, instead of its own. */
   baseName?: string | readonly string[] | undefined;
+}
+
+/** What a package built on a reporter says of its screenshots, beside the options of `probaraSnap`. */
+export interface SnapOrigin {
+  /** The Storybook story the screenshot shows. */
+  story?: SnapStory | undefined;
+  /** The Probara package that took it, when not the one that uploads it. */
+  sdk?: SnapTool | undefined;
 }
 
 /** How the page is held still. */

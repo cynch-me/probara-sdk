@@ -6,10 +6,13 @@
  */
 import type {
   SnapDetails,
+  SnapOrigin,
   SnapDiff,
   SnapPadding,
   SnapSettling,
   SnapSize,
+  SnapStory,
+  SnapTool,
   SnapViewport,
 } from './snap-options.js';
 import type { SnapPageFacts } from './snap-page.js';
@@ -58,12 +61,6 @@ export interface ProbaraSnapOptions extends SnapCommonOptions {
   remove?: readonly string[] | undefined;
 }
 
-/** A tool and its version, such as the test framework that drove the browser. */
-export interface SnapTool {
-  name: string;
-  version: string;
-}
-
 /** What a capture says of what it took, besides its name. */
 export interface SnapFacts {
   /** What was taken; a screenshot when unset. */
@@ -87,6 +84,9 @@ export interface SnapFacts {
   /** The size of the whole page. */
   document?: SnapSize;
   baseName?: string | readonly string[];
+  story?: SnapStory;
+  /** The Probara package that took it, when not the one that uploads it. */
+  sdk?: SnapTool | undefined;
 }
 
 /** What the description attachment of a screenshot holds. */
@@ -99,8 +99,11 @@ export interface SnapDescription extends SnapFacts {
 }
 
 /** What the options and the page say of a screenshot, as its description holds it. */
-export function snapFactsOf(options: SnapDetails, page: SnapPageFacts | undefined): SnapFacts {
-  const { threshold, diff, tag, description, baseName } = options;
+export function snapFactsOf(
+  options: SnapDetails & SnapOrigin,
+  page: SnapPageFacts | undefined,
+): SnapFacts {
+  const { threshold, diff, tag, description, baseName, story, sdk } = options;
   const locale = options.locale ?? page?.locale;
   const url = snapPageUrl(page?.url);
   return {
@@ -119,6 +122,8 @@ export function snapFactsOf(options: SnapDetails, page: SnapPageFacts | undefine
     ...(tag === undefined ? {} : { tags: typeof tag === 'string' ? [tag] : [...tag] }),
     ...(description === undefined ? {} : { description }),
     ...(baseName === undefined ? {} : { baseName }),
+    ...(story === undefined ? {} : { story }),
+    ...(sdk === undefined ? {} : { sdk }),
   };
 }
 

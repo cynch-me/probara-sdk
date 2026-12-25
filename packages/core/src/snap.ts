@@ -15,7 +15,8 @@ import { snapParentCommits } from './snap-git.js';
 import { snapNonceOf } from './snap-settings.js';
 import { resolveSnapSource, type SnapSourceOptions } from './snap-source.js';
 import { acceptedSnaps, reportLeftOutSnaps } from './snap-contract.js';
-import { snapPageUrl, type SnapFacts, type SnapTool } from './snap-transport.js';
+import type { SnapTool } from './snap-options.js';
+import { snapPageUrl, type SnapFacts } from './snap-transport.js';
 import { createIdempotencyKey, ProbaraApiError, type ProbaraClient } from './client.js';
 import { resolveConfig, type ProbaraOptions } from './config.js';
 import { createConsoleLogger, redact, type Logger } from './logger.js';
@@ -50,8 +51,6 @@ export interface SnapScreenshotInput extends Omit<Partial<SnapFacts>, 'kind'> {
   repeat?: number;
   /** The Playwright trace of the attempt that took it, as a file. */
   trace?: string;
-  /** The Probara package that uploads it, when not the one of {@link UploadSnapOptions.sdk}. */
-  sdk?: SnapTool | undefined;
 }
 
 /**

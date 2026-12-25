@@ -54,6 +54,12 @@ export function reportLeftOutSnaps(
   if (options.length > 0) {
     logger.warn(`Probara Snap does not take the ${listOf(options)} of a screenshot yet: left out`);
   }
+  const stories = screenshots.filter(({ story }) => story !== undefined).length;
+  if (stories > 0) {
+    logger.debug(
+      `Left the story of ${stories} ${stories === 1 ? 'screenshot' : 'screenshots'} out of Probara Snap`,
+    );
+  }
   const failures = screenshots.filter(({ kind }) => kind === 'failure').length;
   if (failures > 0) logger.debug(`Left ${failures} failure screenshots out of Probara Snap`);
 }

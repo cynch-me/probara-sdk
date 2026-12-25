@@ -79,7 +79,6 @@ export {
   type SnapCommonOptions,
   type SnapDescription,
   type SnapFacts,
-  type SnapTool,
 } from './snap-transport.js';
 export {
   checkSnapOptions,
@@ -92,12 +91,15 @@ export {
   type SnapDiff,
   type SnapDiffDetector,
   type SnapHookTools,
+  type SnapOrigin,
   type SnapPadding,
   type SnapSettling,
   type SnapSides,
   type SnapSize,
   type SnapStabilize,
   type SnapStabilizeSteps,
+  type SnapStory,
+  type SnapTool,
   type SnapViewport,
   type SnapViewportPreset,
 } from './snap-options.js';

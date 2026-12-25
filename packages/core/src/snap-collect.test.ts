@@ -154,6 +154,8 @@ describe('snapsOf', () => {
       document: { width: 414, height: 1400 },
       baseName: ['cart-old'],
       diff: 'relaxed',
+      story: { id: 'cart--full', title: 'Cart', name: 'Full', mode: 'dark', play: true },
+      sdk: { name: '@probara/storybook', version: '1.0.0' },
     };
     const files = (description: object, type: string, body: string) => [
       { name: SNAP_NAME, body: JSON.stringify(description), contentType: SNAP_CONTENT_TYPE },

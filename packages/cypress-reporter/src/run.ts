@@ -13,6 +13,7 @@ import {
   closeRunCommand,
   createAdapterSession,
   createReporter,
+  keepLastTaken,
   openRunEarly,
   resolveConfig,
   sessionOptions,
@@ -287,8 +288,8 @@ export function endSpec(spec: string, video: string | null, failures: number): v
 }
 
 /**
- * Keeps the Probara Snap screenshots of an attempt as those of its test, and answers its result without them: a
- * retry takes them again, so the last attempt replaces the ones before.
+ * Keeps the Probara Snap screenshots of an attempt as those of its test, with the ones only an earlier attempt took, and
+ * answers its result without them.
  */
 function takeSnaps(
   run: RunState,
@@ -304,8 +305,11 @@ function takeSnaps(
     browser,
   });
   for (const { path } of input.attachments ?? []) nameFailure(run, path, handed, retry);
-  run.snaps.delete(test);
-  if (screenshots.length > 0) run.snaps.set(test, screenshots);
+  if (screenshots.length > 0) {
+    const earlier = run.snaps.get(test) ?? [];
+    run.snaps.delete(test);
+    run.snaps.set(test, keepLastTaken(earlier, screenshots));
+  }
   return input;
 }
 

@@ -45,7 +45,8 @@ the same name in Chrome and in Firefox, or at two viewports, is two screenshots.
 - A name must be unique within a test. Using one twice fails the test with
   `probaraSnap(): the name "checkout" is already used in this test`.
 - Two tests may take the same name: each keeps its own screenshot.
-- A retried test takes its screenshots again: only those of its last attempt are sent.
+- A retried test takes its screenshots again. Of each one, the last attempt that took it is sent, with the number of that
+  attempt: one that only an earlier attempt reached is kept.
 
 Each screenshot is linked to its test, and to the cases the test links
 ([linking](linking.md)).
@@ -275,8 +276,8 @@ starts at the commit itself. In a job that checked out the test merge of a pull 
 the commit of the base branch that was merged.
 
 The history is read from the checkout, and more of it is fetched from `origin` when the clone is
-shallow, so the CI checkout needs no `fetch-depth: 0`. That fetch stops at 1,000 commits: with a baseline
-older than that, check the whole history out. When git is missing or the history cannot be
+shallow, so the CI checkout needs no `fetch-depth: 0`. It is fetched in steps up to 5,000 commits, for about a
+minute: with a baseline older than what that reaches, check the whole history out. When git is missing or the history cannot be
 read, the build is still sent, and one warning says why: Probara then only takes an approved build of
 the same commit and branch as its baseline.
 
@@ -471,5 +472,6 @@ that took no screenshot and does not set `snap: true`, one with `snap: false`, a
 
 Before Cypress 16, and with its module API (`cypress.run()`), Cypress stops with that error instead, without its final table.
 
-Without the plugin, the command itself fails the test when `snapFailOnUploadFailure` is in the `reporterOptions`. The
-browser cannot read the variable `PROBARA_SNAP_FAIL_ON_UPLOAD_FAILURE` there: set the option, or register the plugin.
+Without the plugin, the command itself fails the test when `snapFailOnUploadFailure` is in the `reporterOptions`, unless
+`PROBARA_ENABLED` or `PROBARA_SNAP` is `false`. The variable `PROBARA_SNAP_FAIL_ON_UPLOAD_FAILURE` is not read there: set
+the option, or register the plugin.

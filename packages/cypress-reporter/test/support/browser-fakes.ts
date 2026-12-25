@@ -109,6 +109,8 @@ export interface FakeBrowserFacts {
   config?: Record<string, unknown>;
   /** What `Cypress.Screenshot.defaults()` set. */
   screenshot?: Record<string, unknown>;
+  /** What `cy.exec` answers. */
+  exec?: unknown;
 }
 
 /** What the plugin exposes to a run that has one. */
@@ -234,6 +236,12 @@ export function fakeBrowser({
     window() {
       queued.push(() => {
         subject = {};
+      });
+      return chain;
+    },
+    exec() {
+      queued.push(() => {
+        subject = facts.exec;
       });
       return chain;
     },

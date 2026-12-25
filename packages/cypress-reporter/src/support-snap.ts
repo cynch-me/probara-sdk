@@ -55,12 +55,24 @@ export const SNAP_NO_PLUGIN =
 /** The error of the same capture when the reporter options say that a missing one fails the run. */
 export const SNAP_PLUGIN_REQUIRED = `${SNAP_NO_PLUGIN}, and snapFailOnUploadFailure asks to fail`;
 
-/** Whether the reporter options, the only ones a browser sees without the plugin, ask to fail. */
+/** Whether the reporter options, the only ones a browser sees without the plugin, ask to fail; the variables are asked for after. */
 function mustSend(cypress: CypressBrowser | undefined): boolean {
   if (cypress?.config?.('isInteractive') === true) return false;
   const options = probaraOptionsOf(cypress?.config?.('reporterOptions'));
   const { snapFailOnUploadFailure, snap, enabled } = (options ?? {}) as Record<string, unknown>;
   return snapFailOnUploadFailure === true && snap !== false && enabled !== false;
+}
+
+/** What the browser cannot read by itself. */
+const SWITCHES = 'node -p "[process.env.PROBARA_ENABLED, process.env.PROBARA_SNAP].join()"';
+
+/** Whether a variable turned the reports or Snap off, by what `SWITCHES` printed. */
+function isOff(printed: unknown): boolean {
+  const { stdout } = (printed ?? {}) as { stdout?: unknown };
+  if (typeof stdout !== 'string') return false;
+  return stdout
+    .split(',')
+    .some((value) => ['false', '0', 'no', 'off'].includes(value.trim().toLowerCase()));
 }
 
 /** How long the page has to settle when `timeout` is unset. */
@@ -157,7 +169,15 @@ export function installSnapCommand(
     if (clip !== undefined && element) fail('clip needs a page, not an element');
     const sizes = viewports === undefined ? [undefined] : snapViewportsOf(viewports);
     if (known === undefined) {
-      if (mustSend(context.cypress())) throw new Error(SNAP_PLUGIN_REQUIRED);
+      if (mustSend(context.cypress())) {
+        context
+          .cy()
+          ?.exec(SWITCHES, { ...QUIET, failOnNonZeroExit: false })
+          .then(QUIET, (printed) => {
+            if (!isOff(printed)) throw new Error(SNAP_PLUGIN_REQUIRED);
+          });
+        return;
+      }
       if (!warned) context.warn(SNAP_NO_PLUGIN);
       warned = true;
       return;

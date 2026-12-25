@@ -209,6 +209,44 @@ describe('probara snap upload of a folder a run saved', () => {
     expect(readdirSync(join(workspace, 'snap'))).toHaveLength(1);
   });
 
+  it('says which builds it sends, and the package and the run each one is from', async () => {
+    const screenshots = [{ name: 'home', body: png(1) }];
+    await report({ screenshots, output: 'snap', buildName: 'before' });
+    await report({ screenshots, output: 'snap', buildName: 'now', nonce: 'run-1' });
+    await report({ screenshots: [{ name: 'card', body: png(2) }], output: 'ui', buildName: 'now' });
+
+    const { stderr } = await probara(['snap', 'upload', 'snap', 'ui']);
+
+    expect(stderr).toMatch(
+      /Sending the Snap build "before": snap\/before-[0-9a-f]{12} \(1 file of @probara\/vitest-reporter, a run without a nonce\)/,
+    );
+    expect(stderr).toMatch(
+      /Sending the Snap build "now": snap\/now-[0-9a-f]{12} \(1 file of @probara\/vitest-reporter, the run [0-9a-f]{12}\), ui\/now-[0-9a-f]{12} \(1 file of @probara\/vitest-reporter, a run without a nonce\)/,
+    );
+  });
+
+  it('refuses the folder of a run that stopped before it wrote its list', async () => {
+    await report({
+      screenshots: [{ name: 'home', body: png(1) }],
+      output: 'snap',
+      buildName: 'ui',
+    });
+    const [own = ''] = readdirSync(join(workspace, 'snap'));
+    rmSync(join(workspace, 'snap', own, 'build.probara.json'));
+
+    for (const [directory, named] of [
+      ['snap', `snap/${own}`],
+      [`snap/${own}`, `snap/${own}`],
+      ['.', `./snap/${own}`],
+    ] as const) {
+      const run = await probara(['snap', 'upload', directory]);
+      expect([run.exitCode, fake.requests.length]).toEqual([2, 0]);
+      expect(run.stderr).toContain(
+        `${named} has no build.probara.json: the run that saved it stopped before the end`,
+      );
+    }
+  });
+
   it('sends to each build its own image of the same screenshot', async () => {
     const outputBuildNames = ['web', 'admin'];
     for (const [index, buildName] of outputBuildNames.entries()) {
@@ -291,14 +329,21 @@ describe('probara snap upload of a folder a run saved', () => {
       }
     });
 
-    it('refuses a link out of the folder in any part of a path', async () => {
+    it('ignores a link nobody names, as the ones of node_modules', async () => {
+      mkdirSync(join(workspace, 'snap/node_modules'));
+      symlinkSync(join(workspace, 'secret'), join(workspace, 'snap/node_modules/linked'));
+      symlinkSync(join(workspace, 'secret/a.png'), join(workspace, 'snap/linked.png'));
+
+      const run = await probara(['snap', 'upload', 'snap']);
+
+      expect(run.exitCode, run.stderr).toBe(0);
+      expect(fake.snapBuilds()[0]?.screenshots.map(({ name }) => name)).toEqual(['home']);
+    });
+
+    it('refuses a link out of the folder in any part of a path it is told', async () => {
       const link = (target: string, path: string) => {
         symlinkSync(join(workspace, target), join(workspace, 'snap', path));
       };
-      link('secret/a.png', 'linked.png');
-      await refused('snap/linked.png is outside of snap');
-      rmSync(join(workspace, 'snap/linked.png'));
-
       link('secret', 'folder');
       list(['folder/a.txt']);
       await refused('is outside of snap');
@@ -309,12 +354,6 @@ describe('probara snap upload of a folder a run saved', () => {
 
       file('secret/side.json', '{"name":"stolen"}');
       link('secret/side.json', 'home.png.probara.json');
-      await refused('is outside of snap');
-      rmSync(join(workspace, 'snap/home.png.probara.json'));
-
-      rmSync(join(workspace, 'snap/build.probara.json'));
-      file('secret/list.json', '{"build":{},"files":[]}');
-      link('secret/list.json', 'build.probara.json');
       await refused('is outside of snap');
     });
 

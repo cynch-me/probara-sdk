@@ -87,7 +87,7 @@ describe('a real cypress run whose specs call cy.probaraSnap', () => {
     // Two tests fail on purpose: the name used twice, and the one that fails after its screenshot.
     expect(run.exitCode, outputOf(run)).toBe(2);
     expect(run.stdout).toContain(
-      `[probara] Sent 16 screenshots to the Snap build #1 (${String(fake.snapFiles().length)} new files): ${fake.baseUrl}/projects/SHOP/snap/${fake.snapBuilds()[0]?.ulid ?? ''}`,
+      `[probara] Sent 18 screenshots to the Snap build #1 (${String(fake.snapFiles().length)} new files): ${fake.baseUrl}/projects/SHOP/snap/${fake.snapBuilds()[0]?.ulid ?? ''}`,
     );
     expect(outputOf(run)).not.toContain(TOKEN);
   });
@@ -109,7 +109,9 @@ describe('a real cypress run whose specs call cy.probaraSnap', () => {
         `${keyOf('captures what its options say')} | phone-whole`,
         `${keyOf('captures what its options say')} | sizes`,
         `${keyOf('captures what its options say')} | sizes`,
+        `${keyOf('captures what a box lets see of an element, scrolled into view')} | row`,
         `${keyOf('fails after its screenshot')} | before-the-failure`,
+        `${keyOf('takes its screenshots again on its retry')} | first-only`,
         `${keyOf('takes its screenshots again on its retry')} | retried`,
         `${keyOf('takes its screenshots again on its retry')} | second-only`,
         `${keyOf('takes the cart')} | cart`,
@@ -172,18 +174,22 @@ describe('a real cypress run whose specs call cy.probaraSnap', () => {
     expect(other?.sha256).not.toBe(viewport?.sha256);
   });
 
-  it('captures an element with its padding, a part of the page, and each viewport, whole on demand', () => {
+  it('captures an element with its padding, what a box lets see of one, a part of the page, and each viewport, whole on demand', () => {
     const sizes = new Map(
       fake
         .requestsTo('snapUploadFile')
         .map(({ body }) => body as { sha256: string; width?: number; height?: number })
         .map(({ sha256, width, height }) => [sha256, [width, height]]),
     );
-    const taken = screenshotsOf(fake)
-      .filter(({ test }) => test?.automationKey === keyOf('captures what its options say'))
-      .map(({ name, viewport, sha256 }) => [name, viewport?.width, sizes.get(sha256)]);
+    const takenIn = (title: string) =>
+      screenshotsOf(fake)
+        .filter(({ test }) => test?.automationKey === keyOf(title))
+        .map(({ name, viewport, sha256 }) => [name, viewport?.width, sizes.get(sha256)]);
 
-    expect(taken).toEqual([
+    expect(takenIn('captures what a box lets see of an element, scrolled into view')).toEqual([
+      ['row', 800, [50, 20]],
+    ]);
+    expect(takenIn('captures what its options say')).toEqual([
       ['heading', 800, [800, expect.any(Number)]],
       ['clip', 800, [50, 30]],
       ['sizes', 300, [300, 400]],
@@ -204,13 +210,14 @@ describe('a real cypress run whose specs call cy.probaraSnap', () => {
     ]);
   });
 
-  it('sends the screenshots of the last attempt of a retried test', () => {
+  it('sends of a retried test each screenshot of the last attempt that took it', () => {
     const retried = screenshotsOf(fake).filter(
       ({ kind, test }) =>
         kind !== 'failure' &&
         test?.automationKey === keyOf('takes its screenshots again on its retry'),
     );
     expect(retried.map(({ name, test }) => [name, test?.retry])).toEqual([
+      ['first-only', 0],
       ['retried', 1],
       ['second-only', 1],
     ]);

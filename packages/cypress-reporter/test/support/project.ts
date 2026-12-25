@@ -504,6 +504,18 @@ describe('Snap', { retries: 0 }, () => {
     cy.screenshot('plain', { capture: 'viewport' });
   });
 
+  it('captures what a box lets see of an element, scrolled into view', () => {
+    cy.document().then((page) => {
+      page.body.insertAdjacentHTML(
+        'beforeend',
+        '<div id="list" style="width: 50px; height: 40px; overflow: hidden"><div style="height: 300px"></div>' +
+          '<p id="row" style="margin: 0; width: 200px; height: 20px; background: blue"></p><div style="height: 300px"></div></div>',
+      );
+    });
+    cy.get('#row').probaraSnap('row');
+    cy.get('#list').should('have.prop', 'scrollTop', 0);
+  });
+
   it('refuses an element nobody sees', () => {
     cy.document().then((page) => {
       page.body.insertAdjacentHTML('beforeend', '<b class="empty" style="display: block; height: 0"></b>');

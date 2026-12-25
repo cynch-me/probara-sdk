@@ -9,8 +9,9 @@ token, and each commit gets a whole build, whatever ran.
 1. Set `PROBARA_SNAP_OUTPUT` (`snapOutput`) to a folder. The reporters for Playwright, Vitest, Cypress and
    Storybook then write each image there, with a `.probara.json` that holds the rest: the name, the test, the
    tags, the options, the ARIA snapshot and the trace. Each build name and each shard has a
-   folder of its own there. A run replaces what the one before saved, with another build name or shard total too, and the
-   shards of one run stay together.
+   folder of its own there. A run replaces its own build and shard alone, since the others may come from the cache, and
+   logs what another run left beside them. Remove the folder before the tests after you rename a build or change the
+   number of shards.
 2. Declare the folder as an output of the task, and the variable as one of its inputs.
 3. Send the folders with [`probara snap upload`](../commands.md#probara-snap-upload), in a step that is not cached.
 

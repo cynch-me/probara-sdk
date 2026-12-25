@@ -266,7 +266,7 @@ describe('the plugin of a run whose tests call cy.probaraSnap', () => {
     expect(fake.stagedFiles().map((file) => file.type)).toEqual(['text/plain']);
   });
 
-  it('sends the screenshots of the last attempt of a retried test', async () => {
+  it('sends of a retried test each screenshot of the last attempt that took it', async () => {
     await run(plugin(), [
       resultOf('Cart adds an item', 'failed', [...snapped('cart', 1), ...snapped('first-only', 2)]),
       resultOf('Cart adds an item', 'passed', snapped('cart', 3)),
@@ -276,7 +276,10 @@ describe('the plugin of a run whose tests call cy.probaraSnap', () => {
       name: string;
       test: { retry: number };
     }[];
-    expect(sent.map(({ name, test }) => [name, test.retry])).toEqual([['cart', 1]]);
+    expect(sent.map(({ name, test }) => [name, test.retry])).toEqual([
+      ['first-only', 0],
+      ['cart', 1],
+    ]);
   });
 
   it('names the build with snapBuildName', async () => {

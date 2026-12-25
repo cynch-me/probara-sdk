@@ -71,6 +71,8 @@ export interface CypressChain {
   /** Makes the elements to capture the subject again. */
   wrap(subject: unknown, options?: ChainOptions): CypressChain;
   viewport(width: number, height: number, options?: ChainOptions): CypressChain;
+  /** Runs a command on the machine, with the variables of the run. */
+  exec(command: string, options?: ChainOptions & { failOnNonZeroExit?: boolean }): CypressChain;
   /** Cypress's own screenshot, which `cy.probaraSnap` takes its capture with. */
   screenshot(name: string, options?: Record<string, unknown>): CypressChain;
 }

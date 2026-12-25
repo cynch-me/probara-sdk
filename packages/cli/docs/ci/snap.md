@@ -112,8 +112,8 @@ The log gives the reason and what to do. The most common ones:
 ## What to check out
 
 Probara compares a build with one of an earlier commit of its history. The commands read that history
-from the checkout and fetch what a shallow clone lacks, up to 1,000 commits. A full clone saves that step, and reaches a baseline older
-than that:
+from the checkout and fetch what a shallow clone lacks, in steps up to 5,000 commits and for about a minute. A full clone saves that
+step, and reaches a baseline older than that:
 
 ```yaml
 - uses: actions/checkout@v5

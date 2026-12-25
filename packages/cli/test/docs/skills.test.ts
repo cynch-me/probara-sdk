@@ -122,7 +122,7 @@ const AUTOMATION_WORDS =
   'minutes timeoutMinutes approved timedOut paths otherwise id slack_message teams_message discord_message webhook ' +
   'request_review email channelId channelName integrationUlid webhookUlid userUlids addresses note canReview ' +
   'projects.manage integrations.manage items lastRun nextRunAt state reason actions running succeeded failed cancelled ' +
-  'delivered refused no_activity newer_build awaiting_confirmation channel_not_found nothing_to_do';
+  'delivered refused no_activity newer_build awaiting_confirmation channel_not_found nothing_to_do test';
 
 /** Words of other tools: GitHub Actions, the test frameworks and HTTP. */
 const OTHER_WORDS =

@@ -396,12 +396,18 @@ async function groupsOf(
   for (const shown of parsed.positionals) {
     const directory = { root: resolve(context.io.cwd, shown), shown, allowEmpty };
     const found = await screenshotsUnder(parsed, directory, described, context);
-    for (const [saved, { screenshots, saved: builds }] of found) {
+    for (const [saved, { screenshots, saved: builds, sources }] of found) {
       const name = chosen ?? saved ?? fallback;
-      const group = groups.get(name) ?? { screenshots: [], saved: [], directories: [] };
+      const group = groups.get(name) ?? {
+        screenshots: [],
+        saved: [],
+        sources: [],
+        directories: [],
+      };
       group.directories.push(shown);
       group.screenshots.push(...screenshots);
       group.saved.push(...builds);
+      group.sources.push(...sources);
       groups.set(name, group);
     }
   }
@@ -445,6 +451,11 @@ export async function uploadSnapCommand(
 
   const summaries: SnapSummary[] = [];
   for (const [buildName, group] of groups) {
+    if (group.sources.length > 0) {
+      logger.info(
+        `Sending the Snap build "${buildName ?? 'default'}": ${group.sources.join(', ')}`,
+      );
+    }
     const summary = await uploadSnapScreenshots({
       ...options,
       ...runtimeOf(context),

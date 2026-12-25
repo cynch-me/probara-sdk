@@ -1287,8 +1287,12 @@ the folders of several runs at once. Those with the same build name are one buil
 probara snap upload packages/shop/.probara-snap packages/admin/.probara-snap
 ```
 
-A list (`build.probara.json`) that is damaged, a file it names that is missing, and a file outside of the folder, by its path or by a
-link, are errors (exit 2): nothing is sent. Run the tests again.
+The log says which builds it sends, from which folders, and the package and the run that saved each one. A run is named by a digest of
+its nonce: two of them in one build mean that the folder holds what an earlier run left.
+
+A list (`build.probara.json`) that is damaged or missing, as when the run was stopped, a file it names that is missing, and one it
+names outside of the folder, by its path or by a link, are errors (exit 2): nothing is sent. Run the tests again. Links that no list
+names are not followed.
 
 [Cached pipelines](ci/cached-pipelines.md) has whole jobs with Turborepo and Nx.
 
@@ -1338,7 +1342,7 @@ says what that one is. Each field is optional, and wins over the flags:
   the screenshot.
 - `"kind": "failure"` marks the screenshot of a failed test. It needs `test` with `titlePath`, `file`,
   `retry` and `retries`.
-- `test` takes `automationKey`, `caseDisplayIds`, `titlePath`, `file`, `line`, `column`, `tags`, `retry`
+- `test` takes `automationKey`, `project` (of the runner), `caseDisplayIds`, `titlePath`, `file`, `line`, `column`, `tags`, `retry`
   and `retries`.
 - An ARIA snapshot takes the browser, the viewport and the test of the image of the same name.
 - A value of the wrong type is an error (exit 2) that names the file and the field. An unknown field
@@ -1495,6 +1499,7 @@ PROBARA_SNAP_NONCE=nightly-7 probara snap finalize --json
 - Probara answers 404 when no machine sent a build with this name and nonce, 409 while no machine
   has sent its screenshots (or when the build failed or expired), and 422 for a build split with a
   fixed number of shards, which its last shard completes. Each one exits 1, with what Probara said, and the other builds of the nonce are finalized all the same.
+- Without a build name, a list of the builds that Probara refuses or that cannot be read exits 1 too, and finalizes none.
 - Finalizing twice is harmless: the build stays as it is, and the exit code is 0.
 - A machine that joins after the finalize is refused: run the command once every machine is done.
 - With `--skip-if-empty`, a run whose visual jobs did not run gets a skipped build, which passes:

@@ -3,9 +3,10 @@
  * the texts `--files` names, and what the `.probara.json` next to one says of it. Every problem is found before anything is sent.
  */
 import { readFile, realpath, stat } from 'node:fs/promises';
-import { extname, isAbsolute, join, posix, relative, sep } from 'node:path';
+import { basename, extname, isAbsolute, join, posix, relative, sep } from 'node:path';
 import {
   isSnapDiff,
+  SNAP_BUILD_FOLDER,
   SNAP_LIST,
   SNAP_SIDECAR as SIDECAR,
   type SavedSnapBuild,
@@ -25,6 +26,11 @@ const TEXT = /\.(?:txt|log|csv|json|ya?ml|xml|html?|md|markdown|css|m?js)$/i;
 const DEFAULT_FILES = ['**/*.{png,jpg,jpeg,webp,avif,gif}', '**/*.aria.{yml,yaml}'];
 /** The list a run saves next to the screenshots it did not send. */
 const LISTS = `**/${SNAP_LIST}`;
+const HASH = '[0-9a-f]'.repeat(12);
+/** What describes the files of a build a run saved, whether it wrote its list or not. */
+const SAVED = ['', `**/*-${HASH}/`, `**/*-${HASH}-*-of-*/`].map(
+  (folder) => `${folder}*${HASH}.*${SIDECAR}`,
+);
 const NAME = '{name}';
 
 type Field = (value: unknown) => string | undefined;
@@ -45,6 +51,7 @@ const texts: Field = (value) =>
 
 const TEST_FIELDS: Readonly<Record<string, (value: unknown) => boolean>> = {
   automationKey: isText,
+  project: isText,
   caseDisplayIds: (value) => texts(value) === undefined,
   titlePath: (value) => texts(value) === undefined,
   file: isText,
@@ -184,21 +191,40 @@ function savedListOf(content: string): SavedSnapList | undefined {
     return undefined;
   }
   if (!isObject(list)) return undefined;
-  const { build, files } = list;
+  const { build, files, tool, run } = list;
   if (!isObject(build) || !Array.isArray(files) || !files.every(isText)) return undefined;
   return Object.entries(BUILD_FIELDS).every(([name, check]) => optional(check)(build[name]))
-    ? { build, files: files as string[] }
+    ? {
+        build,
+        files: files as string[],
+        ...(typeof tool === 'string' ? { tool } : {}),
+        ...(typeof run === 'string' ? { run } : {}),
+      }
     : undefined;
 }
+
+/** A list, and the folder it is of. */
+type SavedBuild = SavedSnapList & { folder: string };
 
 /** The builds runs saved under `root`, with the paths of their files from `root`. */
 async function savedListsUnder(
   root: string,
   ignore: string[],
   folder: Folder,
-): Promise<SavedSnapList[]> {
-  const lists: SavedSnapList[] = [];
-  for (const path of (await matching([LISTS], root, ignore, folder)).sort()) {
+): Promise<SavedBuild[]> {
+  const lists: SavedBuild[] = [];
+  const paths = await matching([LISTS], root, ignore);
+  const listed = new Set(paths.map((path) => posix.dirname(path)));
+  for (const path of await matching(SAVED, root, ignore)) {
+    const own = posix.dirname(path);
+    const name = own === '.' ? basename(root) : posix.basename(own);
+    if (listed.has(own) || !SNAP_BUILD_FOLDER.test(name)) continue;
+    throw new UsageError(
+      `${own === '.' ? folder.shown : folder.shownOf(own)} has no ${SNAP_LIST}: the run that saved it stopped before the end. Run its tests again, or remove it`,
+      HELP,
+    );
+  }
+  for (const path of paths.sort()) {
     const real = await folder.realPathOf(path);
     const list = real === undefined ? undefined : savedListOf(await readFile(real, 'utf8'));
     if (list === undefined) {
@@ -209,7 +235,8 @@ async function savedListsUnder(
     }
     const files: string[] = [];
     for (const file of list.files) files.push(await folder.named(path, file));
-    lists.push({ build: list.build, files });
+    const own = posix.dirname(path);
+    lists.push({ ...list, files, folder: own === '.' ? folder.shown : folder.shownOf(own) });
   }
   return lists;
 }
@@ -228,6 +255,8 @@ interface Folder {
   /** The path from the directory of what a file at `from` names. */
   named: (from: string, name: string) => Promise<string>;
   shownOf: (path: string) => string;
+  /** The directory as it was written. */
+  shown: string;
 }
 
 function leaves(path: string): boolean {
@@ -236,7 +265,8 @@ function leaves(path: string): boolean {
 
 async function folderAt({ root, shown }: SnapDirectory): Promise<Folder> {
   const real = await realpath(root);
-  const shownOf = (path: string) => `${shown.replace(/[\\/]+$/, '')}/${path}`;
+  const written = shown.replace(/(?<=.)[\\/]+$/, '');
+  const shownOf = (path: string) => `${written}/${path}`;
   const outside = (what: string) => new UsageError(`${what} is outside of ${shown}`, HELP);
   const realPathOf = async (path: string) => {
     let found: string;
@@ -259,26 +289,18 @@ async function folderAt({ root, shown }: SnapDirectory): Promise<Folder> {
     }
     return path;
   };
-  return { realPathOf, named, shownOf };
+  return { realPathOf, named, shownOf, shown: written };
 }
 
-/** The files the patterns match. One behind a link is only looked at, to refuse a link out of the directory. */
-async function matching(
-  patterns: string[],
-  root: string,
-  ignore: string[],
-  { realPathOf }: Folder,
-): Promise<string[]> {
-  const options = { ...GLOB, cwd: root, ignore };
-  const linked = await glob(patterns, { ...options, followSymbolicLinks: true });
-  for (const path of linked) await realPathOf(path);
-  return glob(patterns, options);
+/** The files the patterns match, without what is behind a link, such as the packages of `node_modules`. */
+function matching(patterns: string[], root: string, ignore: string[]): Promise<string[]> {
+  return glob(patterns, { ...GLOB, cwd: root, ignore });
 }
 
 interface Found {
   /** From `root` with `/`, sorted. */
   paths: string[];
-  lists: SavedSnapList[];
+  lists: SavedBuild[];
   folder: Folder;
 }
 
@@ -296,7 +318,7 @@ async function filesUnder(parsed: ParsedCommandLine, directory: SnapDirectory): 
   const lists = await savedListsUnder(root, ignore, folder);
   const listed = lists.flatMap((list) => list.files.map((file) => escapePath(file)));
   const patterns = files ?? [...DEFAULT_FILES, ...listed];
-  const found = await matching(patterns, root, ignore, folder);
+  const found = await matching(patterns, root, ignore);
   const paths = found.filter((path) => !path.endsWith(SIDECAR)).sort();
   if (paths.length === 0 && lists.length === 0 && !allowEmpty) {
     throw new UsageError(
@@ -357,6 +379,8 @@ export interface SnapGroup {
   screenshots: SnapScreenshotInput[];
   /** What the runs that saved them said of their build; none for files nobody saved. */
   saved: SavedSnapBuild[];
+  /** The folders the runs saved them in, each with its run, in words. */
+  sources: string[];
 }
 
 /**
@@ -414,14 +438,23 @@ export async function screenshotsUnder(
   if (problems.length > 0) throw new UsageError(problems.join('; '), HELP);
   const groups = new Map<string | undefined, SnapGroup>();
   const groupOf = (name: string | undefined) => {
-    const group = groups.get(name) ?? { screenshots: [], saved: [] };
+    const group = groups.get(name) ?? { screenshots: [], saved: [], sources: [] };
     groups.set(name, group);
     return group;
   };
   const nameOf = new Map(
     lists.flatMap(({ build, files }) => files.map((file) => [file, build.buildName] as const)),
   );
-  for (const { build } of lists) groupOf(build.buildName).saved.push(build);
+  for (const { build, files, tool, run, folder: own } of lists) {
+    const group = groupOf(build.buildName);
+    group.saved.push(build);
+    group.sources.push(
+      `${own} (${[
+        `${plural(files.length, 'file')}${tool === undefined ? '' : ` of ${tool}`}`,
+        run === undefined ? 'a run without a nonce' : `the run ${run}`,
+      ].join(', ')})`,
+    );
+  }
   for (const [path, screenshot] of [...screenshots].sort(([one], [other]) =>
     one < other ? -1 : 1,
   ))

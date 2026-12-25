@@ -88,8 +88,11 @@ close-run:
     - run: npx @probara/cli run close
 ```
 
-- **A run somebody closed or aborted** in Probara, or with `probara run close --run-ulid`, takes no more
-  jobs (409 `ci_run_closed`): the formatter logs why, sends nothing more, and the tests keep their own exit code. Run the workflow again: it reports into a new run.
+- **A job that ends after that final job** opens the run again, and with `PROBARA_CLOSE_RUN: false` nothing
+  closes it then: name every job that reports in `needs`.
+- **An open run that somebody closes** in Probara, or with `probara run close --run-ulid`, and one that somebody
+  aborts, take no more jobs (409 `ci_run_closed`): the formatter logs why, sends nothing more, and the tests keep their own exit code. Run the workflow again: it reports into a new run.
+  A run that a job already closed cannot be closed again: a later job still opens it.
 - **Files of the results**: a project that takes no results in closed runs refuses the files a job is still
   uploading when another one closes the run. Close it only once there.
 - **A re-run** of the workflow is another attempt: it reports into a run of its own.

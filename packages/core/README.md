@@ -773,8 +773,9 @@ and attempt: parallel jobs (shards, a matrix) need no ULID to share one run.
 - **To close it only once**, set `closeRun: false` (or `PROBARA_CLOSE_RUN=false`) in the parallel jobs and
   add a final job with `needs` on every test job and `if: always()`: `closeRun()` without a run (or
   `probara run close`) sends a report of no results with `options.close: true`, whose `run` holds the
-  run name and the source's `provider`, `repository`, `ciRunId` and `ciRunAttempt`.
-- **A run somebody closed or aborted**, in Probara or by its ULID, answers 409 `ci_run_closed`
+  run name and the source's `provider`, `repository`, `ciRunId` and `ciRunAttempt`. A job that ends after it
+  opens the run again, and with `closeRun: false` nothing closes it then: name every job in `needs`.
+- **An open run somebody closed**, in Probara or by its ULID, or one somebody aborted, answers 409 `ci_run_closed`
   (`details.runUlid`): nothing of the job is recorded, no more reports are sent, and the summary error
   says why.
 - **A run launched from Probara**: Probara passes the run's ULID to the workflow as the input

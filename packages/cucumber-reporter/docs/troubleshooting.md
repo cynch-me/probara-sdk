@@ -63,7 +63,8 @@ for it: `PROBARA_ENABLED=false npx cucumber-js --dry-run`. Nothing is sent and n
 ## A job is refused with `409 ci_run_closed`
 
 In GitHub Actions the jobs of one workflow run share a run. One that ends after another closed it opens it
-again, but not when a person closed or aborted the run in Probara, or with `probara run close --run-ulid`:
+again, but not when a person closed the run while it was open, in Probara or with
+`probara run close --run-ulid`, or aborted it:
 the formatter then logs why and sends nothing more, and the tests keep their exit code. Run the workflow
 again to report into a new run ([parallel jobs](ci/github-actions.md#parallel-jobs-one-run)).
 

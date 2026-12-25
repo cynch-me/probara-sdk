@@ -159,7 +159,7 @@ export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
     usage: 'probara run close [options]',
     summary: 'Close a run once every shard reported into it',
     details: [
-      'Closes the run of --run-ulid (PROBARA_RUN_ULID). Without one, in GitHub Actions, it closes the run the jobs of its workflow run reported into. That is only needed when the jobs leave it open (PROBARA_CLOSE_RUN=false): run it in a final job, with needs on every test job and if: always().',
+      'Closes the run of --run-ulid (PROBARA_RUN_ULID). Without one, in GitHub Actions, it closes the run the jobs of its workflow run reported into. That is only needed when the jobs leave it open (PROBARA_CLOSE_RUN=false): run it in a final job, with needs on every test job and if: always(). A job that reports after it opens the run again.',
       'A run that is already closed (or aborted) counts as closed: the exit code is 0.',
     ],
     environment: [TOKEN_VARIABLE, ENABLED_VARIABLE],

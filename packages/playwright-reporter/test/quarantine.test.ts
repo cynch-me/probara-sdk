@@ -1,0 +1,259 @@
+/**
+ * The exit code of the real `playwright test` with quarantined tests and repeated new tests, against
+ * a fake Probara: 0 only when nothing but them failed, and Probara recorded it.
+ */
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { startFakeProbara, type FakeProbara } from '@probara/test-support/fake-probara';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  createWorkspace,
+  playwrightAtLeast,
+  probaraEnv,
+  TOKEN,
+  type CommandRun,
+  type Workspace,
+} from './support/workspace.js';
+
+const TIMEOUT = 120_000;
+
+const TEST = "import { expect, test } from '@playwright/test';\n";
+const PASSES = "test('passes', () => {});\n";
+const FLAKY = "test('is quarantined', () => { expect(1).toBe(2); });\n";
+const BROKEN = "test('is broken', () => { expect(1).toBe(2); });\n";
+
+const QUARANTINED = {
+  caseDisplayId: 'PRB-7',
+  automationKey: 'cart.spec.js > is quarantined',
+  title: 'is quarantined',
+  parameters: null,
+  status: 'flaky' as const,
+  source: 'automatic' as const,
+};
+
+describe('quarantine and repeats in playwright test', () => {
+  let fake: FakeProbara;
+  let workspace: Workspace;
+  let count = 0;
+
+  /** Runs `files` as a project of their own. */
+  async function run(
+    files: Record<string, string>,
+    options: { config?: string; env?: Record<string, string>; args?: string[] } = {},
+  ): Promise<CommandRun> {
+    const dir = `run-${(count += 1)}`;
+    await mkdir(join(workspace.dir, dir));
+    for (const [name, content] of Object.entries(files)) {
+      await writeFile(join(workspace.dir, dir, name), TEST + content);
+    }
+    await writeFile(
+      join(workspace.dir, dir, 'playwright.config.js'),
+      `export default { reporter: [['@probara/playwright-reporter']], ${options.config ?? ''} };\n`,
+    );
+    return workspace.playwright(['test', '-c', dir, ...(options.args ?? [])], {
+      ...probaraEnv(fake.baseUrl),
+      ...options.env,
+    });
+  }
+
+  beforeAll(async () => {
+    workspace = await createWorkspace();
+  }, TIMEOUT);
+
+  beforeEach(async () => {
+    fake = await startFakeProbara({ token: TOKEN });
+    fake.setStability('PRB', { quarantineEnabled: true, quarantined: [QUARANTINED] });
+    return () => fake.close();
+  });
+
+  afterAll(() => workspace.remove());
+
+  it(
+    'exits 0 when only a quarantined test failed, which Probara receives as failed and quarantined',
+    async () => {
+      const result = await run({ 'cart.spec.js': PASSES + FLAKY }, { config: 'retries: 1' });
+
+      expect(result.exitCode).toBe(0);
+      expect(result.stderr).toContain('PRB-7');
+      expect(result.stderr).toContain('Exit code 0 instead of 1: only quarantined tests failed');
+      const reports = fake.reports();
+      expect(
+        reports
+          .flatMap((report) => report.results)
+          .filter((entry) => entry.status === 'failed')
+          .map(({ attempt, quarantined, file }) => ({ attempt, quarantined, file })),
+      ).toEqual([
+        { attempt: 1, quarantined: true, file: 'cart.spec.js' },
+        { attempt: 2, quarantined: true, file: 'cart.spec.js' },
+      ]);
+      expect(reports.at(-1)?.upload).toMatchObject({
+        framework: expect.stringMatching(/^playwright \d/) as string,
+        finished: true,
+        originalExitCode: 1,
+        exitCode: 0,
+      });
+    },
+    TIMEOUT,
+  );
+
+  it.each<[string, Record<string, string>, string?, string[]?]>([
+    ['another test failed', { 'cart.spec.js': FLAKY + BROKEN }],
+    ['a test that is not quarantined failed', { 'cart.spec.js': BROKEN }],
+    [
+      'a file did not load',
+      { 'cart.spec.js': FLAKY, 'bad.spec.js': "throw new Error('no module');\n" },
+    ],
+    [
+      'an afterAll hook failed',
+      { 'cart.spec.js': "test.afterAll(() => { throw new Error('hook'); });\n" + FLAKY },
+    ],
+    [
+      'its beforeAll hook failed',
+      { 'cart.spec.js': "test.beforeAll(() => { throw new Error('hook'); });\n" + FLAKY },
+    ],
+    [
+      'the rest of its serial group did not run',
+      { 'cart.spec.js': "test.describe.configure({ mode: 'serial' });\n" + FLAKY + PASSES },
+    ],
+    [
+      'maxFailures left tests out',
+      { 'cart.spec.js': FLAKY + PASSES, 'other.spec.js': PASSES },
+      'maxFailures: 1, workers: 1',
+    ],
+    [
+      'the probara.ignore() of a failure hides it from Probara',
+      {
+        'cart.spec.js':
+          "import { probara } from '@probara/playwright-reporter';\n" +
+          FLAKY +
+          "test('is ignored', () => { probara.ignore(); expect(1).toBe(2); });\n",
+      },
+    ],
+    [
+      'failOnFlakyTests is on and a test is flaky',
+      {
+        'cart.spec.js':
+          FLAKY + "test('is flaky', ({}, info) => { expect(info.retry).toBe(1); });\n",
+      },
+      'retries: 1, failOnFlakyTests: true',
+    ],
+  ])(
+    'keeps the exit code when %s',
+    async (_name, files, config = '') => {
+      const result = await run(files, { config });
+      expect(result.exitCode).toBe(1);
+      // A file that does not load leaves no test to run, and nothing to report.
+      for (const { upload } of fake.reports()) {
+        expect(upload).toMatchObject({ originalExitCode: 1, exitCode: 1 });
+      }
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'keeps the exit code when Probara cannot be reached, or quarantine is off',
+    async () => {
+      const files = { 'cart.spec.js': FLAKY };
+      const offline = await run(files, {
+        env: { PROBARA_BASE_URL: 'http://127.0.0.1:9', PROBARA_MAX_RETRIES: '0' },
+      });
+      expect(offline.exitCode).toBe(1);
+      expect(offline.stderr).toMatch(/quarantine/i);
+
+      expect((await run(files, { env: { PROBARA_QUARANTINE: '0' } })).exitCode).toBe(1);
+      const dry = await run(files, { env: { PROBARA_QUARANTINE: 'dry-run' } });
+      expect(dry.exitCode).toBe(1);
+      expect(dry.stderr).toMatch(/dry run/i);
+    },
+    TIMEOUT,
+  );
+
+  describe.runIf(playwrightAtLeast(1, 62))('repeating new tests', () => {
+    const REPEATS = {
+      enabled: true,
+      failOnFlaky: false,
+      steps: [
+        { underMs: 5_000, repeats: 3 },
+        { underMs: 60_000, repeats: 2 },
+      ],
+      faultyMinTests: 5,
+      faultyPercent: 30,
+    };
+    const known = (name: string) => ({
+      caseDisplayId: 'PRB-1',
+      automationKey: `cart.spec.js > ${name}`,
+    });
+    const files = {
+      'cart.spec.js':
+        PASSES + "test('is new', ({}, info) => { expect(info.repeatEachIndex).not.toBe(1); });\n",
+    };
+    const entries = () =>
+      fake
+        .reports()
+        .flatMap((report) => report.results)
+        .map(({ automationKey, attempt, repeat, status }) => [
+          automationKey,
+          attempt,
+          repeat ?? null,
+          status,
+        ])
+        .sort();
+
+    it(
+      'runs the copies of a new test its timeout allows, and passes when one of them passed',
+      async () => {
+        fake.setStability('PRB', { repeatNewTests: REPEATS, knownTests: [known('passes')] });
+        const result = await run(files, {
+          config: 'repeatEach: 11',
+          env: { PROBARA_REPEAT_NEW_TESTS: '1' },
+        });
+        expect(result.exitCode).toBe(0);
+        expect(result.stderr).toContain('every new test passed when repeated');
+        expect(entries()).toEqual([
+          ['cart.spec.js > is new', 1, 'new_test', 'passed'],
+          ['cart.spec.js > is new', 2, 'new_test', 'failed'],
+          ['cart.spec.js > is new', 3, 'new_test', 'passed'],
+          ['cart.spec.js > passes', 1, null, 'passed'],
+        ]);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'fails the run for a flaky new test when the project asks for it',
+      async () => {
+        fake.setStability('PRB', {
+          repeatNewTests: { ...REPEATS, failOnFlaky: true },
+          knownTests: [known('passes')],
+        });
+        const result = await run(files, {
+          config: 'repeatEach: 11',
+          env: { PROBARA_REPEAT_NEW_TESTS: '1' },
+        });
+        expect(result.exitCode).toBe(1);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'runs no copy when the list cannot be read, and leaves repeatEach alone without the option',
+      async () => {
+        fake.setStability('PRB', { repeatNewTests: REPEATS, knownTests: [known('passes')] });
+        await run(files, { config: 'repeatEach: 3, grep: /is new/' });
+        expect(entries()).toHaveLength(3);
+
+        const offline = await run(files, {
+          config: 'repeatEach: 3',
+          env: {
+            PROBARA_REPEAT_NEW_TESTS: '1',
+            PROBARA_BASE_URL: 'http://127.0.0.1:9',
+            PROBARA_MAX_RETRIES: '0',
+          },
+        });
+        expect(offline.exitCode).toBe(0);
+        expect(offline.stderr).toContain('Could not read the known tests of PRB');
+      },
+      TIMEOUT,
+    );
+  });
+});

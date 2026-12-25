@@ -101,8 +101,8 @@ export async function createWorkspace(): Promise<Workspace> {
   await mkdir(reporterDir);
   await cp(join(PACKAGE_DIR, 'package.json'), join(reporterDir, 'package.json'));
   await cp(join(PACKAGE_DIR, 'dist'), join(reporterDir, 'dist'), { recursive: true });
-  await symlink(CORE_DIR, join(dir, 'node_modules', '@probara', 'core'));
-  await symlink(PLAYWRIGHT_DIR, join(dir, 'node_modules', '@playwright', 'test'));
+  await symlink(CORE_DIR, join(dir, 'node_modules', '@probara', 'core'), 'junction');
+  await symlink(PLAYWRIGHT_DIR, join(dir, 'node_modules', '@playwright', 'test'), 'junction');
   const playwrightCli = join(dir, 'node_modules', '@playwright', 'test', 'cli.js');
   return {
     dir,

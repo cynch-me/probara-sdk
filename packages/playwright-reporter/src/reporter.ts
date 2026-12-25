@@ -1,10 +1,20 @@
 /** The Playwright reporter: translates Playwright's events into `@probara/core` results. */
-import type { FullConfig, Reporter, TestCase, TestResult } from '@playwright/test/reporter';
+import type {
+  FullConfig,
+  FullResult,
+  Reporter,
+  Suite,
+  TestCase,
+  TestError,
+  TestResult,
+  TestRun,
+} from '@playwright/test/reporter';
 import { resolve } from 'node:path';
 import {
   buildAutomationKey,
   createAdapterSession,
   createReporter,
+  loadRepeatPlan,
   logAdapterError,
   openRunEarly,
   resolveConfig,
@@ -16,8 +26,10 @@ import {
   type SnapScreenshotInput,
   type TestResultInput,
 } from '@probara/core';
-import { resolveSetup, type ProbaraPlaywrightOptions } from './options.js';
+import { repeatNewTestsRequested, resolveSetup, type ProbaraPlaywrightOptions } from './options.js';
 import { CASE_ANNOTATION } from './metadata.js';
+import { runOutcomeOf } from './outcome.js';
+import { keyOf, selectRepeats } from './repeats.js';
 import { readSnapScreenshots } from './snap.js';
 import {
   createTestContextFile,
@@ -26,7 +38,7 @@ import {
   testContextRequested,
   writeTestContextRun,
 } from './test-context-run.js';
-import { annotationsOf, toAttempt, type TranslationContext } from './translate.js';
+import { annotationsOf, declaredTestOf, toAttempt, type TranslationContext } from './translate.js';
 import { VERSION } from './version.js';
 
 /** The most a screenshot says about its test: the limits of the Snap API. */
@@ -95,6 +107,22 @@ function snapTestOf(
   };
 }
 
+const REPEAT_EACH_MISSING =
+  'repeatNewTests needs the copies of repeatEach: set repeatEach: 11 in playwright.config, and only the new tests use them';
+
+const PREPROCESS_MISSING =
+  'repeatNewTests needs Playwright 1.62 or later: no copy of repeatEach was left out, and none is reported as a repeat';
+
+function isCopy(test: TestCase): boolean {
+  return test.repeatEachIndex > 0;
+}
+
+/** The first line of an error of Playwright, without its colors. */
+function stripped(message: string): string {
+  // eslint-disable-next-line no-control-regex
+  return message.replace(/\u001b\[[0-9;]*m/g, '').split('\n')[0] ?? '';
+}
+
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -110,8 +138,9 @@ function titleOf(test: TestCase): string {
 
 /**
  * Sends every test result of a Playwright run to Probara. Register it in `playwright.config`:
- * `reporter: [['list'], ['@probara/playwright-reporter']]`. It never throws into Playwright and
- * never changes Playwright's exit code: reporting failures are logged on stderr.
+ * `reporter: [['list'], ['@probara/playwright-reporter']]`. It never throws into Playwright, and
+ * reporting failures are logged on stderr. It changes Playwright's exit code in one case only: every
+ * failure is a test quarantined in Probara, or a new test that passed when repeated.
  */
 export default class ProbaraPlaywrightReporter implements Reporter {
   private readonly options: ProbaraPlaywrightOptions;
@@ -135,6 +164,17 @@ export default class ProbaraPlaywrightReporter implements Reporter {
   /** The run of the test context being opened: results wait for it, in the order they ended. */
   private opening: Promise<void> | undefined;
   private readonly waiting: [TestCase, TestResult][] = [];
+  private config: FullConfig | undefined;
+  private suite: Suite | undefined;
+  /** The errors outside a test, for the exit code. */
+  private readonly errors: string[] = [];
+  /** The last failed attempt of each test, as handed to core, for the exit code. */
+  private readonly failedAttempts = new Map<TestCase, TestResultInput>();
+  /** The keys of the new tests this run repeats. */
+  private repeatedKeys: ReadonlySet<string> = new Set();
+  private failOnFlakyNewTests = false;
+  /** `preprocess` chose which copies of `repeatEach` run. */
+  private copiesChosen = false;
   /** The file the run of the test context is handed to the workers in. */
   private testContextFile: string | undefined;
 
@@ -146,18 +186,64 @@ export default class ProbaraPlaywrightReporter implements Reporter {
     return false;
   }
 
-  onBegin(config: FullConfig): void {
+  /**
+   * With `repeatNewTests` set, keeps the copies `repeatEach` made of the tests the project does not
+   * know, and leaves out every other copy. Called by Playwright 1.62 and later, before `onBegin`.
+   */
+  async preprocess({
+    config,
+    suite,
+    testRun,
+  }: {
+    config: FullConfig;
+    suite: Suite;
+    testRun: TestRun;
+  }): Promise<void> {
     try {
+      if (!repeatNewTestsRequested(this.options)) return;
+      this.copiesChosen = true;
+      const setup = resolveSetup(this.options, config);
+      const plan = await loadRepeatPlan(setup.core);
+      const selection = selectRepeats(suite, plan, {
+        rootDir: resolve(setup.core.rootDir ?? config.rootDir),
+        identityOf: (test) => declaredTestOf(test, setup.projectCodes),
+      });
+      for (const test of selection.excluded) testRun.exclude(test);
+      this.repeatedKeys = selection.repeatedKeys;
+      this.failOnFlakyNewTests = plan?.failOnFlaky === true;
+      if (selection.tooMany) {
+        setup.core.logger?.warn(
+          `${selection.newTests} tests look new, too many to trust the list: none is repeated`,
+        );
+      } else if (selection.repeatedKeys.size > 0) {
+        setup.core.logger?.info(
+          `Repeating ${selection.repeatedKeys.size} new ${selection.repeatedKeys.size === 1 ? 'test' : 'tests'}`,
+        );
+      } else if (selection.newTests > 0 && !suite.allTests().some(isCopy)) {
+        setup.core.logger?.warn(REPEAT_EACH_MISSING);
+      }
+    } catch (error) {
+      this.logError(`Could not choose the new tests to repeat: ${messageOf(error)}`);
+    }
+  }
+
+  onBegin(config: FullConfig, suite?: Suite): void {
+    try {
+      this.config = config;
+      this.suite = suite;
       const options: unknown = this.options;
       if (typeof options !== 'object' || options === null) {
         // Core turns reporting off with a problem for options that are not an object.
         this.probara = createReporter(options as ReporterOptions);
         return;
       }
-      const setup = resolveSetup(this.options, config.rootDir);
+      const setup = resolveSetup(this.options, config);
       this.context = { projectCodes: setup.projectCodes, captureOutput: setup.captureOutput };
       this.logger = setup.core.logger;
       this.core = setup.core;
+      if (!this.copiesChosen && repeatNewTestsRequested(this.options)) {
+        setup.core.logger?.warn(PREPROCESS_MISSING);
+      }
       this.snapBuild = {
         ...(setup.snapBuildName === undefined ? {} : { buildName: setup.snapBuildName }),
         ...(setup.snapNonce === undefined ? {} : { nonce: setup.snapNonce }),
@@ -206,7 +292,11 @@ export default class ProbaraPlaywrightReporter implements Reporter {
       }
       // Counted as core sends it: mapped by statusMapping, then left out by statusFilter.
       this.session.count(attempt.input, test);
-      this.probara.addResult(attempt.input);
+      const input = this.repeatedKeys.has(keyOf(declaredTestOf(test, this.context.projectCodes)))
+        ? { ...attempt.input, repeat: 'new_test' as const }
+        : attempt.input;
+      this.probara.addResult(input);
+      if (input.status === 'failed') this.failedAttempts.set(test, input);
       this.collectSnaps(test, result, attempt.input);
     } catch (error) {
       // A reporter must never break the test run: this attempt is lost, and the log says why.
@@ -214,17 +304,43 @@ export default class ProbaraPlaywrightReporter implements Reporter {
     }
   }
 
-  async onEnd(): Promise<void> {
+  /** An error outside a test: a file that does not load, a worker or a global hook that fails. */
+  onError(error: TestError): void {
+    this.errors.push(stripped(error.message ?? error.value ?? 'An error outside a test'));
+  }
+
+  async onEnd(result?: FullResult): Promise<{ status?: FullResult['status'] } | undefined> {
     try {
       await this.opening;
       this.closeTestContext();
       this.logResults();
-      const summary = await this.probara?.complete();
+      const summary = await this.probara?.complete(this.outcome(result));
       await this.uploadSnaps(summary?.run?.ulid);
+      return summary?.quarantine?.status === 'excused' ? { status: 'passed' } : undefined;
     } catch (error) {
       // `complete()` never rejects; this only guards the reporter's own code.
       this.logError(`Could not finish reporting: ${messageOf(error)}`);
+      return undefined;
     }
+  }
+
+  private outcome(result: FullResult | undefined): ReturnType<typeof runOutcomeOf> | undefined {
+    const { config, suite } = this;
+    if (config === undefined || suite === undefined || result === undefined) return undefined;
+    return runOutcomeOf({
+      config,
+      suite,
+      status: result.status,
+      errors: this.errors,
+      failedAttempts: this.failedAttempts,
+      repeated: {
+        failOnFlaky: this.failOnFlakyNewTests,
+        groupOf: (test) => {
+          const key = keyOf(declaredTestOf(test, this.context.projectCodes));
+          return this.repeatedKeys.has(key) ? key : undefined;
+        },
+      },
+    });
   }
 
   /**

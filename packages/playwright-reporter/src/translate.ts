@@ -7,6 +7,7 @@ import {
   linkedCaseIds,
   metadataResultFields,
   type AttachmentInput,
+  type RepeatableTest,
   type ResultStatus,
   type TestError,
   type TestIdentity,
@@ -176,6 +177,18 @@ export function titlePathIdentity(
   };
 }
 
+/** A test before it runs, as its results will identify it: its title path and annotated case ids. */
+export function declaredTestOf(test: TestCase, projectCodes: readonly string[]): RepeatableTest {
+  const titled = titlePathIdentity(test.titlePath(), projectCodes);
+  const caseDisplayIds = linkedCaseIds(
+    test.annotations
+      .filter((annotation) => annotation.type === CASE_ANNOTATION)
+      .map((annotation) => annotation.description ?? ''),
+    titled.ids,
+  );
+  return { identity: titled.identity, ...(caseDisplayIds.length === 0 ? {} : { caseDisplayIds }) };
+}
+
 /**
  * One attempt as a result, with the metadata of `probara.*`. The identity equals the one
  * `probara import junit` reads from the Playwright JUnit reporter, so switching between them keeps
@@ -213,6 +226,10 @@ export function toAttempt(
     identity: titled.identity,
     status,
     ...metadataResultFields(metadata, { caseIds: ids, caseSteps }),
+    // The copies of `repeatEach` are more attempts of the same test.
+    attempt: (test.repeatEachIndex || 0) * (test.retries + 1) + result.retry + 1,
+    file: test.location.file,
+    ...(status === 'failed' ? { timedOut: result.status === 'timedOut' } : {}),
     durationMs: result.duration,
     startedAt: result.startTime,
     ...(errors.length === 0 ? {} : { error: errors }),

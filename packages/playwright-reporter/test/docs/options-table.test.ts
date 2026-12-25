@@ -52,7 +52,7 @@ const runtimeRows = rowsAfter('runtime-options-table');
 
 /** What the reporter makes of options and variables: core's configuration, and its own. */
 function probe(options: ProbaraPlaywrightOptions, env: Record<string, string>) {
-  const setup = resolveSetup({ ...options, env, logger: silent }, '/work/shop');
+  const setup = resolveSetup({ ...options, env, logger: silent }, { rootDir: '/work/shop' });
   const resolution: ConfigResolution = resolveConfig(setup.core, env);
   return JSON.parse(
     JSON.stringify({

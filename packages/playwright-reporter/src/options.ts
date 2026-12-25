@@ -1,4 +1,5 @@
 /** The reporter's options: core's, plus the settings only a Playwright reporter has. */
+import type { FullConfig } from '@playwright/test/reporter';
 import {
   resolveAdapterSetup,
   resolveBooleanSetting,
@@ -53,11 +54,29 @@ function isPlaywrightOption(name: string): boolean {
 }
 
 /**
+ * Whether the user asked for `repeatNewTests`. Playwright needs `repeatEach` for it, which a project
+ * may already use for something else: its copies are only touched when the option says so.
+ */
+export function repeatNewTestsRequested(options: ProbaraPlaywrightOptions): boolean {
+  const { value } = resolveBooleanSetting(
+    options.repeatNewTests,
+    'repeatNewTests',
+    'PROBARA_REPEAT_NEW_TESTS',
+    options.env ?? process.env,
+  );
+  return value === true;
+}
+
+/**
  * The core options of a run: the reporter options, with `rootDir` defaulting to Playwright's (the
  * directory the JUnit reporter's paths are relative to), the reporter's client name, and a logger on
  * stderr (stdout belongs to Playwright's own reporters).
  */
-export function resolveSetup(options: ProbaraPlaywrightOptions, rootDir: string): Setup {
+export function resolveSetup(
+  options: ProbaraPlaywrightOptions,
+  config: Pick<FullConfig, 'rootDir'> & Partial<Pick<FullConfig, 'shard' | 'version'>>,
+): Setup {
+  const { rootDir, shard, version } = config;
   const {
     captureOutput: captureOption,
     snap: snapOption,
@@ -79,6 +98,12 @@ export function resolveSetup(options: ProbaraPlaywrightOptions, rootDir: string)
   const setup = resolveAdapterSetup(own, {
     rootDir,
     clientName: CLIENT_NAME,
+    upload: {
+      framework: version === undefined || version === '' ? 'playwright' : `playwright ${version}`,
+      ...(shard === null || shard === undefined
+        ? {}
+        : { shard: `${shard.current}/${shard.total}` }),
+    },
     adapterProblems: [capture.problem, ...snap.problems].filter((problem) => problem !== undefined),
   });
   return {

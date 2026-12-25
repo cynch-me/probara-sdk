@@ -68,6 +68,11 @@ export PROBARA_PROJECT=SHOP
 npx vitest run --project=storybook
 ```
 
+In GitHub Actions the job can sign in without a token, with the permission `id-token: write`, and so can the pull
+request of a fork. With the Vitest plugin, also set `snap: true` in the options of the reporter
+(`PROBARA_SNAP=true`). See
+[credentials in CI](https://github.com/cynch-me/probara-sdk/blob/main/packages/cli/docs/ci/snap.md#credentials).
+
 The last log line is the page of the build:
 `[probara] Sent 12 screenshots to the Snap build #1 (12 new files): https://app.probara.net/projects/SHOP/snap/01JD2K7M9Q4V6X8Z0B3C5E7G9H`.
 

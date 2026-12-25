@@ -1,4 +1,10 @@
-import type { SnapPadding, SnapSettling, SnapViewport, SnapDetails } from '@probara/core/browser';
+import type {
+  SnapDetails,
+  SnapImageFormat,
+  SnapPadding,
+  SnapSettling,
+  SnapViewport,
+} from '@probara/core/browser';
 
 /** How a story is fitted: its canvas shrinks to its content, with some space around it, and is enlarged. */
 export interface ProbaraFitToContent {
@@ -20,7 +26,7 @@ export interface ProbaraStoryHookContext {
 export type ProbaraStoryHook = (context: ProbaraStoryHookContext) => unknown;
 
 /** How a story is captured: everything but which captures it has. */
-export interface ProbaraCaptureOptions extends SnapDetails, SnapSettling {
+export interface ProbaraCaptureOptions extends SnapDetails, SnapSettling, SnapImageFormat {
   /**
    * Capture the content of the story instead of the page. `true` by default, with a padding of `16` and a zoom of `2`;
    * `false` captures the page.
@@ -105,12 +111,13 @@ const HOW: ReadonlySet<string> = new Set<keyof ProbaraCaptureOptions>([
   'locale',
   'mask',
   'maskColor',
+  'quality',
   'reducedMotion',
   'remove',
   'stabilize',
   'tag',
-  'threshold',
   'timeout',
+  'type',
   'viewports',
 ]);
 
@@ -121,10 +128,9 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 /** The settings of `over` over the ones of `base`, one at a time; the steps, the fit and the modes one by one too. */
 export function mergeSettings<T extends object>(base: T, over: object | undefined): T {
   const merged = { ...base } as Record<string, unknown>;
+  if (isRecord(over) && over.type !== undefined) delete merged.quality;
   for (const [key, value] of Object.entries(over ?? {})) {
     if (value === undefined) continue;
-    if (key === 'diff') delete merged.threshold;
-    if (key === 'threshold') delete merged.diff;
     const kept = merged[key];
     merged[key] =
       key !== 'diff' && isRecord(kept) && isRecord(value) ? mergeSettings(kept, value) : value;

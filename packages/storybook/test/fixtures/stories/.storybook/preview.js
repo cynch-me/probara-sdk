@@ -5,7 +5,7 @@ export default {
     viewport: {
       options: { phone: { name: 'Phone', styles: { width: '390px', height: '844px' } } },
     },
-    probara: { threshold: 0.2 },
+    probara: { diff: 'strict' },
   },
   decorators: [
     (story, { globals }) => {

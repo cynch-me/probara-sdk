@@ -51,8 +51,9 @@ export default {
 | `before`        | none                         | Called in the page before each capture: see [hooks](#hooks)                                                                                                                                                                                       |
 | `after`         | none                         | Called in the page after each capture                                                                                                                                                                                                             |
 | `ariaSnapshot`  | `false`                      | Capture the accessibility tree of the story too, under the same name                                                                                                                                                                              |
-| `threshold`     | Probara's default            | How different two pixels must be to count as a change, from 0 to 1                                                                                                                                                                                |
-| `diff`          | the one of the project       | How the screenshot is compared: `strict`, `sensitive`, `standard`, `tolerant`, `relaxed` or detectors of your own                                                                                                                                 |
+| `type`          | `png`                        | `png` or `jpeg`: the format of the image. The artifacts of a `jpeg` can count as changes                                                                                                                                                          |
+| `quality`       | the one of the browser       | The quality of a `jpeg`, from 0 to 100                                                                                                                                                                                                            |
+| `diff`          | the one of the project       | How different the images must be to count as a change: `strict`, `sensitive`, `standard`, `tolerant`, `relaxed`, or `{ detectors: [{ colorThreshold, minDiffArea }], antialiasing }`                                                              |
 | `tag`           | none                         | Tags of the screenshot                                                                                                                                                                                                                            |
 | `description`   | none                         | What the screenshot shows, for its reviewer                                                                                                                                                                                                       |
 | `locale`        | the `lang` of `<html>`       | The language of the page, such as `es-CO`                                                                                                                                                                                                         |
@@ -63,9 +64,9 @@ A parameter this page does not list fails the story, so a misspelled one is not 
 The `data-probara-snap` attributes work in a story as in any page: `data-probara-snap="blackout"`
 paints an element over, for one.
 
-Probara does not take `ariaSnapshot`, `diff`, `tag` and `description` yet. They are
-checked, and left out of the upload with one warning. The id, the tags, the component file and the mode
-of the story are left out too.
+`diff` took the place of `threshold`, which fails the story and says so. A description over 2,000 characters or a
+tag over 128 is cut, with a warning. Each screenshot also carries the id, the tags, the component file and the mode
+of its story.
 
 ## Modes
 

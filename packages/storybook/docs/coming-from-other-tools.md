@@ -18,7 +18,7 @@ renaming a key of the parameters.
 | A crop to the root element                         | On by default. See [the content or the page](stories.md#the-content-or-the-page)                |
 | A delay before the capture                         | Seldom needed: the page is waited for. Else wait in the play function                           |
 | Ignored selectors                                  | `mask`, `hide` or `remove`, or `data-probara-snap="blackout"` on the element                    |
-| A diff threshold per story                         | `threshold`                                                                                     |
+| A diff threshold per story                         | `diff`, a preset such as `tolerant` or `{ detectors: [{ colorThreshold, minDiffArea }] }`       |
 | Forced colors or reduced motion                    | `colorScheme` and `reducedMotion`                                                               |
 | A snapshot taken in a play function                | `probaraSnap(context, name)`. See [play functions](stories.md#in-the-middle-of-a-play-function) |
 | A check that the story renders for a capture       | `isProbaraSnap()`                                                                               |

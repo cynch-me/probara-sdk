@@ -54,10 +54,10 @@ describe('capturesOf', () => {
 
   it('takes one screenshot per mode, with its globals over the ones of the story, its viewport and its own options', () => {
     const captures = plan({
-      threshold: 0.1,
+      diff: 'sensitive',
       hide: ['.clock'],
       modes: {
-        dark: { theme: 'dark', probara: { colorScheme: 'dark', threshold: 0.3 } },
+        dark: { theme: 'dark', probara: { colorScheme: 'dark', diff: 'relaxed' } },
         phone: { viewport: 'phone' },
         old: { theme: 'old', disabled: true },
       },
@@ -70,7 +70,7 @@ describe('capturesOf', () => {
         globals,
         viewport,
         media,
-        options.threshold,
+        options.diff,
         options.hide,
         options.story?.mode,
       ]),
@@ -81,7 +81,7 @@ describe('capturesOf', () => {
         { theme: 'dark' },
         undefined,
         { colorScheme: 'dark' },
-        0.3,
+        'relaxed',
         ['.clock'],
         'dark',
       ],
@@ -91,7 +91,7 @@ describe('capturesOf', () => {
         { theme: 'light', viewport: 'phone' },
         { width: 390, height: 844 },
         undefined,
-        0.1,
+        'sensitive',
         ['.clock'],
         'phone',
       ],
@@ -150,7 +150,7 @@ describe('capturesOf', () => {
 
   it('puts the parameters of the story over the defaults, one setting at a time', () => {
     const [capture] = plan(
-      { fitToContent: { zoom: 1 }, stabilize: { pauseGifs: false }, threshold: 0.2 },
+      { fitToContent: { zoom: 1 }, stabilize: { pauseGifs: false }, diff: 'strict' },
       {
         fitToContent: { padding: 0 },
         stabilize: { waitForImages: false },
@@ -162,10 +162,18 @@ describe('capturesOf', () => {
     expect(capture?.options).toMatchObject({
       css: expect.stringMatching(/padding: 0px;.*zoom: 1;/) as string,
       stabilize: { waitForAriaBusy: false, waitForImages: false, pauseGifs: false },
-      threshold: 0.2,
+      diff: 'strict',
       tag: 'ui',
     });
-    expect(capture?.options).not.toHaveProperty('diff');
+  });
+
+  it('takes the image type of a story without the quality of another one', () => {
+    const jpeg = { type: 'jpeg', quality: 80 } as const;
+    expect(plan({}, jpeg)[0]?.options).toMatchObject(jpeg);
+    expect(plan({ quality: 60, type: 'jpeg' }, jpeg)[0]?.options).toMatchObject({ quality: 60 });
+    const [png] = plan({ type: 'png' }, jpeg);
+    expect(png?.options.type).toBe('png');
+    expect(png?.options).not.toHaveProperty('quality');
   });
 
   it('takes the viewports in every mode that sets none', () => {
@@ -237,10 +245,14 @@ describe('manualCaptureOf', () => {
     const facts = story({ tag: 'ui', baseName: 'btn--primary', modes: { dark: {} } });
 
     expect(
-      manualCaptureOf(facts, settings, { name: 'open', mode: 'dark', options: { threshold: 0.5 } }),
+      manualCaptureOf(facts, settings, {
+        name: 'open',
+        mode: 'dark',
+        options: { diff: 'tolerant' },
+      }),
     ).toMatchObject({
       name: 'button--primary/open [dark]',
-      options: { threshold: 0.5, tag: 'ui', baseName: ['btn--primary/open [dark]'] },
+      options: { diff: 'tolerant', tag: 'ui', baseName: ['btn--primary/open [dark]'] },
     });
     expect(manualCaptureOf(story(), settings, { name: 'open' })?.name).toBe('button--primary/open');
   });

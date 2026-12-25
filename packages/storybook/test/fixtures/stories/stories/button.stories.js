@@ -18,7 +18,7 @@ export const Themes = {
     probara: {
       modes: {
         light: { theme: 'light' },
-        dark: { theme: 'dark', probara: { threshold: 0.4 } },
+        dark: { theme: 'dark', probara: { diff: 'relaxed' } },
         old: { theme: 'old', disabled: true },
       },
     },

@@ -1,6 +1,7 @@
 import {
   snapPaddingOf,
   type ProbaraSnapOptions,
+  type SnapImageFormat,
   type SnapOrigin,
   type SnapSize,
   type SnapStory,
@@ -38,7 +39,7 @@ export interface PlanSettings {
   tags?: ProbaraStoryTags | undefined;
 }
 
-export interface StorySnapOptions extends ProbaraSnapOptions, SnapOrigin {
+export interface StorySnapOptions extends ProbaraSnapOptions, SnapImageFormat, SnapOrigin {
   element?: string | undefined;
   ariaSnapshot?: boolean | undefined;
   disableHover?: boolean | undefined;

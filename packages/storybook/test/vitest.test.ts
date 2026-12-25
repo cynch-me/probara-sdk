@@ -2,7 +2,7 @@ import { startFakeProbara, type FakeProbara } from '@probara/test-support/fake-p
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { VERSION } from '../src/version.js';
-import { EXPECTED, screenshotOf, screenshotsOf, sizeOf } from './support/screenshots.js';
+import { ariaOf, EXPECTED, screenshotOf, screenshotsOf, sizeOf } from './support/screenshots.js';
 import {
   COMMIT,
   createWorkspace,
@@ -66,8 +66,8 @@ describe('the stories of a Storybook, run by its Vitest addon', () => {
   it('renders each mode with its globals, its viewport and its options', () => {
     expect(named('themes [dark]')?.sha256).not.toBe(named('themes [light]')?.sha256);
     expect(named('themes [light]')?.sha256).toBe(named('primary')?.sha256);
-    expect(named('themes [light]')).toMatchObject({ threshold: 0.2 });
-    expect(named('themes [dark]')).toMatchObject({ threshold: 0.4 });
+    expect(named('themes [light]')).toMatchObject({ diff: 'strict' });
+    expect(named('themes [dark]')).toMatchObject({ diff: 'relaxed' });
     expect(named('phone [phone]')?.viewport).toEqual({ width: 390, height: 844 });
     expect(named('phone [turned]')?.viewport).toEqual({ width: 844, height: 390 });
     expect(size('phone [phone]')[0]).toBe(390);
@@ -92,9 +92,15 @@ describe('the stories of a Storybook, run by its Vitest addon', () => {
     expect(size('captured')).toEqual([150, 40]);
   });
 
-  it('takes the ARIA snapshot and the story of the screenshots, which Probara does not take yet', () => {
-    expect(run.output).toContain('Probara Snap does not take 1 ARIA snapshot yet: left out');
-    expect(run.output).toContain('Left the story of 16 screenshots out of Probara Snap');
+  it('sends the ARIA snapshot with its screenshot, and the story of each one', () => {
+    const [aria, ...others] = ariaOf(fake);
+    expect(others).toEqual([]);
+    expect(aria).toMatchObject({ parentName: aria?.name });
+    expect(screenshotOf(fake, 'themes [dark]')?.story).toMatchObject({
+      id: 'button--themes',
+      mode: 'dark',
+    });
+    expect(screenshotsOf(fake).filter(({ story }) => story === undefined)).toEqual([]);
   });
 
   it('says which package took the screenshots, and of which test', () => {

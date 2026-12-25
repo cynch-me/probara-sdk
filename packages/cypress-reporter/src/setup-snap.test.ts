@@ -2,6 +2,7 @@
  * Probara Snap in the plugin: the screenshots `cy.probaraSnap` handed over leave the results they travelled with and
  * go out as one build at `after:run`, on a fake of what Cypress hands the plugin, against a fake Probara.
  */
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -387,6 +388,43 @@ describe('the plugin of a run whose tests call cy.probaraSnap', () => {
     const interactive = plugin({}, { isInteractive: true });
     probaraNodeEvents(interactive.on, interactive.config);
     expect(interactive.config.expose?.probara).toMatchObject({ snap: false });
+  });
+
+  it('sends the screenshots of cy.screenshot with snapScreenshots, those of the last attempt, and never a failure', async () => {
+    const png = (seed: number) =>
+      new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, seed]);
+    const folder = mkdtempSync(join(scratch, 'screenshots-'));
+    const shoot = async (
+      events: FakePlugin,
+      name: string,
+      seed: number,
+      details: Record<string, unknown> = {},
+    ) => {
+      const path = join(folder, `${name}.png`);
+      writeFileSync(path, png(seed));
+      await events.emit('after:screenshot', { path, testFailure: false, ...details });
+    };
+    const events = plugin({ snapScreenshots: true, debug: true });
+    probaraNodeEvents(events.on, events.config);
+    await events.emit('before:run', { browser: { name: 'electron' } });
+    await events.emit('before:spec', { relative: SPEC });
+    await shoot(events, 'total', 1, { name: 'cart/total', testAttemptIndex: 0 });
+    await shoot(events, 'total (attempt 2)', 2, { name: 'cart/total', testAttemptIndex: 1 });
+    await shoot(events, 'Cart -- pays', 3);
+    await shoot(events, 'Cart -- pays (failed)', 4, { testFailure: true });
+    writeJson(DIR, resultsFile(SPEC), { spec: SPEC, results: [], ignored: 0 });
+    await events.emit('after:spec', { relative: SPEC }, { stats: { tests: 1, failures: 0 } });
+    await events.emit('after:run', { totalDuration: 1 });
+
+    const sent = fake.snapBuilds()[0]?.screenshots ?? [];
+    expect(sent).toMatchObject([
+      { name: 'cypress/e2e/cart.cy.js cart/total', browser: 'electron' },
+      { name: 'cypress/e2e/cart.cy.js Cart -- pays', browser: 'electron' },
+    ]);
+    expect(sent.map(({ sha256 }) => sha256)).toEqual(
+      [2, 3].map((seed) => createHash('sha256').update(png(seed)).digest('hex')),
+    );
+    expect(lines.join('\n')).toContain('1 failure screenshot');
   });
 
   it('keeps the capture out of the screenshots of failures, which stay attachments', async () => {

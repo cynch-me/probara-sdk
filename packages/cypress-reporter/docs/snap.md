@@ -59,25 +59,117 @@ pages you capture.
 
 ## What `cy.probaraSnap` does before the capture
 
-It waits for the fonts of the page, stops CSS animations and transitions (with Cypress's own
-`disableTimersAndAnimations`), and hides the text caret. The page is left as it was once the
-screenshot is taken. Wait for your own content (images, data) before calling it, as before any
-screenshot, and set the viewport (`cy.viewport()`, or `viewportWidth` and `viewportHeight`) so every
-run captures at the same size.
+It holds the page still and waits until it settled: each step below is on. Then Cypress takes the
+screenshot and the page is given back as it was. When the page does not settle in 10 seconds
+(`timeout`), the command fails and lists what is pending, such as `some images are still loading`.
+
+`stabilize: { waitForAriaBusy: false }` turns one step off, and `stabilize: false` all of them:
+
+<!-- snap-steps-table -->
+
+| Step                      | What it does                                                                                                                                                                                      |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `waitForFonts`            | Waits for the fonts of the page                                                                                                                                                                   |
+| `waitForImages`           | Loads every image at once, lazy ones included, and waits for them. An image that fails to load is not waited for                                                                                  |
+| `loadLargestSrcset`       | With `viewports`, loads the largest image of each `srcset`: a browser keeps the largest one it loaded                                                                                             |
+| `waitForAriaBusy`         | Waits until no visible element has `aria-busy="true"`                                                                                                                                             |
+| `waitForBackgroundImages` | Waits for the CSS background images inside the elements marked with `data-probara-snap-background`. `true` waits for those of the whole page, `{ selector }` for those of the elements it matches |
+| `pauseGifs`               | Shows the first frame of each GIF: an image whose address ends in `.gif`, or marked with `data-probara-snap-gif`                                                                                  |
+| `pauseSvgAnimations`      | Holds the SVG animations that repeat forever at their start                                                                                                                                       |
+| `hideCarets`              | Hides the text caret                                                                                                                                                                              |
+| `hideScrollbars`          | Hides the scrollbars                                                                                                                                                                              |
+| `disableSpellcheck`       | Turns off the spelling marks of the fields                                                                                                                                                        |
+| `fontAntialiasing`        | Smooths fonts the same way on every system                                                                                                                                                        |
+| `roundImageSize`          | Rounds the size of images to whole pixels                                                                                                                                                         |
+| `stabilizeSticky`         | With `fullPage`, holds fixed and sticky elements where they are, when that moves nothing                                                                                                          |
+
+CSS animations and transitions are stopped too (with Cypress's own `disableTimersAndAnimations`), unless
+`animations` is `allow`. Set the viewport (`cy.viewport()`, or `viewportWidth` and
+`viewportHeight`) so every run captures at the same size.
+
+## One element
+
+Chain the command to capture the element another one yields, with the page around it on demand:
+
+```js
+// cypress/e2e/cart.cy.js
+describe('Cart', () => {
+  it('shows the total', () => {
+    cy.visit('/cart');
+    cy.get('.total').probaraSnap('total', { padding: 8 });
+  });
+});
+```
+
+After a command that yields no element, such as `cy.visit()`, it captures the page.
 
 ## Options
 
-| Option      | Type       | Default           | What it does                                                            |
-| ----------- | ---------- | ----------------- | ----------------------------------------------------------------------- |
-| `fullPage`  | `boolean`  | `false`           | Take the whole scrollable page instead of the viewport                  |
-| `mask`      | `string[]` | none              | Black out the elements of these CSS selectors (Cypress's `blackout`)    |
-| `hide`      | `string[]` | none              | Make the elements of these CSS selectors invisible, keeping their space |
-| `remove`    | `string[]` | none              | Take the elements of these CSS selectors out of the layout              |
-| `threshold` | `number`   | Probara's default | How different two pixels must be to count as a change, from 0 to 1      |
+<!-- snap-options-table -->
 
-To mask or hide an element from the markup instead of from every test, give it an attribute:
-`<time data-probara-snap-hide>` is hidden and `<img data-probara-snap-mask>` is masked in every
-screenshot.
+| Option               | Type                              | Default                         | What it does                                                                                                             |
+| -------------------- | --------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `padding`            | `number \| number[]`              | none                            | Pixels of the page around the element, on all sides or as in CSS: `[vertical, horizontal]`, `[top, right, bottom, left]` |
+| `clip`               | `{ x, y, width, height }`         | none                            | Capture this part of the page                                                                                            |
+| `fullPage`           | `boolean`                         | `false`                         | Take the whole scrollable page instead of the viewport                                                                   |
+| `viewports`          | list, see [viewports](#viewports) | the size of the page            | Take a screenshot at each of these sizes                                                                                 |
+| `mask`               | `string[]`                        | none                            | Paint a box over the elements of these CSS selectors                                                                     |
+| `maskColor`          | `string`                          | `#FF00FF`                       | The color of the boxes                                                                                                   |
+| `hide`               | `string[]`                        | none                            | Make the elements of these CSS selectors invisible, keeping their space                                                  |
+| `remove`             | `string[]`                        | none                            | Take the elements of these CSS selectors out of the layout                                                               |
+| `css`                | `string`                          | none                            | CSS of the capture alone                                                                                                 |
+| `animations`         | `'disabled' \| 'allow'`           | `disabled`                      | `allow` leaves CSS animations and transitions running                                                                    |
+| `stabilize`          | `boolean` or an object of steps   | `true`                          | The [steps](#what-cyprobarasnap-does-before-the-capture) that hold the page still                                        |
+| `timeout`            | `number`                          | `10000`                         | How long the page has to settle, in milliseconds                                                                         |
+| `onBeforeScreenshot` | `(element) => void`               | `Cypress.Screenshot.defaults()` | Called right before the picture, with the page held still                                                                |
+| `onAfterScreenshot`  | `(element, props) => void`        | `Cypress.Screenshot.defaults()` | Called right after the picture, with what Cypress says of the file                                                       |
+| `threshold`          | `number`                          | Probara's default               | How different two pixels must be to count as a change, from 0 to 1                                                       |
+| `diff`               | preset or detectors               | the project's                   | How the screenshot is compared: see [not sent yet](#not-sent-yet)                                                        |
+| `tag`                | `string \| string[]`              | none                            | Tags of the screenshot                                                                                                   |
+| `description`        | `string`                          | none                            | What the screenshot shows, for its reviewer                                                                              |
+| `locale`             | `string`                          | the `lang` of `<html>`          | The language of the page, such as `es-CO`                                                                                |
+| `baseName`           | `string \| string[]`              | its own name                    | The names of the screenshots to compare with, the first that has a baseline                                              |
+
+To treat an element the same in every test, mark it in the page:
+
+| Attribute                         | In every capture, the element                                                   |
+| --------------------------------- | ------------------------------------------------------------------------------- |
+| `data-probara-snap="blackout"`    | is painted over with a box, as `data-probara-snap-mask` does                    |
+| `data-probara-snap="transparent"` | is transparent, and keeps its space                                             |
+| `data-probara-snap-hide`          | is invisible, and keeps its space                                               |
+| `data-probara-snap="removed"`     | is taken out of the layout                                                      |
+| `data-probara-snap-no-radius`     | has square corners                                                              |
+| `data-probara-snap-background`    | is waited for until its CSS background images, and those inside it, have loaded |
+| `data-probara-snap-gif`           | is an animated GIF to hold still, whatever its address                          |
+
+While a capture is taken, `<html>` has the class `probara-snap`, so your own CSS can tell.
+
+## Viewports
+
+`viewports` is a list of sizes (`{ width: 1280, height: 720 }`), devices by name (`'iphone-16'`), and
+devices turned (`{ preset: 'ipad-11', orientation: 'landscape' }`).
+
+`portrait` is always taller than wide and `landscape` wider than tall; without an `orientation`, a device
+has the shape it is held in. Your editor completes the names of the devices.
+
+The screenshots keep the name of the call: the viewport is part of what identifies a screenshot, so
+adding a size to the list leaves the history of the others alone. The page gets its size back afterwards.
+
+A page taller than the browser window is captured whole, in parts Cypress joins. Cypress cuts a page
+**wider** than the window (1280 pixels in a headless run), and the run warns: open a larger window from
+[`before:browser:launch`](https://docs.cypress.io/api/node-events/browser-launch-api).
+
+## The screenshots of `cy.screenshot`
+
+`snapScreenshots: true` (`PROBARA_SNAP_SCREENSHOTS=true`) sends the screenshots your specs already take with
+`cy.screenshot` too. Cypress does not say which test took them, so each one is named after its spec and its own
+name (`cypress/e2e/cart.cy.js total`), and is linked to no test. It gets none of the steps above: prefer
+`cy.probaraSnap`.
+
+## Not sent yet
+
+Probara Snap does not take `baseName`, `description`, `diff` and `tag` yet: the screenshot is sent without
+them, with one warning.
 
 ## The commit and the branch
 
@@ -193,8 +285,8 @@ of a `cypress run`.
 ## Failure screenshots
 
 The screenshots Cypress takes of a failed attempt and the files a test attaches stay
-[attachments](attachments.md#screenshots) of the result. Only `cy.probaraSnap` sends screenshots to
-Probara Snap, and they are not attached to the result.
+[attachments](attachments.md#screenshots) of the result. Only `cy.probaraSnap`, and `cy.screenshot` with
+`snapScreenshots`, send screenshots to Probara Snap. Those of `cy.probaraSnap` are not attached to the result.
 
 ## When the upload fails
 

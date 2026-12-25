@@ -50,8 +50,8 @@ $ PROBARA_RUN_ULID=R-12 npx cypress run
 **Why.** A setting has a wrong value, or only one of the token and the project is set. Each problem
 is logged, naming the option or variable at fault (never its value), and nothing is sent. The
 reporter's own settings are named the same way: `keyIncludesFile`, `captureOutput`,
-`attachScreenshots`, `attachVideos`, `browserAsParameter`, `issueUrlTemplate` and `runCasesOnly`
-each have a problem of their own ([configuration](configuration.md#options)).
+`attachScreenshots`, `attachVideos`, `browserAsParameter`, `issueUrlTemplate`, `runCasesOnly` and
+`snapScreenshots` each have a problem of their own ([configuration](configuration.md#options)).
 
 **Solution.** Fix the setting the line names.
 

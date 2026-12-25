@@ -251,7 +251,7 @@ nothing is added and no test fails.
 | [Metadata](docs/metadata.md)                                    | Title, suite, comment, tags, fields, parameters, ignoring an attempt; where helpers work        |
 | [Steps](docs/steps.md)                                          | `probara.step()`: nesting, status, errors, Cypress commands, the steps of a new case            |
 | [Attachments](docs/attachments.md)                              | `probara.attach()`, files of steps, screenshots, video, console output, limits                  |
-| [Probara Snap](docs/snap.md)                                    | `cy.probaraSnap()`: screenshots compared between commits, masking, split specs                  |
+| [Probara Snap](docs/snap.md)                                    | `cy.probaraSnap()`: screenshots compared between commits, masking, viewports, split specs       |
 | [Links](docs/links.md)                                          | `probara.link()`, `probara.issue()` and `issueUrlTemplate`                                      |
 | [Statuses](docs/statuses.md)                                    | How attempts become statuses; `it.skip`, hooks, specs that fail; mapping and filter             |
 | [Specs](docs/specs.md)                                          | `--spec`, `it.only`, retries, specs that cannot run, the spec as a suite                        |

@@ -491,6 +491,19 @@ describe('Snap', { retries: 0 }, () => {
     });
   });
 
+  it('captures what its options say', () => {
+    cy.get('h1').probaraSnap('heading', { padding: 10, mask: ['h1'], maskColor: 'rgb(1, 2, 3)' });
+    cy.probaraSnap('clip', { clip: { x: 0, y: 0, width: 50, height: 30 } });
+    cy.probaraSnap('sizes', { viewports: [{ width: 300, height: 400 }, 'iphone-16'] });
+    cy.probaraSnap('phone-whole', { fullPage: true, viewports: ['iphone-16'] });
+    cy.window().then((page) => {
+      expect([page.innerWidth, page.innerHeight]).to.deep.equal([800, 600]);
+      expect(page.document.documentElement.className).to.equal('');
+      expect(page.document.querySelector('[data-probara-snap-layer]')).to.equal(null);
+    });
+    cy.screenshot('plain', { capture: 'viewport' });
+  });
+
   it('fails after its screenshot', () => {
     cy.probaraSnap('before-the-failure');
     cy.get('h1').should('have.text', 'Checkout');

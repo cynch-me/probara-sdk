@@ -37,7 +37,8 @@ interface Screenshot {
   viewport?: { width: number; height: number };
   colorMode?: string;
   threshold?: number;
-  test: {
+  /** None for a screenshot of `cy.screenshot`. */
+  test?: {
     automationKey: string;
     caseDisplayIds?: string[];
     file: string;
@@ -68,7 +69,11 @@ describe('a real cypress run whose specs call cy.probaraSnap', () => {
     workspace = await createWorkspace('project', { broken: false, snap: true });
     run = await workspace.cypress(
       ['--browser', 'electron', '--spec', SPEC],
-      probaraEnv(fake.baseUrl, { PROBARA_COMMIT: COMMIT, PROBARA_BRANCH: 'feat/cart' }),
+      probaraEnv(fake.baseUrl, {
+        PROBARA_COMMIT: COMMIT,
+        PROBARA_BRANCH: 'feat/cart',
+        PROBARA_SNAP_SCREENSHOTS: 'true',
+      }),
     );
   }, TIMEOUT);
 
@@ -81,7 +86,7 @@ describe('a real cypress run whose specs call cy.probaraSnap', () => {
     // Two tests fail on purpose: the name used twice, and the one that fails after its screenshot.
     expect(run.exitCode, outputOf(run)).toBe(2);
     expect(run.stdout).toContain(
-      `[probara] Sent 7 screenshots to the Snap build #1 (${String(fake.snapFiles().length)} new files): ${fake.baseUrl}/projects/SHOP/snap/${fake.snapBuilds()[0]?.ulid ?? ''}`,
+      `[probara] Sent 13 screenshots to the Snap build #1 (${String(fake.snapFiles().length)} new files): ${fake.baseUrl}/projects/SHOP/snap/${fake.snapBuilds()[0]?.ulid ?? ''}`,
     );
     expect(outputOf(run)).not.toContain(TOKEN);
   });
@@ -91,8 +96,16 @@ describe('a real cypress run whose specs call cy.probaraSnap', () => {
       { commit: COMMIT, branch: 'feat/cart', jobStatus: 'progress', runUlid: fake.runs()[0]?.ulid },
     ]);
     const screenshots = screenshotsOf(fake);
-    expect(screenshots.map(({ name, test }) => `${test.automationKey} | ${name}`).sort()).toEqual(
+    const ofTests = screenshots.filter(({ test }) => test !== undefined);
+    expect(
+      ofTests.map(({ name, test }) => `${test?.automationKey ?? ''} | ${name}`).sort(),
+    ).toEqual(
       [
+        `${keyOf('captures what its options say')} | clip`,
+        `${keyOf('captures what its options say')} | heading`,
+        `${keyOf('captures what its options say')} | phone-whole`,
+        `${keyOf('captures what its options say')} | sizes`,
+        `${keyOf('captures what its options say')} | sizes`,
         `${keyOf('fails after its screenshot')} | before-the-failure`,
         `${keyOf('takes its screenshots again on its retry')} | retried`,
         `${keyOf('takes its screenshots again on its retry')} | second-only`,
@@ -102,11 +115,13 @@ describe('a real cypress run whose specs call cy.probaraSnap', () => {
         `${keyOf('uses a name twice')} | twice`,
       ].sort(),
     );
-    for (const screenshot of screenshots) {
+    for (const screenshot of ofTests) {
       expect(screenshot).toMatchObject({
         browser: 'electron',
         browserVersion: expect.stringMatching(/^\d+\./) as string,
-        viewport: { width: 800, height: 600 },
+        ...(/^(sizes|phone)/.test(screenshot.name)
+          ? {}
+          : { viewport: { width: 800, height: 600 } }),
         sdk: { name: '@probara/cypress-reporter', version: VERSION },
         automationLibrary: { name: 'cypress', version: CYPRESS_VERSION },
       });
@@ -114,8 +129,8 @@ describe('a real cypress run whose specs call cy.probaraSnap', () => {
       expect(['light', 'dark']).toContain(screenshot.colorMode);
     }
     expect(
-      screenshots
-        .map(({ name, test }) => `${name}: ${String(test.retries)}`)
+      ofTests
+        .map(({ name, test }) => `${name}: ${String(test?.retries)}`)
         .filter((entry) => entry.startsWith('retried') || entry.startsWith('cart-whole')),
     ).toEqual(['cart-whole: 0', 'retried: 1']);
     // The fake stores a file only when its bytes are a PNG that hashes to its name; equal pages are one file.
@@ -124,12 +139,13 @@ describe('a real cypress run whose specs call cy.probaraSnap', () => {
 
   it('gives each screenshot the automation key and the cases of its test, as the results have them', () => {
     const keys = new Set(resultsOf(fake).map((result) => result.automationKey));
-    for (const screenshot of screenshotsOf(fake)) {
-      expect(keys.has(screenshot.test.automationKey)).toBe(true);
-      expect(screenshot.test.file).toBe(SPEC);
+    for (const { test } of screenshotsOf(fake)) {
+      if (test === undefined) continue;
+      expect(keys.has(test.automationKey)).toBe(true);
+      expect(test.file).toBe(SPEC);
     }
     const cart = screenshotsOf(fake).find(
-      ({ name, test }) => name === 'cart' && test.automationKey === keyOf('takes the cart'),
+      ({ name, test }) => name === 'cart' && test?.automationKey === keyOf('takes the cart'),
     );
     expect(cart?.test).toMatchObject({ caseDisplayIds: ['SHOP-7'], retry: 0 });
   });
@@ -142,22 +158,47 @@ describe('a real cypress run whose specs call cy.probaraSnap', () => {
     expect(taken?.status).toBe('passed');
     const whole = screenshotsOf(fake).find(({ name }) => name === 'cart-whole');
     const viewport = screenshotsOf(fake).find(
-      ({ name, test }) => name === 'cart' && test.automationKey === keyOf('takes the cart'),
+      ({ name, test }) => name === 'cart' && test?.automationKey === keyOf('takes the cart'),
     );
     expect(whole?.threshold).toBe(0.1);
     expect(whole?.sha256).not.toBe(viewport?.sha256);
     // The same name in another test, of a page without its banner: a screenshot of its own.
     const other = screenshotsOf(fake).find(
-      ({ test }) => test.automationKey === keyOf('takes the same name in another test'),
+      ({ test }) => test?.automationKey === keyOf('takes the same name in another test'),
     );
     expect(other?.sha256).not.toBe(viewport?.sha256);
   });
 
+  it('captures an element with its padding, a part of the page, and each viewport, whole on demand', () => {
+    const sizes = new Map(
+      fake
+        .requestsTo('snapUploadFile')
+        .map(({ body }) => body as { sha256: string; width?: number; height?: number })
+        .map(({ sha256, width, height }) => [sha256, [width, height]]),
+    );
+    const taken = screenshotsOf(fake)
+      .filter(({ test }) => test?.automationKey === keyOf('captures what its options say'))
+      .map(({ name, viewport, sha256 }) => [name, viewport?.width, sizes.get(sha256)]);
+
+    expect(taken).toEqual([
+      ['heading', 800, [800, expect.any(Number)]],
+      ['clip', 800, [50, 30]],
+      ['sizes', 300, [300, 400]],
+      ['sizes', 393, [393, 852]],
+      ['phone-whole', 393, [393, 1621]],
+    ]);
+  });
+
+  it('sends a screenshot of cy.screenshot with snapScreenshots, named after its spec, and no failure', () => {
+    const plain = screenshotsOf(fake).filter(({ test }) => test === undefined);
+    expect(plain.map(({ name }) => name)).toEqual([`${SPEC} plain`]);
+  });
+
   it('sends the screenshots of the last attempt of a retried test', () => {
     const retried = screenshotsOf(fake).filter(
-      ({ test }) => test.automationKey === keyOf('takes its screenshots again on its retry'),
+      ({ test }) => test?.automationKey === keyOf('takes its screenshots again on its retry'),
     );
-    expect(retried.map(({ name, test }) => [name, test.retry])).toEqual([
+    expect(retried.map(({ name, test }) => [name, test?.retry])).toEqual([
       ['retried', 1],
       ['second-only', 1],
     ]);

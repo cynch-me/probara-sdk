@@ -8,7 +8,7 @@
  * `after:run`, once.
  */
 import { randomUUID } from 'node:crypto';
-import { resolve } from 'node:path';
+import { basename, posix, resolve } from 'node:path';
 import {
   closeRunCommand,
   createAdapterSession,
@@ -127,7 +127,7 @@ interface RunState {
   interactive: boolean;
   /** `cypress run --parallel`: this machine runs a part of the specs only. */
   parallel: boolean;
-  /** The Probara Snap screenshots of the last attempt of each test, by the test of its results. */
+  /** The Probara Snap screenshots of the last attempt of each test, by the test of its results or their own name. */
   snaps: Map<string, SnapScreenshotInput[]>;
   /** How many results each test of the spec that is ending handed over so far. */
   attempts: Map<string, number>;
@@ -214,6 +214,33 @@ export function addScreenshot(spec: string, details: CypressScreenshotDetails): 
     ...(typeof testAttemptIndex === 'number' ? { testAttemptIndex } : {}),
   };
   writeJson(current.dir, screenshotsFile(spec), [...readScreenshots(current.dir, spec), shot]);
+  if (current.setup.snapScreenshots) snapScreenshot(current, spec, details);
+}
+
+/** The most characters the name of a screenshot takes: a longer one loses its start. */
+const MAX_SNAP_NAME = 255;
+/** What Cypress ends the file name of a screenshot of a retry with. */
+const ATTEMPT = / \(attempt \d+\)/;
+
+/**
+ * Keeps a screenshot of `cy.screenshot` for Probara Snap, one of a retry in place of that of the attempt before.
+ * Cypress does not say which test took it, so the spec and the name of the file name it.
+ */
+function snapScreenshot(run: RunState, spec: string, details: CypressScreenshotDetails): void {
+  const { path, name, testFailure } = details;
+  const folder = posix.dirname(name ?? '');
+  const own = `${folder === '.' ? '' : `${folder}/`}${basename(path, '.png')}`;
+  const failure = testFailure === true;
+  const full = `${spec} ${failure ? own : own.replace(ATTEMPT, '')}`.slice(-MAX_SNAP_NAME);
+  const browser = readBrowser(run.dir);
+  run.snaps.set(`screenshot ${full}`, [
+    {
+      name: full,
+      path,
+      ...(failure ? { kind: 'failure' as const } : {}),
+      ...(browser === undefined ? {} : { browser }),
+    },
+  ]);
 }
 
 /**

@@ -22,6 +22,7 @@ import {
   MAX_OUTPUT_BYTES,
   type MetadataMessage,
   type MetadataValues,
+  type SnapPage,
   type StreamOutput,
 } from '@probara/core/browser';
 import {
@@ -31,7 +32,7 @@ import {
   type BrowserLine,
   type ProbaraSettings,
 } from './browser-message.js';
-import { installSnapCommand } from './support-snap.js';
+import { installSnapCommand, type SnapScreenshotHooks } from './support-snap.js';
 
 /** A file for `probara.attach()`: a file on disk, or content in memory. */
 export type ProbaraAttachment =
@@ -55,16 +56,21 @@ type AttachmentDraft = Omit<BrowserAttachment['line'], 'body' | 'source'>;
 /** `false` keeps a command out of the Cypress log; every command of a helper is `{ log: false }`. */
 export interface ChainOptions {
   log?: boolean;
+  /** How long the command may take, in milliseconds. */
+  timeout?: number;
 }
 
-/** The part of the `cy` chain the helpers use: `task` and `then`. */
+/** The part of the `cy` chain the helpers and `cy.probaraSnap` use. */
 export interface CypressChain {
   task(name: string, payload: unknown, options?: ChainOptions): CypressChain;
   then<R>(callback: (subject: unknown) => R, options?: ChainOptions): CypressChain;
-  /** The document of the page under test: what `cy.probaraSnap` holds still. */
-  document?(options?: ChainOptions): CypressChain;
+  /** The window of the page under test: what `cy.probaraSnap` holds still. */
+  window(options?: ChainOptions): CypressChain;
+  /** Makes the elements to capture the subject again. */
+  wrap(subject: unknown, options?: ChainOptions): CypressChain;
+  viewport(width: number, height: number, options?: ChainOptions): CypressChain;
   /** Cypress's own screenshot, which `cy.probaraSnap` takes its capture with. */
-  screenshot?(name: string, options?: Record<string, unknown>): CypressChain;
+  screenshot(name: string, options?: Record<string, unknown>): CypressChain;
 }
 
 /** What the helpers read of the `Cypress` object of the browser. */
@@ -82,7 +88,17 @@ export interface CypressBrowser {
   /** The browser the run uses. */
   browser?: { name?: string | undefined; version?: string | undefined } | undefined;
   /** Where a support file adds its commands. */
-  Commands?: { add(name: string, command: (...args: unknown[]) => unknown): void } | undefined;
+  Commands?:
+    | {
+        add(
+          name: string,
+          options: { prevSubject: 'optional' },
+          command: (...args: unknown[]) => unknown,
+        ): void;
+      }
+    | undefined;
+  /** The defaults of `cy.screenshot`, as `Cypress.Screenshot.defaults()` set them. */
+  Screenshot?: { getConfig?(): SnapScreenshotHooks } | undefined;
 }
 
 /** The root hooks of a spec: the globals of the support file. */
@@ -115,6 +131,10 @@ export interface SupportContext {
   warn(message: string): void;
   /** Milliseconds on one clock, for how long a step took. */
   now(): number;
+  /** The page side of a new capture of `cy.probaraSnap`, of the window of the application. */
+  snapPage(window: unknown): SnapPage;
+  /** The size of the browser window Cypress takes its pictures of, or `undefined` when the frame cannot tell. */
+  windowSize(): { width: number; height: number } | undefined;
   /** A name for a step: a uuid, never a path. */
   uuid(): string;
   /** Where the helpers go: the global a spec's `probara.title()` reaches. */

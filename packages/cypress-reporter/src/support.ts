@@ -15,6 +15,7 @@
  * exist. Everything here is pure, and reaches `@probara/core/browser` (`support-api.ts`), never the
  * reporting library.
  */
+import { createSnapPage } from '@probara/core/browser';
 import {
   createProbara,
   identityOf,
@@ -57,6 +58,7 @@ export function browserContext(): SupportContext {
     afterEach?: (fn: () => void) => void;
     console?: BrowserConsole;
     probara?: Probara;
+    top?: { innerWidth?: number; innerHeight?: number };
   };
   return {
     cypress: () => frame.Cypress,
@@ -76,6 +78,12 @@ export function browserContext(): SupportContext {
       frame.console?.warn?.(`[probara] ${message}`);
     },
     now: () => Date.now(),
+    snapPage: (window) => createSnapPage(window as object),
+    windowSize: () => {
+      const { innerWidth, innerHeight } = frame.top ?? {};
+      if (innerWidth === undefined || innerHeight === undefined) return undefined;
+      return { width: innerWidth, height: innerHeight };
+    },
     uuid: () => uuidOf(),
     publish: (probara) => {
       frame.probara = probara;

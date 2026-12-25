@@ -26,7 +26,7 @@ export const LOG_STREAM: LogStream = 'stdout';
 /**
  * The options of `reporter: '@probara/cypress-reporter'` in `cypress.config`: every option of
  * `@probara/core` under the same name, plus `keyIncludesFile`, `captureOutput`, `attachScreenshots`,
- * `attachVideos`, `browserAsParameter`, `issueUrlTemplate`, `runCasesOnly`, `snap`, `snapBuildName`, `snapNonce`, `snapBaseBranch` and
+ * `attachVideos`, `browserAsParameter`, `issueUrlTemplate`, `runCasesOnly`, `snap`, `snapScreenshots`, `snapBuildName`, `snapNonce`, `snapBaseBranch` and
  * `snapPullRequest`. Each falls back to
  * its `PROBARA_*` variable, then to its default.
  */
@@ -91,6 +91,11 @@ export interface ProbaraCypressOptions extends ProbaraOptions, RuntimeOptions {
    */
   snap?: boolean | undefined;
   /**
+   * `PROBARA_SNAP_SCREENSHOTS`, defaults to `false`: send the screenshots of `cy.screenshot` to Probara Snap too, each
+   * named after its spec and its own name.
+   */
+  snapScreenshots?: boolean | undefined;
+  /**
    * `PROBARA_SNAP_NONCE`: what the machines of one run share, so their screenshots join one Probara Snap build
    * once a last job runs `probara snap finalize`. Setting it joins the build without `snap` too. With `snap`, what the
    * CI gives when unset: the run id and attempt on GitHub Actions, else the pipeline id.
@@ -122,6 +127,8 @@ export interface Setup extends AdapterSetup {
   snapBuildName: string | undefined;
   /** Whether the machines of the run send one Snap build together (`snap`). */
   snap: boolean;
+  /** Whether the screenshots of `cy.screenshot` go to Probara Snap too. */
+  snapScreenshots: boolean;
   /** What the machines of the run share (`snapNonce`); the CI's when unset. */
   snapNonce: string | undefined;
   /** The branch the Snap build is compared with (`snapBaseBranch`); the CI's or the repository's when unset. */
@@ -149,6 +156,7 @@ export function resolveSetup(options: ProbaraCypressOptions, rootDir: string): S
     runCasesOnly: selectionOption,
     snapBuildName: buildNameOption,
     snap: snapOption,
+    snapScreenshots: snapScreenshotsOption,
     snapNonce: nonceOption,
     snapBaseBranch,
     snapPullRequest,
@@ -198,6 +206,12 @@ export function resolveSetup(options: ProbaraCypressOptions, rootDir: string): S
     'PROBARA_ISSUE_URL_TEMPLATE',
     env,
   );
+  const snapScreenshots = resolveBooleanSetting(
+    snapScreenshotsOption,
+    'snapScreenshots',
+    'PROBARA_SNAP_SCREENSHOTS',
+    env,
+  );
   const snap = resolveSnapSettings(
     {
       snap: snapOption,
@@ -220,6 +234,7 @@ export function resolveSetup(options: ProbaraCypressOptions, rootDir: string): S
       browserAsParameter.problem,
       issueUrlTemplate.problem,
       runCasesOnly.problem,
+      snapScreenshots.problem,
       ...snap.problems,
     ].filter((problem) => problem !== undefined),
   });
@@ -234,6 +249,7 @@ export function resolveSetup(options: ProbaraCypressOptions, rootDir: string): S
     runCasesOnly: runCasesOnly.value ?? false,
     snapBuildName: snap.buildName,
     snap: snap.snap,
+    snapScreenshots: snapScreenshots.value ?? false,
     snapNonce: snap.nonce,
     snapBaseBranch: snap.baseBranch,
     snapPullRequest: snap.pullRequest,

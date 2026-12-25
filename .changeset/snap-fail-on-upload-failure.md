@@ -7,4 +7,4 @@
 ---
 
 New option `snapFailOnUploadFailure` (`PROBARA_SNAP_FAIL_ON_UPLOAD_FAILURE`): the run fails when its Probara Snap
-screenshots could not be sent, and the log says why. Every test keeps its own result. It is off by default.
+screenshots could not be sent, for whatever reason: a refused upload, no token or project, or a wrong Snap option. The log says why. Every test keeps its own result. It is off by default.

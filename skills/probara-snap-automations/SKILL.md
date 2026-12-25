@@ -28,7 +28,7 @@ Read `list_snap_automations`: change a rule that nearly does it before you add o
 from, without their targets. `get_snap_automation_targets` lists the members, integrations and webhooks a step can name, and
 `list_slack_channels` (by `org_id`) the channels.
 
-A call answered `forbidden` needs `projects.manage`, and also `integrations.manage` for a webhook. Say so and stop.
+A call answered `forbidden` needs `projects.manage`, and also `integrations.manage` for a webhook or for `includeTokenless`. Say so and stop.
 
 ## 2. Choose the trigger
 
@@ -39,7 +39,8 @@ A call answered `forbidden` needs `projects.manage`, and also `integrations.mana
 | A test marked as resolved changed again                    | `snap_test.regressed`  |
 | Every day, weekday or week, with a `time` and a `timeZone` | `schedule`, alone      |
 
-`when` matches `all` or `any` of its `conditions`, and everything without one. `schedule` takes none.
+`when` matches `all` or `any` of its `conditions`, and everything without one. `schedule` takes none, and its
+`time` is on the hour or the half hour (`09:00`, `09:30`).
 
 | To send less                            | Condition                                                          |
 | --------------------------------------- | ------------------------------------------------------------------ |

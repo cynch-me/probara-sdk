@@ -230,7 +230,9 @@ range, install that version in a folder outside the repository and name the fold
 PROBARA_TEST_STORYBOOK_INSTALL=/path/to/folder pnpm exec vitest run test/test-runner.test.ts
 ```
 
-The range starts at Storybook 8.0.0 with `@storybook/test-runner@0.17.0`. The folder needs `storybook`, `@storybook/html-vite`, `@storybook/test-runner`, `playwright` and `vite`,
+The range starts at Storybook 8.0.0 with `@storybook/test-runner@0.17.0`. A caret range or a peer dependency brings a newer
+Storybook: pin each `storybook` and `@storybook/*` package to `8.0.0` in `dependencies`, repeat them in `overrides` of the
+`package.json` of the folder, and check with `npm ls storybook`. The folder needs `storybook`, `@storybook/html-vite`, `@storybook/test-runner`, `playwright` and `vite`,
 and for `test/vitest.test.ts` also `@storybook/addon-vitest`, `vitest` and `@vitest/browser-playwright`. The
 tests copy the built packages into its `node_modules/@probara`. Run both ends of a range before widening it.
 

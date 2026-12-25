@@ -59,6 +59,7 @@ export default class ProbaraCucumberFormatter extends Formatter {
   private readonly given: unknown;
   /** The directory the feature paths are relative to: the `rootDir` option, else where Cucumber runs. */
   private rootDir: string;
+  private projectCodes: readonly string[] = [];
   private probara: ProbaraReporter | undefined;
   private logger: Logger | undefined;
   /** What was handed to core, for the `Sending N results` line, and the warnings given once. */
@@ -124,6 +125,7 @@ export default class ProbaraCucumberFormatter extends Formatter {
       }
       const setup = resolveSetup(own, this.rootDir);
       this.rootDir = setup.core.rootDir ?? this.rootDir;
+      this.projectCodes = setup.projectCodes;
       this.logger = setup.core.logger;
       for (const warning of setup.warnings) this.logger?.warn(warning);
       this.session = createAdapterSession({
@@ -178,6 +180,7 @@ export default class ProbaraCucumberFormatter extends Formatter {
     const { input: result, problems } = toAttempt(attempt, {
       cwd: this.cwd,
       rootDir: this.rootDir,
+      projectCodes: this.projectCodes,
       startedAt,
     });
     const { id, name } = attempt.pickle;

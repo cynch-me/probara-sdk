@@ -67,6 +67,40 @@ describe('the formatter, run by cucumber-js against a fake Probara', { timeout: 
     }
   });
 
+  it('sends the tags of the feature, the rule, the scenario and its examples to the case', async () => {
+    const fake = await startFakeProbara({ token: TOKEN });
+    const ws = await projectWith({
+      'features/tags.feature': `@checkout
+Feature: Tags
+
+  @refunds @smoke
+  Rule: Refunds
+
+    @smoke @slow @probara_no_repeat @probara:SHOP-12 @SHOP-41
+    Scenario Outline: Pays with <method>
+      Given a cart with a book
+
+      @visa
+      Examples:
+        | method |
+        | visa   |
+`,
+      'features/plain.feature':
+        'Feature: Plain\n\n  Scenario: Has no tag\n    Given a cart with a book\n',
+    });
+    try {
+      await ws.cucumber([...FORMAT, 'features/*.feature'], probaraEnv(fake.baseUrl));
+      const results = resultsOf(fake);
+      expect(
+        results.find(({ title }) => title === 'Pays with <method>')?.case?.tags?.toSorted(),
+      ).toEqual(['checkout', 'refunds', 'slow', 'smoke', 'visa']);
+      expect(results.find(({ title }) => title === 'Has no tag')).not.toHaveProperty('case');
+    } finally {
+      await ws.remove();
+      await fake.close();
+    }
+  });
+
   it('keys the results as sync gherkin keys the same scenarios, the Rule and the outline left out', async () => {
     const fake = await startFakeProbara({ token: TOKEN });
     const ws = await projectWith({ [PAY_FILE]: PAY });

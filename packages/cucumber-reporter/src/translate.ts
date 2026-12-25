@@ -8,6 +8,7 @@ import { isAbsolute, relative, resolve, sep } from 'node:path';
 import {
   cucumberStepStatus,
   isStepKeyword,
+  nativeTagsOf,
   parseCaseDisplayId,
   scenarioStatus,
   tableText,
@@ -136,6 +137,8 @@ export interface AttemptContext {
   cwd: string;
   /** The directory the feature paths are relative to (the `rootDir` option, else `cwd`). */
   rootDir: string;
+  /** The configured project codes, whose case ids are no tags of a case. */
+  projectCodes?: readonly string[] | undefined;
   /** When the attempt started (the `testCaseStarted` message). */
   startedAt?: Date | undefined;
 }
@@ -409,6 +412,10 @@ export function toAttempt(attempt: CucumberAttempt, context: AttemptContext): At
 
   const caseIds = caseIdsOf(scenario, problems);
   const [onlyCaseId] = caseIds;
+  const tags = nativeTagsOf(
+    (pickle.tags ?? []).map((tag) => tag.name),
+    context.projectCodes ?? [],
+  );
   const parameters = parametersOf(scenario, pickle.astNodeIds[1]);
   const ruleName = rule?.name.trim() ?? '';
   return {
@@ -426,6 +433,7 @@ export function toAttempt(attempt: CucumberAttempt, context: AttemptContext): At
       ...(parameters === undefined ? {} : { parameters }),
       ...(caseIds.length === 1 && onlyCaseId !== undefined ? { caseDisplayId: onlyCaseId } : {}),
       ...(caseIds.length > 1 ? { caseDisplayIds: caseIds } : {}),
+      ...(tags.length === 0 ? {} : { case: { tags } }),
       ...(errors.length === 0 ? {} : { error: errors }),
       ...(resultAttachments.length === 0 ? {} : { attachments: resultAttachments }),
       ...(sent.length === 0 ? {} : { steps: sent }),

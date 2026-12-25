@@ -191,6 +191,11 @@ function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** Whether {@link explainSnapRefusal} says what to do about it. */
+export function isExplainedRefusal({ code }: ProbaraApiError): boolean {
+  return code in REFUSALS;
+}
+
 /** The refusal of an exchange, or of a build, in one sentence that says what to do. */
 export function explainSnapRefusal(error: unknown): unknown {
   if (!(error instanceof ProbaraApiError)) return error;

@@ -827,6 +827,14 @@ describe('uploadSnapScreenshots', () => {
     ]);
   });
 
+  it('cuts a long name between its characters', async () => {
+    const { upload, to } = setup();
+    await upload([{ ...home, name: `a${'😀'.repeat(200)}` }]);
+
+    const [sent] = (to('finalize')[0]?.body as FinalizeSnapShardRequest).screenshots;
+    expect(sent?.name).toMatch(/^a(?:😀)+~[0-9a-f]+$/u);
+  });
+
   it('leaves out traces, then ARIA snapshots, past the 5000 files and screenshots of a shard', async () => {
     const image = (index: number) => ({
       name: `shot-${index}`,

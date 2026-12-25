@@ -62,10 +62,15 @@ export function sha256Of(bytes: Uint8Array): string {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
+/** The first `max` characters of `text`, never half of one that takes two. */
+function cutTo(text: string, max: number): string {
+  return text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '');
+}
+
 /** `value` trimmed and cut to `max` characters, or `undefined` when it is no text or blank. */
 export function textOf(value: unknown, max: number): string | undefined {
   if (typeof value !== 'string') return undefined;
-  const trimmed = value.trim().slice(0, max).trim();
+  const trimmed = cutTo(value.trim(), max).trim();
   return trimmed === '' ? undefined : trimmed;
 }
 
@@ -73,7 +78,7 @@ export function textOf(value: unknown, max: number): string | undefined {
 function shortened(text: string, max: number): string {
   if (text.length <= max) return text;
   const digest = createHash('sha256').update(text).digest('hex').slice(0, CUT_MARK_LENGTH);
-  return `${text.slice(0, max - CUT_MARK_LENGTH - 1)}~${digest}`;
+  return `${cutTo(text, max - CUT_MARK_LENGTH - 1)}~${digest}`;
 }
 
 export function toolOf(tool: unknown): SnapTool | undefined {

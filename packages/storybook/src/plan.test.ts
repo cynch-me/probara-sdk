@@ -176,6 +176,11 @@ describe('capturesOf', () => {
     expect(png?.options).not.toHaveProperty('quality');
   });
 
+  it('takes an option set to undefined as one that is not there', () => {
+    const unset = { threshold: undefined };
+    expect(plan({ ...unset, modes: { dark: { probara: unset } } })).toHaveLength(1);
+  });
+
   it('takes the viewports in every mode that sets none', () => {
     const viewports = [{ width: 320, height: 500 }, 'iphone-14'];
     const captures = plan({

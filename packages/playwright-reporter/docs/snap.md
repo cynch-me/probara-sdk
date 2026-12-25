@@ -263,7 +263,7 @@ to the pull or merge request the CI names. Probara Snap reads more than a run do
   commit a CI builds is sent beside it, as the commit the screenshots are of. On GitHub Actions this holds for `pull_request`,
   `pull_request_target`, `workflow_run` and `check_run`. A merge queue run (`merge_group`) keeps its
   own commit and queue branch, with the branch it merges into as the base branch and the number of
-  its pull request. GitHub names only the last one of a group: give the others with
+  its pull request. GitHub names only the last one of a group: give all of them, its own too, with
   `PROBARA_SNAP_MERGE_QUEUE_PULL_REQUESTS=41,42`.
 - On a GitHub `push`, the open pull request of the commit is looked up when the job has
   `GITHUB_TOKEN` in its environment (with `pull-requests: read`), except on the default branch.

@@ -139,12 +139,15 @@ export function mergeSettings<T extends object>(base: T, over: object | undefine
 }
 
 function unknownOf(settings: object, more: readonly string[]): string | undefined {
-  if ('threshold' in settings) {
+  const set = Object.entries(settings).flatMap(([key, value]) =>
+    value === undefined ? [] : [key],
+  );
+  if (set.includes('threshold')) {
     throw new TypeError(
       'threshold is no option any more: use diff, such as "tolerant" or { detectors }',
     );
   }
-  return Object.keys(settings).find((key) => !HOW.has(key) && !more.includes(key));
+  return set.find((key) => !HOW.has(key) && !more.includes(key));
 }
 
 function checkHow({ colorScheme, fitToContent }: Record<string, unknown>): void {

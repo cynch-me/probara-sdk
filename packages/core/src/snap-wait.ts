@@ -20,6 +20,7 @@ import {
 import { detectSnapCiSource } from './snap-ci.js';
 import {
   explainSnapRefusal,
+  isExplainedRefusal,
   hasToken,
   resolveSnapConnection,
   signInForCommit,
@@ -154,7 +155,8 @@ export async function waitForSnapBuild(options: WaitSnapOptions = {}): Promise<S
     return await wait(options, secrets);
   } catch (thrown) {
     const error = explainSnapRefusal(thrown);
-    const refused = error === thrown && error instanceof ProbaraApiError && error.status === 403;
+    const refused =
+      error instanceof ProbaraApiError && error.status === 403 && !isExplainedRefusal(error);
     const message = redact(
       `${messageOf(error)}${refused ? `: ${loginHint(options)}` : ''}`,
       secrets,

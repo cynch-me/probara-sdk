@@ -598,5 +598,10 @@ describe('the credentials of a Snap build', () => {
     const summary = await waitForSnapBuild({ ...fork.seams, cwd: scratch });
     expect(summary.error?.message).toContain('the pull request of a fork cannot read builds');
     expect(fork.requests).toEqual([]);
+
+    const refused = setup(OIDC);
+    refused.scripted.exchange.push(refusal(403, 'snap_oidc_not_enabled'));
+    const { error } = await waitForSnapBuild({ ...refused.seams, cwd: scratch });
+    expect(error?.message).toMatch(/snap_oidc_not_enabled: [^:]*$/);
   });
 });

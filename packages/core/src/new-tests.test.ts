@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { StabilityKnownTest, StabilityPolicyPage } from './api.js';
 import type { ProbaraOptions } from './config.js';
-import { createNewTestRepeater, loadRepeatPlan, type RepeatPlan } from './new-tests.js';
+import { createNewTestRepeater, loadRepeatPlan } from './new-tests.js';
+import type { RepeatPlan } from './repeat-rules.js';
 
 const ENV = { PROBARA_API_TOKEN: 'probara_live_S3CRET', PROBARA_PROJECT: 'SHOP' };
 const REPEATS: StabilityPolicyPage['repeatNewTests'] = {

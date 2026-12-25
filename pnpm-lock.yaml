@@ -212,6 +212,9 @@ importers:
       cypress:
         specifier: ^16.1.1
         version: 16.1.1
+      tsdown:
+        specifier: ^0.23.7
+        version: 0.23.7(oxc-resolver@11.21.2)(typescript@5.9.3)
       typescript:
         specifier: ~5.9.3
         version: 5.9.3

@@ -3,7 +3,10 @@ import {
   resolveSnapSettings,
   resolveSnapSubset,
   snapNonceOf,
+  snapSetupOf,
   snapUploadSettings,
+  splitSnapOptions,
+  type SnapSettingsInput,
 } from './snap-settings.js';
 
 describe('resolveSnapSettings', () => {
@@ -59,6 +62,40 @@ describe('resolveSnapSettings', () => {
     ]);
   });
 
+  it('reads where the screenshots are saved, how they are compared, and whether an empty build is sent', () => {
+    const settings = resolveSnapSettings(
+      { snapDiff: 'strict', snapAllowEmpty: true },
+      { PROBARA_SNAP_OUTPUT: ' .probara-snap ', PROBARA_SNAP_DIFF: 'relaxed' },
+    );
+    expect(snapUploadSettings(settings)).toEqual({
+      output: '.probara-snap',
+      diff: 'strict',
+      allowEmpty: true,
+    });
+    expect(resolveSnapSettings({ snapOutput: 'a' }, { PROBARA_SNAP_OUTPUT: 'b' }).output).toBe('a');
+    expect(resolveSnapSettings({ snapOutput: 7, snapDiff: 'loose' }, {}).problems).toEqual([
+      'snapOutput must be a string',
+      expect.stringMatching(/^snapDiff must be strict, /),
+    ]);
+  });
+
+  it('reads whether a failed upload fails the run, which then needs a connection', () => {
+    const chosen = resolveSnapSettings({}, { PROBARA_SNAP_FAIL_ON_UPLOAD_FAILURE: 'true' });
+    expect(chosen.failOnUploadFailure).toBe(true);
+    expect(snapUploadSettings(chosen)).toEqual({ required: true });
+    expect(
+      snapUploadSettings(
+        resolveSnapSettings(
+          { snapFailOnUploadFailure: false },
+          { PROBARA_SNAP_FAIL_ON_UPLOAD_FAILURE: 'true' },
+        ),
+      ),
+    ).toEqual({});
+    expect(resolveSnapSettings({ snapFailOnUploadFailure: 'x' }, {}).problems).toEqual([
+      'snapFailOnUploadFailure must be true or false',
+    ]);
+  });
+
   it('names the options of a wrong type', () => {
     expect(
       resolveSnapSettings({ snap: 'yes', snapBuildName: 7, snapNonce: 8 }, {}).problems,
@@ -67,6 +104,29 @@ describe('resolveSnapSettings', () => {
       'snapBuildName must be a string',
       'snapNonce must be a string',
     ]);
+  });
+});
+
+describe('snapSetupOf', () => {
+  const setupOf = (options: SnapSettingsInput) => snapSetupOf(resolveSnapSettings(options, {}));
+
+  it('takes part in a run that saves its screenshots, and offline when it saves them or must fail', () => {
+    expect(setupOf({})).toEqual({ snap: false, snapOffline: false, snapRequired: false });
+    expect(setupOf({ snapOutput: 'saved' })).toMatchObject({ snap: true, snapOffline: true });
+    expect(setupOf({ snapFailOnUploadFailure: true })).toEqual({
+      snap: false,
+      snapOffline: true,
+      snapRequired: true,
+    });
+  });
+});
+
+describe('splitSnapOptions', () => {
+  it('tells the Snap options from the others', () => {
+    expect(splitSnapOptions({ snapMode: 'ci', snap: true, debug: true, snapshots: 1 })).toEqual({
+      snap: { snapMode: 'ci', snap: true },
+      rest: { debug: true, snapshots: 1 },
+    });
   });
 });
 

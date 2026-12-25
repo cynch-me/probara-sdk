@@ -47,6 +47,33 @@ describe('resolveSnapBuildOptions', () => {
     });
   });
 
+  it('reads how the build is compared: a preset, or detectors as an object or as JSON', () => {
+    const detectors = { detectors: [{ colorThreshold: 0.1, minDiffArea: '20px' }] };
+    const diffOf = (option: unknown, variable?: string) =>
+      resolveSnapBuildOptions({ diff: option }, { PROBARA_SNAP_DIFF: variable }, named);
+
+    expect(diffOf(undefined, 'tolerant')).toEqual({ diff: 'tolerant', problems: [] });
+    expect(diffOf(detectors, 'tolerant')).toEqual({ diff: detectors, problems: [] });
+    expect(diffOf(undefined, JSON.stringify(detectors)).diff).toEqual(detectors);
+    expect(diffOf(' strict ').diff).toBe('strict');
+    for (const wrong of [0.2, 'loose', '{"detectors":[]}', '{']) {
+      expect(diffOf(wrong).problems).toEqual([
+        'snapDiff must be strict, sensitive, standard, tolerant, relaxed or detectors, such as {"detectors":[{"colorThreshold":0.1,"minDiffArea":"20px"}]}',
+      ]);
+    }
+    expect(diffOf(undefined, 'loose').problems[0]).toMatch(/^PROBARA_SNAP_DIFF must be/);
+  });
+
+  it('reads whether a build without screenshots is sent', () => {
+    expect(resolveSnapBuildOptions({}, { PROBARA_SNAP_ALLOW_EMPTY: 'true' })).toEqual({
+      allowEmpty: true,
+      problems: [],
+    });
+    expect(resolveSnapBuildOptions({ allowEmpty: 'x' }, {}, named).problems).toEqual([
+      'snapAllowEmpty must be true or false',
+    ]);
+  });
+
   it('sets nothing that nobody set, and takes a blank variable as unset', () => {
     expect(resolveSnapBuildOptions({}, { PROBARA_SNAP_SUBSET: '' })).toEqual({ problems: [] });
   });

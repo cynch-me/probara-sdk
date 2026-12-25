@@ -161,6 +161,25 @@ describe('snapParentCommits', { timeout: 20_000 }, () => {
     expect(git(clone, 'rev-parse', '--is-shallow-repository')).toBe('false');
   });
 
+  it('sends as many commits as Probara takes, and deepens a shallow clone to 1,000 at most', async () => {
+    const input = { commit: main.at(-1) as string, branch: 'main', logger: silent, max: 5000 };
+    const whole = await snapParentCommits({
+      ...input,
+      cwd: cloneOf('all-history', 'main', true),
+      git: recording().runner,
+    });
+    expect(whole).toEqual([...main].reverse());
+
+    const { runner, calls } = recording();
+    const shallow = await snapParentCommits({
+      ...input,
+      cwd: cloneOf('shallow-history', 'main'),
+      git: runner,
+    });
+    expect(shallow).toHaveLength(320);
+    expect(calls.filter((args) => args[0] === 'fetch').at(-1)).toContain('--depth=1000');
+  });
+
   it('starts at the commit itself on a push without a base branch (the default branch)', async () => {
     const clone = cloneOf('push', 'main');
     const parents = await snapParentCommits({

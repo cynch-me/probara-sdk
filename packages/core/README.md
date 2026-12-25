@@ -1029,7 +1029,7 @@ const summary = await uploadSnapScreenshots({
 4. It logs the build's page: `Sent 2 screenshots to the Snap build #4 (1 new file): <url>`.
 
 Probara picks the baseline build among the `parentCommits` the create request sends: the merge
-base of the commit and its base branch, then its ancestors, closest first, at most 300. The base
+base of the commit and its base branch, then its ancestors, closest first, as many as Probara takes. The base
 branch is `baseBranch`, else the default branch of the repository (what the CI says, else
 `origin/HEAD`, asked of the remote when the clone lacks it). On that branch, outside a pull request,
 the list starts at the commit itself; a build of another branch never lists its own commits. In a
@@ -1092,13 +1092,14 @@ A GitHub Actions merge queue run (`GITHUB_EVENT_NAME=merge_group`) builds the br
 `detectSnapCiSource` also knows Travis CI (`TRAVIS=true`), Bitrise (`BITRISE_IO=true`) and Heroku CI
 (`HEROKU_TEST_RUN_ID`), and on a Jenkins change build takes `CHANGE_BRANCH` as the branch. On a
 `workflow_run` or `check_run` event the branch comes from the payload, after its owner
-(`octocat:main`) when it is of a fork. `detectCiSource`, which names the source of a run, reads none
+(`octocat:main`) when it is of a fork. A `repository_dispatch` run is of the commit and the branch of its
+`client_payload.git` (`sha`, `ref`), and a `deployment_status` run has a `fallbackBranch` for when nothing names its branch. `detectCiSource`, which names the source of a run, reads none
 of this.
 
 `resolveSnapSource(options)` is what an upload and a wait resolve their build with: the option, else
 its variable, else `detectSnapCiSource`, else git (the commit and the branch checked out in `cwd`,
 and the repository of `origin`). With `findPullRequest: true`, as an upload does, it asks the GitHub
-API for the open pull request of a GitHub Actions commit no event names one for (a push), when
+API for the open pull request of a GitHub Actions commit no event names one for (a push, a deployment), when
 `GITHUB_TOKEN` is set, for at most 10 seconds and without a word when it fails. It never asks on the
 default branch, whose builds are references. It never rejects: `problems` names the values it cannot
 use.
@@ -1140,8 +1141,12 @@ if (summary.status === 'failed') console.error(summary.error?.message);
 | `skipped`                | The run takes no screenshots: the build passes at once, and `screenshots` is ignored                                                  | `PROBARA_SNAP_SKIPPED`                   |
 | `referenceBranch`        | The branch to compare with instead of the base branch                                                                                 | `PROBARA_SNAP_REFERENCE_BRANCH`          |
 | `referenceCommit`        | The commit to compare with, a full SHA                                                                                                | `PROBARA_SNAP_REFERENCE_COMMIT`          |
+| `diff`                   | How the images are compared, a preset or `{ detectors }` (JSON in the variable). The `diff` of a screenshot wins                      | `PROBARA_SNAP_DIFF`                      |
+| `allowEmpty`             | Send the build when there is no screenshot, in which every one of the baseline is removed                                             | `PROBARA_SNAP_ALLOW_EMPTY`               |
 | `mergeQueuePullRequests` | The pull requests a merge queue runs together; the one the queue branch of GitHub names by default                                    | `PROBARA_SNAP_MERGE_QUEUE_PULL_REQUESTS` |
 | `testReport`             | `{ status, startedAt?, durationMs? }` of the tests of this job, in milliseconds. A build whose tests did not pass is never a baseline |                                          |
+| `output`                 | Save the screenshots in this folder instead of sending them, for `probara snap upload <folder>`. It needs no token                    |                                          |
+| `required`               | A setting that turns the upload off, such as a missing token, is a `failed` summary instead of a `disabled` one                       |                                          |
 | `dryRun`                 | Sends nothing, and answers the build and the screenshots in `dryRun`                                                                  |                                          |
 
 Core adds what it knows: the title and the author of the commit (never the email), the commit the CI built
@@ -1169,7 +1174,8 @@ const summary = await finalizeSnapBuildByNonce({ buildName: 'mobile', nonce: 'ni
 
 It takes the connection options and seams of `uploadSnapScreenshots`, and never rejects. The
 summary's `status` is `finalized` (also for a build that already was), `disabled` or `failed`, with
-the `error`: Probara answers 404 when no build has the name and the nonce, 409 while no job has
+the `error`. Without a `buildName` it finalizes every build of the nonce, and `builds` lists the finalized ones with their
+`name`. Probara answers 404 when no build has the name and the nonce, 409 while no job has
 finalized its screenshots or when the build failed, and 422 for a build with a shard total.
 
 `resolveSnapSettings(options, env)` resolves the `snap`, `snapBuildName`, `snapNonce`,

@@ -1875,6 +1875,103 @@
         }
       }
     },
+    "/api/v1/projects/{projectId}/snap/reference-build": {
+      "get": {
+        "operationId": "getSnapReferenceBuild",
+        "tags": [
+          "Snap"
+        ],
+        "summary": "Get the latest reference build",
+        "description": "The last complete reference build with the build `name`: `default` unless you send another. It leaves out monitoring builds, and builds that failed or are still running. Readable by whoever can read the project.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The project code, for example `SHOP`.",
+              "example": "SHOP"
+            },
+            "required": true,
+            "description": "The project code, for example `SHOP`.",
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$",
+              "default": "default",
+              "description": "The build name."
+            },
+            "required": false,
+            "description": "The build name.",
+            "name": "name",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The build",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnapBuildResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller cannot access the project (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No project with this code, or it has no complete reference build with this name (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
     "/api/v1/projects/{projectId}/snap/settings": {
       "get": {
         "operationId": "getSnapSettings",

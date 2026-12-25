@@ -97,6 +97,12 @@ export {
   type SnapViewportPreset,
 } from './snap-options.js';
 export {
+  parseSnapDefaults,
+  snapDefaultsOf,
+  withSnapDefaults,
+  type SnapCaptureDefaults,
+} from './snap-defaults.js';
+export {
   createSnapPage,
   settleSnapPage,
   snapPageScript,

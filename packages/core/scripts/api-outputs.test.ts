@@ -97,9 +97,22 @@ function publishedSpec(): OpenApiDocument {
       '/api/v1/projects/{projectId}/snap/builds': {
         post: {
           operationId: 'createSnapBuild',
+          requestBody: {
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/CreateSnapBuildRequest' },
+              },
+            },
+          },
           responses: { '201': { description: 'Build created or joined' } },
         },
         get: { operationId: 'listSnapBuilds', responses: { '200': { description: 'Builds' } } },
+      },
+      '/api/v1/projects/{projectId}/snap/reference-build': {
+        get: {
+          operationId: 'getSnapReferenceBuild',
+          responses: { '200': { description: 'Build' } },
+        },
       },
       '/api/v1/projects/{projectId}/snap/builds/{buildUlid}': {
         get: { operationId: 'getSnapBuild', responses: { '200': { description: 'Build' } } },
@@ -141,6 +154,16 @@ function publishedSpec(): OpenApiDocument {
         },
       },
     },
+    components: {
+      schemas: {
+        CreateSnapBuildRequest: {
+          type: 'object',
+          properties: {
+            parentCommits: { type: 'array', items: { type: 'string' }, maxItems: 750 },
+          },
+        },
+      },
+    },
   };
 }
 
@@ -165,6 +188,7 @@ describe('renderApiOutputs', () => {
       '/api/v1/projects/{projectId}/snap/builds/{buildUlid}/shards/{shardUlid}:finalize',
       '/api/v1/projects/{projectId}/snap/builds/{buildUlid}:finalize',
       '/api/v1/projects/{projectId}/snap/builds:finalize',
+      '/api/v1/projects/{projectId}/snap/reference-build',
       '/api/v1/projects/{projectId}/snap/settings',
       '/api/v1/runs/{runUlid}/case-keys',
       '/api/v1/runs/{runUlid}/close',
@@ -198,6 +222,13 @@ describe('renderApiOutputs', () => {
     expect(outputs.types).not.toContain('deleteResultAttachments');
   });
 
+  it('writes how many parent commits a Snap build takes, as the spec says', async () => {
+    const { limits } = await renderApiOutputs(publishedSpec());
+    expect(limits).toContain('export const SNAP_PARENT_COMMITS_MAX = 750;');
+    const silent = { ...publishedSpec(), components: { schemas: { CreateSnapBuildRequest: {} } } };
+    await expect(renderApiOutputs(silent)).rejects.toThrow('parentCommits');
+  });
+
   it('keeps a field with a default optional: a request may leave it out', async () => {
     const spec = publishedSpec();
     const { post } = (spec.paths as Record<string, Record<string, unknown>>)[
@@ -217,7 +248,10 @@ describe('renderApiOutputs', () => {
       },
     };
     const close = { type: 'boolean', default: false };
-    const schemas = { Named: { type: 'object', properties: { close } } };
+    const schemas = {
+      ...(spec.components as { schemas: Record<string, unknown> }).schemas,
+      Named: { type: 'object', properties: { close } },
+    };
 
     const { types } = await renderApiOutputs({ ...spec, components: { schemas } });
 
@@ -238,6 +272,7 @@ describe('renderApiOutputs', () => {
       { path: '/api/v1/projects/{projectId}/snap/builds', method: 'post' },
       { path: '/api/v1/projects/{projectId}/snap/builds', method: 'get' },
       { path: '/api/v1/projects/{projectId}/snap/builds/{buildUlid}', method: 'get' },
+      { path: '/api/v1/projects/{projectId}/snap/reference-build', method: 'get' },
       {
         path: '/api/v1/projects/{projectId}/snap/builds/{buildUlid}/files/{sha256}',
         method: 'put',
@@ -268,15 +303,23 @@ describe('renderApiOutputs', () => {
 });
 
 describe('findDrift', () => {
-  const generated: ApiOutputs = { spec: '{}\n', types: 'export type A = 1;\n' };
+  const generated: ApiOutputs = {
+    spec: '{}\n',
+    types: 'export type A = 1;\n',
+    limits: 'export const MAX = 1;\n',
+  };
+  const { limits } = generated;
 
   it('reports nothing when the committed files match', () => {
-    expect(findDrift(generated, { spec: '{}\n', types: 'export type A = 1;\n' })).toEqual([]);
+    expect(findDrift(generated, { ...generated })).toEqual([]);
   });
 
   it('reports each file that differs or is missing', () => {
-    expect(findDrift(generated, { spec: '{ }\n', types: undefined })).toEqual(['spec', 'types']);
-    expect(findDrift(generated, { spec: '{}\n', types: 'export type A = 2;\n' })).toEqual([
+    expect(findDrift(generated, { spec: '{ }\n', types: undefined, limits })).toEqual([
+      'spec',
+      'types',
+    ]);
+    expect(findDrift(generated, { ...generated, types: 'export type A = 2;\n' })).toEqual([
       'types',
     ]);
   });

@@ -202,6 +202,11 @@ export type ListSnapBuildsQuery = NonNullable<ListSnapBuilds['parameters']['quer
 /** A page of Snap builds, each with the `ciNonce` it was created with. */
 export type SnapBuildPage = ListSnapBuilds['responses'][200]['content']['application/json'];
 
+type GetSnapReferenceBuild = paths['/api/v1/projects/{projectId}/snap/reference-build']['get'];
+
+/** The build name of `GET /api/v1/projects/{projectId}/snap/reference-build`: `default` when unset. */
+export type SnapReferenceBuildQuery = NonNullable<GetSnapReferenceBuild['parameters']['query']>;
+
 /** The Snap settings of a project: the values somebody set, and the `effective` ones Probara uses. */
 export type SnapSettingsResponse =
   paths['/api/v1/projects/{projectId}/snap/settings']['get']['responses'][200]['content']['application/json'];

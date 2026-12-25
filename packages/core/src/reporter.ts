@@ -563,10 +563,9 @@ function startReporter(options: ReporterOptions): ProbaraReporter {
   const resolution = resolveConfig(options, env, now === undefined ? {} : { now });
   const logger = loggerOf(resolution, options, env);
 
-  if ((options as { [SNAP_ONLY]?: unknown })[SNAP_ONLY] === true) {
-    logger.info(
-      'The API token is not set: this job sends only its Snap screenshots, not its test results',
-    );
+  const snapOnly = (options as { [SNAP_ONLY]?: string })[SNAP_ONLY];
+  if (snapOnly !== undefined) {
+    logger.info(snapOnly);
     const reporter = inactiveReporter(() => emptySummary('disabled'), sinkOf(options, logger));
     return { ...reporter, acceptsResults: true };
   }

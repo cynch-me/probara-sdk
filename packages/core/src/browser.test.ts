@@ -76,6 +76,7 @@ describe('the browser entry of core', () => {
       'metadata-recorder.ts',
       'metadata.ts',
       'output-capture.ts',
+      'snap-defaults.ts',
       'snap-options.ts',
       'snap-page.ts',
       'snap-transport.ts',
@@ -183,8 +184,10 @@ describe('the ./browser subpath of the package', () => {
       'parseCaseDisplayId',
       'parseCaseIdList',
       'parseSelection',
+      'parseSnapDefaults',
       'readMetadataMessages',
       'settleSnapPage',
+      'snapDefaultsOf',
       'snapFactsOf',
       'snapPaddedArea',
       'snapPaddingOf',
@@ -192,6 +195,7 @@ describe('the ./browser subpath of the package', () => {
       'snapPageUrl',
       'snapViewportsOf',
       'testContextHeader',
+      'withSnapDefaults',
     ]);
   });
 });

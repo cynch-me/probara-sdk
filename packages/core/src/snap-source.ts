@@ -37,7 +37,7 @@ export interface ResolveSnapSourceOptions extends SnapSourceOptions {
   cwd?: string | undefined;
   /**
    * Asks the GitHub API, with `GITHUB_TOKEN` when the job has it, for the open pull request of a
-   * commit GitHub Actions names none for (a push). Defaults to `false`: no request is sent.
+   * commit GitHub Actions names none for (a push, a deployment). Defaults to `false`: no request is sent.
    */
   findPullRequest?: boolean | undefined;
   /** Defaults to the global `fetch`. */
@@ -89,7 +89,13 @@ const OVERRIDES: readonly string[] = [
 ];
 const FULL_COMMIT = /^[0-9a-f]{40}$/i;
 const GITHUB_TIMEOUT_MS = 10_000;
-const LOOKUP_EVENTS: readonly string[] = ['push', 'workflow_run', 'check_run'];
+const LOOKUP_EVENTS: readonly string[] = [
+  'push',
+  'workflow_run',
+  'check_run',
+  'deployment_status',
+  'repository_dispatch',
+];
 
 /** The merge commit the CI built, when `commit` is the head it merged. */
 function builtCommitOf(ci: SnapCiInfo, commit: string | undefined, env: Env): string | undefined {
@@ -135,33 +141,56 @@ function gitReader(git: GitRunner, cwd: string) {
 interface OpenPullRequest {
   number: number;
   baseBranch?: string | undefined;
+  /** Its own branch, after its owner (`octocat:main`) when it is of a fork. */
+  branch?: string | undefined;
 }
 
-/** The open pull request whose head is `commit`, as the GitHub API lists those of the branch. */
+/** The open pull request whose head is `commit`, as the GitHub API lists those of the branch, else of the commit. */
 async function openPullRequestOf(
-  { repository, commit, branch }: { repository: string; commit: string; branch: string },
+  {
+    repository,
+    commit,
+    branch,
+  }: { repository: string; commit: string; branch: string | undefined },
   token: string,
   api: string,
   fetchImpl: typeof fetch,
 ): Promise<OpenPullRequest | undefined> {
   const [owner = ''] = repository.split('/');
-  const query = new URLSearchParams({
-    state: 'open',
-    head: branch.includes(':') ? branch : `${owner}:${branch}`,
-    per_page: '30',
-  });
-  const response = await fetchImpl(`${api}/repos/${repository}/pulls?${query.toString()}`, {
+  const path =
+    branch === undefined
+      ? `commits/${commit}/pulls?per_page=30`
+      : `pulls?${new URLSearchParams({
+          state: 'open',
+          head: branch.includes(':') ? branch : `${owner}:${branch}`,
+          per_page: '30',
+        }).toString()}`;
+  const response = await fetchImpl(`${api}/repos/${repository}/${path}`, {
     headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${token}` },
     signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
   });
   if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
   const pulls = (await response.json()) as {
     number: number;
-    head?: { sha?: string };
+    state?: string;
+    head?: {
+      sha?: string;
+      ref?: string;
+      repo?: { full_name?: string; owner?: { login?: string } } | null;
+    };
     base?: { ref?: string };
   }[];
-  const pull = pulls.find(({ head }) => head?.sha?.toLowerCase() === commit.toLowerCase());
-  return pull === undefined ? undefined : { number: pull.number, baseBranch: pull.base?.ref };
+  const pull = pulls.find(
+    ({ state, head }) => state !== 'closed' && head?.sha?.toLowerCase() === commit.toLowerCase(),
+  );
+  if (pull === undefined) return undefined;
+  const { ref, repo } = pull.head ?? {};
+  const fork = repo?.full_name !== undefined && repo.full_name !== repository;
+  return {
+    number: pull.number,
+    baseBranch: pull.base?.ref,
+    branch: fork && ref !== undefined ? `${repo.owner?.login ?? ''}:${ref}` : ref,
+  };
 }
 
 /**
@@ -185,9 +214,9 @@ async function findPullRequest(
     token === undefined ||
     repository === undefined ||
     commit === undefined ||
-    branch === undefined ||
     defaultBranch === undefined ||
-    branch === defaultBranch
+    (branch ?? ci.fallbackBranch) === defaultBranch ||
+    (branch === undefined && read('GITHUB_EVENT_NAME') !== 'deployment_status')
   ) {
     return undefined;
   }
@@ -236,7 +265,7 @@ export async function resolveSnapSource(
     const branch = await git('rev-parse', '--abbrev-ref', 'HEAD');
     return branch === 'HEAD' ? undefined : branch;
   };
-  const branch = text(options.branch, 'PROBARA_BRANCH') ?? ci.branch ?? (await checkedOut());
+  const named = text(options.branch, 'PROBARA_BRANCH') ?? ci.branch;
   const repository =
     ci.repository ??
     (ci.provider === undefined
@@ -246,8 +275,9 @@ export async function resolveSnapSource(
   const pullRequest = resolvePullRequestSetting(options.pullRequest, 'pullRequest', env);
   const found =
     pullRequest.value === undefined && ci.pullRequestNumber === undefined
-      ? await findPullRequest(ci, { commit, branch }, options, env)
+      ? await findPullRequest(ci, { commit, branch: named ?? (await checkedOut()) }, options, env)
       : undefined;
+  const branch = named ?? found?.branch ?? (await checkedOut()) ?? ci.fallbackBranch;
   const number =
     pullRequest.value === false
       ? undefined

@@ -36,6 +36,11 @@ export interface SnapCiInfo extends CiInfo {
   /** The default branch of the repository, where the provider says. */
   defaultBranch?: string;
   /**
+   * What stands for the branch of a deployment of a commit when nothing names one: the default
+   * branch for a production environment, else the name of the environment.
+   */
+  fallbackBranch?: string;
+  /**
    * What the jobs of one CI run share: the run id and attempt on GitHub Actions (`9876-2`), else
    * the provider's pipeline id.
    */
@@ -188,12 +193,15 @@ const SNAP_PROVIDERS: readonly CiProvider[] = [
   },
 ];
 
-/** The events of GitHub Actions whose `GITHUB_SHA` is a commit of the default branch. */
+/** The events of GitHub Actions whose `GITHUB_SHA` may be a commit of the default branch instead of the one built. */
 export const FOREIGN_COMMIT_EVENTS: readonly string[] = [
   'pull_request_target',
   'workflow_run',
   'check_run',
+  'repository_dispatch',
 ];
+
+const FULL_COMMIT = /^[0-9a-f]{40}$/i;
 
 /** A JSON value read by path, each step `undefined` when it is missing. */
 function valueAt(value: unknown, ...path: readonly (string | number)[]): unknown {
@@ -215,6 +223,7 @@ interface GitHubEvent {
   branch?: string | undefined;
   baseBranch?: string | undefined;
   defaultBranch?: string | undefined;
+  fallbackBranch?: string | undefined;
   pullRequest?: string | undefined;
   commitDetails?: SnapCiInfo['commitDetails'];
 }
@@ -324,6 +333,18 @@ function gitHubEventOf(
       branch: textAt(payload, 'check_run', 'check_suite', 'head_branch'),
     };
   }
+  if (name === 'deployment_status') {
+    const production = valueAt(payload, 'deployment', 'production_environment') === true;
+    const environment = textAt(payload, 'deployment', 'environment');
+    return { defaultBranch, fallbackBranch: production ? defaultBranch : environment };
+  }
+  if (name === 'repository_dispatch') {
+    // external: the client_payload Vercel sends, which GitHub leaves to the sender.
+    const sha = textAt(payload, 'client_payload', 'git', 'sha');
+    return sha !== undefined && FULL_COMMIT.test(sha)
+      ? { defaultBranch, headCommit: sha, branch: textAt(payload, 'client_payload', 'git', 'ref') }
+      : { defaultBranch, headCommit: read('GITHUB_SHA') };
+  }
   return { defaultBranch, commitDetails: commitDetailsAt(payload, 'head_commit') };
 }
 
@@ -337,7 +358,8 @@ function gitHubEventOf(
  * On GitHub Actions the event payload names the pull request of `pull_request`,
  * `pull_request_target`, `workflow_run` and `check_run`, whose commit is its head. A `merge_group`
  * run keeps its commit and its queue branch (`gh-readonly-queue/<base>/pr-<n>-<sha>`), and reports
- * `<base>` as the base branch and `<n>` as the pull request.
+ * `<base>` as the base branch and `<n>` as the pull request. A `repository_dispatch` run is of the
+ * commit and branch its `client_payload.git` names (`sha`, `ref`), as Vercel sends them.
  */
 export function detectSnapCiSource(
   env: Env = process.env,
@@ -374,6 +396,7 @@ export function detectSnapCiSource(
       event.baseBranch ??
       stripPrefix(rules?.baseBranch?.(read), 'refs/heads/'),
     defaultBranch: event.defaultBranch ?? rules?.defaultBranch?.(read),
+    fallbackBranch: event.fallbackBranch,
     snapNonce: rules?.nonce(read),
     commitDetails:
       event.commitDetails ??

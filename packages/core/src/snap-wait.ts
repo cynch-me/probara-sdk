@@ -229,6 +229,51 @@ export async function findSnapBuild(
   throw new SnapBuildNotFound(`no Snap build named "${name}" has ${of}`);
 }
 
+/** What picks a reference build, as {@link findSnapReferenceBuild} takes it. */
+export interface SnapReferenceLookup {
+  /** `PROBARA_SNAP_BUILD_NAME`, else `default` when unset. */
+  buildName?: string | undefined;
+  /** Only the builds of this branch. */
+  branch?: string | undefined;
+  /** `ci` when unset. */
+  mode?: 'ci' | 'monitoring' | undefined;
+}
+
+/**
+ * Reads the last complete reference build of a name, in `ci` mode unless `mode` says another, of any
+ * branch unless `branch` names one.
+ *
+ * @throws SnapBuildNotFound when there is none; the errors of the client when Probara refuses.
+ */
+export async function findSnapReferenceBuild(
+  client: Pick<ProbaraClient, 'getSnapReferenceBuild' | 'listSnapBuilds'>,
+  projectId: string,
+  { buildName, branch, mode = 'ci' }: SnapReferenceLookup = {},
+  env: NonNullable<RuntimeOptions['env']> = process.env,
+): Promise<SnapBuild> {
+  const name = buildName ?? envReader(env)('PROBARA_SNAP_BUILD_NAME') ?? 'default';
+  const missing = new SnapBuildNotFound(
+    `there is no reference build named "${name}"${branch === undefined ? '' : ` on the branch ${branch}`}${mode === 'ci' ? '' : ' in monitoring mode'}`,
+  );
+  if (branch === undefined && mode === 'ci') {
+    return client.getSnapReferenceBuild(projectId, { name }).catch((error: unknown) => {
+      throw error instanceof ProbaraApiError && error.status === 404 ? missing : error;
+    });
+  }
+  const { items } = await client.listSnapBuilds(projectId, {
+    name,
+    mode,
+    type: 'reference',
+    status: 'no-changes,changes-detected',
+    tokenless: 'false',
+    ...(branch === undefined ? {} : { branch }),
+    pageSize: 1,
+  });
+  const [build] = items;
+  if (build === undefined) throw missing;
+  return build;
+}
+
 async function wait(options: WaitSnapOptions, secrets: string[]): Promise<SnapWaitSummary> {
   const env = options.env ?? process.env;
   const { resolution, login } = resolveSnapConnection(

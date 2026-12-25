@@ -46,10 +46,21 @@ export interface FinalizeSnapOptions
       | 'maxRetries'
     >,
     RuntimeOptions {
-  /** The build name the machines sent. `PROBARA_SNAP_BUILD_NAME`, else Probara's `default` when unset. */
+  /**
+   * The build name the machines sent, else `PROBARA_SNAP_BUILD_NAME`. Without either, every build of the nonce
+   * is finalized, and Probara's `default` when the builds of the nonce cannot be listed.
+   */
   buildName?: string | undefined;
   /** The nonce the machines sent. `PROBARA_SNAP_NONCE`, else what the CI gives when unset. */
   nonce?: string | undefined;
+}
+
+/** A build {@link finalizeSnapBuildByNonce} finalized. */
+export interface SnapFinalizedBuild {
+  ulid: string;
+  number: number;
+  url: string;
+  jobStatus: SnapBuild['jobStatus'];
 }
 
 /** What {@link finalizeSnapBuildByNonce} did. */
@@ -58,10 +69,14 @@ export interface SnapFinalizeSummary {
    * - `finalized`: the build is complete and Probara compares it; `build.url` is its page.
    *   A build that was already finalized answers the same.
    * - `disabled`: reporting is off or not configured; nothing was sent.
-   * - `failed`: no nonce is known, or Probara refused or could not be reached (`error`).
+   * - `failed`: no nonce is known, or Probara refused or could not be reached (`error`). Of several builds, one is
+   *   enough, and `builds` holds the others.
    */
   status: 'finalized' | 'disabled' | 'failed';
-  build?: { ulid: string; number: number; url: string; jobStatus: SnapBuild['jobStatus'] };
+  /** The build, or the first of `builds`. */
+  build?: SnapFinalizedBuild;
+  /** Without a build name: every finalized build of the nonce, the oldest first. */
+  builds?: (SnapFinalizedBuild & { name: string })[];
   /** Why it failed, with Probara's code and status when it answered. Never holds the token. */
   error?: { message: string; code?: string; status?: number };
 }
@@ -75,11 +90,20 @@ function failed(logger: Logger, message: string): SnapFinalizeSummary {
   return { status: 'failed', error: { message } };
 }
 
+/** How a refusal reads in the summary and the log. Never holds a secret. */
+function refusalOf(thrown: unknown, secrets: string[]): NonNullable<SnapFinalizeSummary['error']> {
+  const error = explainSnapRefusal(thrown);
+  return {
+    message: redact(messageOf(error), secrets),
+    ...(error instanceof ProbaraApiError ? { code: error.code, status: error.status } : {}),
+  };
+}
+
 /**
- * Finalizes the Snap build of a name and a nonce
+ * Finalizes the Snap build of a name and a nonce, or every build of the nonce without a name
  * (`POST /api/v1/projects/{projectId}/snap/builds:finalize`), retried like any request. Probara
  * refuses a build no machine sent (404), one without a finalized shard yet or that failed (409),
- * and one its shard total completes (422). The build's page is logged.
+ * and one its shard total completes (422), which is left alone when no name asks for it. The page of each build is logged.
  *
  * Never rejects; failures are logged and returned in the summary.
  */
@@ -94,17 +118,10 @@ export async function finalizeSnapBuildByNonce(
   try {
     return await finalize(options, secrets);
   } catch (thrown) {
-    const error = explainSnapRefusal(thrown);
-    const message = redact(messageOf(error), secrets);
+    const error = refusalOf(thrown, secrets);
     const logger = safeLogger(options.logger ?? createConsoleLogger({ debug: false }), secrets);
-    logger.error(`${FAILURE}: ${message}`);
-    return {
-      status: 'failed',
-      error: {
-        message,
-        ...(error instanceof ProbaraApiError ? { code: error.code, status: error.status } : {}),
-      },
-    };
+    logger.error(`${FAILURE}: ${error.message}`);
+    return { status: 'failed', error };
   }
 }
 
@@ -116,6 +133,24 @@ async function heldBy(client: ProbaraClient, projectId: string, build: SnapBuild
     return ` (${count} ${count === 1 ? 'screenshot' : 'screenshots'})`;
   } catch {
     return '';
+  }
+}
+
+const NAMES_LISTED = 200;
+
+/** The builds the machines of the nonce sent and no shard total completes, the oldest first; none when they cannot be read. */
+async function openBuilds(
+  client: ProbaraClient,
+  projectId: string,
+  ciNonce: string,
+  logger: Logger,
+): Promise<SnapBuild[]> {
+  try {
+    const { items } = await client.listSnapBuilds(projectId, { ciNonce, pageSize: NAMES_LISTED });
+    return items.filter(({ shardTotal }) => shardTotal === null).reverse();
+  } catch (error) {
+    logger.debug(`Could not list the Snap builds of the nonce: ${messageOf(error)}`);
+    return [];
   }
 }
 
@@ -157,15 +192,59 @@ async function finalize(
   const name = options.buildName ?? envReader(env)('PROBARA_SNAP_BUILD_NAME');
   const client = clientOf(session.config, options, logger, session.apiToken);
   const { projectId } = session.config;
-  const build = await client.finalizeSnapBuildByNonce(
-    projectId,
-    { ...(name === undefined ? {} : { name }), ciNonce },
-    { idempotencyKey: createIdempotencyKey() },
-  );
-  const held = await heldBy(client, projectId, build);
-  logger.info(`Finalized the Snap build #${build.number}${held}: ${build.url}`);
+  const shownAs = (given: string) => (given === 'default' ? '' : ` "${given}"`);
+  const finalizeNamed = async (body: { name?: string }): Promise<SnapFinalizedBuild> => {
+    const build = await client.finalizeSnapBuildByNonce(
+      projectId,
+      { ...body, ciNonce },
+      { idempotencyKey: createIdempotencyKey() },
+    );
+    const held = await heldBy(client, projectId, build);
+    logger.info(
+      `Finalized the Snap build #${build.number}${shownAs(body.name ?? 'default')}${held}: ${build.url}`,
+    );
+    const { ulid, number, url, jobStatus } = build;
+    return { ulid, number, url, jobStatus };
+  };
+  const joined =
+    name === undefined && login !== 'github-tokenless'
+      ? await openBuilds(client, projectId, ciNonce, logger)
+      : [];
+  if (joined.length === 0) {
+    const build = await finalizeNamed(name === undefined ? {} : { name });
+    return { status: 'finalized', build };
+  }
+
+  const builds: NonNullable<SnapFinalizeSummary['builds']> = [];
+  let error: SnapFinalizeSummary['error'];
+  for (const { name: joinedName, ulid, number, url, jobStatus } of joined) {
+    if (jobStatus === 'progress' || jobStatus === 'complete') {
+      logger.info(`The Snap build #${number}${shownAs(joinedName)} was already finalized: ${url}`);
+      builds.push({ name: joinedName, ulid, number, url, jobStatus });
+      continue;
+    }
+    try {
+      builds.push({ name: joinedName, ...(await finalizeNamed({ name: joinedName })) });
+    } catch (thrown) {
+      const refusal = refusalOf(thrown, secrets);
+      logger.error(`${FAILURE} #${number}${shownAs(joinedName)}: ${refusal.message}`);
+      error ??= refusal;
+    }
+  }
+  const [build] = builds;
   return {
-    status: 'finalized',
-    build: { ulid: build.ulid, number: build.number, url: build.url, jobStatus: build.jobStatus },
+    status: error === undefined ? 'finalized' : 'failed',
+    ...(build === undefined
+      ? {}
+      : {
+          build: {
+            ulid: build.ulid,
+            number: build.number,
+            url: build.url,
+            jobStatus: build.jobStatus,
+          },
+        }),
+    builds,
+    ...(error === undefined ? {} : { error }),
   };
 }

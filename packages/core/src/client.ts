@@ -23,6 +23,7 @@ import type {
   SnapBuild,
   SnapBuildPage,
   SnapDiffPage,
+  SnapReferenceBuildQuery,
   SnapSettingsResponse,
   StageAttachmentsResponse,
   UploadSnapFileResponse,
@@ -440,6 +441,16 @@ export interface ProbaraClient {
     query?: ListSnapBuildsQuery,
     options?: SignalOptions,
   ): Promise<SnapBuildPage>;
+
+  /**
+   * Reads the last complete reference build of a build name
+   * (`GET /api/v1/projects/{projectId}/snap/reference-build`), never a monitoring one; 404 without one.
+   */
+  getSnapReferenceBuild(
+    projectId: string,
+    query?: SnapReferenceBuildQuery,
+    options?: SignalOptions,
+  ): Promise<SnapBuild>;
 
   /** Reads the Snap settings of a project (`GET /api/v1/projects/{projectId}/snap/settings`). */
   getSnapSettings(projectId: string, options?: SignalOptions): Promise<SnapSettingsResponse>;
@@ -1255,6 +1266,15 @@ export function createClient(options: ClientOptions): ProbaraClient {
     async listSnapBuilds(projectId, query = {}, { signal } = {}) {
       const path = `${snapBuildsPath(projectId)}${searchOf(query)}`;
       return send(SNAP_BUILD_PAGE, { method: 'GET', path, signal, timeoutMs });
+    },
+    async getSnapReferenceBuild(projectId, query = {}, { signal } = {}) {
+      const path = `/api/v1/projects/${encodeURIComponent(projectId)}/snap/reference-build${searchOf(query)}`;
+      return send(snapBuild('Snap reference build request'), {
+        method: 'GET',
+        path,
+        signal,
+        timeoutMs,
+      });
     },
     async getSnapSettings(projectId, { signal } = {}) {
       const path = `/api/v1/projects/${encodeURIComponent(projectId)}/snap/settings`;

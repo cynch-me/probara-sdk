@@ -404,6 +404,43 @@ describe('detectSnapCiSource', () => {
       });
     });
 
+    it('reads the commit a deployment_status deployed, and the branch GitHub or the environment names', () => {
+      const env = { ...onDefault, GITHUB_EVENT_NAME: 'deployment_status', GITHUB_SHA: HEAD };
+      const deployed = (environment: string, production = false) =>
+        payload({
+          repository: { default_branch: 'main' },
+          deployment: { sha: HEAD, environment, production_environment: production },
+        });
+
+      expect(
+        detectSnapCiSource({ ...env, GITHUB_REF_NAME: 'feat/cart' }, deployed('Preview')),
+      ).toMatchObject({ headCommit: HEAD, branch: 'feat/cart', defaultBranch: 'main' });
+      const bySha = { ...env, GITHUB_REF: '', GITHUB_REF_NAME: '' };
+      const preview = detectSnapCiSource(bySha, deployed('Preview'));
+      expect(preview).toMatchObject({ headCommit: HEAD, fallbackBranch: 'Preview' });
+      expect(preview).not.toHaveProperty('branch');
+      expect(detectSnapCiSource(bySha, deployed('Production', true)).fallbackBranch).toBe('main');
+    });
+
+    it('reads the commit and the branch the payload of a repository_dispatch names, else its own', () => {
+      const env = { ...onDefault, GITHUB_EVENT_NAME: 'repository_dispatch' };
+      expect(
+        detectSnapCiSource(
+          env,
+          payload({
+            action: 'vercel.deployment.success',
+            client_payload: { git: { sha: HEAD, ref: 'feat/cart' } },
+          }),
+        ),
+      ).toMatchObject({ headCommit: HEAD, branch: 'feat/cart' });
+      expect(
+        detectSnapCiSource(env, payload({ action: 'nightly', client_payload: {} })),
+      ).toMatchObject({ headCommit: defaultCommit, branch: 'main' });
+      expect(
+        detectSnapCiSource(env, payload({ client_payload: { git: { sha: 'abc', ref: 'x' } } })),
+      ).toMatchObject({ headCommit: defaultCommit, branch: 'main' });
+    });
+
     it('keeps the queue commit of a merge_group, with its base branch and pull request', () => {
       expect(
         detectSnapCiSource(

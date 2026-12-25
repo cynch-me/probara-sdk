@@ -1393,6 +1393,21 @@ describe('the Snap methods of the client', () => {
     });
   });
 
+  it('reads the last reference build of a name, retried', async () => {
+    const build = {
+      ulid: BUILD,
+      number: 4,
+      url: 'https://app.probara.test/b',
+      jobStatus: 'complete',
+    };
+    const { client, calls } = harness([apiError(503, 'internal_error'), json(200, build)]);
+
+    await expect(client.getSnapReferenceBuild('SHOP', { name: 'web' })).resolves.toEqual(build);
+    expect(calls.map(({ url }) => url)).toEqual(
+      Array(2).fill('https://app.probara.test/api/v1/projects/SHOP/snap/reference-build?name=web'),
+    );
+  });
+
   it('lists the comparisons of a build and downloads its images as bytes, retried', async () => {
     const png = new Uint8Array([0x89, 0x50, 0xff, 0x00]);
     const image = () => new Response(png, { headers: { 'content-type': 'image/png' } });

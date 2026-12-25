@@ -3,6 +3,7 @@
  * `node:crypto` and reads files), so it is no part of `@probara/core/browser`.
  */
 import { randomBytes } from 'node:crypto';
+import { resolve } from 'node:path';
 import type {
   CreateSnapBuildRequest,
   FinalizeSnapShardRequest,
@@ -25,6 +26,7 @@ import {
   snapSecretsOf,
 } from './snap-credentials.js';
 import { snapCommitDetails, snapParentCommits } from './snap-git.js';
+import { saveSnaps } from './snap-folder.js';
 import { snapProjectBranches } from './snap-project-settings.js';
 import { snapNonceOf } from './snap-settings.js';
 import { resolveSnapSource, type SnapSource, type SnapSourceOptions } from './snap-source.js';
@@ -138,6 +140,16 @@ export interface UploadSnapOptions
    * or to GitHub, no `git fetch`, and no token needed.
    */
   dryRun?: boolean | undefined;
+  /**
+   * Saves the screenshots in this folder, with what is said of each, instead of sending them: no token, no
+   * commit and no request is needed. `probara snap upload` sends the folder. From `cwd` when relative.
+   */
+  output?: string | undefined;
+  /**
+   * Without a configured connection the upload is `failed` instead of `disabled`. It stays `disabled` where
+   * reporting was turned off.
+   */
+  required?: boolean | undefined;
   /** The Probara package that uploads the screenshots: `@probara/core` and its version when unset. */
   sdk?: SnapTool | undefined;
   /** Files uploaded at a time, from 1. Defaults to 4, also for a value that is no whole number. */
@@ -159,16 +171,19 @@ export interface SnapSummary {
    *   run is finalized without screenshots too, so its build does not wait for it.
    * - `empty`: no screenshot to send in a whole run without shards; nothing was sent.
    * - `skipped`: the build of a run without screenshots (`skipped`) was created and passed.
+   * - `saved`: the screenshots are in `folder`; nothing was sent.
    * - `dry-run`: nothing was sent; `dryRun` holds what would be.
    * - `disabled`: reporting is off or not configured; nothing was sent.
    * - `failed`: a problem before any request, or a refused or failed request (`error`).
    */
-  status: 'uploaded' | 'empty' | 'skipped' | 'dry-run' | 'disabled' | 'failed';
+  status: 'uploaded' | 'empty' | 'skipped' | 'saved' | 'dry-run' | 'disabled' | 'failed';
   build?: { ulid: string; number: number; url: string; jobStatus: SnapBuild['jobStatus'] };
   /** Screenshots recorded in the build. */
   screenshots: number;
-  /** Files uploaded: the ones Probara did not hold yet. */
+  /** Files uploaded: the ones Probara did not hold yet; every one of a run that saves them. */
   files: number;
+  /** Where the screenshots were `saved`. */
+  folder?: string;
   /**
    * Why it failed. `code` is `snap_screenshot_limit_reached` when the shard does not fit in the
    * plan's monthly allowance. The message never holds the token.
@@ -452,13 +467,22 @@ async function upload(
     given.parallel ||
     skipped ||
     chosen.subset === true ||
+    chosen.allowEmpty === true ||
+    options.output !== undefined ||
     (given.shard !== undefined && given.shard.total > 1);
-  const screenshots = skipped ? [] : options.screenshots;
+  const screenshots = (skipped ? [] : options.screenshots).map((screenshot) =>
+    chosen.diff === undefined || screenshot.kind === 'aria' || screenshot.kind === 'text'
+      ? screenshot
+      : { ...screenshot, diff: screenshot.diff ?? chosen.diff },
+  );
   if (screenshots.length === 0 && !waited) return { status: 'empty', ...counts };
   const logger = safeLogger(loggerOf(resolution, options, env), secrets);
   const dryRun = options.dryRun === true;
-  if (!dryRun && !resolution.ok) {
+  const offline = dryRun || options.output !== undefined;
+  const turnedOff = !resolution.ok && resolution.disabled && resolution.cause === 'disabled';
+  if (!resolution.ok && (!offline || (turnedOff && !dryRun))) {
     if (!resolution.disabled) return failed(logger, resolution.problems.join('; '));
+    if (options.required === true && !turnedOff) return failed(logger, resolution.reason);
     logger.debug(resolution.reason);
     return { status: 'disabled', ...counts };
   }
@@ -481,6 +505,28 @@ async function upload(
   if (entries.length === 0 && !waited) return { status: 'empty', ...counts };
 
   const cwd = options.cwd ?? process.cwd();
+  if (options.output !== undefined) {
+    const folder = resolve(cwd, options.output);
+    const { mode, subset, allowEmpty } = chosen;
+    counts.files = await saveSnaps(
+      folder,
+      { entries, files },
+      defined({
+        buildName: options.buildName ?? envReader(env)('PROBARA_SNAP_BUILD_NAME'),
+        mode,
+        subset,
+        skipped: chosen.skipped,
+        allowEmpty,
+        testReport: testReportOf(options.testReport),
+      }),
+      options.shard,
+    );
+    counts.screenshots = entries.length;
+    logger.info(
+      `Saved ${entries.length} ${entries.length === 1 ? 'screenshot' : 'screenshots'}: send them with probara snap upload ${options.output}`,
+    );
+    return { status: 'saved', ...counts, folder };
+  }
   const runSource = runSourceOf(options);
   const source = await resolveSnapSource({
     commit: options.commit ?? runSource.commit,
@@ -618,6 +664,10 @@ async function upload(
   } else if (entries.length === 0 && shard !== undefined) {
     logger.debug(
       `Finalized the shard ${shard.index + 1} of ${shard.total} of the Snap build #${finalized.number} without screenshots: ${finalized.url}`,
+    );
+  } else if (entries.length === 0 && chosen.allowEmpty === true && !skipped) {
+    logger.info(
+      `Sent the Snap build #${finalized.number} without screenshots, in which every one of the baseline is removed: ${finalized.url}`,
     );
   }
   const fresh = `${counts.files} new ${counts.files === 1 ? 'file' : 'files'}`;

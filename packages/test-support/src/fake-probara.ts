@@ -64,6 +64,7 @@ export type FakeRoute =
   | 'snapCreateBuild'
   | 'snapGetBuild'
   | 'snapListBuilds'
+  | 'snapReferenceBuild'
   | 'snapUploadFile'
   | 'snapFinalizeShard'
   | 'snapFinalizeBuild'
@@ -100,6 +101,8 @@ export interface FakeSnapBuild {
   name: string;
   /** The options of the build the creating request sent, besides the ones below. */
   options: FakeSnapBuildOptions;
+  /** Whether its screenshots are the reference of others: {@link FakeProbara.concludeSnapBuild} says so. */
+  type: 'reference' | null;
   commit: string;
   branch: string;
   baseBranch: string | null;
@@ -167,6 +170,7 @@ export interface FakeSnapDiffCounts {
 /** Where {@link FakeProbara.concludeSnapBuild} moves a build, as Probara's comparison would. */
 export interface FakeSnapConclusion {
   jobStatus: 'progress' | 'complete' | 'error' | 'expired';
+  type?: 'reference';
   conclusion?: 'no-changes' | 'changes-detected' | null;
   reviewStatus?: 'accepted' | 'rejected' | null;
   diffCounts?: Partial<FakeSnapDiffCounts>;
@@ -522,7 +526,7 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
       pullRequestNumber: build.pullRequestNumber,
       jobStatus: build.jobStatus,
       errorCode: build.errorCode,
-      type: build.options.skipped ? 'skipped' : null,
+      type: build.options.skipped ? 'skipped' : build.type,
       mode: build.options.mode,
       subset: build.options.subset,
       headCommit: build.options.headCommit,
@@ -543,7 +547,7 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
 
   /**
    * The builds of a project that match the filters of `query` (`name`, `branch`, `commit`,
-   * `ciNonce`, `runUlid`), newest first, a page at a time (`page`, `pageSize`) with the `total`, and
+   * `ciNonce`, `runUlid`, `mode`, `type`, `status` for complete ones), newest first, a page at a time (`page`, `pageSize`) with the `total`, and
    * the `ciNonce` each was created with.
    */
   function listSnapBuilds(projectId: string, query: URLSearchParams): FakeReply {
@@ -567,11 +571,35 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
           return value === null || build[filter] === value;
         }),
       )
+
+      .filter(
+        ({ type, options: { mode } }) =>
+          [null, mode].includes(query.get('mode')) && (query.get('type') ?? type) === type,
+      )
+      .filter(
+        ({ conclusion }) =>
+          !query.has('status') ||
+          (query.get('status') ?? '').split(',').includes(String(conclusion)),
+      )
       .reverse();
     const items = matching
       .slice((page - 1) * pageSize, page * pageSize)
       .map((build) => ({ ...snapBuildReply(build), ciNonce: build.ciNonce }));
     return { status: 200, body: { items, page, pageSize, total: matching.length } };
+  }
+
+  function snapReferenceBuild(projectId: string, name: string): FakeReply {
+    const build = snapBuilds.findLast(
+      (candidate) =>
+        candidate.projectId === projectId &&
+        candidate.name === name &&
+        candidate.type === 'reference' &&
+        candidate.options.mode === 'ci' &&
+        candidate.jobStatus === 'complete',
+    );
+    return build === undefined
+      ? { status: 404, body: errorBody(404, 'the project has no reference build with this name') }
+      : { status: 200, body: snapBuildReply(build) };
   }
 
   function snapBuildOf(projectId: string, ulid: string): FakeSnapBuild | undefined {
@@ -659,6 +687,7 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
         shardTotal,
         runUlid: typeof runUlid === 'string' ? runUlid : null,
         parentCommits: Array.isArray(parentCommits) ? (parentCommits as string[]) : null,
+        type: null,
         jobStatus: requested.skipped ? 'complete' : 'pending',
         errorCode: null,
         conclusion: requested.skipped ? 'no-changes' : null,
@@ -1264,6 +1293,7 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
     const caseKeysPath = match(/^\/api\/v1\/runs\/([^/]+)\/case-keys$/);
     const gherkinSyncPath = match(/^\/api\/v1\/projects\/([^/]+)\/gherkin-sync$/);
     const snapBuildsPath = match(/^\/api\/v1\/projects\/([^/]+)\/snap\/builds$/);
+    const snapReferencePath = match(/^\/api\/v1\/projects\/([^/]+)\/snap\/reference-build$/);
     const snapSettingsPath = match(/^\/api\/v1\/projects\/([^/]+)\/snap\/settings$/);
     const snapReadPath = match(
       /^\/api\/v1\/projects\/([^/]+)\/snap\/builds\/([^/:]+)\/(diffs|screenshots\/[^/]+\/(?:image|file)|diffs\/[^/]+\/mask)$/,
@@ -1336,6 +1366,10 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
         buildUlid,
         search: url.search,
       };
+    } else if (method === 'GET' && snapReferencePath !== null) {
+      const [, projectId] = snapReferencePath;
+      const route = 'snapReferenceBuild';
+      entry = { route, method, path, headers, body: undefined, projectId, search: url.search };
     } else if (method === 'GET' && snapSettingsPath !== null) {
       const [, projectId] = snapSettingsPath;
       entry = { route: 'snapSettings', method, path, headers, body: undefined, projectId };
@@ -1516,6 +1550,12 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
       case 'snapListBuilds':
         send(response, listSnapBuilds(entry.projectId ?? '', url.searchParams));
         return;
+      case 'snapReferenceBuild':
+        send(
+          response,
+          snapReferenceBuild(entry.projectId ?? '', url.searchParams.get('name') ?? 'default'),
+        );
+        return;
       case 'snapUploadFile':
         send(
           response,
@@ -1619,10 +1659,11 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
     forgetSnapFile(sha256) {
       snapFiles.delete(sha256);
     },
-    concludeSnapBuild(ulid, { jobStatus, conclusion, reviewStatus, diffCounts, errorCode }) {
+    concludeSnapBuild(ulid, { jobStatus, type, conclusion, reviewStatus, diffCounts, errorCode }) {
       const build = snapBuilds.find((candidate) => candidate.ulid === ulid);
       if (build === undefined) throw new Error(`The fake holds no Snap build ${ulid}`);
       build.jobStatus = jobStatus;
+      if (type !== undefined) build.type = type;
       if (conclusion !== undefined) build.conclusion = conclusion;
       if (reviewStatus !== undefined) build.reviewStatus = reviewStatus;
       if (errorCode !== undefined) build.errorCode = errorCode;

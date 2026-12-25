@@ -20,7 +20,7 @@ const CONTROL_CHARACTERS_BUT_TAB_AND_NEWLINE = /[\u0000-\u0008\u000b-\u001f\u007
  * a JSON body never carries ill-formed UTF-16. Every normalizing helper below applies it.
  */
 export function toWellFormed(text: string): string {
-  return text.toWellFormed();
+  return text.replace(/\p{Surrogate}/gu, '\uFFFD');
 }
 
 /** Removes ANSI escape sequences (colours, cursor moves, OSC hyperlinks). */

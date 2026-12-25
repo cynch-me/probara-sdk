@@ -434,6 +434,30 @@ export const VIS_CAPTURE_BUILD: PackageBuild = {
   build: () => tsdown(join(PACKAGES_DIR, 'vis-capture')),
 };
 
+/** `@probara/cypress-reporter`: its CommonJS files, and the ones of its browser entries for an older webpack, which hold core. */
+export const CYPRESS_REPORTER_BUILD: PackageBuild = {
+  ...tscBuild(join(PACKAGES_DIR, 'cypress-reporter'), [
+    'dist/index.js',
+    'dist/webpack4/support.js',
+    'dist/webpack4/test-context.js',
+  ]),
+  inputs: [
+    'src',
+    'tsdown.config.mts',
+    'tsconfig.build.json',
+    'package.json',
+    BASE_CONFIG,
+    TYPESCRIPT,
+    '../core/src',
+  ],
+  needs: [CORE_BUILD],
+  build: async () => {
+    const dir = join(PACKAGES_DIR, 'cypress-reporter');
+    await node(dir, [TSC, '-p', 'tsconfig.build.json']);
+    await tsdown(dir);
+  },
+};
+
 /** `@probara/storybook`, which bundles the capture code of the Playwright reporter and loads the Vitest one. */
 export const STORYBOOK_BUILD: PackageBuild = {
   dir: join(PACKAGES_DIR, 'storybook'),

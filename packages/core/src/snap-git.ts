@@ -9,6 +9,7 @@
  * branch named `--upload-pack=<command>` stays a ref and never becomes an option.
  */
 import { execFile } from 'node:child_process';
+import { SNAP_PARENT_COMMITS_MAX } from './generated/limits.js';
 import type { Logger } from './logger.js';
 import { messageOf } from './runtime.js';
 import type { SnapCommitDetails } from './snap-ci.js';
@@ -39,14 +40,14 @@ export interface SnapParentCommitsInput {
    */
   testMerge?: string | undefined;
   logger: Logger;
+  /** At most this many commits. Defaults to what the API accepts. */
+  max?: number | undefined;
   /** Defaults to {@link runGit}. */
   git?: GitRunner | undefined;
   /** Waits before a fetch is retried. Defaults to `setTimeout`. */
   sleep?: ((ms: number) => Promise<void>) | undefined;
 }
 
-/** At most this many commits are sent, as the API accepts. */
-export const SNAP_PARENT_COMMITS_MAX = 300;
 const FIRST_DEPTH = 200;
 const LAST_DEPTH = 1000;
 const DEPTH_STEP = 200;
@@ -99,6 +100,7 @@ interface Context {
   git: GitRunner;
   logger: Logger;
   sleep: (ms: number) => Promise<void>;
+  max: number;
 }
 
 function outputOf(error: unknown): string {
@@ -281,8 +283,8 @@ async function defaultBranchOf(context: Context): Promise<string | undefined> {
 }
 
 /**
- * `start` and its ancestors, closest first, at most {@link SNAP_PARENT_COMMITS_MAX}. In a shallow
- * clone they are fetched, from `branch` when origin gives no commit by its SHA.
+ * `start` and its ancestors, closest first, at most `max`. In a shallow
+ * clone they are fetched, {@link LAST_DEPTH} at most, from `branch` when origin gives no commit by its SHA.
  */
 async function historyFrom(
   context: Context,
@@ -291,22 +293,16 @@ async function historyFrom(
   shallow: boolean,
 ): Promise<string[]> {
   if (shallow) {
+    const depth = Math.min(context.max, LAST_DEPTH);
     const refs = [start, ...(UNSAFE_BRANCH.test(branch) ? [] : [branch])];
     for (const ref of refs) {
-      if (await fetchFromOrigin(context, [`--depth=${SNAP_PARENT_COMMITS_MAX}`], [ref])) break;
+      if (await fetchFromOrigin(context, [`--depth=${depth}`], [ref])) break;
     }
   }
   let output: string;
   try {
     output = await context.git(
-      [
-        'log',
-        '--format=%H',
-        `--max-count=${SNAP_PARENT_COMMITS_MAX}`,
-        '--end-of-options',
-        start,
-        '--',
-      ],
+      ['log', '--format=%H', `--max-count=${context.max}`, '--end-of-options', start, '--'],
       context.cwd,
     );
   } catch (error) {
@@ -320,13 +316,14 @@ async function historyFrom(
   if (commits.length === 0 || !commits.every((sha) => FULL_COMMIT.test(sha))) {
     throw new HistoryProblem(`git lists no history of the commit ${start}`);
   }
-  return commits.slice(0, SNAP_PARENT_COMMITS_MAX);
+  return commits.slice(0, context.max);
 }
 
 async function findParentCommits(input: SnapParentCommitsInput, git: GitRunner): Promise<string[]> {
   const context: Context = {
     cwd: input.cwd,
     git,
+    max: input.max ?? SNAP_PARENT_COMMITS_MAX,
     logger: input.logger,
     sleep: input.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
   };
@@ -400,7 +397,7 @@ const cache = new WeakMap<GitRunner, Map<string, Promise<string[] | undefined>>>
 /**
  * The commits Probara Snap picks the baseline build among: the merge base of `commit` and the base
  * branch, else the default branch (`commit` itself on that branch), then its ancestors, closest
- * first, at most 300. The own commits of another branch are never among them: their builds hold
+ * first, at most as many as the API accepts (1,000 from a shallow clone). The own commits of another branch are never among them: their builds hold
  * changes nobody accepted. Read once per checkout, commit and branches in a process. Never rejects:
  * when git is missing, the directory is no checkout or no merge base is found, it warns once and
  * resolves `undefined`, since a build without a baseline is better than no build.
@@ -422,6 +419,7 @@ export function snapParentCommits(input: SnapParentCommitsInput): Promise<string
     input.from,
     input.pullRequest,
     input.testMerge,
+    input.max,
   ]);
   let found = runs.get(key);
   if (found === undefined) {

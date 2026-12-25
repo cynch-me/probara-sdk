@@ -8,6 +8,9 @@ import { resolveBooleanSetting, resolveTextSetting } from './config.js';
 import type { Logger } from './logger.js';
 import { resolveSnapBuildOptions, type SnapBuildOptionsResolution } from './snap-build-options.js';
 import { detectSnapCiSource } from './snap-ci.js';
+import { snapDefaultsProblem, type SnapCaptureDefaults } from './snap-defaults.js';
+import type { SnapDiff } from './snap-options.js';
+import type { SnapSummary } from './snap.js';
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -33,9 +36,19 @@ export interface SnapSettingsInput {
   snapReferenceBranch?: unknown;
   /** `PROBARA_SNAP_REFERENCE_COMMIT`: the commit to compare with. */
   snapReferenceCommit?: unknown;
+  /** `PROBARA_SNAP_DIFF`: how the images of the build are compared. */
+  snapDiff?: unknown;
+  /** `PROBARA_SNAP_ALLOW_EMPTY`: a run that took no screenshot sends its build. */
+  snapAllowEmpty?: unknown;
+  /** `PROBARA_SNAP_DEFAULTS`: the capture options of every screenshot, as JSON in the variable. */
+  snapDefaults?: unknown;
+  /** `PROBARA_SNAP_OUTPUT`: the folder the screenshots are saved in instead of sent. */
+  snapOutput?: unknown;
+  /** `PROBARA_SNAP_FAIL_ON_UPLOAD_FAILURE`: the run fails when its screenshots are not sent. */
+  snapFailOnUploadFailure?: unknown;
 }
 
-/** The {@link SnapBuildOptions} as the options of an adapter, each over its variable. */
+/** The Snap options every adapter documents the same way, each over its variable. */
 export interface SnapAdapterOptions {
   /**
    * `PROBARA_SNAP_MODE`: `ci` compares the Probara Snap build with the git history, `monitoring` with the latest
@@ -53,6 +66,59 @@ export interface SnapAdapterOptions {
   snapReferenceBranch?: string | undefined;
   /** `PROBARA_SNAP_REFERENCE_COMMIT`: the commit the Probara Snap build is compared with, a full SHA. */
   snapReferenceCommit?: string | undefined;
+  /**
+   * `PROBARA_SNAP_DIFF`: how the screenshots of the run are compared, a preset (`tolerant`) or `{ detectors }` (JSON in
+   * the variable), instead of the setting of the project. The `diff` of a screenshot wins over it.
+   */
+  snapDiff?: SnapDiff | undefined;
+  /**
+   * `PROBARA_SNAP_DEFAULTS`: capture options of every screenshot of the run (`hide`, `mask`, `css`, `fullPage`…), JSON in
+   * the variable. An option of a screenshot wins over its default.
+   */
+  snapDefaults?: SnapCaptureDefaults | undefined;
+  /**
+   * `PROBARA_SNAP_ALLOW_EMPTY`: a run that took no screenshot sends its Probara Snap build all the same, in which every
+   * screenshot of the baseline is removed. Defaults to `false`: it sends none.
+   */
+  snapAllowEmpty?: boolean | undefined;
+  /**
+   * `PROBARA_SNAP_OUTPUT`: save the Probara Snap screenshots in this folder, with what is said of each, instead of sending
+   * them. `probara snap upload <folder>` sends them later, from a run whose tests came from a cache too.
+   */
+  snapOutput?: string | undefined;
+  /**
+   * `PROBARA_SNAP_FAIL_ON_UPLOAD_FAILURE`: the run fails when its Probara Snap screenshots cannot be sent. Every test keeps
+   * its own result. Defaults to `false`: the failure is logged.
+   */
+  snapFailOnUploadFailure?: boolean | undefined;
+}
+
+const SNAP_OPTIONS: Readonly<Record<keyof SnapSettingsInput, true>> = {
+  snap: true,
+  snapBuildName: true,
+  snapNonce: true,
+  snapBaseBranch: true,
+  snapPullRequest: true,
+  snapMode: true,
+  snapSubset: true,
+  snapSkipped: true,
+  snapReferenceBranch: true,
+  snapReferenceCommit: true,
+  snapDiff: true,
+  snapAllowEmpty: true,
+  snapDefaults: true,
+  snapOutput: true,
+  snapFailOnUploadFailure: true,
+};
+
+/** Tells the options {@link resolveSnapSettings} reads from the others of an adapter. */
+export function splitSnapOptions<T extends object>(
+  options: T,
+): { snap: SnapSettingsInput; rest: Omit<T, keyof SnapSettingsInput> } {
+  const entries = Object.entries(options);
+  const pick = (own: boolean) =>
+    Object.fromEntries(entries.filter(([name]) => Object.hasOwn(SNAP_OPTIONS, name) === own));
+  return { snap: pick(true), rest: pick(false) as Omit<T, keyof SnapSettingsInput> };
 }
 
 export interface SnapSettings extends Omit<SnapBuildOptionsResolution, 'problems'> {
@@ -66,6 +132,12 @@ export interface SnapSettings extends Omit<SnapBuildOptionsResolution, 'problems
   baseBranch?: string;
   /** What the CI says when unset; `false` for a build of no pull request. */
   pullRequest?: number | false;
+  /** The folder the screenshots are saved in instead of sent. */
+  output?: string;
+  /** The capture options of every screenshot, which the adapter hands to its tests. */
+  defaults?: SnapCaptureDefaults;
+  /** The run fails when its screenshots are not sent: see `snapFailure` of an adapter's setup. */
+  failOnUploadFailure?: boolean;
   /** The options of a wrong type, each named; to pass to `createReporter` as `adapterProblems`. */
   problems: string[];
 }
@@ -100,6 +172,27 @@ export function resolvePullRequestSetting(
     : { value };
 }
 
+/** Resolves the capture defaults of a run: the option, else `PROBARA_SNAP_DEFAULTS`, as JSON. */
+export function resolveSnapDefaults(
+  option: unknown,
+  env: Env = process.env,
+): { value?: SnapCaptureDefaults; problem?: string } {
+  const variable = envReader(env)('PROBARA_SNAP_DEFAULTS');
+  const label = option === undefined ? 'PROBARA_SNAP_DEFAULTS' : 'snapDefaults';
+  let given = option;
+  if (given === undefined) {
+    if (variable === undefined) return {};
+    try {
+      given = JSON.parse(variable);
+    } catch {
+      return { problem: `${label} must be an object of capture options, as JSON` };
+    }
+  }
+  const problem = snapDefaultsProblem(given);
+  if (problem === undefined) return { value: given as SnapCaptureDefaults };
+  return { problem: `${label}${problem.startsWith('must be an object') ? '' : ':'} ${problem}` };
+}
+
 /** Resolves the Snap options with core's rules: the option, else its variable, trimmed. */
 export function resolveSnapSettings(
   input: SnapSettingsInput,
@@ -120,6 +213,14 @@ export function resolveSnapSettings(
     env,
   );
   const pullRequest = resolvePullRequestSetting(input.snapPullRequest, 'snapPullRequest', env);
+  const output = resolveTextSetting(input.snapOutput, 'snapOutput', 'PROBARA_SNAP_OUTPUT', env);
+  const defaults = resolveSnapDefaults(input.snapDefaults, env);
+  const failOnUploadFailure = resolveBooleanSetting(
+    input.snapFailOnUploadFailure,
+    'snapFailOnUploadFailure',
+    'PROBARA_SNAP_FAIL_ON_UPLOAD_FAILURE',
+    env,
+  );
   const { problems, ...build } = resolveSnapBuildOptions(
     {
       mode: input.snapMode,
@@ -127,6 +228,8 @@ export function resolveSnapSettings(
       skipped: input.snapSkipped,
       referenceBranch: input.snapReferenceBranch,
       referenceCommit: input.snapReferenceCommit,
+      diff: input.snapDiff,
+      allowEmpty: input.snapAllowEmpty,
     },
     env,
     (name) => `snap${name.charAt(0).toUpperCase()}${name.slice(1)}`,
@@ -137,6 +240,11 @@ export function resolveSnapSettings(
     ...(nonce.value === undefined ? {} : { nonce: nonce.value }),
     ...(baseBranch.value === undefined ? {} : { baseBranch: baseBranch.value }),
     ...(pullRequest.value === undefined ? {} : { pullRequest: pullRequest.value }),
+    ...(output.value === undefined ? {} : { output: output.value }),
+    ...(defaults.value === undefined ? {} : { defaults: defaults.value }),
+    ...(failOnUploadFailure.value === undefined
+      ? {}
+      : { failOnUploadFailure: failOnUploadFailure.value }),
     ...build,
     problems: [
       snap.problem,
@@ -144,18 +252,49 @@ export function resolveSnapSettings(
       nonce.problem,
       baseBranch.problem,
       pullRequest.problem,
+      output.problem,
+      defaults.problem,
+      failOnUploadFailure.problem,
       ...problems,
     ].filter((problem) => problem !== undefined),
   };
 }
 
 /** The part of the settings `uploadSnapScreenshots` takes, as it takes it. */
-export function snapUploadSettings(
-  settings: SnapSettings,
-): Omit<SnapSettings, 'snap' | 'problems'> {
-  return Object.fromEntries(
-    Object.entries(settings).filter(([name]) => name !== 'snap' && name !== 'problems'),
-  );
+export function snapUploadSettings(settings: SnapSettings): Omit<
+  SnapSettings,
+  'snap' | 'problems' | 'failOnUploadFailure' | 'defaults'
+> & {
+  required?: true;
+} {
+  const own: readonly string[] = ['snap', 'problems', 'failOnUploadFailure', 'defaults'];
+  return {
+    ...Object.fromEntries(Object.entries(settings).filter(([name]) => !own.includes(name))),
+    ...(settings.failOnUploadFailure === true ? { required: true } : {}),
+  };
+}
+
+/** What `resolveAdapterSetup` needs to know of the settings. */
+export function snapSetupOf({ snap, output, failOnUploadFailure }: SnapSettings): {
+  snap: boolean;
+  snapOffline: boolean;
+  snapRequired: boolean;
+} {
+  const saves = output !== undefined;
+  const snapRequired = failOnUploadFailure === true;
+  return { snap: snap || saves, snapOffline: saves || snapRequired, snapRequired };
+}
+
+/** Why a run that must send its screenshots fails: they were not sent, or a setting turned it off. */
+export function snapUploadFailure(
+  problems: readonly string[],
+  summary: SnapSummary | undefined,
+): string | undefined {
+  const failure = summary?.status === 'failed' ? (summary.error?.message ?? 'unknown') : undefined;
+  const reason = problems.length > 0 ? problems.join('; ') : failure;
+  return reason === undefined
+    ? undefined
+    : `The run fails because its Snap screenshots were not sent (snapFailOnUploadFailure): ${reason}`;
 }
 
 /** How the command of a run picks its tests, each as its user wrote it (`--last-failed`). */

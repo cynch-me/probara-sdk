@@ -511,7 +511,7 @@ class Preparation {
  * What makes a screenshot one of its build: the test that took it (its automation key), its name,
  * browser, viewport, color mode, kind and repeat, and for a failure the retry it is of.
  */
-function identityOf({
+export function identityOf({
   name,
   browser,
   viewport,

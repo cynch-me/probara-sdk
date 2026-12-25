@@ -34,10 +34,15 @@ function comparisons(compared: readonly boolean[], nextCursor: string | null = n
   return json(200, { items, nextCursor });
 }
 
-function setup(answer: () => Response, options: Partial<FinalizeSnapOptions> = {}) {
+function setup(
+  answer: () => Response,
+  options: Partial<FinalizeSnapOptions> = {},
+  builds: readonly object[] = [],
+) {
   const requests: { method: string; url: string; body: unknown; key: string | null }[] = [];
   const lists: string[] = [];
   let pages: Response[] = [];
+  const listed: string[] = [];
   const lines: string[] = [];
   const logger: Logger = {
     debug: (message) => lines.push(`debug: ${message}`),
@@ -50,6 +55,12 @@ function setup(answer: () => Response, options: Partial<FinalizeSnapOptions> = {
     if (new URL(url).pathname.endsWith('/diffs')) {
       lists.push(new URL(url).searchParams.get('cursor') ?? '');
       return Promise.resolve(pages.shift() ?? comparisons([true, true, true]));
+    }
+    if (init.method === 'GET' && new URL(url).pathname.endsWith('/snap/builds')) {
+      listed.push(new URL(url).search);
+      return Promise.resolve(
+        json(200, { items: builds, page: 1, pageSize: 200, total: builds.length }),
+      );
     }
     requests.push({
       method: init.method ?? 'GET',
@@ -72,6 +83,7 @@ function setup(answer: () => Response, options: Partial<FinalizeSnapOptions> = {
     finalize,
     requests,
     lists,
+    listed,
     answerLists: (...answers: Response[]) => {
       pages = answers;
     },
@@ -137,6 +149,46 @@ describe('finalizeSnapBuildByNonce', () => {
     await named.finalize();
     expect(named.requests.map(({ body }) => body)).toEqual([
       { name: 'desktop', ciNonce: 'nightly-7' },
+    ]);
+  });
+
+  it('finalizes every open build of the nonce without a name, the oldest first', async () => {
+    const answers = [
+      json(200, { ...BUILD, number: 5 }),
+      json(409, { error: { code: 'conflict', message: 'finalize at least one shard' } }),
+    ];
+    const open = { ...BUILD, jobStatus: 'pending', shardTotal: null };
+    const { finalize, requests, listed, lines } = setup(
+      () => answers.shift() ?? json(500, {}),
+      { nonce: 'run-42' },
+      [
+        { ...open, name: 'ui', number: 7 },
+        { ...open, name: 'e2e', number: 6, shardTotal: 3 },
+        { ...open, name: 'web', number: 5 },
+        { ...open, name: 'default', number: 4, jobStatus: 'progress' },
+      ],
+    );
+
+    const summary = await finalize();
+
+    expect(listed).toEqual(['?ciNonce=run-42&pageSize=200']);
+    expect(requests.map(({ body }) => body)).toEqual([
+      { name: 'web', ciNonce: 'run-42' },
+      { name: 'ui', ciNonce: 'run-42' },
+    ]);
+    expect(summary).toMatchObject({
+      status: 'failed',
+      build: { number: 4 },
+      builds: [
+        { name: 'default', number: 4 },
+        { name: 'web', number: 5 },
+      ],
+      error: { status: 409 },
+    });
+    expect(lines.loud()).toEqual([
+      `info: The Snap build #4 was already finalized: ${BUILD_URL}`,
+      `info: Finalized the Snap build #5 "web" (3 screenshots): ${BUILD_URL}`,
+      expect.stringMatching(/^error: Could not finalize the Snap build #7 "ui": .*one shard/),
     ]);
   });
 

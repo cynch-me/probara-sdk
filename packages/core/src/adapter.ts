@@ -18,6 +18,8 @@ import type { TestResultInput } from './result.js';
 import type { ReporterOptions } from './reporter.js';
 import { isOptionsObject, secretsOf, SNAP_ONLY, type RuntimeOptions } from './runtime.js';
 import { resolveSnapConnection } from './snap-credentials.js';
+import { snapUploadFailure } from './snap-settings.js';
+import type { SnapSummary } from './snap.js';
 
 type Env = NonNullable<RuntimeOptions['env']>;
 
@@ -31,6 +33,13 @@ export interface AdapterSetupContext {
   adapterProblems?: readonly string[] | undefined;
   /** The run takes part in Probara Snap. */
   snap?: boolean | undefined;
+  /**
+   * The screenshots are taken even without a connection to Probara: the run saves them in a folder, or
+   * must fail when they cannot be sent (see `snapSetupOf`).
+   */
+  snapOffline?: boolean | undefined;
+  /** The run fails when its screenshots are not sent (`snapFailOnUploadFailure`). */
+  snapRequired?: boolean | undefined;
   /**
    * The stream the console logger writes every level to: stderr unless the adapter says otherwise
    * (Cypress relays its plugin's stderr in a way that can drop the last lines of a run).
@@ -58,10 +67,15 @@ export interface AdapterSetup {
    */
   projectCodes: string[];
   /**
-   * Without an API token, the job can still sign in to Snap (see `uploadSnapScreenshots`): the reporter of `core` sends
-   * no results, and the adapter collects and uploads the screenshots all the same.
+   * Without an API token, the job can still sign in to Snap (see `uploadSnapScreenshots`), or takes its screenshots
+   * offline: the reporter of `core` sends no results, and the adapter collects and uploads the screenshots all the same.
    */
   snapOnly: boolean;
+  /**
+   * Why the run must fail after its upload answered `summary` (`undefined` without one): only with
+   * `snapRequired`, and never while reporting is turned off. By default nothing changes the outcome of the tests.
+   */
+  snapFailure: (summary: SnapSummary | undefined) => string | undefined;
   /** Core's `statusMapping` and `statusFilter`, once reporting can be on. */
   statusRules: StatusRules | undefined;
 }
@@ -83,6 +97,25 @@ function projectCodesOf(resolution: ConfigResolution, options: ProbaraOptions, e
 function canSignInToSnap(options: ProbaraOptions, env: Env): boolean {
   const { resolution, login } = resolveSnapConnection(options, env);
   return login !== undefined && resolution.ok;
+}
+
+function isTurnedOff(resolution: ConfigResolution): boolean {
+  return !resolution.ok && resolution.disabled && resolution.cause === 'disabled';
+}
+
+/** Why the job sends its screenshots alone, or `undefined` when it does not. */
+function snapOnlyReason(
+  options: ProbaraOptions,
+  env: Env,
+  resolution: ConfigResolution,
+  offline: boolean,
+): string | undefined {
+  if (canSignInToSnap(options, env)) {
+    return 'The API token is not set: this job sends only its Snap screenshots, not its test results';
+  }
+  if (!offline || resolution.ok || isTurnedOff(resolution)) return undefined;
+  const reason = resolution.disabled ? resolution.reason : resolution.problems.join('; ');
+  return `This job sends no test results: ${reason}`;
 }
 
 /**
@@ -110,15 +143,21 @@ export function resolveAdapterSetup(
     options.logger ?? adapterConsoleLogger(debug, context.logStream ?? 'stderr');
   const adapterProblems = context.adapterProblems ?? [];
   const snapOnly =
-    context.snap === true && adapterProblems.length === 0 && canSignInToSnap(resolved, env);
+    context.snap === true && adapterProblems.length === 0
+      ? snapOnlyReason(resolved, env, resolution, context.snapOffline === true)
+      : undefined;
   return {
     core: {
       ...resolved,
       logger,
       ...(adapterProblems.length === 0 ? {} : { adapterProblems: [...adapterProblems] }),
-      ...(snapOnly ? { [SNAP_ONLY]: true } : {}),
+      ...(snapOnly === undefined ? {} : { [SNAP_ONLY]: snapOnly }),
     },
-    snapOnly,
+    snapOnly: snapOnly !== undefined,
+    snapFailure: (summary) =>
+      context.snapRequired !== true || isTurnedOff(resolution)
+        ? undefined
+        : snapUploadFailure(adapterProblems, summary),
     projectCodes: projectCodesOf(resolution, resolved, env),
     statusRules: resolution.ok ? resolution.config : undefined,
   };

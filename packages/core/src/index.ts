@@ -61,6 +61,12 @@ export {
   type FinalizeSnapOptions,
   type SnapFinalizeSummary,
 } from './snap-finalize.js';
+export {
+  SNAP_SIDECAR,
+  saveSnapCaptures,
+  type SavedSnapBuild,
+  type SavedSnapList,
+} from './snap-folder.js';
 export { snapComparisonsOf } from './snap-comparisons.js';
 export {
   isSnapAttachment,
@@ -77,9 +83,11 @@ export {
 } from './snap-source.js';
 export {
   findSnapBuild,
+  findSnapReferenceBuild,
   SnapBuildNotFound,
   waitForSnapBuild,
   type SnapBuildLookup,
+  type SnapReferenceLookup,
   type SnapWaitSummary,
   type WaitSnapOptions,
 } from './snap-wait.js';
@@ -126,6 +134,12 @@ export {
   type SnapViewportPreset,
 } from './snap-options.js';
 export {
+  parseSnapDefaults,
+  snapDefaultsOf,
+  withSnapDefaults,
+  type SnapCaptureDefaults,
+} from './snap-defaults.js';
+export {
   createSnapPage,
   settleSnapPage,
   snapPageScript,
@@ -139,7 +153,9 @@ export {
   resolveSnapSettings,
   resolveSnapSubset,
   snapNonceOf,
+  snapSetupOf,
   snapUploadSettings,
+  splitSnapOptions,
   type PullRequestSettingResolution,
   type SnapAdapterOptions,
   type SnapSettings,

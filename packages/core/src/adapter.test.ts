@@ -8,6 +8,7 @@ import {
 import type { Logger } from './logger.js';
 import { createReporter } from './reporter.js';
 import type { TestResultInput } from './result.js';
+import type { SnapSummary } from './snap.js';
 
 const TOKEN = 'probara_app_secret-token';
 
@@ -128,6 +129,49 @@ describe('resolveAdapterSetup', () => {
     }
     const faulty = { ...context, snap: true, adapterProblems: ['snapMode must be ci'] };
     expect(resolveAdapterSetup({ env, logger }, faulty).snapOnly).toBe(false);
+  });
+
+  it('lets a run without a connection take its screenshots when it saves them or must fail', async () => {
+    const { lines, logger } = recordingLogger();
+    const offline = { ...context, snap: true, snapOffline: true };
+    for (const env of [{}, { PROBARA_PROJECT: 'SHOP' }]) {
+      const setup = resolveAdapterSetup({ env, logger }, offline);
+      expect(setup.snapOnly).toBe(true);
+      const reporter = createReporter(setup.core);
+      reporter.addResult(result('passed'));
+      expect(await reporter.complete()).toMatchObject({ status: 'disabled', errors: [] });
+      expect(lines.at(-1)).toMatch(/^info: This job sends no test results: .*token/i);
+    }
+    for (const env of [
+      { PROBARA_ENABLED: 'false' },
+      { PROBARA_API_TOKEN: TOKEN, PROBARA_PROJECT: 'SHOP' },
+    ]) {
+      expect(resolveAdapterSetup({ env, logger }, offline).snapOnly).toBe(false);
+    }
+    expect(resolveAdapterSetup({ env: {}, logger }, { ...offline, snap: false }).snapOnly).toBe(
+      false,
+    );
+  });
+
+  it('says why a run that must send its screenshots fails', () => {
+    const failed = { status: 'failed', screenshots: 0, files: 0, error: { message: 'HTTP 500' } };
+    const failureOf = (env: Record<string, string>, extra = {}, status = 'failed') =>
+      resolveAdapterSetup(
+        { env, logger: recordingLogger().logger },
+        { ...context, snap: true, snapOffline: true, ...extra },
+      ).snapFailure({ ...failed, status } as SnapSummary);
+    const required = { snapRequired: true };
+
+    expect(failureOf({}, required)).toBe(
+      'The run fails because its Snap screenshots were not sent (snapFailOnUploadFailure): HTTP 500',
+    );
+    expect(failureOf({})).toBeUndefined();
+    expect(failureOf({ PROBARA_ENABLED: 'false' }, required)).toBeUndefined();
+    for (const status of ['uploaded', 'empty', 'disabled', 'saved']) {
+      expect(failureOf({}, required, status)).toBeUndefined();
+    }
+    const wrong = { ...required, adapterProblems: ['snapMode must be ci or monitoring'] };
+    expect(failureOf({}, wrong, 'empty')).toContain('snapMode must be ci or monitoring');
   });
 
   it('still reads the project codes while reporting is off, for the results file', () => {

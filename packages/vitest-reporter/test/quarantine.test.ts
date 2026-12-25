@@ -182,8 +182,12 @@ describe.each(VITEST_VERSIONS)('quarantine and repeats in $name', (vitest) => {
     'repeats a new test by the duration of its first attempt, and passes when one attempt passed',
     async () => {
       fake.setStability('SHOP', {
-        repeatNewTests: REPEATS,
-        knownTests: [{ caseDisplayId: 'SHOP-1', automationKey: 'cart.test.js > passes' }],
+        repeatNewTests: { ...REPEATS, faultyMinTests: 10 },
+        knownTests: [
+          { caseDisplayId: 'SHOP-1', automationKey: 'cart.test.js > passes' },
+          { caseDisplayId: 'SHOP-3', automationKey: null },
+          { caseDisplayId: 'SHOP-9', automationKey: null },
+        ],
       });
       const result = await run({
         'cart.test.js':
@@ -194,10 +198,13 @@ describe.each(VITEST_VERSIONS)('quarantine and repeats in $name', (vitest) => {
           "  test('is fast', () => { runs += 1; if (runs === 2) throw new Error('flaky'); });\n" +
           "  test('is slow', () => new Promise((resolve) => setTimeout(resolve, 400)));\n" +
           "  test('is linked', () => { probara.id('SHOP-9'); });\n" +
+          "  test('is linked to a new case', () => { probara.id('SHOP-10'); });\n" +
+          "  test('SHOP-11 is titled by a new case', () => {});\n" +
+          "  test('opts out', () => { probara.noRepeat(); });\n" +
           "  test('has a snapshot', () => { expect(1).toMatchInlineSnapshot('1'); });\n" +
           "  test.skip('is skipped', () => {});\n" +
           '});\n' +
-          "test('SHOP-3 ran every hook', () => { expect(hooks).toBe(13); });\n",
+          "test('SHOP-3 ran every hook', () => { expect(hooks).toBe(22); });\n",
       });
 
       const lines = (title: string, statuses: string[], repeat = 'new_test') =>
@@ -210,6 +217,9 @@ describe.each(VITEST_VERSIONS)('quarantine and repeats in $name', (vitest) => {
         ...lines('is fast', ['passed', 'failed', 'passed', 'passed']),
         ...lines('is slow', ['passed', 'passed']),
         ...lines('is linked', ['passed'], '-'),
+        ...lines('is linked to a new case', ['passed', 'passed', 'passed', 'passed']),
+        ...lines('is titled by a new case', ['passed', 'passed', 'passed', 'passed']),
+        ...lines('opts out', ['passed'], '-'),
         ...lines('has a snapshot', ['passed', 'passed', 'passed', 'passed']),
         ...lines('is skipped', ['skipped'], '-'),
         'cart.test.js > ran every hook | 1 | - | passed',

@@ -5,9 +5,13 @@ import {
   type CypressTestStatus,
   type RunnerTest,
 } from './support-new-tests.js';
+import type { MetadataMessage } from '@probara/core/browser';
 import { fakeBrowser } from '../test/support/browser-fakes.js';
 
 const PLAN = {
+  projectId: 'SHOP',
+  createsCases: true,
+  knownCases: ['SHOP-1'],
   failOnFlaky: false,
   steps: [{ underMs: 5000, repeats: 2 }],
   faultyMinTests: 30,
@@ -99,13 +103,8 @@ describe('a new test of the spec', () => {
     expect(last.forceState).toBe('passed');
   });
 
-  it('is left to Cypress when it is slow, shares its name, or was linked while it ran', () => {
-    const [slow, first, second, linked] = [
-      test(['slow']),
-      test(['twice']),
-      test(['twice']),
-      test(['Cart', 'linked']),
-    ];
+  it('is left to Cypress when it is slow, shares its name, or said while it ran that it is not new', () => {
+    const [slow, first, second] = [test(['slow']), test(['twice']), test(['twice'])];
     const { browser } = spec([slow, first, second]);
     expect(attempts(slow, ['passed'], 6000).status).toBe(NATIVE);
     expect(attempts(first, ['passed']).status).toBe(NATIVE);
@@ -113,6 +112,14 @@ describe('a new test of the spec', () => {
     // Asked once, however many tests ran.
     expect(browser.sent).toHaveLength(1);
 
+    expect(whenTold({ type: 'id', value: ['SHOP-1'] }).status).toBe(NATIVE);
+    expect(whenTold({ type: 'noRepeat' }).status).toBe(NATIVE);
+    expect(whenTold({ type: 'id', value: ['SHOP-2'] }, ['passed', 'passed', 'passed']).ran).toBe(3);
+  });
+
+  /** Runs a new test that says `message` of itself. */
+  function whenTold(message: MetadataMessage, outcomes: ('passed' | 'failed')[] = ['passed']) {
+    const linked = test(['Cart', 'linked']);
     const other = fakeBrowser({ answer: () => ({ isNew: [true], plan: PLAN }) });
     const cypress = other.context.cypress();
     if (cypress === undefined) throw new Error('no Cypress');
@@ -126,9 +133,9 @@ describe('a new test of the spec', () => {
     const repeats = installNewTests(other.context, () => undefined);
     other.beforeEach(['Cart', 'linked']);
     other.flush();
-    repeats.linked();
-    expect(attempts(linked, ['passed']).status).toBe(NATIVE);
-  });
+    repeats.told(message);
+    return attempts(linked, outcomes);
+  }
 
   it('runs once in a Cypress that asks nothing, and one warning says so', () => {
     const { warnings } = spec([test(['old'], { calculateTestStatus: undefined as never })]);

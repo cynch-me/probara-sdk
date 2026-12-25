@@ -95,9 +95,10 @@ export function createNewTestRunner(settings: NewTestSettings): NewTestRunner {
   const isNew = (test: RepeatableTask): boolean => {
     if (test.file === undefined) return false;
     const name = junitNameOf(ancestorsOf(test), test.name);
-    if (vitestIdentity(test.file.filepath, name, settings).ids.length > 0) return false;
-    const key = automationKeyOf(test.file.filepath, name, settings);
-    return key !== undefined && !rules.knows(key);
+    return rules.isNew({
+      automationKey: automationKeyOf(test.file.filepath, name, settings),
+      caseDisplayIds: vitestIdentity(test.file.filepath, name, settings).ids,
+    });
   };
 
   const trusted = (file: Block): boolean => {
@@ -124,11 +125,12 @@ export function createNewTestRunner(settings: NewTestSettings): NewTestRunner {
         valueOf: () => {
           if (state.startedAt === undefined) return 0;
           if (state.repeats === undefined) {
-            // A test that linked itself with probara.id() is one the project knows.
-            const linked = test.meta.probara?.attempts?.some((attempt) =>
-              attempt.lines?.some((line) => line.type === 'message' && line.message.type === 'id'),
+            const told = (test.meta.probara?.attempts ?? []).flatMap((attempt) =>
+              (attempt.lines ?? []).flatMap((line) =>
+                line.type === 'message' ? [line.message] : [],
+              ),
             );
-            state.repeats = linked === true ? 0 : rules.repeatsAfter(now() - state.startedAt);
+            state.repeats = rules.staysNew(told) ? rules.repeatsAfter(now() - state.startedAt) : 0;
             if (state.repeats > 0) (test.meta.probara ??= {}).newTest = true;
           }
           return state.repeats;

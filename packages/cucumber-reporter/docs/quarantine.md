@@ -68,6 +68,10 @@ unless the project says that a flaky new scenario fails the job.
 
 - Nothing is repeated when Probara cannot be reached, or when too many tests look new at once (over 30
   tests and over 30% of the run, by default): that is a renamed folder, not new tests.
+- A scenario linked by a case id is new until one of its cases has a result. One linked to a case of another
+  project is never new, and with `createMissingCases: false` only a linked scenario can be.
+- To keep a scenario from repeating (it cannot run twice), tag it, its rule or its feature with
+  `@probara_no_repeat`.
 - Cucumber decides what runs before the first scenario, so the number of repeats comes from the time
   the steps of the scenario may take (five seconds each), not from its first attempt.
 

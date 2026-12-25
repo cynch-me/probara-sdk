@@ -199,7 +199,7 @@ in "pays"; repeats are logged at debug)`, then logs it at debug.
 ### What a test says about itself (`probara.*`)
 
 The official adapters give tests the same helpers (`probara.id()`, `title()`, `suite()`,
-`comment()`, `ignore()`, `parameters()`, `tags()`, `fields()`, `step()`, and, where the adapter
+`comment()`, `ignore()`, `noRepeat()`, `parameters()`, `tags()`, `fields()`, `step()`, and, where the adapter
 offers them, `link()` and `issue()`). Each call is one
 `MetadataMessage` (`{ type: 'title', value: 'Pays with a card' }`), which the adapter carries as
 JSON from the test to the reporter however its framework allows. `readMetadataMessages(messages)`
@@ -212,6 +212,7 @@ merges the messages of one attempt, in call order, into its `AttemptMetadata`:
 | `suite`      | The last non-empty list wins (`suitePath`); blank levels are dropped              |
 | `comment`    | The last non-blank one wins                                                       |
 | `ignore`     | `ignored: true`: the attempt is not reported                                      |
+| `noRepeat`   | `noRepeat: true`: the test runs once, new or not                                  |
 | `parameters` | Merged by name, the last value wins                                               |
 | `tags`       | Accumulated, once each, in the order of their first call; blank ones are dropped  |
 | `fields`     | Merged by name, the last value wins                                               |
@@ -224,7 +225,8 @@ name) changes nothing and adds a problem, `Ignored malformed probara metadata (t
 pass `undefined` for a message whose JSON could not be parsed. `applyMetadataMessage(metadata,
 message)` merges one message and says whether it was well formed, for an adapter with messages of
 its own. `CASE_ANNOTATION` is `probara_case`, the Playwright annotation and JUnit property that
-link a test to cases.
+link a test to cases; `NO_REPEAT_ANNOTATION` is `probara_no_repeat`, the Playwright annotation of a test
+that is never repeated.
 
 `createMetadataRecorder(sink, warn)` gives an adapter the checks of those helpers, so every adapter
 accepts the same arguments and warns with the same words. Each call becomes one well-formed
@@ -665,9 +667,11 @@ with `probara run`, which applies the decision.
 
 ## New tests
 
-When the project asks for it, a test Probara does not know runs several times. `loadRepeatPlan(options)`
+When the project asks for it, a test without results in Probara runs several times. A test linked to
+cases is new when none of them has a result. `loadRepeatPlan(options)`
 reads the known tests, and `createNewTestRepeater(plan, { rootDir })` answers which tests are new
-(`isNew`), how many times one repeats after its first attempt (`repeatsAfter`), and whether too many look
+(`isNew`; never one with `noRepeat: true`), whether one still is after the messages it sent while it ran
+(`staysNew`), how many times one repeats after its first attempt (`repeatsAfter`), and whether too many look
 new to repeat any (`tooManyNew`). The plan is `undefined` when the project does not repeat, or Probara
 cannot say what it knows: then nothing is repeated. Report every attempt with its `attempt` and
 `repeat: 'new_test'`.

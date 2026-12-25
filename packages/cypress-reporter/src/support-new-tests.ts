@@ -7,7 +7,7 @@
  *
  * Whatever is missing (the method, the answer of the plugin) leaves the test to Cypress.
  */
-import { createRepeatRules, type RepeatRules } from '@probara/core/browser';
+import { createRepeatRules, type MetadataMessage, type RepeatRules } from '@probara/core/browser';
 import {
   newTestsAnswerOf,
   type RepeatedAttempt,
@@ -57,8 +57,8 @@ export const REPEATS_UNSUPPORTED =
   'This version of Cypress gives no way to repeat a test: new tests run once';
 
 export interface NewTestRepeats {
-  /** The test that runs links to a case of the project (`probara.id()`): it is not new. */
-  linked(): void;
+  /** What the test that runs says of itself: it may not be new, or not want to be repeated. */
+  told(message: MetadataMessage): void;
 }
 
 /** Asks the plugin, once per spec, which of its tests are new, and repeats those. */
@@ -66,8 +66,8 @@ export function installNewTests(
   context: SupportContext,
   warn: (message: string) => void,
 ): NewTestRepeats {
-  /** The titles of the tests that turned out to be linked. */
-  const linked = new Set<string>();
+  /** What each test said of itself, by its titles. */
+  const told = new Map<string, MetadataMessage[]>();
   const hooks = context.hooks();
   let asked = false;
   // A `beforeEach`, not a `before`: a visit to another origin loads the spec again in the middle
@@ -100,7 +100,7 @@ export function installNewTests(
               rules,
               // A test that shares its page with the others is a step of them, not a test to repeat.
               alone: () => cypress.config?.('testIsolation') !== false,
-              linked: () => linked.has(keyOf(test)),
+              staysNew: () => rules.staysNew(told.get(keyOf(test)) ?? []),
               afterEachError: () => afterEachErrorOf(context.cy()?.state?.('runnable')),
             });
           }
@@ -112,9 +112,11 @@ export function installNewTests(
     }
   });
   return {
-    linked: () => {
+    told: (message) => {
       const titlePath = context.cypress()?.currentTest?.titlePath;
-      if (titlePath !== undefined) linked.add(JSON.stringify(titlePath));
+      if (titlePath === undefined) return;
+      const key = JSON.stringify(titlePath);
+      told.set(key, [...(told.get(key) ?? []), message]);
     },
   };
 }
@@ -141,7 +143,7 @@ function newTestsOf(tests: readonly RunnerTest[], { isNew }: RepeatsAnswer): Run
 interface RepeatTerms {
   rules: RepeatRules;
   alone: () => boolean;
-  linked: () => boolean;
+  staysNew: () => boolean;
   /** What the `afterEach` that is ending failed with. */
   afterEachError: () => RunnerTest['err'];
 }
@@ -172,11 +174,11 @@ function repeat(test: RunnerTest, terms: RepeatTerms): void {
 /** What a repeated test answers now; `undefined` when Cypress decides. */
 function statusOf(
   test: RunnerTest,
-  { rules, alone, linked, afterEachError }: RepeatTerms,
+  { rules, alone, staysNew, afterEachError }: RepeatTerms,
 ): CypressTestStatus | undefined {
   // The hooks ask in the middle of an attempt too.
   if (test.state !== 'passed' && test.state !== 'failed') return undefined;
-  if (linked() || !alone()) return undefined;
+  if (!staysNew() || !alone()) return undefined;
   const previous = test.prevAttempts ?? [];
   const repeats = rules.repeatsAfter(durationOf(previous[0] ?? test));
   if (repeats === 0) return undefined;

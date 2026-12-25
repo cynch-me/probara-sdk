@@ -6,7 +6,7 @@
  * `@probara/core/metadata` only.
  */
 import { readFileSync } from 'node:fs';
-import { createRepeatRules } from '@probara/core/metadata';
+import { createRepeatRules, type MetadataMessage } from '@probara/core/metadata';
 import {
   appendRepeats,
   linesFileOf,
@@ -81,21 +81,18 @@ function copyOf(node: CircusTest, invocations: number): CircusTest {
   };
 }
 
-/** Whether the running test linked itself to a case (`probara.id()`): it is not new. */
-function linkedItself(global: typeof globalThis, dir: string): boolean {
+/** What the running test said of itself with `probara.id()` and `probara.noRepeat()`. */
+function messagesOf(global: typeof globalThis, dir: string): MetadataMessage[] {
   const current = currentTest(global);
-  if (current === undefined) return false;
+  if (current === undefined) return [];
   return readFileSync(linesFileOf(dir), 'utf8')
     .split('\n')
-    .some((text) => {
-      if (!text.includes('"id"')) return false;
+    .flatMap((text) => {
+      if (!text.includes('"id"') && !text.includes('"noRepeat"')) return [];
       const line = JSON.parse(text) as ChannelLine;
-      return (
-        line.type === 'message' &&
-        line.message.type === 'id' &&
-        line.file === current.file &&
-        line.test === current.test
-      );
+      return line.type === 'message' && line.file === current.file && line.test === current.test
+        ? [line.message]
+        : [];
     });
 }
 
@@ -118,9 +115,10 @@ export function createRepeats(
 
   const isNew = (names: { ancestorTitles: readonly string[]; title: string }): boolean => {
     if (namesProject(names)) return false;
-    if (jestTestIdentity(file, names, settings).ids.length > 0) return false;
-    const key = automationKeyOf(file, names, settings);
-    return key !== undefined && !rules.knows(key);
+    return rules.isNew({
+      automationKey: automationKeyOf(file, names, settings),
+      caseDisplayIds: jestTestIdentity(file, names, settings).ids,
+    });
   };
 
   const guarded = (action: () => void) => () => {
@@ -184,7 +182,11 @@ export function createRepeats(
       let repeats = 0;
       try {
         const usesSnapshots = snapshotsOf(global) !== snapshots;
-        if (!usesSnapshots && !linkedItself(global, dir) && typeof node.startedAt === 'number') {
+        if (
+          !usesSnapshots &&
+          typeof node.startedAt === 'number' &&
+          rules.staysNew(messagesOf(global, dir))
+        ) {
           repeats = rules.repeatsAfter(now() - node.startedAt);
         }
         if (repeats > 0) {

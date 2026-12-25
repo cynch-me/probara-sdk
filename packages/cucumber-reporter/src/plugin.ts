@@ -9,6 +9,9 @@ import { createNewTestRepeater, loadRepeatPlan } from '@probara/core';
 import { repeatChannel } from './repeats.js';
 import { toAttempt, type CucumberGherkinDocument, type CucumberPickle } from './translate.js';
 
+/** The tag of a scenario, a rule or a feature that is never repeated. */
+const NO_REPEAT_TAG = '@probara_no_repeat';
+
 /** How long Cucumber lets a step run unless the project says otherwise. */
 const STEP_TIMEOUT_MS = 5000;
 
@@ -42,6 +45,7 @@ async function withRepeats(
   if (plan === undefined) return pickles;
   const repeater = createNewTestRepeater(plan, { rootDir });
   const isNew = ({ pickle, gherkinDocument }: OrderedPickle): boolean => {
+    if (pickle.tags?.some(({ name }) => name === NO_REPEAT_TAG) === true) return false;
     const { input } = toAttempt(
       {
         attempt: 0,

@@ -42,6 +42,13 @@ it('SHOP-7 linked by its title', () => {});
 it('linked by the helper', () => {
   probara.id('SHOP-8');
 });
+it('SHOP-9 linked to a new case by its title', () => {});
+it('linked to a new case by the helper', () => {
+  probara.id('SHOP-10');
+});
+it('opts out', () => {
+  probara.noRepeat();
+});
 it.skip('skipped', () => {});
 describe('with a hook', () => {
   beforeEach(() => {
@@ -106,7 +113,11 @@ let ws: Workspace;
 /** The project repeats new tests twice, and knows `known`. */
 function stability(repeatNewTests: { failOnFlaky?: boolean; faultyMinTests?: number } = {}): void {
   fake.setStability('SHOP', {
-    knownTests: [{ caseDisplayId: 'SHOP-1', automationKey: 'cypress/e2e/new.cy.js > known' }],
+    knownTests: [
+      { caseDisplayId: 'SHOP-1', automationKey: 'cypress/e2e/new.cy.js > known' },
+      { caseDisplayId: 'SHOP-7', automationKey: null },
+      { caseDisplayId: 'SHOP-8', automationKey: null },
+    ],
     repeatNewTests: {
       enabled: true,
       steps: [{ underMs: 300_000, repeats: 2 }],
@@ -161,6 +172,9 @@ describe('the new tests of a cypress run', () => {
         'with a hook steady': steady,
         'linked by its title': ['passed 1 -'],
         'linked by the helper': ['passed 1 -'],
+        'linked to a new case by its title': steady,
+        'linked to a new case by the helper': steady,
+        'opts out': ['passed 1 -'],
         'one page for every test shares it': ['passed 1 -'],
         skipped: ['skipped 1 -'],
       });

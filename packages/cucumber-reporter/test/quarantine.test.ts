@@ -41,6 +41,7 @@ module.exports = class extends Formatter { finished() { return new Promise((_, f
       'another.feature': `Feature: Other\n${scenario('is broken', 'it fails')}`,
       'undefined.feature': `Feature: Other\n${scenario('is not written', 'nobody defined this')}`,
       'syntax.feature': 'Feature: Broken\n  Scenario: x\n    Given it passes\n    Nonsense\n',
+      'linked.feature': `Feature: Linked\n  @probara:SHOP-1\n${scenario('has results', 'it passes')}  @probara:SHOP-9\n${scenario('has none', 'it passes')}  @probara_no_repeat\n${scenario('opts out', 'it passes')}`,
       'new.feature': `Feature: New\n${scenario('is flaky', 'it fails the second time')}${scenario('is known', 'it passes')}`,
     });
   });
@@ -130,6 +131,31 @@ module.exports = class extends Formatter { finished() { return new Promise((_, f
     const result = await run(args, env);
     expect(result.exitCode, result.stderr).toBe(1);
     expect(result.stderr).toContain(says);
+  });
+
+  it('takes a scenario linked to a case that never ran for a new one, and repeats none that opts out', async () => {
+    fake.setStability('SHOP', {
+      repeatNewTests: { enabled: true, steps: [{ underMs: 10_000, repeats: 1 }] },
+      knownTests: [{ caseDisplayId: 'SHOP-1', automationKey: null }],
+    });
+    const result = await run(['--plugin', '@probara/cucumber-reporter/plugin', 'linked.feature']);
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(result.stderr).not.toContain('ignored the @probara tag');
+    expect(
+      fake
+        .reports()
+        .flatMap((report) => report.results)
+        .map(({ automationKey, attempt, repeat }) => [
+          automationKey?.split(' > ').at(-1),
+          attempt,
+          repeat,
+        ]),
+    ).toEqual([
+      ['has results', 1, undefined],
+      ['has none', 1, 'new_test'],
+      ['has none', 2, 'new_test'],
+      ['opts out', 1, undefined],
+    ]);
   });
 
   it('repeats a new scenario, which passes when one attempt passed', async () => {

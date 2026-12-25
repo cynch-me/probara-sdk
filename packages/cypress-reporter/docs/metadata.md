@@ -31,6 +31,7 @@ describe('Cart', () => {
 | `probara.suite(path)`                    | The suite path of the case the report creates.                                                |
 | `probara.comment(text)`                  | A comment, written first in the notes of the result, before the error.                        |
 | `probara.ignore()`                       | Leaves this attempt out of the report.                                                        |
+| `probara.noRepeat()`                     | Runs the test once, even when it is [new](quarantine.md#repeat-new-tests).                    |
 | `probara.parameters(values)`             | Parameters shown with the result, merged by name.                                             |
 | `probara.tags(...tags)`                  | Tags of the case the report creates, accumulated.                                             |
 | `probara.fields(values)`                 | Fields of the case the report creates (`severity`, `priority`, ...).                          |

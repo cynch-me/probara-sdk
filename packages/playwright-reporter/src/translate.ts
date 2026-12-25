@@ -14,7 +14,12 @@ import {
   type TestIdentity,
   type TestResultInput,
 } from '@probara/core';
-import { CASE_ANNOTATION, isMetadataAttachment, readMetadata } from './metadata.js';
+import {
+  CASE_ANNOTATION,
+  isMetadataAttachment,
+  NO_REPEAT_ANNOTATION,
+  readMetadata,
+} from './metadata.js';
 import { isSnapAttachment } from './snap.js';
 import { translateSteps } from './steps.js';
 
@@ -183,7 +188,7 @@ export function titlePathIdentity(
   };
 }
 
-/** A test before it runs, as its results will identify it: its title path and annotated case ids. */
+/** A test before it runs, as its results will identify it: its title path and annotations. */
 export function declaredTestOf(test: TestCase, projectCodes: readonly string[]): RepeatableTest {
   const titled = titlePathIdentity(test.titlePath(), projectCodes);
   const caseDisplayIds = linkedCaseIds(
@@ -192,7 +197,11 @@ export function declaredTestOf(test: TestCase, projectCodes: readonly string[]):
       .map((annotation) => annotation.description ?? ''),
     titled.ids,
   );
-  return { identity: titled.identity, ...(caseDisplayIds.length === 0 ? {} : { caseDisplayIds }) };
+  return {
+    identity: titled.identity,
+    ...(caseDisplayIds.length === 0 ? {} : { caseDisplayIds }),
+    noRepeat: test.annotations.some(({ type }) => type === NO_REPEAT_ANNOTATION),
+  };
 }
 
 /**

@@ -138,6 +138,11 @@ export interface Probara {
   comment(comment: string): Probara;
   /** Leaves this attempt out: it is not reported. */
   ignore(): Probara;
+  /**
+   * The test runs once, even when Probara does not know it yet and the project repeats new tests:
+   * for a test that cannot run twice.
+   */
+  noRepeat(): Probara;
   /** Parameters shown with the result, merged by name. Never part of the automation key. */
   parameters(parameters: ProbaraValues): Probara;
   /** Tags of the case the report creates, accumulated. */
@@ -344,7 +349,7 @@ export function identityOf(context: SupportContext): BrowserIdentity {
 export function createProbara(
   context: SupportContext,
   settings: SettingsSource,
-  onLink?: () => void,
+  onMessage?: (message: MetadataMessage) => void,
 ): Probara {
   /** The steps running now: a stack, because Cypress runs the body of a step synchronously. */
   const steps: string[] = [];
@@ -398,6 +403,7 @@ export function createProbara(
   const recorder = createMetadataRecorder(
     (message: MetadataMessage) => {
       send({ ...identityOf(context), type: 'message', message });
+      onMessage?.(message);
     },
     (message) => {
       warn(message);
@@ -449,7 +455,6 @@ export function createProbara(
     id(ids) {
       guarded('id', () => {
         recorder.id(ids);
-        onLink?.();
       });
       return probara;
     },
@@ -474,6 +479,12 @@ export function createProbara(
     ignore() {
       guarded('ignore', () => {
         recorder.ignore();
+      });
+      return probara;
+    },
+    noRepeat() {
+      guarded('noRepeat', () => {
+        recorder.noRepeat();
       });
       return probara;
     },
@@ -773,7 +784,7 @@ export function installSupport(context: SupportContext): void {
       return found;
     };
     let repeats: NewTestRepeats | undefined;
-    context.publish(createProbara(context, settings, () => repeats?.linked()));
+    context.publish(createProbara(context, settings, (message) => repeats?.told(message)));
     installSnapCommand(context, settings, identityOf);
     /** What the settings ask for, turned on once, wherever they are first read. */
     let turned = false;

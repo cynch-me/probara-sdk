@@ -220,6 +220,35 @@ describe('quarantine and repeats in playwright test', () => {
     );
 
     it(
+      'takes a test linked to a case that never ran for a new one, and repeats none that opts out',
+      async () => {
+        fake.setStability('PRB', { repeatNewTests: REPEATS, knownTests: [known('passes')] });
+        const result = await run(
+          {
+            'cart.spec.js':
+              PASSES +
+              "test('PRB-1 has results', () => {});\n" +
+              "test('PRB-8 has none', () => {});\n" +
+              "test('is linked', { annotation: { type: 'probara_case', description: 'PRB-9' } }, () => {});\n" +
+              "test('opts out', { annotation: { type: 'probara_no_repeat' } }, () => {});\n",
+          },
+          { config: 'repeatEach: 11', env: { PROBARA_REPEAT_NEW_TESTS: '1' } },
+        );
+        expect(result.exitCode).toBe(0);
+        const copies = (name: string) =>
+          [1, 2, 3].map((copy) => [`cart.spec.js > ${name}`, copy, 'new_test', 'passed']);
+        expect(entries()).toEqual([
+          ...copies('has none'),
+          ['cart.spec.js > has results', 1, null, 'passed'],
+          ...copies('is linked'),
+          ['cart.spec.js > opts out', 1, null, 'passed'],
+          ['cart.spec.js > passes', 1, null, 'passed'],
+        ]);
+      },
+      TIMEOUT,
+    );
+
+    it(
       'fails the run for a flaky new test when the project asks for it',
       async () => {
         fake.setStability('PRB', {

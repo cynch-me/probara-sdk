@@ -205,8 +205,12 @@ describe.each(JEST_VERSIONS)('quarantine and repeats in $name', (jest) => {
     'repeats a new test by the duration of its first attempt, and passes when one attempt passed',
     async () => {
       fake.setStability('SHOP', {
-        repeatNewTests: REPEATS,
-        knownTests: [{ caseDisplayId: 'SHOP-1', automationKey: 'cart.test.js > passes' }],
+        repeatNewTests: { ...REPEATS, faultyMinTests: 10 },
+        knownTests: [
+          { caseDisplayId: 'SHOP-1', automationKey: 'cart.test.js > passes' },
+          { caseDisplayId: 'SHOP-3', automationKey: null },
+          { caseDisplayId: 'SHOP-9', automationKey: null },
+        ],
       });
       const result = await run({
         'cart.test.js':
@@ -217,10 +221,13 @@ describe.each(JEST_VERSIONS)('quarantine and repeats in $name', (jest) => {
           "  test('is fast', () => { runs += 1; probara.comment(`run ${runs}`); if (runs === 2) throw new Error('flaky'); });\n" +
           "  test('is slow', () => new Promise((resolve) => setTimeout(resolve, 400)));\n" +
           "  test('is linked', () => { probara.id('SHOP-9'); });\n" +
+          "  test('is linked to a new case', () => { probara.id('SHOP-10'); });\n" +
+          "  test('SHOP-11 is titled by a new case', () => {});\n" +
+          "  test('opts out', () => { probara.noRepeat(); });\n" +
           "  test('has a snapshot', () => { expect(1).toMatchInlineSnapshot('1'); });\n" +
           "  test.skip('is skipped', () => {});\n" +
           '});\n' +
-          "test('SHOP-3 ran every hook', () => { expect(hooks).toBe(10); });\n",
+          "test('SHOP-3 ran every hook', () => { expect(hooks).toBe(19); });\n",
       });
 
       const key = (title: string) => `cart.test.js > new ${title}`;
@@ -233,6 +240,9 @@ describe.each(JEST_VERSIONS)('quarantine and repeats in $name', (jest) => {
         `${key('is slow')} | 1 | new_test | passed`,
         `${key('is slow')} | 2 | new_test | passed`,
         `${key('is linked')} | 1 | - | passed`,
+        ...[1, 2, 3, 4].map((n) => `${key('is linked to a new case')} | ${n} | new_test | passed`),
+        ...[1, 2, 3, 4].map((n) => `${key('is titled by a new case')} | ${n} | new_test | passed`),
+        `${key('opts out')} | 1 | - | passed`,
         `${key('has a snapshot')} | 1 | - | passed`,
         'cart.test.js > ran every hook | 1 | - | passed',
         `${key('is skipped')} | 1 | - | skipped`,

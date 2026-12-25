@@ -10,6 +10,7 @@ import { readMetadataMessages, type AttemptMetadata } from '@probara/core';
 
 export {
   CASE_ANNOTATION,
+  NO_REPEAT_ANNOTATION,
   type AttemptMetadata,
   type CaseStep,
   type MetadataMessage,

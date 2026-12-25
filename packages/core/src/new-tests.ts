@@ -7,7 +7,12 @@
 import { resolveConfig, type ProbaraOptions } from './config.js';
 import { ForkCredentialError } from './fork-credential.js';
 import { redact } from './logger.js';
-import { createRepeatRules, type RepeatPlan, type RepeatRules } from './repeat-rules.js';
+import {
+  createRepeatRules,
+  type RepeatPlan,
+  type RepeatRules,
+  type TestLinks,
+} from './repeat-rules.js';
 import { fanOutByCase, toReportEntry, type TestResultInput } from './result.js';
 import { loggerOf, messageOf, secretsOf, type RuntimeOptions } from './runtime.js';
 import { policyClientOf, readKnownTests, readStabilityPolicy } from './stability-policy.js';
@@ -16,7 +21,10 @@ import { policyClientOf, readKnownTests, readStabilityPolicy } from './stability
 export type RepeatableTest = Pick<
   TestResultInput,
   'identity' | 'automationKey' | 'caseDisplayId' | 'caseDisplayIds'
->;
+> & {
+  /** The test asks to run once, new or not. */
+  noRepeat?: boolean;
+};
 
 /**
  * The plan of a run, read from Probara; `undefined` when nothing is to be repeated: reporting is
@@ -32,8 +40,7 @@ export async function loadRepeatPlan(
     if (!resolution.ok) return undefined;
     const { config } = resolution;
     const logger = loggerOf(resolution, options, env);
-    // A run that creates no case never makes a new test known: it would repeat it every time.
-    if (!config.repeatNewTests || !config.createMissingCases) return undefined;
+    if (!config.repeatNewTests) return undefined;
     try {
       const policy = await readStabilityPolicy(
         policyClientOf(config, options, logger),
@@ -48,7 +55,11 @@ export async function loadRepeatPlan(
         return undefined;
       }
       return {
+        projectId: config.projectId,
+        // Without it a test linked to no case never becomes known: it would repeat in every run.
+        createsCases: config.createMissingCases,
         knownKeys: known.flatMap((test) => test.automationKey ?? []),
+        knownCases: [...new Set(known.map((test) => test.caseDisplayId))],
         failOnFlaky,
         steps: steps.map(({ underMs, repeats }) => ({ underMs, repeats })),
         faultyMinTests,
@@ -68,8 +79,8 @@ export async function loadRepeatPlan(
 }
 
 /** Reads a {@link RepeatPlan} for tests as results identify them. */
-export interface NewTestRepeater extends RepeatRules {
-  /** Whether the project does not know `test`: it links to no case, and its key is of none. */
+export interface NewTestRepeater extends Omit<RepeatRules, 'isNew'> {
+  /** Whether `test` never ran in the project, by its key and its cases, and may be repeated. */
   isNew(test: RepeatableTest): boolean;
 }
 
@@ -81,15 +92,15 @@ export function createNewTestRepeater(
   return {
     ...rules,
     isNew(test) {
+      if (test.noRepeat === true) return false;
       try {
-        // A linked case is one the project has: only a test without any can be new.
         return fanOutByCase({ ...test, status: 'passed' }, []).every((copy) => {
-          const { entry } = toReportEntry(copy, context);
-          return (
-            entry.caseDisplayId === undefined &&
-            entry.automationKey !== undefined &&
-            !rules.knows(entry.automationKey)
-          );
+          const { automationKey, caseDisplayId } = toReportEntry(copy, context).entry;
+          const links: TestLinks = {
+            automationKey,
+            ...(caseDisplayId === undefined ? {} : { caseDisplayIds: [caseDisplayId] }),
+          };
+          return rules.isNew(links);
         });
       } catch {
         return false;

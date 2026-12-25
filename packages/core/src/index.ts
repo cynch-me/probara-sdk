@@ -215,6 +215,7 @@ export { createConsoleLogger, redact, silentLogger, type Logger } from './logger
 export {
   applyMetadataMessage,
   CASE_ANNOTATION,
+  NO_REPEAT_ANNOTATION,
   emptyMetadata,
   readMetadataMessages,
   type AttemptMetadata,

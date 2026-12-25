@@ -151,7 +151,9 @@ export interface RepeatsAnswer {
 export function newTestsAnswerOf(value: unknown): RepeatsAnswer | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
   const { isNew, plan } = value as Partial<RepeatsAnswer>;
-  return Array.isArray(isNew) && Array.isArray(plan?.steps) ? { isNew, plan } : undefined;
+  return Array.isArray(isNew) && Array.isArray(plan?.steps) && Array.isArray(plan.knownCases)
+    ? { isNew, plan }
+    : undefined;
 }
 
 /** How one attempt of a repeated test ended. */

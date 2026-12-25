@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { StabilityKnownTest, StabilityPolicyPage } from './api.js';
 import type { ProbaraOptions } from './config.js';
-import { createNewTestRepeater, loadRepeatPlan } from './new-tests.js';
+import { createNewTestRepeater, loadRepeatPlan, type RepeatableTest } from './new-tests.js';
 import type { RepeatPlan } from './repeat-rules.js';
 
 const ENV = { PROBARA_API_TOKEN: 'probara_live_S3CRET', PROBARA_PROJECT: 'SHOP' };
@@ -74,7 +74,10 @@ describe('loadRepeatPlan', () => {
     const { plan } = await load({});
     const { failOnFlaky, steps, faultyMinTests, faultyPercent } = REPEATS;
     expect(plan).toEqual({
+      projectId: 'SHOP',
+      createsCases: true,
       knownKeys: ['a', 'b'],
+      knownCases: ['SHOP-1'],
       failOnFlaky,
       steps,
       faultyMinTests,
@@ -91,7 +94,7 @@ describe('loadRepeatPlan', () => {
     const off = await load({ repeats: { enabled: false } });
     expect(off).toMatchObject({ plan: undefined, warnings: [] });
     expect(off.paths).toHaveLength(1);
-    for (const options of [{ repeatNewTests: false }, { createMissingCases: false }, { env: {} }]) {
+    for (const options of [{ repeatNewTests: false }, { env: {} }]) {
       expect(await load({}, options)).toEqual({
         plan: undefined,
         warnings: [],
@@ -100,6 +103,11 @@ describe('loadRepeatPlan', () => {
       });
     }
     expect((await load({ pages: [[]] })).plan).toBeUndefined();
+  });
+
+  it('still repeats linked tests when the run creates no case', async () => {
+    const { plan } = await load({}, { createMissingCases: false });
+    expect(plan).toMatchObject({ createsCases: false, knownCases: ['SHOP-1'] });
   });
 
   it('repeats nothing, and says so once, when the list cannot be read', async () => {
@@ -114,7 +122,10 @@ describe('loadRepeatPlan', () => {
 
 describe('createNewTestRepeater', () => {
   const plan: RepeatPlan = {
+    projectId: 'SHOP',
+    createsCases: true,
     knownKeys: ['cart.test.ts > pays'],
+    knownCases: ['SHOP-1'],
     failOnFlaky: false,
     steps: REPEATS.steps,
     faultyMinTests: 30,
@@ -125,11 +136,41 @@ describe('createNewTestRepeater', () => {
     identity: { file: '/work/cart.test.ts', titlePath: [title] },
   });
 
-  it('knows a test by its key; one linked to a case is never new', () => {
-    expect(repeater.isNew(test('pays'))).toBe(false);
-    expect(repeater.isNew(test('ships'))).toBe(true);
-    expect(repeater.isNew({ ...test('ships'), caseDisplayId: 'SHOP-4' })).toBe(false);
-    expect(repeater.isNew({ ...test('ships'), automationKey: 'cart.test.ts > pays' })).toBe(false);
+  const isNew = (title: string, extra: Partial<RepeatableTest> = {}, of = repeater) =>
+    of.isNew({ ...test(title), ...extra });
+
+  it('knows a test by its key', () => {
+    expect(isNew('pays')).toBe(false);
+    expect(isNew('ships')).toBe(true);
+    expect(isNew('ships', { automationKey: 'cart.test.ts > pays' })).toBe(false);
+  });
+
+  it('knows a linked test by its cases: new when none of them ever ran', () => {
+    expect(isNew('ships', { caseDisplayId: 'SHOP-4' })).toBe(true);
+    expect(isNew('ships', { caseDisplayId: 'shop-1' })).toBe(false);
+    expect(isNew('ships', { caseDisplayIds: ['SHOP-4', 'SHOP-1'] })).toBe(false);
+    expect(isNew('pays', { caseDisplayId: 'SHOP-4' })).toBe(false);
+    // The list is of one project: nothing is known of the cases of another.
+    expect(isNew('ships', { caseDisplayId: 'WEB-4' })).toBe(false);
+    expect(isNew('ships', { caseDisplayId: 'nonsense' })).toBe(false);
+  });
+
+  it('repeats only linked tests in a run that creates no case', () => {
+    const of = createNewTestRepeater({ ...plan, createsCases: false }, { rootDir: '/work' });
+    expect(isNew('ships', {}, of)).toBe(false);
+    expect(isNew('ships', { caseDisplayId: 'SHOP-4' }, of)).toBe(true);
+  });
+
+  it('never repeats a test that asks not to be repeated', () => {
+    expect(isNew('ships', { noRepeat: true })).toBe(false);
+  });
+
+  it('takes back a new test by what it said of itself while it ran', () => {
+    const id = (...value: string[]) => ({ type: 'id', value });
+    expect(repeater.staysNew([])).toBe(true);
+    expect(repeater.staysNew([{ type: 'comment', value: 'SHOP-1' }, id('SHOP-4')])).toBe(true);
+    expect(repeater.staysNew([id('SHOP-4, SHOP-1')])).toBe(false);
+    expect(repeater.staysNew([{ type: 'noRepeat' }])).toBe(false);
   });
 
   it('repeats by the duration of the first attempt, never a slow test', () => {

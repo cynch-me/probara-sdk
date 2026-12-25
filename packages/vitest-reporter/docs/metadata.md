@@ -25,6 +25,7 @@ threads and forks pools and in browser mode.
 | `suite(title \| titles)`              | Suite path of the case the report creates                                          | The last one wins  |
 | `comment(text)`                       | A comment, first in the notes of the result, before the error                      | The last one wins  |
 | `ignore()`                            | Leaves this attempt out: it is not reported                                        | —                  |
+| `noRepeat()`                          | Runs the test once, even when it is [new](quarantine.md#repeat-new-tests)          | —                  |
 | `tags(...names)`                      | Tags of the case the report creates                                                | Add up, each once  |
 | `fields(record)`                      | Fields of the case the report creates: system fields, custom fields, `description` | Merged by name     |
 | `parameters(record)`                  | Parameters of the result, shown with it                                            | Merged by name     |

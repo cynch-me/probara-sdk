@@ -92,6 +92,8 @@ export interface CucumberPickle {
   /** The name with the outline values filled in: not the key. */
   readonly name: string;
   readonly steps: readonly CucumberPickleStep[];
+  /** The tags of the scenario and of all around it, with their `@`. */
+  readonly tags?: readonly { readonly name: string }[];
   /** The scenario, then the Examples row of an outline. */
   readonly astNodeIds: readonly string[];
 }

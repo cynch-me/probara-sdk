@@ -108,8 +108,21 @@ function newTestsOf(plan: RepeatPlan, setup: Setup) {
     const all = counts.reduce((sum, spec) => sum + spec.tests, 0);
     const fresh = counts.reduce((sum, spec) => sum + spec.fresh, 0);
     if (!isNew.includes(true) || repeater.tooManyNew(fresh, all)) return null;
+    // Without the keys, which can be thousands: only what a test says of itself is judged there.
+    const { projectId, createsCases, knownCases } = plan;
     const { failOnFlaky, steps, faultyMinTests, faultyPercent } = plan;
-    return { isNew, plan: { failOnFlaky, steps, faultyMinTests, faultyPercent } };
+    return {
+      isNew,
+      plan: {
+        projectId,
+        createsCases,
+        knownCases,
+        failOnFlaky,
+        steps,
+        faultyMinTests,
+        faultyPercent,
+      },
+    };
   };
 }
 

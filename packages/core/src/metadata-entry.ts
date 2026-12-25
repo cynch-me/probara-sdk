@@ -20,6 +20,7 @@ export {
 export {
   applyMetadataMessage,
   CASE_ANNOTATION,
+  NO_REPEAT_ANNOTATION,
   emptyMetadata,
   readMetadataMessages,
   type AttemptMetadata,

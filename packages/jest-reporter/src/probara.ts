@@ -54,6 +54,11 @@ export interface Probara {
   comment(comment: string): Probara;
   /** Leaves this attempt out: it is not reported. */
   ignore(): Probara;
+  /**
+   * The test runs once, even when Probara does not know it yet and the project repeats new tests:
+   * for a test that cannot run twice.
+   */
+  noRepeat(): Probara;
   /** Parameters shown with the result, merged by name. Never part of the automation key. */
   parameters(parameters: ProbaraValues): Probara;
   /** Tags of the case the report creates, accumulated. */
@@ -382,6 +387,12 @@ export function createProbara(context: ProbaraContext): Probara {
     ignore() {
       guarded('ignore', () => {
         recorder.ignore();
+      });
+      return probara;
+    },
+    noRepeat() {
+      guarded('noRepeat', () => {
+        recorder.noRepeat();
       });
       return probara;
     },

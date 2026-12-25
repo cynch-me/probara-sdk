@@ -81,8 +81,10 @@ unless the project says that a flaky new test fails the job.
 
 - Nothing is repeated when Probara cannot be reached, or when too many tests look new at once (over 30
   tests and over 30% of the run, by default): that is a renamed folder, not new tests.
-- These run once: a test with `repeats` of its own, `test.fails`, a test linked by a case id, and every
-  test in [browser mode](browser-mode.md).
+- A test linked by a case id is new until one of its cases has a result. One linked to a case of another
+  project is never new, and with `createMissingCases: false` only a linked test can be.
+- To keep one test from repeating (it cannot run twice), call `probara.noRepeat()` in it.
+- These run once: a test with `repeats` of its own, `test.fails`, and every test in [browser mode](browser-mode.md).
 
 `PROBARA_REPEAT_NEW_TESTS=0` or `repeatNewTests: false` turns the repeats off for a run.
 

@@ -1129,10 +1129,27 @@ finalized its screenshots or when the build failed, and 422 for a build with a s
 `snapBaseBranch` and `snapPullRequest` options of an adapter (`PROBARA_SNAP`,
 `PROBARA_SNAP_BUILD_NAME`, `PROBARA_SNAP_NONCE`, `PROBARA_SNAP_BASE_BRANCH`,
 `PROBARA_SNAP_PULL_REQUEST`), and `snapNonceOf(nonce, env)` is that nonce, else the CI's: the jobs and the finalize name the same
-build because they share both. An adapter's `probaraSnap` and its reporter share `snapsOf` (the
-screenshots of a result's attachments), the `SNAP_*` constants, `checkSnapName`,
-`checkSnapThreshold`, `duplicateSnapName` and `snapStabilizingCss`; all but `snapsOf` are in
-`@probara/core/browser` too.
+build because they share both.
+
+### Taking screenshots in an adapter
+
+An adapter's `probaraSnap` and its reporter share these. All but the readers (`snapsOf`, `snapCapturesOf`,
+`snapTestOf` and `isSnapAttachment`, which find the screenshots of a test in its attachments) are in
+`@probara/core/browser` too:
+
+- `createSnapPage(window)` is the page side of a capture. `hold(context)` applies the stabilization, `pending()`
+  says what the page still waits for, `fix()` ends the preparation, `cover(targets, color)` paints the masks,
+  `frame(target)` answers an element over the area to capture, `facts()` describes the page, and `restore()`
+  gives it back as it was. The function reaches nothing outside of itself, so `snapPageScript()` gives it as
+  text to a driver that runs code in the page.
+- `settleSnapPage(page, timeoutMs)` holds the page and waits until nothing is pending, or restores it and
+  throws what is.
+- `checkSnapName`, `checkSnapOptions` and `duplicateSnapName` refuse a wrong call, and `snapViewportsOf`,
+  `snapPaddingOf` and `snapPaddedArea` resolve the options. `SNAP_VIEWPORTS` lists the devices.
+- `snapFactsOf(options, facts)` describes a screenshot, and the `SNAP_*` constants name its two attachments.
+
+`uploadSnapScreenshots` sends what Probara Snap takes today and leaves the rest out with a warning: ARIA and
+text snapshots, repeated screenshots, and the `baseName`, `description`, `diff` and `tags` of a screenshot.
 
 ### Waiting for a build
 

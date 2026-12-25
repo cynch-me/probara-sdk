@@ -34,6 +34,13 @@ beforeAll(() => {
   buildPackage(join(packageDir, 'dist'));
 }, 180_000);
 
+it('ships the notices of the code it carries', () => {
+  const { files } = JSON.parse(readFileSync(MANIFEST, 'utf8')) as { files: string[] };
+  const notices = readFileSync(join(MANIFEST, '..', 'THIRD_PARTY_NOTICES.md'), 'utf8');
+  expect(files).toContain('THIRD_PARTY_NOTICES.md');
+  expect(notices).toContain('Copyright 2022 Smooth Code');
+});
+
 afterAll(() => {
   if (workspace !== '') rmSync(workspace, { recursive: true, force: true });
 });

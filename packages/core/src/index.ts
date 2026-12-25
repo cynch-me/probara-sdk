@@ -50,7 +50,13 @@ export {
   type FinalizeSnapOptions,
   type SnapFinalizeSummary,
 } from './snap-finalize.js';
-export { snapsOf, type SnapExecution } from './snap-collect.js';
+export {
+  isSnapAttachment,
+  snapCapturesOf,
+  snapsOf,
+  snapTestOf,
+  type SnapExecution,
+} from './snap-collect.js';
 export {
   resolveSnapSource,
   type ResolveSnapSourceOptions,
@@ -60,20 +66,50 @@ export {
 export { waitForSnapBuild, type SnapWaitSummary, type WaitSnapOptions } from './snap-wait.js';
 export {
   checkSnapName,
-  checkSnapThreshold,
   duplicateSnapName,
   SNAP_CONTENT_TYPE,
-  SNAP_HIDE_ATTRIBUTE,
   SNAP_IMAGE_CONTENT_TYPE,
-  SNAP_MASK_ATTRIBUTE,
   SNAP_MASK_COLOR,
+  SNAP_MASK_SELECTORS,
   SNAP_NAME,
+  SNAP_TEXT_CONTENT_TYPE,
+  snapFactsOf,
   snapPageUrl,
-  snapStabilizingCss,
   type ProbaraSnapOptions,
+  type SnapCommonOptions,
   type SnapDescription,
+  type SnapFacts,
   type SnapTool,
 } from './snap-transport.js';
+export {
+  checkSnapOptions,
+  SNAP_VIEWPORTS,
+  snapPaddedArea,
+  snapPaddingOf,
+  snapViewportsOf,
+  type SnapArea,
+  type SnapDetails,
+  type SnapDiff,
+  type SnapDiffDetector,
+  type SnapHookTools,
+  type SnapPadding,
+  type SnapSettling,
+  type SnapSides,
+  type SnapSize,
+  type SnapStabilize,
+  type SnapStabilizeSteps,
+  type SnapViewport,
+  type SnapViewportPreset,
+} from './snap-options.js';
+export {
+  createSnapPage,
+  settleSnapPage,
+  snapPageScript,
+  type SettlingPage,
+  type SnapPage,
+  type SnapPageContext,
+  type SnapPageFacts,
+} from './snap-page.js';
 export {
   resolvePullRequestSetting,
   resolveSnapSettings,

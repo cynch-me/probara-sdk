@@ -566,6 +566,50 @@ describe('uploadSnapScreenshots', () => {
     });
   });
 
+  it('sends the screenshots with what the Snap API takes today, and says what it leaves out', async () => {
+    const { upload, to, loud } = setup();
+    const yaml = new TextEncoder().encode('- main');
+
+    const summary = await upload([
+      {
+        ...home,
+        tags: ['smoke'],
+        description: 'Home',
+        locale: 'es-CO',
+        mediaType: 'print',
+        document: { width: 1, height: 2 },
+        baseName: 'old-home',
+        diff: 'relaxed',
+        trace: '/work/trace.zip',
+      },
+      { ...home, body: png(3), repeat: 1 },
+      { name: 'home', kind: 'aria', body: yaml },
+      { name: 'tree', kind: 'aria', body: yaml },
+      { name: 'json', kind: 'text', body: yaml },
+      { name: 'home (failed)', kind: 'failure', path: '/work/missing.png' },
+    ]);
+
+    expect(summary).toMatchObject({ status: 'uploaded', screenshots: 1 });
+    expect((to('finalize')[0]?.body as FinalizeSnapShardRequest).screenshots).toEqual([
+      { name: 'home', sha256: sha256Of(png(1)), sdk: CORE_SDK },
+    ]);
+    expect(loud().filter((line) => line.startsWith('warn: '))).toEqual([
+      'warn: Probara Snap does not take 1 repeated screenshot, 2 ARIA snapshots and 1 text snapshot yet: left out',
+      'warn: Probara Snap does not take the baseName, description, diff and tag of a screenshot yet: left out',
+    ]);
+  });
+
+  it('creates no build for a run that only took what the Snap API does not take yet', async () => {
+    const { upload, requests, loud } = setup();
+
+    await expect(
+      upload([{ name: 'tree', kind: 'aria', body: new TextEncoder().encode('- main') }]),
+    ).resolves.toEqual({ status: 'empty', screenshots: 0, files: 0 });
+
+    expect(requests).toEqual([]);
+    expect(loud()).toEqual(['warn: Probara Snap does not take 1 ARIA snapshot yet: left out']);
+  });
+
   it('sends nothing and says nothing without screenshots, or while reporting is off', async () => {
     const none = setup();
     await expect(none.upload([])).resolves.toEqual({ status: 'empty', screenshots: 0, files: 0 });

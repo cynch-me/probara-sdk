@@ -14,7 +14,8 @@ import { envReader } from './ci.js';
 import { snapParentCommits } from './snap-git.js';
 import { snapNonceOf } from './snap-settings.js';
 import { resolveSnapSource, type SnapSourceOptions } from './snap-source.js';
-import { snapPageUrl, type SnapTool } from './snap-transport.js';
+import { acceptedSnaps, reportLeftOutSnaps } from './snap-contract.js';
+import { snapPageUrl, type SnapFacts, type SnapTool } from './snap-transport.js';
 import { createIdempotencyKey, ProbaraApiError, type ProbaraClient } from './client.js';
 import { resolveConfig, type ProbaraOptions } from './config.js';
 import { createConsoleLogger, redact, type Logger } from './logger.js';
@@ -30,27 +31,25 @@ import {
   type RuntimeOptions,
 } from './runtime.js';
 
-/** One screenshot to send: a PNG in memory (`body`) or on disk (`path`), and what identifies it. */
-export interface SnapScreenshotInput {
+/**
+ * One screenshot to send: a PNG in memory (`body`) or on disk (`path`), and what identifies it. An ARIA snapshot, a text
+ * snapshot and the screenshot of a failure come the same way, told by their `kind`.
+ */
+export interface SnapScreenshotInput extends Omit<Partial<SnapFacts>, 'kind'> {
   /** The name of the screenshot: with its test, browser, viewport and color mode, its identity in a build. */
   name: string;
-  /** The PNG bytes. */
+  /** `image` when unset. */
+  kind?: 'image' | 'aria' | 'text' | 'failure';
+  /** The bytes: a PNG, or the text of a snapshot. */
   body?: Uint8Array | undefined;
-  /** The PNG file, read when `body` is not given. */
+  /** The file, read when `body` is not given. */
   path?: string | undefined;
-  /** Such as `chromium`. */
-  browser?: string | undefined;
-  viewport?: { width: number; height: number } | undefined;
-  colorMode?: 'light' | 'dark' | undefined;
-  /** How different two pixels must be to count as a change, from 0 to 1. Probara's default when unset. */
-  threshold?: number | undefined;
   /** The test that took it. */
   test?: SnapScreenshotTest | undefined;
-  browserVersion?: string | undefined;
-  /** The page it was taken of; only an http or https URL is sent. */
-  url?: string | undefined;
-  /** The test framework that drove the browser, such as `@playwright/test`. */
-  automationLibrary?: SnapTool | undefined;
+  /** Which repetition of the test took it (`--repeat-each`), from 0, the one whose screenshots are the test's. */
+  repeat?: number;
+  /** The Playwright trace of the attempt that took it, as a file. */
+  trace?: string;
   /** The Probara package that uploads it, when not the one of {@link UploadSnapOptions.sdk}. */
   sdk?: SnapTool | undefined;
 }
@@ -425,6 +424,7 @@ async function upload(
   const chosenNonce = options.nonce ?? envReader(env)('PROBARA_SNAP_NONCE');
   const parallel =
     !sharded && (options.parallel === true || (chosenNonce !== undefined && shard === undefined));
+  const screenshots = acceptedSnaps(options.screenshots);
   if (options.screenshots.length === 0 && !sharded && !parallel) {
     return { status: 'empty', ...counts };
   }
@@ -452,6 +452,8 @@ async function upload(
   }
   if (!resolution.ok) return failed(logger, resolution.problems.join('; '));
   const { config } = resolution;
+  reportLeftOutSnaps(options.screenshots, logger);
+  if (screenshots.length === 0 && !sharded && !parallel) return { status: 'empty', ...counts };
 
   const cwd = options.cwd ?? process.cwd();
   const runSource = runSourceOf(options);
@@ -486,14 +488,14 @@ async function upload(
       'a sharded run needs a nonce its shards share, and this CI gives none: set one (PROBARA_SNAP_NONCE in a reporter) to the same value in every shard',
     );
   }
-  if (options.screenshots.length > MAX_SCREENSHOTS_PER_SHARD) {
+  if (screenshots.length > MAX_SCREENSHOTS_PER_SHARD) {
     throw new SnapProblem(
-      `a job sends at most ${MAX_SCREENSHOTS_PER_SHARD} screenshots: this one took ${options.screenshots.length}`,
+      `a job sends at most ${MAX_SCREENSHOTS_PER_SHARD} screenshots: this one took ${screenshots.length}`,
     );
   }
   const prepared: Prepared[] = [];
   const uploader = toolOf(options.sdk) ?? DEFAULT_SDK;
-  for (const input of options.screenshots) prepared.push(await prepare(input, uploader));
+  for (const input of screenshots) prepared.push(await prepare(input, uploader));
   checkIdentities(prepared);
   const parentCommits = await snapParentCommits({
     cwd,

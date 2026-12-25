@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import type { TestResultInput } from '@probara/core';
 import { describe, expect, it } from 'vitest';
 import {
@@ -188,7 +189,7 @@ describe('toResultInput, for the files of probara.attach()', () => {
         name: 'receipt',
         fileName: 'receipt.txt',
         contentType: 'text/plain',
-        path: `/run/probara/files/${COPY}`,
+        path: join('/run/probara/files', COPY),
         temporary: true,
       }),
     ]);
@@ -219,7 +220,7 @@ describe('toResultInput, for a blob merged elsewhere', () => {
       resultOf(test, { ...context, filesDir: '/merge/attachments/probara' }).attachments,
     ).toEqual([
       expect.objectContaining({
-        path: '/shard/attachments/probara/files/0b6f1c2e-6f3a-4c1e-9d55-5a1f0c2b7e10',
+        path: join('/shard/attachments/probara/files', '0b6f1c2e-6f3a-4c1e-9d55-5a1f0c2b7e10'),
       }),
     ]);
   });

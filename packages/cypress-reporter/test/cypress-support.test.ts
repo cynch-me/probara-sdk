@@ -6,6 +6,7 @@
  * The specs of this file live in the fixture project of `test/support/project.ts`; the run is the
  * user's: the built reporter by its package name, the built core, and a fake Probara.
  */
+import { normalize } from 'node:path';
 import type { ReportRequest } from '@probara/core';
 import { startFakeProbara, type FakeProbara } from '@probara/test-support/fake-probara';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -208,7 +209,7 @@ describe('a real cypress run whose specs call the probara.* helpers', () => {
     const warnings = probaraLines(all.run).filter((line) => line.includes('belongs to no attempt'));
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain('probara.title()');
-    expect(warnings[0]).toContain(SPEC);
+    expect(warnings[0]).toContain(normalize(SPEC));
     expect(warnings[0]).toContain('Left out 1 probara.* call');
   });
 

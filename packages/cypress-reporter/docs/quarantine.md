@@ -1,8 +1,8 @@
 # Quarantine and new tests
 
 A test quarantined in Probara still runs and is still reported as failed, but it no longer fails the
-job. Probara quarantines the flaky tests of a project by its rules. A broken test is only
-quarantined by hand, in **Stability**.
+job. You quarantine a test by hand, in **Stability**. A project can also turn on automatic quarantine,
+which covers flaky tests only and shows as `quarantined automatically`.
 
 Cypress takes its exit code from the number of failed tests and lets no plugin or reporter change it. So
 run it through the [Probara CLI](https://github.com/cynch-me/probara-sdk/blob/main/packages/cli/README.md),

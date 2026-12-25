@@ -36,16 +36,35 @@ async function probara(args: readonly string[], variables = env()): Promise<CliR
 }
 
 /** Sends the screenshots as a compared build of `COMMIT`: the first changed, the others did not. */
-async function sendBuild(names: readonly string[]): Promise<string> {
+async function sendBuild(
+  names: readonly string[],
+  {
+    branch = 'feat/cart',
+    type,
+    jobStatus = 'complete',
+    ...build
+  }: {
+    branch?: string;
+    type?: 'reference';
+    jobStatus?: 'complete' | 'progress';
+    buildName?: string;
+    mode?: 'monitoring';
+  } = {},
+): Promise<string> {
   const silent = () => undefined;
   const summary = await uploadSnapScreenshots({
-    env: env({ PROBARA_BRANCH: 'feat/cart' }),
+    env: env({ PROBARA_BRANCH: branch }),
+    ...build,
     logger: { debug: silent, info: silent, warn: silent, error: silent },
     screenshots: names.map((name, index) => ({ name, body: png(index) })),
     cwd: workspace,
   });
   const ulid = summary.build?.ulid ?? '';
-  fake.concludeSnapBuild(ulid, { jobStatus: 'complete', conclusion: 'changes-detected' });
+  fake.concludeSnapBuild(ulid, {
+    jobStatus,
+    ...(jobStatus === 'complete' ? { conclusion: 'changes-detected' } : {}),
+    ...(type === undefined ? {} : { type }),
+  });
   fake.compareSnapBuild(ulid, [
     ...names.map((name, index) =>
       index === 0
@@ -148,6 +167,56 @@ describe('probara snap download', () => {
 
     expect(result.exitCode).toBe(0);
     expect(filesUnder('out')).toHaveLength(130);
+  });
+
+  it('downloads the latest reference build of a name with --reference', async () => {
+    const reference = await sendBuild(['home'], { type: 'reference', branch: 'main' });
+    await sendBuild(['cart']);
+    const result = await probara(['snap', 'download', '--reference', '--output', 'out', '--json']);
+
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(filesUnder('out')).toEqual(['home.png']);
+    expect(JSON.parse(result.stdout)).toMatchObject({ build: { ulid: reference } });
+    expect(fake.requestsTo('snapReferenceBuild').map(({ search }) => search)).toEqual([
+      '?name=default',
+    ]);
+  });
+
+  it('picks the reference build by --branch, --build-name and --mode', async () => {
+    const main = await sendBuild(['main'], { type: 'reference', branch: 'main' });
+    const release = await sendBuild(['release'], { type: 'reference', branch: 'release' });
+    const live = await sendBuild(['live'], {
+      ...{ type: 'reference', branch: 'main' },
+      ...{ buildName: 'live', mode: 'monitoring' },
+    });
+    await sendBuild(['later'], { type: 'reference', branch: 'main', jobStatus: 'progress' });
+    const pick = async (...args: string[]) => {
+      const run = await probara([
+        ...['snap', 'download', '--reference', '--json', '--output', `out-${args.join('')}`],
+        ...args,
+      ]);
+      expect(run.exitCode, run.stderr).toBe(0);
+      return (JSON.parse(run.stdout) as { build: { ulid: string } }).build.ulid;
+    };
+
+    expect(await pick()).toBe(release);
+    expect(await pick('--branch', 'main')).toBe(main);
+    expect(await pick('--branch', 'release')).toBe(release);
+    expect(await pick('--build-name', 'live', '--mode', 'monitoring')).toBe(live);
+  });
+
+  it('exits 1 without a reference build, and 2 for --reference with what names another build', async () => {
+    await sendBuild(['cart']);
+    const none = await probara(['snap', 'download', '--reference', '--branch', 'main']);
+    const latest = await probara(['snap', 'download', '--reference']);
+    const both = await probara(['snap', 'download', '--reference', '--nonce', 'n']);
+    const alone = await probara(['snap', 'download', '--mode', 'monitoring']);
+
+    expect([none, latest, both, alone].map((run) => run.exitCode)).toEqual([1, 1, 2, 2]);
+    expect(none.stderr).toContain('no reference build named "default" on the branch main');
+    expect(latest.stderr).toContain('no reference build named "default"');
+    expect(both.stderr).toContain('--reference takes no --build, --nonce or --commit');
+    expect(alone.stderr).toContain('--branch and --mode pick a reference build: pass --reference');
   });
 
   it('is a usage error (2) for a directory that holds files: nothing is written', async () => {

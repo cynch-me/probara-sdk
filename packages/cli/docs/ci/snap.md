@@ -112,7 +112,8 @@ The log gives the reason and what to do. The most common ones:
 ## What to check out
 
 Probara compares a build with one of an earlier commit of its history. The commands read that history
-from the checkout and fetch what a shallow clone lacks. A full clone saves that step:
+from the checkout and fetch what a shallow clone lacks, up to 1,000 commits. A full clone saves that step, and reaches a baseline older
+than that:
 
 ```yaml
 - uses: actions/checkout@v5
@@ -123,6 +124,32 @@ from the checkout and fetch what a shallow clone lacks. A full clone saves that 
 The base branch is the one the pull request targets. Without a pull request, it is
 `PROBARA_SNAP_BASE_BRANCH`, else the one of the Snap settings of the project, else the default branch
 of the repository.
+
+### After a deployment
+
+A run of `deployment_status` or `repository_dispatch` knows its commit, not always its branch. Probara takes the commit
+that was deployed, or the one Vercel names in the `client_payload`. With `GITHUB_TOKEN` in the environment of the step,
+it also finds the open pull request of that commit, and its branch. Without one, a production deployment is of the
+default branch, and any other is of a branch named as its environment: set `PROBARA_BRANCH` to say otherwise.
+
+```yaml
+on: deployment_status
+
+jobs:
+  visual:
+    if: github.event.deployment_status.state == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v5
+      - run: ./take-screenshots.sh ${{ github.event.deployment_status.environment_url }}
+      - run: npx @probara/cli snap upload screenshots
+        env:
+          PROBARA_API_TOKEN: ${{ secrets.PROBARA_API_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+```
 
 ## Parallel jobs
 
@@ -162,6 +189,8 @@ jobs:
       - uses: actions/checkout@v5
       - run: npx @probara/cli snap finalize --skip-if-empty
 ```
+
+The command finalizes every build of the run, whatever its name, and logs each one.
 
 Every job of a build must say the same of it: the commit, the total, the mode, the subset and the
 reference. Probara refuses a job that differs, and the log names what differs. Set those in the `env`
@@ -220,6 +249,11 @@ jobs:
       - run: npx @probara/cli snap skip
 ```
 
+## Turborepo and Nx
+
+When a cache can skip the tests, save the screenshots and send them at the end:
+[cached pipelines](cached-pipelines.md).
+
 ## Merge queue
 
 Run the workflow on `merge_group` too:
@@ -270,8 +304,9 @@ probara snap upload screenshots --reference-branch release/2.4
 
 ## When Probara cannot be reached
 
-A reporter never fails the tests because of Probara Snap. The commands do exit 1, so a job that sends
-nothing is seen. To let it pass:
+A reporter does not fail the run because of Probara Snap, unless `snapFailOnUploadFailure`
+(`PROBARA_SNAP_FAIL_ON_UPLOAD_FAILURE=true`) is on: the tests keep their results, and the run exits with an error that says why.
+The commands do exit 1, so a job that sends nothing is seen. To let it pass:
 
 ```bash
 probara snap upload screenshots --ignore-upload-failures

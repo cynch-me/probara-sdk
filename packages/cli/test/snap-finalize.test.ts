@@ -103,7 +103,7 @@ describe('probara snap finalize', () => {
     const [build] = fake.snapBuilds();
     expect(build?.jobStatus).toBe('progress');
     expect(build?.screenshots.map((screenshot) => screenshot['name'])).toEqual(['home', 'cart']);
-    expect(sent()).toEqual([{ ciNonce: 'pipeline-7' }]);
+    expect(sent()).toEqual([{ name: 'default', ciNonce: 'pipeline-7' }]);
   });
 
   it('counts what the machines sent, an ARIA snapshot of a screenshot too', async () => {
@@ -155,7 +155,64 @@ describe('probara snap finalize', () => {
     );
 
     expect(result.exitCode).toBe(0);
-    expect(sent()).toEqual([{ ciNonce: '4521' }]);
+    expect(sent()).toEqual([{ name: 'default', ciNonce: '4521' }]);
+  });
+
+  it('finalizes every build of the nonce without a name, and says which', async () => {
+    await machine('pipeline-7', [{ name: 'home', body: png(1) }]);
+    await machine('pipeline-7', [{ name: 'home', body: png(2) }], 'mobile');
+    await machine('pipeline-8', [{ name: 'home', body: png(3) }], 'other');
+
+    const result = await probara(['snap', 'finalize', '--nonce', 'pipeline-7', '--json']);
+    const again = await probara(['snap', 'finalize', '--nonce', 'pipeline-7']);
+
+    expect([result.exitCode, again.exitCode]).toEqual([0, 0]);
+    expect(fake.snapBuilds().map(({ name, jobStatus }) => [name, jobStatus])).toEqual([
+      ['default', 'progress'],
+      ['mobile', 'progress'],
+      ['other', 'pending'],
+    ]);
+    expect(result.stderr).toContain('[probara] Finalized the Snap build #1 (1 screenshot): ');
+    expect(result.stderr).toContain(
+      '[probara] Finalized the Snap build #2 "mobile" (1 screenshot): ',
+    );
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      status: 'finalized',
+      build: { number: 1 },
+      builds: [
+        { name: 'default', number: 1 },
+        { name: 'mobile', number: 2 },
+      ],
+    });
+  });
+
+  it('exits 1 when one build of the nonce cannot be finalized, after it finalized the others', async () => {
+    await post(BUILDS, { commit: COMMIT, branch: 'main', ciNonce: 'pipeline-7', files: [] });
+    await machine('pipeline-7', [{ name: 'home', body: png(1) }], 'mobile');
+
+    const result = await probara(['snap', 'finalize', '--nonce', 'pipeline-7', '--json']);
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain('finalize at least one shard before finalizing the build');
+    expect(fake.snapBuilds().map(({ jobStatus }) => jobStatus)).toEqual(['pending', 'progress']);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      status: 'failed',
+      builds: [{ name: 'mobile', number: 2 }],
+    });
+  });
+
+  it('leaves the build its shard total completes alone', async () => {
+    const shard = { index: 0, total: 2 };
+    await post(BUILDS, {
+      ...{ commit: COMMIT, branch: 'main', ciNonce: 'pipeline-7', name: 'e2e' },
+      ...{ shard, files: [] },
+    });
+    await machine('pipeline-7', [{ name: 'home', body: png(1) }], 'mobile');
+
+    const result = await probara(['snap', 'finalize', '--nonce', 'pipeline-7']);
+
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(sent()).toEqual([{ name: 'mobile', ciNonce: 'pipeline-7' }]);
   });
 
   it('exits 1 with what Probara says when no build has the name and the nonce (404)', async () => {

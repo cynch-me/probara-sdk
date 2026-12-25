@@ -119,6 +119,8 @@ export interface OptionSpec {
   readonly commandDetails?: Readonly<Partial<Record<CommandName, string>>>;
   /** A description that replaces `description` in the help of one command. */
   readonly commandDescriptions?: Readonly<Partial<Record<CommandName, string>>>;
+  /** A default that replaces `default` in the help of one command. */
+  readonly commandDefaults?: Readonly<Partial<Record<CommandName, string>>>;
   readonly commands: readonly CommandName[];
 }
 
@@ -253,8 +255,13 @@ export const OPTIONS: readonly OptionSpec[] = [
     default: 'default',
     description: 'Name of the Snap build, as the machines of the run sent it',
     commandDescriptions: {
-      'snap upload': 'Name of the Snap build',
+      'snap finalize': 'Only the Snap build of this name, not all of the nonce',
+      'snap upload': 'Name of the Snap build; all the directories go to it',
       'snap skip': 'Name of the Snap build',
+    },
+    commandDefaults: {
+      'snap finalize': 'every build of the nonce',
+      'snap upload': 'default, or the name a run saved',
     },
     commands: SNAP_COMMANDS,
   },
@@ -298,7 +305,8 @@ export const OPTIONS: readonly OptionSpec[] = [
     default: 'ci',
     description:
       'ci compares the build with the git history, monitoring with the latest accepted monitoring build of its name',
-    commands: ['snap upload', 'snap skip'],
+    commandDescriptions: { 'snap download': 'Mode of the reference build of --reference' },
+    commands: ['snap upload', 'snap skip', 'snap download'],
   },
   {
     name: 'subset',
@@ -325,10 +333,28 @@ export const OPTIONS: readonly OptionSpec[] = [
     commands: ['snap upload'],
   },
   {
+    name: 'diff',
+    type: 'string',
+    value: '<preset>',
+    env: 'PROBARA_SNAP_DIFF',
+    default: 'the setting of the project',
+    description:
+      'How the images are compared: strict, sensitive, standard, tolerant, relaxed, or detectors as JSON; the diff of a .probara.json wins',
+    commands: ['snap upload'],
+  },
+  {
+    name: 'allow-empty',
+    type: 'boolean',
+    env: 'PROBARA_SNAP_ALLOW_EMPTY',
+    description:
+      'Send the build of a directory without screenshots too, which says that every screenshot was removed',
+    commands: ['snap upload'],
+  },
+  {
     name: 'files',
     type: 'repeatable',
     value: '<glob>',
-    default: 'every image and .aria.yml file',
+    default: 'every image and .aria.yml file, and what a run saved',
     description: 'Files to send, as a glob from the directory',
     commands: ['snap upload'],
   },
@@ -373,6 +399,13 @@ export const OPTIONS: readonly OptionSpec[] = [
     type: 'boolean',
     description:
       'Write only what differs: the baseline, the screenshot and the marked changes of each one',
+    commands: ['snap download'],
+  },
+  {
+    name: 'reference',
+    type: 'boolean',
+    description:
+      'Take the latest complete reference build of the name, of any branch unless --branch names one',
     commands: ['snap download'],
   },
   {
@@ -557,6 +590,13 @@ export const OPTIONS: readonly OptionSpec[] = [
       'snap finalize': 'Branch of the skipped build of --skip-if-empty',
     },
     commands: [...NEW_RUN, 'snap upload', 'snap skip', 'snap finalize'],
+  },
+  {
+    name: 'branch',
+    type: 'string',
+    value: '<branch>',
+    description: 'Branch of the reference build of --reference; any branch without it',
+    commands: ['snap download'],
   },
   {
     name: 'commit',

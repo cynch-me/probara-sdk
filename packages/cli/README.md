@@ -200,7 +200,7 @@ CI guides: [GitHub Actions](docs/ci/github-actions.md), [GitLab CI](docs/ci/gitl
 [Jenkins](docs/ci/jenkins.md), [Azure Pipelines](docs/ci/azure-pipelines.md),
 [CircleCI](docs/ci/circleci.md), [Bitbucket Pipelines](docs/ci/bitbucket.md),
 [Buildkite](docs/ci/buildkite.md), [sharded runs](docs/ci/sharding.md), and
-[Probara Snap in CI](docs/ci/snap.md).
+[Probara Snap in CI](docs/ci/snap.md), with [Turborepo or Nx](docs/ci/cached-pipelines.md) too.
 
 ## How it works
 

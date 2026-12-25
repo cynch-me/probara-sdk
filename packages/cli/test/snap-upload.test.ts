@@ -254,13 +254,13 @@ describe('probara snap upload', () => {
     expect(result.stderr).toContain('monthly screenshots used up');
   });
 
-  it('is a usage error (2) without a directory, with a missing or empty one, two of them or a wrong flag value: nothing is sent', async () => {
+  it('is a usage error (2) without a directory, with a missing or empty one or a wrong flag value: nothing is sent', async () => {
     const runs = {
       none: await probara(['snap', 'upload']),
       missing: await probara(['snap', 'upload', 'nowhere']),
       empty: await probara(['snap', 'upload', 'empty']),
       file: await probara(['snap', 'upload', 'stories/home.png']),
-      two: await probara(['snap', 'upload', 'stories', 'empty']),
+      second: await probara(['snap', 'upload', 'stories', 'empty']),
       viewport: await probara(['snap', 'upload', 'stories', '--viewport', '1280']),
       shard: await probara(['snap', 'upload', 'stories', '--shard', '3/2']),
       colorMode: await probara(['snap', 'upload', 'stories', '--color-mode', 'dim']),
@@ -274,7 +274,7 @@ describe('probara snap upload', () => {
     expect(runs.missing.stderr).toContain('[probara] nowhere is not a directory');
     expect(runs.empty.stderr).toContain('[probara] empty holds no image and no .aria.yml file');
     expect(runs.file.stderr).toContain('[probara] stories/home.png is not a directory');
-    expect(runs.two.stderr).toContain('[probara] Unexpected argument "empty"');
+    expect(runs.second.stderr).toContain('[probara] empty holds no image and no .aria.yml file');
     expect(runs.viewport.stderr).toContain(
       '[probara] --viewport takes <width>x<height> in pixels, such as 1280x720',
     );
@@ -688,7 +688,7 @@ describe('probara snap upload', () => {
     const result = await runCli(['snap', 'upload', '--help']);
 
     expect(result.exitCode).toBe(0);
-    expect(result.stdout).toContain('Usage: probara snap upload [options] <dir>');
+    expect(result.stdout).toContain('Usage: probara snap upload [options] <dir>...');
     expect(optionsOf('snap upload').map((option) => option.name)).toEqual([
       'project',
       'base-url',
@@ -700,6 +700,8 @@ describe('probara snap upload', () => {
       'subset',
       'reference-branch',
       'reference-commit',
+      'diff',
+      'allow-empty',
       'files',
       'ignore',
       'base-name',

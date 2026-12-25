@@ -2,6 +2,7 @@
  * Runs what the docs show against the real CLI (in-process `main`) and the fake Probara: command
  * lines of code blocks, output blocks and XML examples.
  */
+import { globSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -48,6 +49,8 @@ export const WORKSPACE_FILES: Readonly<Record<string, string>> = {
   'screenshot.png': 'playwright/source/assets/pixel.png',
   'screenshots/home.png': 'playwright/source/assets/pixel.png',
   'screenshots/checkout/cart.png': 'playwright/source/assets/pixel.png',
+  'packages/admin/.probara-snap/users.png': 'playwright/source/assets/pixel.png',
+  'packages/shop/.probara-snap/home.png': 'playwright/source/assets/pixel.png',
   'test-results/checkout/video.webm': 'vis/recording.webm',
   'test-results/checkout/trace.zip': 'vis/trace.zip',
 };
@@ -388,7 +391,11 @@ async function seedComparedSnapBuild(
     },
   );
   const { build } = (await response.json()) as { build: { ulid: string } };
-  fake.concludeSnapBuild(build.ulid, { jobStatus: 'complete', conclusion: 'no-changes' });
+  fake.concludeSnapBuild(build.ulid, {
+    jobStatus: 'complete',
+    conclusion: 'no-changes',
+    ...(args.includes('--reference') ? { type: 'reference' } : {}),
+  });
   return build.ulid;
 }
 
@@ -413,6 +420,7 @@ export async function runBlock(
 
   async function invoke(args: string[], lineEnv: Record<string, string | undefined>) {
     const runEnv = { ...lineEnv };
+    args = args.flatMap((arg) => (arg.startsWith('packages/*/') ? globSync(arg, { cwd }) : [arg]));
     if (
       args[0] === 'run' &&
       args[1] === 'close' &&

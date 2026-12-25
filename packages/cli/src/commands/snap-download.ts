@@ -7,7 +7,9 @@ import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import {
   findSnapBuild,
+  findSnapReferenceBuild,
   ProbaraApiError,
+  resolveSnapBuildOptions,
   resolveSnapSource,
   snapComparisonsOf,
   SnapBuildNotFound,
@@ -137,6 +139,31 @@ async function writeAll(images: readonly Image[], directory: string): Promise<vo
   await Promise.all(Array.from({ length: CONCURRENCY }, work));
 }
 
+const REFERENCE_ALONE =
+  '--reference takes no --build, --nonce or --commit: --build-name, --branch and --mode pick the reference build';
+const REFERENCE_MISSING = '--branch and --mode pick a reference build: pass --reference';
+
+/** The branch and the mode of `--reference`, `undefined` without it, or why the flags do not go together. */
+function referenceOf(
+  { values }: ParsedCommandLine,
+  { env }: CommandContext['io'],
+): { branch: string | undefined; mode: 'ci' | 'monitoring' | undefined } | undefined {
+  const wrong = (names: readonly string[]) => names.some((name) => values.has(name));
+  const usage = (message: string) => new UsageError(message, 'probara snap download');
+  if (values.get('reference') !== true) {
+    if (wrong(['branch', 'mode'])) throw usage(REFERENCE_MISSING);
+    return undefined;
+  }
+  if (wrong(['build', 'nonce', 'commit'])) throw usage(REFERENCE_ALONE);
+  const { mode, problems } = resolveSnapBuildOptions(
+    { mode: values.get('mode') },
+    { PROBARA_SNAP_MODE: env['PROBARA_SNAP_MODE'] },
+    (name) => `--${name}`,
+  );
+  if (problems.length > 0) throw usage(problems.join('; '));
+  return { branch: stringOf(values, 'branch'), mode };
+}
+
 async function isEmptyOrNew(directory: string): Promise<boolean> {
   try {
     return (await readdir(directory)).length === 0;
@@ -156,6 +183,7 @@ export async function downloadSnapCommand(
   const settled = settle(setup, context, json, 'nothing was downloaded');
   if (!settled.ready) return settled.exitCode;
   const { config } = settled.setup;
+  const reference = referenceOf(parsed, io);
   const { nonce, buildName } = snapSettingsOf(parsed, io.env);
   const buildUlid = buildUlidOf(parsed, context);
   if (buildUlid === null) return EXIT_USAGE;
@@ -164,7 +192,12 @@ export async function downloadSnapCommand(
     env: io.env,
     cwd: io.cwd,
   });
-  if (buildUlid === undefined && snapNonceOf(nonce, io.env) === undefined && commit === undefined) {
+  if (
+    reference === undefined &&
+    buildUlid === undefined &&
+    snapNonceOf(nonce, io.env) === undefined &&
+    commit === undefined
+  ) {
     logger.error(BUILD_UNKNOWN);
     return EXIT_USAGE;
   }
@@ -172,12 +205,15 @@ export async function downloadSnapCommand(
   const client = clientFor(config, context, clientName);
   const { projectId } = config;
   try {
-    const build = await findSnapBuild(
-      client,
-      projectId,
-      { buildUlid, buildName, nonce, commit, cwd: io.cwd },
-      io.env,
-    );
+    const build =
+      reference === undefined
+        ? await findSnapBuild(
+            client,
+            projectId,
+            { buildUlid, buildName, nonce, commit, cwd: io.cwd },
+            io.env,
+          )
+        : await findSnapReferenceBuild(client, projectId, { ...reference, buildName }, io.env);
     const shown = stringOf(parsed.values, 'output') ?? `probara-snap-${build.number}`;
     const directory = resolve(io.cwd, shown);
     if (!(await isEmptyOrNew(directory))) {

@@ -197,6 +197,20 @@ describe('per-command details of a shared option', () => {
   });
 });
 
+describe('the options of the Snap commands', () => {
+  it('show the default and the variable each command has', async () => {
+    const helpOf = async (command: string) =>
+      (await runCli(['snap', command, '--help'])).stdout.replace(/\s+/g, ' ');
+    expect(await helpOf('finalize')).toContain('default: every build of the nonce');
+    expect(await helpOf('wait')).toContain('PROBARA_SNAP_BUILD_NAME default: default');
+    const download = await helpOf('download');
+    expect(download).toContain(
+      'Branch of the reference build of --reference; any branch without it',
+    );
+    expect(download).not.toContain('PROBARA_BRANCH');
+  });
+});
+
 describe('the options registry', () => {
   it('gives each option a flag unique within each of its commands, a description and at least one command', () => {
     for (const command of new Set(OPTIONS.flatMap((option) => option.commands))) {

@@ -19,7 +19,12 @@ import { COMMAND_LANGUAGES, createWorkspace, runBlock } from './harness.js';
 import { fencedBlocks, linksOf, read, REPO_DIR, shown, withoutFences } from './markdown.js';
 
 const SKILLS_DIR = join(REPO_DIR, 'skills');
-const NAMES = ['probara-snap-flaky', 'probara-snap-review', 'probara-snap-setup'];
+const NAMES = [
+  'probara-snap-automations',
+  'probara-snap-flaky',
+  'probara-snap-review',
+  'probara-snap-setup',
+];
 const SKILLS = NAMES.map((name) => ({ name, file: join(SKILLS_DIR, name, 'SKILL.md') }));
 const MAX_LINES = 150;
 
@@ -27,7 +32,7 @@ const READ = 'run_read_operation';
 const WRITE = 'run_write_operation';
 const DELETE = 'run_delete_operation';
 
-/** Copied from apps/worker/src/mcp/tools/snap.ts of Probara: each operation, its run tool and its inputs (* required). */
+/** Copied from apps/worker/src/mcp/tools/snap.ts and snap-automations.ts of Probara: each operation, its run tool and its inputs (* required). */
 const MCP_OPERATIONS: Readonly<Record<string, readonly [tool: string, inputs: string]>> = {
   get_snap_settings: [READ, 'project_id*'],
   update_snap_settings: [
@@ -72,6 +77,20 @@ const MCP_OPERATIONS: Readonly<Record<string, readonly [tool: string, inputs: st
     DELETE,
     'project_id* ignored_change_ulid* idempotency_key confirm_token',
   ],
+  list_snap_automations: [READ, 'project_id*'],
+  get_snap_automation: [READ, 'project_id* automation_ulid*'],
+  list_snap_automation_recipes: [READ, 'project_id*'],
+  get_snap_automation_targets: [READ, 'project_id*'],
+  list_snap_automation_runs: [READ, 'project_id* automation_ulid*'],
+  create_snap_automation: [WRITE, 'project_id* name* enabled* trigger* steps* idempotency_key'],
+  replace_snap_automation: [
+    WRITE,
+    'project_id* automation_ulid* name* enabled* trigger* steps* idempotency_key',
+  ],
+  set_snap_automation_enabled: [WRITE, 'project_id* automation_ulid* enabled* idempotency_key'],
+  test_snap_automation: [WRITE, 'project_id* name event* action* idempotency_key'],
+  delete_snap_automation: [DELETE, 'project_id* automation_ulid* idempotency_key confirm_token'],
+  list_slack_channels: [READ, 'org_id*'],
 };
 
 /** The tools a client calls by name, and the ones that find and run operations. */
@@ -94,6 +113,16 @@ const MCP_WORDS =
   'image text aria nextCursor truncated maskAvailable maskUrl retry fingerprint testKey displayId state flaky stable resolved regressed ' +
   'lastSeenDiff ignoredChangeUlid automatic period approve reject comment decision diffUlid side point area lines ' +
   'x y width height from to 7d 30d 90d not_found conflict forbidden confirmation_required';
+
+/** Events, conditions, steps, actions and run states of packages/shared/src/api/snap-automations.ts. */
+const AUTOMATION_WORDS =
+  'snap_build.completed snap_build.reviewed snap_test.regressed schedule when match all any conditions negate ' +
+  'includeTokenless frequency time timeZone build_conclusion build_name build_branch build_mode build_type merge_queue ' +
+  'screenshot_count more_than fewer_than review_state review_by test_name not-flaky delay branch wait_for_review ' +
+  'minutes timeoutMinutes approved timedOut paths otherwise id slack_message teams_message discord_message webhook ' +
+  'request_review email channelId channelName integrationUlid webhookUlid userUlids addresses note canReview ' +
+  'projects.manage integrations.manage items lastRun nextRunAt state reason actions running succeeded failed cancelled ' +
+  'delivered refused no_activity newer_build awaiting_confirmation channel_not_found nothing_to_do';
 
 /** Words of other tools: GitHub Actions, the test frameworks and HTTP. */
 const OTHER_WORDS =
@@ -155,6 +184,7 @@ beforeAll(() => {
     ...Object.keys(MCP_OPERATIONS),
     ...Object.keys(MCP_OPERATIONS).flatMap((name) => operationInputs(name).map(bare)),
     ...MCP_WORDS.split(' '),
+    ...AUTOMATION_WORDS.split(' '),
     ...OTHER_WORDS.split(' '),
     ...EXAMPLE_FILES,
     ...NAMES,

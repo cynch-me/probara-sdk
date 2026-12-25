@@ -17,14 +17,17 @@ import {
   uploadSnapScreenshots,
   waitForSnapBuild,
   type Logger,
+  type SavedSnapBuild,
+  type SnapDiff,
   type SnapScreenshotInput,
   type SnapSummary,
+  type SnapTestReport,
 } from '@probara/core';
 import { EXIT_CHANGES, EXIT_OK, EXIT_REPORTING_FAILED, EXIT_USAGE } from '../exit-codes.js';
 import { stringOf, UsageError, type ParsedCommandLine } from '../options.js';
 import type { CommandContext } from './context.js';
 import { prepare, runtimeOf, settle } from './run.js';
-import { screenshotsUnder } from './snap-files.js';
+import { screenshotsUnder, type SnapGroup } from './snap-files.js';
 import { VERSION } from '../version.js';
 
 const NONCE_MISSING =
@@ -71,6 +74,8 @@ interface BuildTarget {
   nonce?: string;
   mode?: 'ci' | 'monitoring';
   subset?: boolean;
+  diff?: SnapDiff;
+  allowEmpty?: boolean;
   referenceBranch?: string;
   referenceCommit?: string;
 }
@@ -87,10 +92,12 @@ async function targetOf(
     '--pull-request',
     io.env,
   );
-  const { mode, subset, referenceBranch, referenceCommit, problems } = resolveSnapBuildOptions(
+  const { problems, mode, subset, diff, allowEmpty, ...reference } = resolveSnapBuildOptions(
     {
       mode: values.get('mode'),
       subset: values.get('subset'),
+      diff: values.get('diff'),
+      allowEmpty: values.get('allow-empty'),
       referenceBranch: values.get('reference-branch'),
       referenceCommit: values.get('reference-commit'),
     },
@@ -125,8 +132,9 @@ async function targetOf(
     ...(nonce === undefined ? {} : { nonce }),
     ...(mode === undefined ? {} : { mode }),
     ...(subset === undefined ? {} : { subset }),
-    ...(referenceBranch === undefined ? {} : { referenceBranch }),
-    ...(referenceCommit === undefined ? {} : { referenceCommit }),
+    ...(diff === undefined ? {} : { diff }),
+    ...(allowEmpty === undefined ? {} : { allowEmpty }),
+    ...reference,
   };
 }
 
@@ -305,16 +313,88 @@ function ignoresFailures(parsed: ParsedCommandLine, { io }: CommandContext): str
   return flag === undefined ? IGNORE_VARIABLE : '--ignore-upload-failures';
 }
 
+/** Whether a build without screenshots is sent: the flag or its variable. */
+function allowsEmpty(parsed: ParsedCommandLine, { io }: CommandContext): boolean {
+  const { value, problem } = resolveBooleanSetting(
+    parsed.values.get('allow-empty'),
+    '--allow-empty',
+    'PROBARA_SNAP_ALLOW_EMPTY',
+    io.env,
+  );
+  if (problem !== undefined) throw new UsageError(problem, 'probara snap upload');
+  return value === true;
+}
+
+const STATUSES: readonly SnapTestReport['status'][] = [
+  'passed',
+  'interrupted',
+  'timedout',
+  'failed',
+];
+
+/** How the runs of one build went together: the worst outcome, from the first start, as long as all of them. */
+function testReportOf(saved: readonly SavedSnapBuild[]): SnapTestReport | undefined {
+  const reports = saved.flatMap(({ testReport }) => (testReport === undefined ? [] : [testReport]));
+  if (reports.length === 0) return undefined;
+  const status = STATUSES[Math.max(...reports.map((report) => STATUSES.indexOf(report.status)))];
+  const starts = reports.flatMap(({ startedAt }) => startedAt ?? []);
+  const durations = reports.flatMap(({ durationMs }) => durationMs ?? []);
+  return status === undefined
+    ? undefined
+    : {
+        status,
+        ...(starts.length === 0 ? {} : { startedAt: Math.min(...starts) }),
+        ...(durations.length === 0
+          ? {}
+          : { durationMs: durations.reduce((sum, duration) => sum + duration, 0) }),
+      };
+}
+
+/** The options of the build of a group: the ones of the runs that saved it, under what the command says. */
+function savedOptionsOf({ saved, screenshots }: SnapGroup) {
+  const mode = saved.find((build) => build.mode !== undefined)?.mode;
+  const testReport = testReportOf(saved);
+  const skipped = saved.length > 0 && saved.every((build) => build.skipped === true);
+  return {
+    ...(mode === undefined ? {} : { mode }),
+    ...(saved.some(({ subset }) => subset) ? { subset: true } : {}),
+    ...(saved.some(({ allowEmpty }) => allowEmpty) ? { allowEmpty: true } : {}),
+    ...(screenshots.length === 0 && skipped ? { skipped: true } : {}),
+    ...(testReport === undefined ? {} : { testReport }),
+  };
+}
+
+/** The screenshots of every directory, one group for each build. */
+async function groupsOf(
+  parsed: ParsedCommandLine,
+  context: CommandContext,
+  described: Partial<SnapScreenshotInput>,
+): Promise<Map<string | undefined, SnapGroup & { directories: string[] }>> {
+  const allowEmpty = allowsEmpty(parsed, context);
+  const chosen = stringOf(parsed.values, 'build-name');
+  const { buildName: fallback } = snapSettingsOf(parsed, context.io.env);
+  const groups = new Map<string | undefined, SnapGroup & { directories: string[] }>();
+  for (const shown of parsed.positionals) {
+    const directory = { root: resolve(context.io.cwd, shown), shown, allowEmpty };
+    const found = await screenshotsUnder(parsed, directory, described, context);
+    for (const [saved, { screenshots, saved: builds }] of found) {
+      const name = chosen ?? saved ?? fallback;
+      const group = groups.get(name) ?? { screenshots: [], saved: [], directories: [] };
+      group.directories.push(shown);
+      group.screenshots.push(...screenshots);
+      group.saved.push(...builds);
+      groups.set(name, group);
+    }
+  }
+  return groups;
+}
+
 export async function uploadSnapCommand(
   parsed: ParsedCommandLine,
   context: CommandContext,
   clientName: string,
 ): Promise<number> {
-  const [dir, unexpected] = parsed.positionals;
-  if (unexpected !== undefined) {
-    throw new UsageError(`Unexpected argument "${unexpected}"`, 'probara snap upload');
-  }
-  if (dir === undefined) {
+  if (parsed.positionals.length === 0) {
     throw new UsageError('The directory of the screenshots is missing', 'probara snap upload');
   }
   const { values } = parsed;
@@ -332,16 +412,11 @@ export async function uploadSnapCommand(
   const browser = stringOf(values, 'browser');
   const colorMode = stringOf(values, 'color-mode') as SnapScreenshotInput['colorMode'];
   const ignored = ignoresFailures(parsed, context);
-  const screenshots = await screenshotsUnder(
-    parsed,
-    { root: resolve(io.cwd, dir), shown: dir },
-    {
-      ...(browser === undefined ? {} : { browser }),
-      ...(viewport === undefined ? {} : { viewport }),
-      ...(colorMode === undefined ? {} : { colorMode }),
-    },
-    context,
-  );
+  const groups = await groupsOf(parsed, context, {
+    ...(browser === undefined ? {} : { browser }),
+    ...(viewport === undefined ? {} : { viewport }),
+    ...(colorMode === undefined ? {} : { colorMode }),
+  });
   for (const warning of setup.warnings) logger.debug(warning);
   const settled = settle(setup, context, json, 'no screenshot was sent');
   if (!settled.ready) return settled.exitCode;
@@ -349,21 +424,34 @@ export async function uploadSnapCommand(
   if (target === undefined) return EXIT_USAGE;
   const { run } = settled.setup.config;
 
-  const summary = await uploadSnapScreenshots({
-    ...options,
-    ...runtimeOf(context),
-    ...target,
-    sdk: { name: '@probara/cli', version: VERSION },
-    screenshots,
-    cwd: io.cwd,
-    ...(shard === undefined ? {} : { shard }),
-    ...(values.get('parallel') === true ? { parallel: true } : {}),
-    ...('ulid' in run ? { runUlid: run.ulid } : {}),
-    ...(dryRun ? { dryRun } : {}),
-  });
-  if (json) output.json(summary);
-  else for (const { name } of summary.dryRun?.screenshots ?? []) output.line(name);
-  if (summary.status !== 'failed') return EXIT_OK;
+  const summaries: SnapSummary[] = [];
+  for (const [buildName, group] of groups) {
+    const summary = await uploadSnapScreenshots({
+      ...options,
+      ...runtimeOf(context),
+      ...savedOptionsOf(group),
+      ...target,
+      ...(buildName === undefined ? {} : { buildName }),
+      sdk: { name: '@probara/cli', version: VERSION },
+      screenshots: group.screenshots,
+      cwd: io.cwd,
+      ...(shard === undefined ? {} : { shard }),
+      ...(values.get('parallel') === true ? { parallel: true } : {}),
+      ...('ulid' in run ? { runUlid: run.ulid } : {}),
+      ...(dryRun ? { dryRun } : {}),
+    });
+    summaries.push(summary);
+    if (summary.status === 'empty') {
+      logger.info(`${group.directories.join(', ')} holds no screenshot: nothing was sent`);
+    }
+  }
+  const [only] = summaries;
+  if (json) output.json(summaries.length === 1 ? only : { builds: summaries });
+  else {
+    const listed = summaries.flatMap(({ dryRun: planned }) => planned?.screenshots ?? []);
+    for (const { name } of listed) output.line(name);
+  }
+  if (summaries.every(({ status }) => status !== 'failed')) return EXIT_OK;
   if (ignored === undefined || dryRun) return EXIT_REPORTING_FAILED;
   logger.warn(`The failure is ignored (${ignored}): exit 0`);
   return EXIT_OK;

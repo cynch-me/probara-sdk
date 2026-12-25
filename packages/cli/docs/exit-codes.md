@@ -27,7 +27,7 @@ error was left out.
   error still exits 2.
 - `import results` when no file matched: nothing was left unsent.
 - `run close` on a run that is already closed or aborted.
-- `snap finalize`: the build is finalized, or already was; or `--skip-if-empty` sent a skipped one.
+- `snap finalize`: every build of the nonce, or the one of `--build-name`, is finalized, or already was; or `--skip-if-empty` sent a skipped one.
 - `snap upload`: every screenshot is in the build; or the upload failed and
   `--ignore-upload-failures` was given.
 - `snap skip`: the skipped build passed.
@@ -60,7 +60,7 @@ error was left out.
 - `run create` or `run close` failed.
 - `snap finalize`: Probara refused it (404 when no build has the name and the nonce, 409 while no
   machine has sent its screenshots or when the build failed, 422 for a build with a shard total),
-  or retries ran out. Finalizing again is safe.
+  or retries ran out. One such build is enough, and the others are finalized all the same. Finalizing again is safe.
 - `snap upload`: an image file that is not a PNG, JPEG, WebP, AVIF or GIF (nothing was sent); or
   Probara refused the build or an upload (409 past the plan's monthly screenshots), or retries ran
   out.
@@ -119,13 +119,13 @@ a run: the log says so and links the project's runs.
   sent. No file matching is not an error for `import results` (exit 0).
 - `run create` with `PROBARA_RUN_ULID` already set; `run close` without a run.
 - `snap finalize` without a nonce, when the CI names none either.
-- `snap upload` without a directory, or with one that is missing or holds no image; a file of
+- `snap upload` without a directory, or with one that is missing or, without `--allow-empty`, holds no image; a file of
   a type Probara does not take, or a `.probara.json` that cannot be used; a
   `--viewport` or `--shard` that does not parse; no full commit or no branch known (set
   `PROBARA_COMMIT` and `PROBARA_BRANCH` outside a CI).
 - `snap skip`, or `snap finalize --skip-if-empty`, without a full commit or a branch.
-- `snap download` with a `--build` that is not a ULID, with nothing that names the build, or into a
-  directory that is not empty.
+- `snap download` with a `--build` that is not a ULID, with nothing that names the build, with `--branch` or `--mode` and
+  no `--reference`, or into a directory that is not empty.
 - `sourcemaps inject` or `sourcemaps upload` without a directory, or with one that is missing or
   holds no `.js`, `.mjs` or `.cjs` file with a source map; `sourcemaps upload` without `--release`,
   or with no map that has a debug ID.

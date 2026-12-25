@@ -111,7 +111,9 @@ export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
     summary: 'Finalize the Snap build the jobs of a run joined by a nonce',
     details: [
       'For the jobs that join one Probara Snap build by the nonce they share, without a total: the machines of a Cypress run (snap: true in the reporter options of every machine), and any job with PROBARA_SNAP_NONCE set and no shard. The build is complete once this command says so. Run it in a final job, after every one of them, even when tests failed.',
-      'The build is the one of --project with the name of --build-name and the nonce of --nonce, resolved as the reporter resolves them: without --nonce, the nonce the CI gives. A build that is already finalized counts as finalized: the exit code is 0. A run sharded with --shard (Playwright, Vitest) carries its total and needs no finalize: its last shard completes the build.',
+      'Without a build name (--build-name or PROBARA_SNAP_BUILD_NAME), every build of the nonce is finalized, and each one is logged; with one, only that build. The nonce is the one of --nonce, resolved as the reporter resolves it: without it, the nonce the CI gives. A build that is already finalized counts as finalized.',
+      'Exit 0: every build is finalized. Exit 1: Probara refused one or could not be reached, no job sent a build with the nonce, or a build got no screenshots yet; the other builds are finalized all the same. Exit 2: no nonce is known, or the command line is wrong.',
+      'A run sharded with --shard (Playwright, Vitest) carries its total and needs no finalize: its last shard completes the build.',
       'With --skip-if-empty, a nonce no job sent a build with gets a skipped build, which passes: for a pipeline whose visual jobs do not always run.',
     ],
     example: [
@@ -135,11 +137,12 @@ export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
     summary: 'Write the screenshots of a compared Snap build to a directory',
     details: [
       'Writes every screenshot of the build to a file named as it, in folders at each /, with the extension of its type: cart.png, cart.jpg, cart.aria.yml, cart.json. With --diffs, it writes only what differs: cart.base.png is the baseline, cart.png the screenshot and cart.diff.png the marked changes. The directory must be empty or new. Two screenshots of one name, such as two browsers, are told apart by a number: cart (2).png.',
-      'The build is found as probara snap wait finds it: the one of --build; else the newest with the name of --build-name and the nonce of --nonce or of the CI, then of the commit. It must be compared already.',
+      'The build is found as probara snap wait finds it: the one of --build; else the newest with the name of --build-name and the nonce of --nonce or of the CI, then of the commit. With --reference, it is the latest complete reference build of the name instead, on the branch of --branch and in the mode of --mode: what the next build is compared with, to open it on your machine. It must be compared already.',
     ],
     example: [
       'probara snap download --build 01J9Z3K4M5N6P7Q8R9S0T1V2W3',
       'probara snap download --diffs --output snap-diffs',
+      'probara snap download --reference --branch main --build-name storybook',
     ],
     environment: [IMAGE_TOKEN_VARIABLE, ENABLED_VARIABLE],
   },
@@ -157,16 +160,18 @@ export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
     environment: [SNAP_TOKEN_VARIABLE, ENABLED_VARIABLE],
   },
   'snap upload': {
-    usage: 'probara snap upload [options] <dir>',
-    summary: 'Send the images of a directory as the screenshots of a Snap build',
+    usage: 'probara snap upload [options] <dir>...',
+    summary: 'Send the images of directories as the screenshots of a Snap build',
     details: [
       'Every PNG, JPEG, WebP, AVIF and GIF under the directory, in its folders too, is one screenshot, named by its path from the directory without the extension (checkout/cart.png is checkout/cart). A cart.aria.yml is the ARIA snapshot of cart. --files and --ignore pick others, and texts such as **/*.json, which keep their extension in the name. --browser, --viewport and --color-mode describe them all; a checkout/cart.png.probara.json next to a file describes that one, and wins. Use it for screenshots another tool took, such as the stories of a Storybook.',
       'The build is the one of the commit and the branch the CI builds, or git has checked out (--commit and --branch win). It is compared with the base branch of the pull request, else with the default branch of the repository (--base-branch wins), or with --reference-branch or --reference-commit. With --mode monitoring, it is compared with the latest accepted monitoring build of its name.',
+      'A folder a reporter saved its screenshots in (snapOutput or PROBARA_SNAP_OUTPUT) is sent as the reporter would have sent it: the names, the tests, the texts, the traces and the options of the build. Give the folder of every package at once: each build name is a build of its own, and --build-name puts all in one.',
       'The jobs of a run split with --shard join one build by their nonce, and the last shard completes it. The machines of a run split with --parallel, and every job given a --nonce without a --shard, join one build too, which waits for probara snap finalize.',
     ],
     example: [
       'probara snap upload screenshots --browser chromium --viewport 1280x720',
       'probara snap upload screenshots --shard 2/3',
+      'probara snap upload packages/*/.probara-snap',
     ],
     environment: [SNAP_TOKEN_VARIABLE, ENABLED_VARIABLE],
   },
@@ -461,6 +466,7 @@ function table(rows: readonly (readonly string[])[]): string[] {
 
 function optionRow(option: OptionSpec, command: CommandName): string[] {
   const described = describeOption(option, command);
+  const shownDefault = option.commandDefaults?.[command] ?? option.default;
   const description =
     option.type === 'list'
       ? `${described} (repeatable, or comma-separated)`
@@ -472,7 +478,7 @@ function optionRow(option: OptionSpec, command: CommandName): string[] {
     description,
     ...(option.choices === undefined ? [] : [`values: ${option.choices.join(', ')}`]),
     ...(option.env === undefined ? [] : [`env: ${option.env}`]),
-    ...(option.default === undefined ? [] : [`default: ${option.default}`]),
+    ...(shownDefault === undefined ? [] : [`default: ${shownDefault}`]),
   ];
 }
 

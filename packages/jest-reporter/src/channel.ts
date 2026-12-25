@@ -30,7 +30,13 @@ import { join } from 'node:path';
 import { threadId } from 'node:worker_threads';
 // Types from the main entry: the declarations resolve without `exports` too (TypeScript's node10
 // resolution). Nothing of it loads at run time.
-import type { AttemptRef, ChannelLine, RunSelection, SelectionFailure } from '@probara/core';
+import type {
+  AttemptRef,
+  ChannelLine,
+  RepeatPlan,
+  RunSelection,
+  SelectionFailure,
+} from '@probara/core';
 
 export type {
   AttemptRef,
@@ -52,6 +58,9 @@ export const FILES_FOLDER = 'files';
 
 /** The file of the channel that holds the reporter's settings for the setup file. */
 export const SETTINGS_FILE = 'settings.json';
+
+/** The file of the channel every setup file adds its {@link RepeatRecord}s to. */
+const REPEATS_FILE = 'repeats.log';
 
 /** The extension of the files of lines, one per test process (and thread). */
 export const LINES_EXTENSION = '.jsonl';
@@ -101,6 +110,45 @@ export interface ChannelSettings {
   captureOutput: boolean;
   /** Run only the tests of these cases (`runCasesOnly`); every test runs without it. */
   selection?: RunSelection | undefined;
+  /** Repeat the tests the project does not know (`repeatNewTests`); none is repeated without it. */
+  repeats?: RepeatSettings | undefined;
+}
+
+/** What the setup file needs to find the new tests of a file and repeat them. */
+export interface RepeatSettings {
+  plan: RepeatPlan;
+  projectCodes: string[];
+  keyIncludesFile: boolean;
+  rootDir: string;
+}
+
+/** What a setup file says of the new tests of its file. */
+export type RepeatRecord =
+  /** How many tests the file has, and how many of them are new. */
+  | { tests: number; newTests: number }
+  /** A test it repeats: its file, its describes and its title. */
+  | { repeated: string[] };
+
+/** Adds `record` to the channel, for the reporter and the other test processes. Throws on failure. */
+export function appendRepeats(dir: string, record: RepeatRecord): void {
+  appendFileSync(join(dir, REPEATS_FILE), `${JSON.stringify(record)}\n`);
+}
+
+/** Every {@link RepeatRecord} so far; a line cut short by a process still writing it is left out. */
+export function readRepeats(dir: string): RepeatRecord[] {
+  let text: string;
+  try {
+    text = readFileSync(join(dir, REPEATS_FILE), 'utf8');
+  } catch {
+    return [];
+  }
+  return text.split('\n').flatMap((line) => {
+    try {
+      return [JSON.parse(line) as RepeatRecord];
+    } catch {
+      return [];
+    }
+  });
 }
 
 /** Writes the settings of the run into the channel, before Jest starts its test processes. */
@@ -116,11 +164,14 @@ export function readSettings(dir: string): ChannelSettings {
   try {
     const settings: unknown = JSON.parse(readFileSync(join(dir, SETTINGS_FILE), 'utf8'));
     if (typeof settings !== 'object' || settings === null) return { captureOutput: false };
-    const { captureOutput, selection } = settings as Record<string, unknown>;
+    const { captureOutput, selection, repeats } = settings as Record<string, unknown>;
     const selected = parseSelection(selection);
     return {
       captureOutput: captureOutput === true,
       ...(selected === undefined ? {} : { selection: selected }),
+      ...(typeof repeats === 'object' && repeats !== null
+        ? { repeats: repeats as RepeatSettings }
+        : {}),
     };
   } catch {
     return { captureOutput: false };

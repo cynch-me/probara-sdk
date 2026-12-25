@@ -24,7 +24,7 @@ beforeAll(async () => {
   await mkdir(reporterDir, { recursive: true });
   await cp(join(PACKAGE_DIR, 'package.json'), join(reporterDir, 'package.json'));
   await cp(join(PACKAGE_DIR, 'dist'), join(reporterDir, 'dist'), { recursive: true });
-  await symlink(CORE_DIR, join(dir, 'node_modules', '@probara', 'core'));
+  await symlink(CORE_DIR, join(dir, 'node_modules', '@probara', 'core'), 'junction');
 });
 
 afterAll(async () => {
@@ -115,7 +115,7 @@ console.log(JSON.stringify({
 
   it('loads neither the reporter nor the reporting library for the helpers alone', async () => {
     const loaded = `
-const own = () => Object.keys(require.cache);
+const own = () => Object.keys(require.cache).map((path) => path.split(require('node:path').sep).join('/'));
 const { probara } = require('@probara/jest-reporter');
 const before = own();
 new (require('@probara/jest-reporter'))({}, { enabled: false });
@@ -139,7 +139,7 @@ console.log(JSON.stringify({ before, after: own() }));`;
 const before = Object.keys(require.cache);
 require('@probara/jest-reporter/setup');
 const after = Object.keys(require.cache).filter((path) => !before.includes(path));
-console.log(JSON.stringify(after));`;
+console.log(JSON.stringify(after.map((path) => path.split(require('node:path').sep).join('/'))));`;
     const paths = JSON.parse(await run('setup.cjs', loaded)) as string[];
     expect(paths.some((path) => path.endsWith('jest-reporter/dist/setup.js'))).toBe(true);
     expect(

@@ -44,7 +44,7 @@ function create(options: ProbaraJestOptions) {
 
 async function runEmpty(options: ProbaraJestOptions) {
   const reporter = create(options);
-  void reporter.onRunStart();
+  await reporter.onRunStart();
   await reporter.onRunComplete();
   return reporter;
 }
@@ -98,7 +98,7 @@ describe('ProbaraJestReporter lifecycle', () => {
         rootDir: ROOT_DIR,
         projectID: 'PRB',
       } as ProbaraJestOptions);
-      void reporter.onRunStart();
+      await reporter.onRunStart();
       reporter.onTestCaseResult(fakeTest(), fakeCaseResult(30));
       await reporter.onRunComplete();
 
@@ -115,8 +115,8 @@ describe('ProbaraJestReporter lifecycle', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const reporter = create(null as unknown as ProbaraJestOptions);
     const test = fakeTest();
+    await expect(reporter.onRunStart()).resolves.toBeUndefined();
     expect(() => {
-      void reporter.onRunStart();
       reporter.onTestFileStart(test);
       reporter.onTestCaseStart(
         test,
@@ -143,7 +143,7 @@ describe('ProbaraJestReporter lifecycle', () => {
     });
     const reporter = create(options);
     const test = fakeTest();
-    void reporter.onRunStart();
+    await reporter.onRunStart();
     reporter.onTestCaseResult(test, fakeCaseResult(30));
     await reporter.onRunComplete();
 
@@ -169,7 +169,7 @@ describe('ProbaraJestReporter with a results file', () => {
         rootDir: ROOT_DIR,
       });
       const test = fakeTest();
-      void reporter.onRunStart();
+      await reporter.onRunStart();
       reporter.onTestCaseResult(
         test,
         fakeCaseResult(29, { titles: ['PRB-7 logs in'], status: 'failed' }),
@@ -204,7 +204,7 @@ describe.each([29, 30] as const)(
       await fake.close();
     });
 
-    function start(options: ProbaraJestOptions = {}) {
+    async function start(options: ProbaraJestOptions = {}) {
       const log = capturingLogger();
       const reporter = create({
         env: { PROBARA_API_TOKEN: TOKEN, PROBARA_PROJECT: 'PRB', PROBARA_BASE_URL: fake.baseUrl },
@@ -213,7 +213,7 @@ describe.each([29, 30] as const)(
         rootDir: ROOT_DIR,
         ...options,
       });
-      void reporter.onRunStart();
+      await reporter.onRunStart();
       return { reporter, log };
     }
 
@@ -230,7 +230,7 @@ describe.each([29, 30] as const)(
     }
 
     it('sends every attempt of a retried test as its own result, in order, into one run it closes', async () => {
-      const { reporter } = start();
+      const { reporter } = await start();
       const test = fakeTest();
       const flaky = ['login', 'is flaky'];
       const [first, retry] = [at('2026-09-30T10:00:01.000Z'), at('2026-09-30T10:00:02.500Z')];
@@ -265,7 +265,7 @@ describe.each([29, 30] as const)(
     });
 
     it('sends the skipped tests of each file once, as skipped, and a todo as skipped with a note', async () => {
-      const { reporter } = start();
+      const { reporter } = await start();
       const test = fakeTest();
       const ran = fakeCaseResult(version, { titles: ['login', 'logs in'] });
       const todo = fakeCaseResult(version, {
@@ -298,7 +298,7 @@ describe.each([29, 30] as const)(
     });
 
     it('sends when each attempt started, pairing the starts of files that run side by side', async () => {
-      const { reporter } = start();
+      const { reporter } = await start();
       const login = fakeTest('login.test.js');
       const cart = fakeTest('cart.test.js');
       reporter.onTestFileStart(login);
@@ -338,7 +338,7 @@ describe.each([29, 30] as const)(
     });
 
     it('warns about a test file Jest could not run, naming it, and reports nothing of it', async () => {
-      const { reporter, log } = start();
+      const { reporter, log } = await start();
       const broken = fakeTest('src/broken.test.js');
       reporter.onTestFileStart(broken);
       reporter.onTestFileResult(
@@ -356,7 +356,7 @@ describe.each([29, 30] as const)(
     });
 
     it('takes the reason of a file Jest could not run from its stack when it has no message', async () => {
-      const { reporter, log } = start();
+      const { reporter, log } = await start();
       const broken = fakeTest('src/broken.test.js');
       reporter.onTestFileStart(broken);
       reporter.onTestFileResult(
@@ -391,7 +391,7 @@ describe.each([29, 30] as const)(
     ])(
       'sends the failure of a file whose tests ran, as the failed test jest-junit writes for it, %s',
       async (_mode, options: ProbaraJestOptions, passedKey, failureKey) => {
-        const { reporter, log } = start(options);
+        const { reporter, log } = await start(options);
         const test = fakeTest();
         const passed = fakeCaseResult(version, { titles: ['login', 'logs in'] });
         reporter.onTestFileStart(test);
@@ -414,7 +414,7 @@ describe.each([29, 30] as const)(
     );
 
     it('sends a skipped test and a test of the same name that ran, each once', async () => {
-      const { reporter } = start();
+      const { reporter } = await start();
       const test = fakeTest();
       const ran = fakeCaseResult(version, { titles: ['login', 'logs in'] });
       const skipped = fakeCaseResult(version, {
@@ -434,7 +434,7 @@ describe.each([29, 30] as const)(
     });
 
     it('sends each attempt once when two Jest projects run the same file at the same time', async () => {
-      const { reporter } = start();
+      const { reporter } = await start();
       const [node, dom] = [
         fakeTest('src/login.test.js', 'node'),
         fakeTest('src/login.test.js', 'dom'),
@@ -463,7 +463,7 @@ describe.each([29, 30] as const)(
     });
 
     it("fills a title's {displayName} with the name of the file's Jest project, like jest-junit", async () => {
-      const { reporter } = start();
+      const { reporter } = await start();
       const test = fakeTest('src/login.test.js', 'dom');
       const shows = fakeCaseResult(version, { titles: ['login', 'runs in {displayName}'] });
       reporter.onTestFileStart(test);
@@ -478,7 +478,7 @@ describe.each([29, 30] as const)(
     });
 
     it("fills a {displayName} with each project's own name when two projects run the file at once", async () => {
-      const { reporter, log } = start();
+      const { reporter, log } = await start();
       const [node, dom] = [
         fakeTest('src/login.test.js', 'node'),
         fakeTest('src/login.test.js', 'dom'),
@@ -512,7 +512,7 @@ describe.each([29, 30] as const)(
     });
 
     it('keys without the file with keyIncludesFile false', async () => {
-      const { reporter } = start({ keyIncludesFile: false });
+      const { reporter } = await start({ keyIncludesFile: false });
       const test = fakeTest();
       reporter.onTestCaseResult(
         test,
@@ -528,7 +528,7 @@ describe.each([29, 30] as const)(
     });
 
     it('logs the counts of what it handed over, then core logs the run link', async () => {
-      const { reporter, log } = start();
+      const { reporter, log } = await start();
       const test = fakeTest();
       reporter.onTestCaseResult(test, fakeCaseResult(version, { titles: ['a'], status: 'failed' }));
       reporter.onTestCaseResult(test, fakeCaseResult(version, { titles: ['a'], invocations: 2 }));
@@ -550,7 +550,7 @@ describe.each([29, 30] as const)(
     });
 
     it('names itself first in the User-Agent', async () => {
-      const { reporter } = start();
+      const { reporter } = await start();
       reporter.onTestCaseResult(fakeTest(), fakeCaseResult(version));
       await reporter.onRunComplete();
 
@@ -560,7 +560,7 @@ describe.each([29, 30] as const)(
     });
 
     it('logs one redacted error line for an attempt it cannot translate, and sends the others', async () => {
-      const { reporter, log } = start();
+      const { reporter, log } = await start();
       const broken = fakeCaseResult(version);
       Object.defineProperty(broken, 'ancestorTitles', {
         get: () => {
@@ -579,7 +579,7 @@ describe.each([29, 30] as const)(
 
     it('never fails the Jest run when reporting fails', async () => {
       fake.fail('report', { status: 422 });
-      const { reporter, log } = start();
+      const { reporter, log } = await start();
       reporter.onTestCaseResult(fakeTest(), fakeCaseResult(version));
 
       await expect(reporter.onRunComplete()).resolves.toBeUndefined();
@@ -599,7 +599,7 @@ describe('ProbaraJestReporter root directory', () => {
         env: { PROBARA_API_TOKEN: TOKEN, PROBARA_PROJECT: 'PRB', PROBARA_BASE_URL: fake.baseUrl },
         logger: capturingLogger().logger,
       });
-      void reporter.onRunStart();
+      await reporter.onRunStart();
       reporter.onTestCaseResult(
         { path: join(realpathSync(process.cwd()), 'src', 'cart.test.js') },
         fakeCaseResult(30, { titles: ['cart', 'adds'] }),

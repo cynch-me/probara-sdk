@@ -10,6 +10,7 @@
  */
 import type { JestAttempt, JestCaseStart, JestFileResult, JestTest } from './jest.js';
 import type { ProbaraJestOptions as Options } from './options.js';
+import type { JestRunResults } from './outcome.js';
 import {
   probara as helpers,
   type Probara as Helpers,
@@ -72,8 +73,8 @@ class ProbaraJestReporter {
     reporterOf(this).onTestFileResult(test, result);
   }
 
-  onRunComplete(): Promise<void> {
-    return reporterOf(this).onRunComplete();
+  onRunComplete(contexts?: unknown, results?: JestRunResults): Promise<void> {
+    return reporterOf(this).onRunComplete(contexts, results);
   }
 
   getLastError(): Error | undefined {

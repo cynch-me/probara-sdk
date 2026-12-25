@@ -68,6 +68,8 @@ export function toResultInput(
     identity,
     status: statusOf(attempt.status),
     suitePath,
+    attempt: Math.max(1, attempt.invocations ?? 1),
+    file: path,
     ...metadataResultFields(metadata, {
       caseIds: linkedCaseIds(metadata.ids, ids),
       caseSteps: details?.caseSteps ?? [],

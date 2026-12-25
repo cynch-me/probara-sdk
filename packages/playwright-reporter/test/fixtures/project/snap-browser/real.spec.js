@@ -47,11 +47,13 @@ test('captures a still page and restores it', async ({ page }) => {
   await probaraSnap(page, 'viewport');
   await probaraSnap(page, 'full', {
     fullPage: true,
-    threshold: 0.05,
+    diff: 'sensitive',
     hide: ['.clock'],
     remove: ['.banner'],
     mask: ['.spin'],
   });
+
+  await probaraSnap(page, 'photo', { type: 'jpeg', quality: 60, ariaSnapshot: true });
 
   expect(before).toMatchObject({ animation: '1s', clock: 'visible', banner: 'block' });
   expect(during).toEqual([
@@ -71,10 +73,19 @@ test('captures a still page and restores it', async ({ page }) => {
       secret: 'hidden',
       banner: 'none',
     },
+    {
+      styles: before.styles + 1,
+      animation: '0s',
+      caret: 'rgba(0, 0, 0, 0)',
+      clock: 'visible',
+      secret: 'hidden',
+      banner: 'block',
+    },
   ]);
   expect(options.map((given) => [given.fullPage, given.mask.length])).toEqual([
     [false, 2],
     [true, 3],
+    [false, 2],
   ]);
   expect(await stateOf(page)).toEqual(before);
 });

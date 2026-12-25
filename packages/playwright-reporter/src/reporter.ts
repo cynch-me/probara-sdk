@@ -90,6 +90,8 @@ export default class ProbaraPlaywrightReporter implements Reporter {
   private textRendering: string | undefined;
   /** The `snap` option: a shard of a sharded run is sent even without screenshots. */
   private snap = false;
+  /** The job has no API token and signs in to Snap alone. */
+  private snapOnly = false;
   /** The Playwright of the run, as the automation library of each screenshot. */
   private automationLibrary: SnapScreenshotInput['automationLibrary'];
   /** `config.shard` as Probara Snap counts it: the index from 0. */
@@ -132,6 +134,7 @@ export default class ProbaraPlaywrightReporter implements Reporter {
       this.snapBuildNameOf = setup.snapBuildNameOf;
       this.textRendering = textRenderingWarning(config.projects);
       this.snap = setup.snap;
+      this.snapOnly = setup.snapOnly;
       this.shard = snapShardOf(config);
       this.automationLibrary =
         typeof config.version === 'string' && config.version !== ''
@@ -247,7 +250,7 @@ export default class ProbaraPlaywrightReporter implements Reporter {
    * the last attempt replaces the ones before. Nothing is kept while reporting is off.
    */
   private collectSnaps(test: TestCase, result: TestResult, input: TestResultInput): void {
-    if (this.probara?.enabled !== true) return;
+    if (this.probara?.enabled !== true && !this.snapOnly) return;
     const { captures, failures } = snapsOfAttempt(test, result, input, {
       rootDir: this.core?.rootDir,
       automationLibrary: this.automationLibrary,

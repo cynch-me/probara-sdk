@@ -100,36 +100,37 @@ use: {
 
 <!-- snap-options-table -->
 
-| Option         | Type                                 | Default                | What it does                                                                                                             |
-| -------------- | ------------------------------------ | ---------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `element`      | `string \| Locator \| ElementHandle` | the page               | Capture this element only                                                                                                |
-| `has`          | `Locator`                            | none                   | The `element` contains this one, as in `page.locator`                                                                    |
-| `hasNot`       | `Locator`                            | none                   | The `element` does not contain this one                                                                                  |
-| `hasText`      | `string \| RegExp`                   | none                   | The `element` contains this text                                                                                         |
-| `hasNotText`   | `string \| RegExp`                   | none                   | The `element` does not contain this text                                                                                 |
-| `padding`      | `number \| number[]`                 | none                   | Pixels of the page around the element, on all sides or as in CSS: `[vertical, horizontal]`, `[top, right, bottom, left]` |
-| `clip`         | `{ x, y, width, height }`            | none                   | Capture this part of the page                                                                                            |
-| `fullPage`     | `boolean`                            | `false`                | Take the whole scrollable page instead of the viewport                                                                   |
-| `viewports`    | list, see [viewports](#viewports)    | the size of the page   | Take a screenshot at each of these sizes                                                                                 |
-| `scale`        | `'css' \| 'device'`                  | `device`               | `css` makes one pixel of each CSS pixel, on any screen                                                                   |
-| `mask`         | `(string \| Locator)[]`              | none                   | Paint a box over these elements                                                                                          |
-| `maskColor`    | `string`                             | `#FF00FF`              | The color of the boxes                                                                                                   |
-| `hide`         | `(string \| Locator)[]`              | none                   | Make these elements invisible, keeping their space                                                                       |
-| `remove`       | `(string \| Locator)[]`              | none                   | Take these elements out of the layout                                                                                    |
-| `css`          | `string`                             | none                   | CSS of the capture alone                                                                                                 |
-| `animations`   | `'disabled' \| 'allow'`              | `disabled`             | `allow` leaves CSS animations and transitions running                                                                    |
-| `disableHover` | `boolean`                            | `true`                 | Move the mouse off the page when it is over an element                                                                   |
-| `stabilize`    | `boolean` or an object of steps      | `true`                 | The [steps](#what-probarasnap-does-before-the-capture) that hold the page still                                          |
-| `timeout`      | `number`                             | `10000`                | How long the page has to settle, in milliseconds                                                                         |
-| `before`       | `({ stabilize }) => unknown`         | none                   | Called before each capture, once the viewport is set. `await stabilize()` waits for the page to settle                   |
-| `after`        | `() => unknown`                      | none                   | Called after each capture, with the page as it was                                                                       |
-| `ariaSnapshot` | `boolean`                            | `false`                | Capture the [ARIA snapshot](#aria-snapshots) too                                                                         |
-| `threshold`    | `number`                             | Probara's default      | How different two pixels must be to count as a change, from 0 to 1                                                       |
-| `diff`         | preset or detectors                  | the project's          | How the screenshot is compared: see [not sent yet](#not-sent-yet)                                                        |
-| `tag`          | `string \| string[]`                 | none                   | Tags of the screenshot                                                                                                   |
-| `description`  | `string`                             | none                   | What the screenshot shows, for its reviewer                                                                              |
-| `locale`       | `string`                             | the `lang` of `<html>` | The language of the page, such as `es-CO`                                                                                |
-| `baseName`     | `string \| string[]`                 | its own name           | The names of the screenshots to compare with, the first that has a baseline                                              |
+| Option         | Type                                      | Default                | What it does                                                                                                             |
+| -------------- | ----------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `element`      | `string \| Locator \| ElementHandle`      | the page               | Capture this element only                                                                                                |
+| `has`          | `Locator`                                 | none                   | The `element` contains this one, as in `page.locator`                                                                    |
+| `hasNot`       | `Locator`                                 | none                   | The `element` does not contain this one                                                                                  |
+| `hasText`      | `string \| RegExp`                        | none                   | The `element` contains this text                                                                                         |
+| `hasNotText`   | `string \| RegExp`                        | none                   | The `element` does not contain this text                                                                                 |
+| `padding`      | `number \| number[]`                      | none                   | Pixels of the page around the element, on all sides or as in CSS: `[vertical, horizontal]`, `[top, right, bottom, left]` |
+| `clip`         | `{ x, y, width, height }`                 | none                   | Capture this part of the page                                                                                            |
+| `fullPage`     | `boolean`                                 | `false`                | Take the whole scrollable page instead of the viewport                                                                   |
+| `viewports`    | list, see [viewports](#viewports)         | the size of the page   | Take a screenshot at each of these sizes                                                                                 |
+| `scale`        | `'css' \| 'device'`                       | `device`               | `css` makes one pixel of each CSS pixel, on any screen                                                                   |
+| `mask`         | `(string \| Locator)[]`                   | none                   | Paint a box over these elements                                                                                          |
+| `maskColor`    | `string`                                  | `#FF00FF`              | The color of the boxes                                                                                                   |
+| `hide`         | `(string \| Locator)[]`                   | none                   | Make these elements invisible, keeping their space                                                                       |
+| `remove`       | `(string \| Locator)[]`                   | none                   | Take these elements out of the layout                                                                                    |
+| `css`          | `string`                                  | none                   | CSS of the capture alone                                                                                                 |
+| `animations`   | `'disabled' \| 'allow'`                   | `disabled`             | `allow` leaves CSS animations and transitions running                                                                    |
+| `disableHover` | `boolean`                                 | `true`                 | Move the mouse off the page when it is over an element                                                                   |
+| `stabilize`    | `boolean` or an object of steps           | `true`                 | The [steps](#what-probarasnap-does-before-the-capture) that hold the page still                                          |
+| `timeout`      | `number`                                  | `10000`                | How long the page has to settle, in milliseconds                                                                         |
+| `before`       | `({ stabilize }) => unknown`              | none                   | Called before each capture, once the viewport is set. `await stabilize()` waits for the page to settle                   |
+| `after`        | `() => unknown`                           | none                   | Called after each capture, with the page as it was                                                                       |
+| `ariaSnapshot` | `boolean`                                 | `false`                | Capture the [ARIA snapshot](#aria-snapshots) too                                                                         |
+| `type`         | `'png' \| 'jpeg'`                         | `png`                  | The format of the image. `jpeg` is smaller, and its artifacts can count as changes                                       |
+| `quality`      | `number`                                  | the browser's          | The quality of a `jpeg`, from 0 to 100                                                                                   |
+| `diff`         | `'tolerant'`, another preset or detectors | the project's          | How different the images must be to count as a change: see [comparison](#how-screenshots-are-compared)                   |
+| `tag`          | `string \| string[]`                      | none                   | Tags of the screenshot                                                                                                   |
+| `description`  | `string`                                  | none                   | What the screenshot shows, for its reviewer                                                                              |
+| `locale`       | `string`                                  | the `lang` of `<html>` | The language of the page, such as `es-CO`                                                                                |
+| `baseName`     | `string \| string[]`                      | its own name           | The names of the screenshots to compare with, the first that has a baseline                                              |
 
 The first argument may be a page, a frame or a locator:
 
@@ -206,13 +207,50 @@ test('cart', async ({ page }) => {
 ```
 
 It takes a page, a frame or a locator, and the options that choose an element, hold the page still and
-describe the capture. It needs Playwright 1.49.
+describe the capture. It needs Playwright 1.49. Taken with a screenshot, both show together in the review. A
+page without accessible content gives an empty one, which is left out with a warning.
 
-## Not sent yet
+## How screenshots are compared
 
-Probara Snap does not take these yet. The reporter captures them, leaves them out of the build, and
-warns once that it did: ARIA snapshots, `description`, `diff` and `tag`, and the screenshots of
-the repetitions of `--repeat-each` after the first.
+`diff` says how different two images must be to count as a change. Without it, the one of the Snap settings of
+the project is used.
+
+- A preset, from the one that sees the most to the one that sees the least: `strict`, `sensitive`, `standard`,
+  `tolerant`, `relaxed`.
+- Detectors of your own: `{ detectors: [{ colorThreshold: 0.2, minDiffArea: 4 }], antialiasing: true }`. A
+  detector finds a change where at least `minDiffArea` pixels differ by more than `colorThreshold`, from 0 to 1.
+
+It took the place of `threshold`: a call that still has it fails, and says so.
+
+What is too long is cut with a warning: a `description` at 2,000 characters, a tag at 128, and the tags after
+the 50th are left out.
+
+## Repeated tests and traces
+
+Each repetition of `--repeat-each` keeps its own screenshots. When Playwright records a trace of a test, its
+screenshots carry it, so you can open it beside a change: a ZIP of up to 50 MiB.
+
+## Credentials in CI
+
+`PROBARA_API_TOKEN` sends the results and the screenshots: an app token, or an upload key that reaches one project
+only. In GitHub Actions the screenshots need no token: give the job `id-token: write`, and turn on GitHub Actions
+sign-in in the Snap settings of the project. The pull request of a fork, which gets no secret, is let in by its
+own setting:
+
+```yaml
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PROBARA_SNAP: 'true'
+```
+
+The results still need the token. A job without one sends only its screenshots when the `snap` option is on
+(`PROBARA_SNAP=true`), and says so. [Probara Snap in CI](https://github.com/cynch-me/probara-sdk/blob/main/packages/cli/docs/ci/snap.md#credentials) has
+the setup of each one and what a refusal means.
 
 ## The commit and the branch
 
@@ -301,7 +339,7 @@ the others are skipped instead, and the build is never a baseline.
   Say it yourself when the filter leaves screenshots out:
 
 ```bash
-PROBARA_SNAP_SUBSET=true npx playwright test --grep checkout
+PROBARA_SNAP_SUBSET=true npx playwright test --grep cart
 ```
 
 `snapSubset: false` says that the run is whole, whatever its command.
@@ -365,9 +403,10 @@ screenshots joins too.
 
 ## Failure screenshots
 
-The screenshots Playwright takes on failure (`screenshot: 'only-on-failure'`) and the files a test
-attaches stay [attachments](attachments.md) of the result. Only `probaraSnap` sends screenshots to
-Probara Snap, and they are not attached to the result.
+The screenshots Playwright takes on failure (`screenshot: 'only-on-failure'`) are sent as failures of the build,
+one for each failed attempt, when the run takes part in Probara Snap: with the `snap` option, or once a test calls
+`probaraSnap`. They also stay [attachments](attachments.md) of the result, as the files a test attaches do. The
+screenshots of `probaraSnap` are not attached.
 
 ## When the upload fails
 

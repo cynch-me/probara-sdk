@@ -1,7 +1,11 @@
 /** Probara Snap in the reporter: the screenshots of `probaraSnap` go out as one shard at the end. */
 import type { FullConfig } from '@playwright/test/reporter';
 import type { Logger } from '@probara/core';
-import { startFakeProbara, type FakeProbara } from '@probara/test-support/fake-probara';
+import {
+  githubOidcEnv,
+  startFakeProbara,
+  type FakeProbara,
+} from '@probara/test-support/fake-probara';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fakeConfig, fakeResult, fakeTest } from '../test/support/playwright-fakes.js';
 import { png, snapped } from '../test/support/snap-fakes.js';
@@ -85,6 +89,8 @@ describe('ProbaraPlaywrightReporter with Snap screenshots', () => {
         sha256: expect.stringMatching(/^[0-9a-f]{64}$/) as string,
         browser: 'chromium',
         viewport: { width: 1280, height: 720 },
+        document: { width: 1280, height: 2000 },
+        mediaType: 'screen',
         colorMode: 'light',
         sdk: { name: '@probara/playwright-reporter', version: VERSION },
         test: {
@@ -108,6 +114,8 @@ describe('ProbaraPlaywrightReporter with Snap screenshots', () => {
         sha256: expect.stringMatching(/^[0-9a-f]{64}$/) as string,
         browser: 'chromium',
         viewport: { width: 1280, height: 720 },
+        document: { width: 1280, height: 2000 },
+        mediaType: 'screen',
         colorMode: 'light',
         sdk: { name: '@probara/playwright-reporter', version: VERSION },
         test: {
@@ -162,6 +170,8 @@ describe('ProbaraPlaywrightReporter with Snap screenshots', () => {
         browserVersion: '132.0',
         url: 'http://localhost:3000/cart',
         viewport: { width: 1280, height: 720 },
+        document: { width: 1280, height: 2000 },
+        mediaType: 'screen',
         colorMode: 'light',
         sdk: { name: '@probara/playwright-reporter', version: VERSION },
         automationLibrary: { name: '@playwright/test', version: '1.50.1' },
@@ -479,6 +489,26 @@ describe('ProbaraPlaywrightReporter with Snap screenshots', () => {
     expect(fake.requestsTo('snapUploadFile')).toHaveLength(1);
   });
 
+  it('sends only the screenshots of a GitHub Actions job without a token that takes part in Snap', async () => {
+    await fake.close();
+    fake = await startFakeProbara({ token: TOKEN, snapCi: { project: 'PRB', oidc: true } });
+    const env = { PROBARA_API_TOKEN: '', ...githubOidcEnv(fake.githubOidcUrl) };
+    const reporter = reporterOf(env, {}, { snap: true });
+    reporter.onTestEnd(
+      fakeTest({ titles: ['home'] }),
+      fakeResult({ attachments: await snapped(['home', 1]) }),
+    );
+    await reporter.onEnd();
+
+    expect(fake.snapBuilds()[0]?.screenshots).toMatchObject([{ name: 'home' }]);
+    expect(fake.reports()).toEqual([]);
+    expect(fake.runs()).toEqual([]);
+    expect(lines).toEqual([
+      'info: The API token is not set: this job sends only its Snap screenshots, not its test results',
+      expect.stringContaining('info: Sent 1 screenshot to the Snap build #1') as string,
+    ]);
+  });
+
   it('sends no Snap request and logs no Snap line for a run without screenshots, or while reporting is off', async () => {
     const reporter = reporterOf();
     reporter.onTestEnd(fakeTest(), fakeResult());
@@ -491,7 +521,7 @@ describe('ProbaraPlaywrightReporter with Snap screenshots', () => {
     expect(lines.filter((line) => line.includes('Snap'))).toEqual([]);
   });
 
-  it('keeps the screenshots of a repeated test out of the build, which holds one of each name, and says so', async () => {
+  it('sends the screenshots of a repeated test once per repeat', async () => {
     const reporter = reporterOf();
     for (const repeatEachIndex of [0, 1, 2]) {
       reporter.onTestEnd(
@@ -502,10 +532,13 @@ describe('ProbaraPlaywrightReporter with Snap screenshots', () => {
 
     await reporter.onEnd();
 
-    expect(fake.snapBuilds()[0]?.screenshots.map(({ name }) => name)).toEqual(['home']);
-    expect(lines).toContain(
-      'warn: Probara Snap does not take 2 repeated screenshots yet: left out',
-    );
+    const sent = fake.snapBuilds()[0]?.screenshots as { name: string; repeat?: number }[];
+    expect(sent.map(({ name, repeat }) => [name, repeat])).toEqual([
+      ['home', undefined],
+      ['home', 1],
+      ['home', 2],
+    ]);
+    expect(lines.filter((line) => line.startsWith('warn:'))).toEqual([]);
   });
 
   it('sends the screenshots of each test to the build its snapBuildName names', async () => {

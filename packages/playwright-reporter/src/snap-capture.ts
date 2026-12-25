@@ -1,6 +1,6 @@
 /**
  * What takes a screenshot of a Playwright page for Probara Snap, apart from Playwright Test: it hands each one over as
- * two attachments of the running attempt, a description ({@link SNAP_CONTENT_TYPE}) followed by its PNG
+ * two attachments of the running attempt, a description ({@link SNAP_CONTENT_TYPE}) followed by its image
  * ({@link SNAP_IMAGE_CONTENT_TYPE}) or its text. `@probara/playwright-reporter/capture` for the packages of Probara that
  * drive a page with another runner.
  */
@@ -27,6 +27,7 @@ import {
   type SnapDescription,
   type SnapDetails,
   type SnapHookTools,
+  type SnapImageFormat,
   type SnapPage,
   type SnapPageContext,
   type SnapPageFacts,
@@ -69,7 +70,7 @@ export interface SnapHooks {
 
 /** Options of {@link probaraSnap}. */
 export interface ProbaraSnapOptions
-  extends SnapCommonOptions, SnapElementOptions, SnapHiding, SnapHooks {
+  extends SnapCommonOptions, SnapImageFormat, SnapElementOptions, SnapHiding, SnapHooks {
   /** Elements painted over with a box, besides `data-probara-snap="blackout"` and `data-probara-snap-mask`. */
   mask?: readonly (string | Locator)[] | undefined;
   /** The part of the page to capture, in CSS pixels. */
@@ -84,12 +85,7 @@ export interface ProbaraSnapOptions
 
 /** Options of {@link probaraAriaSnapshot}. */
 export interface ProbaraAriaSnapshotOptions
-  extends
-    Omit<SnapDetails, 'threshold' | 'diff'>,
-    SnapSettling,
-    SnapElementOptions,
-    SnapHiding,
-    SnapHooks {}
+  extends Omit<SnapDetails, 'diff'>, SnapSettling, SnapElementOptions, SnapHiding, SnapHooks {}
 
 type Element = Locator | ElementHandle;
 
@@ -318,11 +314,12 @@ async function shoot(
   element: Element | undefined,
   options: ProbaraSnapOptions,
 ): Promise<Buffer> {
-  const { stabilize, padding, clip, scale } = options;
+  const { stabilize, padding, clip, scale, type = 'png', quality } = options;
   const carets =
     stabilize !== false && (typeof stabilize !== 'object' || stabilize.hideCarets !== false);
   const common = {
-    type: 'png' as const,
+    type,
+    ...(quality === undefined ? {} : { quality }),
     animations: options.animations ?? ('disabled' as const),
     caret: carets ? ('hide' as const) : ('initial' as const),
     mask: [...SNAP_MASK_SELECTORS, ...(options.mask ?? [])].map((each) =>
@@ -467,8 +464,11 @@ export function createSnapHelpers(running: () => SnapAttempt): {
         const described = { name, captureIndex, ...describe(page, options, facts) };
         if (image !== undefined) attach(described, SNAP_IMAGE_CONTENT_TYPE, Buffer.from(image));
         if (aria !== undefined) {
-          const description: SnapDescription = { ...described, kind: 'aria' };
-          delete description.threshold;
+          const description: SnapDescription = {
+            ...described,
+            kind: 'aria',
+            ...(image === undefined ? {} : { parentName: name }),
+          };
           delete description.diff;
           attach(description, SNAP_TEXT_CONTENT_TYPE, Buffer.from(aria));
         }

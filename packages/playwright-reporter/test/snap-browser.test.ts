@@ -70,7 +70,13 @@ describe.skipIf(!chromiumInstalled())('the options of probaraSnap on real Chromi
         { width: 500, height: 400 },
         { width: 844, height: 390 },
       ]);
-      expect(output).toContain('Probara Snap does not take 4 ARIA snapshots yet: left out');
+      const aria = fake.snapBuilds()[0]?.screenshots.filter(({ kind }) => kind === 'aria');
+      expect(aria?.map(({ name, parentName }) => [name, parentName])).toEqual([
+        ['both', 'both'],
+        ['tree', undefined],
+        ['box', undefined],
+      ]);
+      expect(output).toContain('Probara Snap left out the text, which is empty: "strict"');
     },
     TIMEOUT,
   );
@@ -105,7 +111,7 @@ describe.skipIf(!chromiumInstalled())('probaraSnap on a real Chromium page', () 
     expect(run.exitCode).toBe(0);
   });
 
-  it('sends two PNGs with the browser, the viewport and the color scheme of the page', () => {
+  it('sends PNGs, a JPEG and its ARIA snapshot with the browser, the viewport and the color scheme of the page', () => {
     expect(fake.snapBuilds()[0]?.screenshots).toMatchObject([
       {
         name: 'viewport',
@@ -113,11 +119,19 @@ describe.skipIf(!chromiumInstalled())('probaraSnap on a real Chromium page', () 
         viewport: { width: 800, height: 600 },
         colorMode: 'dark',
       },
-      { name: 'full', threshold: 0.05, viewport: { width: 800, height: 600 }, colorMode: 'dark' },
+      { name: 'full', diff: 'sensitive', viewport: { width: 800, height: 600 }, colorMode: 'dark' },
+      { name: 'photo', viewport: { width: 800, height: 600 } },
+      { name: 'photo', kind: 'aria', parentName: 'photo' },
     ]);
-    const uploads = fake.requestsTo('snapUploadFile').map((request) => request.body);
-    expect(uploads).toHaveLength(2);
-    for (const upload of uploads) expect(upload).toMatchObject({ type: 'image/png' });
-    expect(fake.snapFiles()).toHaveLength(2);
+    const uploads = fake
+      .requestsTo('snapUploadFile')
+      .map(({ body }) => (body as { type: string }).type);
+    expect(uploads.sort()).toEqual([
+      expect.stringMatching(/yaml/) as string,
+      'image/jpeg',
+      'image/png',
+      'image/png',
+    ]);
+    expect(fake.snapFiles()).toHaveLength(4);
   });
 });

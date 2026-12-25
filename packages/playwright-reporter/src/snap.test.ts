@@ -52,6 +52,35 @@ describe('probaraSnap', () => {
     expect(of('screenshot')[0]?.argument).toMatchObject({ fullPage: false });
   });
 
+  it('takes a JPEG of the quality asked for', async () => {
+    const { page, of } = fakePage();
+
+    await setup().snap(page, 'home', { type: 'jpeg', quality: 80 });
+    await setup().snap(page, 'cart', { type: 'jpeg' });
+
+    const [home, cart] = of('screenshot').map(({ argument }) => argument);
+    expect(home).toMatchObject({ type: 'jpeg', quality: 80 });
+    expect(cart).toMatchObject({ type: 'jpeg' });
+    expect(cart).not.toHaveProperty('quality');
+  });
+
+  it('names the screenshot an ARIA snapshot was taken with, and none for one taken alone', async () => {
+    const info = { attachments: [] as Attachment[] };
+    const helpers = createSnapHelpers(() => info);
+    const body = { ariaSnapshot: () => Promise.resolve('- heading "Shop"') };
+    const page = { ...fakePage().page, locator: () => body } as unknown as Page;
+
+    await helpers.probaraSnap(page, 'home', { ariaSnapshot: true });
+    await helpers.probaraAriaSnapshot(page, 'menu');
+
+    const captures = snapCapturesOf(info.attachments, { automationKey: 'k' });
+    expect(captures.map(({ name, kind, parentName }) => [name, kind, parentName])).toEqual([
+      ['home', undefined, undefined],
+      ['home', 'aria', 'home'],
+      ['menu', 'aria', undefined],
+    ]);
+  });
+
   it('gives the page back when Playwright cannot take the screenshot', async () => {
     const { page, calls } = fakePage();
     const broken = {
@@ -96,10 +125,10 @@ describe('probaraSnap', () => {
     });
   });
 
-  it('attaches the PNG with its name, browser, viewport, color scheme and threshold for the reporter', async () => {
+  it('attaches the PNG with its name, browser, viewport, color scheme and comparison for the reporter', async () => {
     const { snap, captures } = setup();
 
-    await snap(fakePage({ dark: true }).page, 'home', { threshold: 0.2 });
+    await snap(fakePage({ dark: true }).page, 'home', { diff: 'sensitive' });
     await snap(fakePage({ viewport: null }).page, 'cart');
 
     expect(captures()).toEqual([
@@ -110,7 +139,7 @@ describe('probaraSnap', () => {
         document: { width: 1280, height: 2000 },
         mediaType: 'screen',
         colorMode: 'dark',
-        threshold: 0.2,
+        diff: 'sensitive',
         body: png(7),
       },
       {
@@ -169,8 +198,8 @@ describe('probaraSnap', () => {
     await expect(snap(page, '  ')).rejects.toThrow('probaraSnap(): the name must be a non-blank');
     await expect(snap(page, 'x'.repeat(256))).rejects.toThrow('at most 255 characters');
     await expect(snap(page, 7 as unknown as string)).rejects.toThrow('probaraSnap(): the name');
-    await expect(snap(page, 'home', { threshold: 1.5 })).rejects.toThrow(
-      'probaraSnap(): threshold must be a number from 0 to 1',
+    await expect(snap(page, 'home', { quality: 80 })).rejects.toThrow(
+      'probaraSnap(): quality is for the type jpeg alone',
     );
     await expect(snap(page, 'home', { hasText: 'Pay' })).rejects.toThrow('need an element');
     await expect(

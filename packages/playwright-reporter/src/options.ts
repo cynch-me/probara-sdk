@@ -145,6 +145,7 @@ export function resolveSetup(options: ProbaraPlaywrightOptions, rootDir: string)
   const setup = resolveAdapterSetup(own, {
     rootDir,
     clientName: CLIENT_NAME,
+    snap: snap.snap,
     adapterProblems: [
       capture.problem,
       wrongName ? BUILD_NAME_PROBLEM : undefined,

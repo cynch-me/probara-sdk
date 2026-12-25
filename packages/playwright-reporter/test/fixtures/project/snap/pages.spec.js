@@ -40,7 +40,7 @@ function pageOf(seed) {
 test.describe('pages', () => {
   test('PRB-7 home', async () => {
     await probaraSnap(pageOf(1), 'home');
-    await probaraSnap(pageOf(2), 'home-menu', { threshold: 0.1 });
+    await probaraSnap(pageOf(2), 'home-menu', { diff: 'sensitive' });
   });
 
   test('cart, on its second attempt', async ({}, testInfo) => {

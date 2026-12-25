@@ -311,6 +311,9 @@ Options:
   --job-url <url>                  Page of the CI job
                                    env: PROBARA_CI_JOB_URL
                                    default: detected from the CI
+  --ci-run-id <id>                 CI run of the results, the same in every job of it
+                                   env: PROBARA_CI_RUN_ID
+                                   default: detected from the CI
   --machine <id>                   What tells this execution of the job from the others of the same
                                    CI run, such as the legs of a matrix
                                    env: PROBARA_MACHINE
@@ -525,6 +528,9 @@ Options:
                                    default: detected from the CI
   --job-url <url>                  Page of the CI job
                                    env: PROBARA_CI_JOB_URL
+                                   default: detected from the CI
+  --ci-run-id <id>                 CI run of the results, the same in every job of it
+                                   env: PROBARA_CI_RUN_ID
                                    default: detected from the CI
   --machine <id>                   What tells this execution of the job from the others of the same
                                    CI run, such as the legs of a matrix
@@ -1005,6 +1011,9 @@ Options:
   --job-url <url>                  Page of the CI job
                                    env: PROBARA_CI_JOB_URL
                                    default: detected from the CI
+  --ci-run-id <id>                 CI run of the results, the same in every job of it
+                                   env: PROBARA_CI_RUN_ID
+                                   default: detected from the CI
   --machine <id>                   What tells this execution of the job from the others of the same
                                    CI run, such as the legs of a matrix
                                    env: PROBARA_MACHINE
@@ -1239,6 +1248,9 @@ Options:
   --job-url <url>                  Page of the CI job
                                    env: PROBARA_CI_JOB_URL
                                    default: detected from the CI
+  --ci-run-id <id>                 CI run of the results, the same in every job of it
+                                   env: PROBARA_CI_RUN_ID
+                                   default: detected from the CI
   --machine <id>                   What tells this execution of the job from the others of the same
                                    CI run, such as the legs of a matrix
                                    env: PROBARA_MACHINE
@@ -1463,6 +1475,9 @@ Options:
                                    default: detected from the CI
   --job-url <url>                  Page of the CI job
                                    env: PROBARA_CI_JOB_URL
+                                   default: detected from the CI
+  --ci-run-id <id>                 CI run of the results, the same in every job of it
+                                   env: PROBARA_CI_RUN_ID
                                    default: detected from the CI
   --machine <id>                   What tells this execution of the job from the others of the same
                                    CI run, such as the legs of a matrix

@@ -1218,8 +1218,9 @@ core stops at the first failure. Nothing throws: `complete()` always resolves, a
 | Bitbucket       | `BITBUCKET_BUILD_NUMBER` | `BITBUCKET_BRANCH`, `BITBUCKET_COMMIT`, the pipeline URL                                         |
 | Buildkite       | `BUILDKITE=true`         | `BUILDKITE_BRANCH`, `BUILDKITE_COMMIT`, `BUILDKITE_BUILD_URL`                                    |
 
-Travis CI, TeamCity, AWS CodeBuild, Google Cloud Build, Drone and Semaphore are detected too, and any
-other CI by `CI=true`. The first match wins. On a pull request build the branch and the commit are those of
+Travis CI, TeamCity, AWS CodeBuild, Google Cloud Build, Drone, Semaphore, Bamboo and Evergreen are
+detected too, and any other CI by `CI=true`. A report from a CI without a run id warns: set
+`PROBARA_CI_RUN_ID`. Bamboo and Evergreen are sent as `other`, and Evergreen only tells its task. The first match wins. On a pull request build the branch and the commit are those of
 the pull request, not the temporary merge commit. Outside a CI they come from Git, and the results say they
 are no CI's. A tag build sends no branch (GitHub `GITHUB_REF_TYPE=tag`, GitLab
 `CI_COMMIT_TAG` outside a merge request, Azure `refs/tags/`, Jenkins and Buildkite when the branch

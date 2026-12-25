@@ -455,6 +455,75 @@ describe('detectCiContext', () => {
     expect(sourceOf({ CI: 'true', ...env })).toEqual({ provider, ci: true, ...expected });
   });
 
+  it('reads Bamboo, whose runs are those of a plan', () => {
+    const pullRequest = {
+      bamboo_buildNumber: '42',
+      bamboo_planKey: 'SHOP-WEB7',
+      bamboo_planName: 'Shop - Web - feat-cart',
+      bamboo_buildResultKey: 'SHOP-WEB7-E2E-42',
+      bamboo_buildResultsUrl: 'https://bamboo.acme.test/browse/SHOP-WEB7-E2E-42',
+      bamboo_shortJobName: 'E2E',
+      bamboo_planRepository_branch: 'main',
+      bamboo_planRepository_revision: HEAD,
+      bamboo_planRepository_repositoryUrl: 'https://x-token:secret@github.com/acme/shop.git',
+      bamboo_repository_pr_key: '17',
+      bamboo_repository_pr_sourceBranch: 'feat/cart',
+    };
+    expect(detectCiContext(pullRequest)).toEqual({
+      buildName: 'Shop - Web - feat-cart #42',
+      source: {
+        provider: 'other',
+        ci: true,
+        branch: 'feat/cart',
+        commit: HEAD,
+        repository: 'acme/shop',
+        pullRequestNumber: 17,
+        pullRequestUrl: 'https://github.com/acme/shop/pull/17',
+        workflow: 'Shop - Web - feat-cart',
+        ciRunId: 'SHOP-WEB7-42',
+        ciJob: 'E2E',
+        machine: 'SHOP-WEB7-E2E-42',
+        buildUrl: 'https://bamboo.acme.test/browse/SHOP-WEB7-42',
+        ciJobUrl: 'https://bamboo.acme.test/browse/SHOP-WEB7-E2E-42',
+      },
+    });
+    expect(
+      sourceOf({
+        bamboo_buildNumber: '3',
+        bamboo_planRepository_branchName: 'main',
+        bamboo_resultsUrl: 'https://bamboo.acme.test/browse/X',
+      }),
+    ).toEqual({
+      provider: 'other',
+      ci: true,
+      branch: 'main',
+      buildUrl: 'https://bamboo.acme.test/browse/X',
+      ciJobUrl: 'https://bamboo.acme.test/browse/X',
+    });
+  });
+
+  it('reads Evergreen, which only names the task', () => {
+    const task = (id: string) => sourceOf({ EVR_TASK_ID: id });
+    const mainline = `shop_ubuntu_unit_tests_${HEAD}_26_01_31_09_08_07`;
+    expect(task(mainline)).toEqual({
+      provider: 'other',
+      ci: true,
+      commit: HEAD,
+      ciRunId: `${HEAD}_26_01_31_09_08_07`,
+      ciJob: 'shop_ubuntu_unit_tests',
+      machine: mainline,
+    });
+    const patch = `shop_ubuntu_unit_tests_patch_${MERGE}_697dc3a1b2c3d4e5f6071829_26_01_31_09_08_07`;
+    expect(task(patch)).toEqual({
+      provider: 'other',
+      ci: true,
+      ciRunId: '697dc3a1b2c3d4e5f6071829',
+      ciJob: 'shop_ubuntu_unit_tests',
+      machine: patch,
+    });
+    expect(task('another-form')).toEqual({ provider: 'other', ci: true, machine: 'another-form' });
+  });
+
   it('lets the PROBARA variables override every field', () => {
     expect(
       sourceOf({

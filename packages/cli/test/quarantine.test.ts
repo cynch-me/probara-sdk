@@ -204,6 +204,17 @@ describe('probara import junit --fail-on-failed-tests', () => {
     fake = await startFakeProbara({ token: TOKEN });
   });
 
+  it('takes the CI run from --ci-run-id, and warns when a CI gives none', async () => {
+    const other = { CI: 'true' };
+    const without = await importReport(report(passing('adds')), [], other);
+    expect(without.stderr).toContain('set PROBARA_CI_RUN_ID');
+    const run = await importReport(report(passing('adds')), ['--ci-run-id', 'nightly-7'], other);
+    expect(run.stderr).not.toContain('PROBARA_CI_RUN_ID');
+    expect(uploads().at(-1)).toMatchObject({ ci: true, ciRunId: 'nightly-7' });
+    const ignored = await importReport(report(), ['--ci-run-id', '7', '--no-source'], other);
+    expect(ignored.stderr).toContain('Ignored --ci-run-id: --no-source sends no source');
+  });
+
   it('judges a test by its last attempt', async () => {
     const xml = report(
       '<testcase classname="Cart" name="ships"><flakyFailure message="late"/></testcase>',

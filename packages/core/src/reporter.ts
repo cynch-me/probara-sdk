@@ -780,6 +780,16 @@ function activeReporter(
       logger.debug(message);
     },
   });
+  if (
+    config.upload.ci &&
+    config.sendSource &&
+    config.source.ciRunId === undefined &&
+    options.upload?.stored === undefined
+  ) {
+    logger.warn(
+      'The CI gives no run id, so Probara cannot tell which results are of one CI run: set PROBARA_CI_RUN_ID to the same value in every job of the run',
+    );
+  }
   const repositoryRoot = findRepositoryRoot(config.rootDir) ?? config.rootDir;
   const ownersOf = readCodeowners(repositoryRoot, config.codeowners, (message) => {
     logger.warn(message);

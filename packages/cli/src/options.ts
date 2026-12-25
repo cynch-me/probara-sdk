@@ -84,6 +84,7 @@ export type CoreOption =
   | 'source.pullRequestNumber'
   | 'source.pullRequestUrl'
   | 'source.workflow'
+  | 'source.ciRunId'
   | 'source.ciJob'
   | 'source.ciJobUrl'
   | 'source.shard'
@@ -550,6 +551,16 @@ export const OPTIONS: readonly OptionSpec[] = [
     env: 'PROBARA_CI_JOB_URL',
     default: 'detected from the CI',
     description: 'Page of the CI job',
+    commands: REPORTS,
+  },
+  {
+    name: 'ci-run-id',
+    type: 'string',
+    value: '<id>',
+    core: 'source.ciRunId',
+    env: 'PROBARA_CI_RUN_ID',
+    default: 'detected from the CI',
+    description: 'CI run of the results, the same in every job of it',
     commands: REPORTS,
   },
   {

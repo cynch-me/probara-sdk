@@ -451,7 +451,54 @@ const OTHER_PROVIDERS: readonly OtherProvider[] = [
       };
     },
   },
+  {
+    // Bamboo: Probara has no name for it.
+    provider: 'other',
+    detect: (read) => read('bamboo_buildNumber') !== undefined,
+    read(read) {
+      const url = read('bamboo_planRepository_repositoryUrl');
+      const number = positiveInteger(read('bamboo_repository_pr_key'));
+      const build = read('bamboo_buildNumber');
+      const page = read('bamboo_buildResultsUrl') ?? read('bamboo_resultsUrl');
+      const jobKey = read('bamboo_buildResultKey');
+      // The build number counts the runs of one plan, which every job of a run shares.
+      const run = join([read('bamboo_planKey'), build], (plan, id) => `${plan}-${id}`);
+      return {
+        branch:
+          read('bamboo_repository_pr_sourceBranch') ??
+          read('bamboo_planRepository_branch') ??
+          read('bamboo_planRepository_branchName'),
+        commit: read('bamboo_planRepository_revision'),
+        repository: repositoryOf(url),
+        pullRequestNumber: number,
+        pullRequestUrl: pullRequestPage(url, number),
+        workflow: read('bamboo_planName'),
+        ciRunId: run,
+        ciJob: read('bamboo_shortJobName'),
+        buildUrl:
+          run !== undefined && jobKey !== undefined && page?.endsWith(`/${jobKey}`) === true
+            ? `${page.slice(0, -jobKey.length)}${run}`
+            : page,
+        ciJobUrl: page,
+        buildName: numbered(read('bamboo_planName'), build),
+      };
+    },
+  },
+  {
+    // Evergreen: Probara has no name for it, and a task only gets its own id.
+    provider: 'other',
+    detect: (read) => read('EVR_TASK_ID') !== undefined,
+    read(read) {
+      const { job, patch, version, commit } =
+        EVERGREEN_TASK.exec(read('EVR_TASK_ID') ?? '')?.groups ?? {};
+      return { commit, ciRunId: patch ?? version, ciJob: job };
+    },
+  },
 ];
+
+/** The version of an Evergreen task: a commit of the project, or a patch on top of one. */
+const EVERGREEN_TASK =
+  /^(?<job>.+)_(?:patch_[0-9a-f]{40}_(?<patch>[0-9a-f]{24})_\d\d(?:_\d\d){5}|(?<version>(?<commit>[0-9a-f]{40})_\d\d(?:_\d\d){5}))$/;
 
 const FALSE = /^(?:false|0|no|off)$/i;
 /** What tells one execution of a job from every other of its CI run, matrix legs included. */
@@ -466,6 +513,7 @@ const MACHINES: Readonly<Record<string, (read: Read) => string | undefined>> = {
   jenkins: (read) =>
     join([read('NODE_NAME'), read('BUILD_TAG')], (node, build) => `${node} ${build}`),
   bitbucket_pipelines: (read) => read('BITBUCKET_STEP_UUID'),
+  other: (read) => read('bamboo_buildResultKey') ?? read('EVR_TASK_ID'),
 };
 
 /** `value` as it is, or its digest when the server would not take it whole. */

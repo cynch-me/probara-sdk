@@ -199,6 +199,7 @@ const SOURCE_FLAGS = [
   'workflow',
   'job',
   'job-url',
+  'ci-run-id',
   'machine',
 ];
 

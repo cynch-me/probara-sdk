@@ -124,6 +124,24 @@ describe('the upload of a report', () => {
     });
   });
 
+  it('warns once when a CI gives no run id, and only then', async () => {
+    const warnings = async (options: Parameters<typeof report>[0]) => {
+      const lines: string[] = [];
+      const warn = (message: string) => {
+        lines.push(message);
+      };
+      const none = () => undefined;
+      await report({ ...options, logger: { debug: none, info: none, warn, error: none } });
+      return lines.filter((line) => line.includes('PROBARA_CI_RUN_ID'));
+    };
+    const ci = { ...ENV, CI: 'true' };
+    expect(await warnings({ env: ci })).toHaveLength(1);
+    expect(await warnings({ env: { ...ci, PROBARA_CI_RUN_ID: '77' } })).toEqual([]);
+    expect(await warnings({ env: ci, source: { ciRunId: '77' } })).toEqual([]);
+    expect(await warnings({ env: ci, source: false })).toEqual([]);
+    expect(await warnings({ env: ENV })).toEqual([]);
+  });
+
   it('sends no fact of the code with source: false, and survives a git that fails', async () => {
     const off = await report({ source: false });
     expect(off.bodies[0]?.run).not.toHaveProperty('source');

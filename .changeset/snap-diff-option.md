@@ -17,4 +17,4 @@ error now. Use `diff` in its place, with a preset or detectors:
 ```
 
 The presets are `strict`, `sensitive`, `standard`, `tolerant` and `relaxed`. For a value of your own, write
-`diff: { detectors: [{ colorThreshold: 0.2, minDiffArea: 4 }] }`.
+`diff: { detectors: [{ colorThreshold: 0.2, minDiffArea: '4px' }] }`.

@@ -172,12 +172,14 @@ the project is used.
 
 - A preset, from the one that sees the most to the one that sees the least: `strict`, `sensitive`, `standard`,
   `tolerant`, `relaxed`.
-- Detectors of your own: `{ detectors: [{ colorThreshold: 0.2, minDiffArea: 4 }], antialiasing: true }`. A
-  detector finds a change where at least `minDiffArea` pixels differ by more than `colorThreshold`, from 0 to 1.
+- Detectors of your own: `{ detectors: [{ colorThreshold: 0.2, minDiffArea: '4px' }], antialiasing: 'subpixel' }`.
+  A detector finds a change where at least `minDiffArea` of the image, in pixels (`4px`) or as a share (`0.5%`),
+  differs by more than `colorThreshold`, from 0 to 1. `antialiasing` says what to leave out: `classic`, the default,
+  the smoothed edges; `subpixel` also text drawn less than a pixel away; `off` nothing.
 
 It took the place of `threshold`: a call that still has it fails, and says so.
 
-What is too long is cut with a warning: a `description` at 2,000 characters, a tag at 128, and the tags after
+What is too long is cut with a warning: a name at 255 characters, a `description` at 2,000 characters, a tag at 128, and the tags after
 the 50th are left out.
 
 ## Credentials in CI

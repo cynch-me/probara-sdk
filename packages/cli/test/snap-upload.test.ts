@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   githubOidcEnv,
+  type FakeSnapJob,
   startFakeProbara,
   type FakeProbara,
 } from '@probara/test-support/fake-probara';
@@ -408,6 +409,43 @@ describe('probara snap upload', () => {
     expect(result.stderr).toContain('with the identity GitHub Actions gives the job (OIDC)');
     expect(result.stderr).not.toContain('fake-snap-');
     expect(result.stderr).not.toContain('fake-id-token');
+  });
+
+  it('sends the pull requests of a merge queue with the identity of its job, and of no other job', async () => {
+    const branch = `gh-readonly-queue/main/pr-41-${COMMIT}`;
+    const upload = async (job: FakeSnapJob, variables: Record<string, string>) => {
+      await fake.close();
+      fake = await startFakeProbara({
+        token: TOKEN,
+        snapCi: { project: 'PRB', oidc: true, job },
+      });
+      return probara(
+        ['snap', 'upload', 'stories'],
+        env({
+          PROBARA_API_TOKEN: undefined,
+          ...githubOidcEnv(fake.githubOidcUrl),
+          PROBARA_SNAP_MERGE_QUEUE_PULL_REQUESTS: '41,42',
+          ...variables,
+        }),
+      );
+    };
+
+    const queued = await upload(
+      { event: 'merge_group', branch, pullRequestNumber: 41 },
+      {
+        GITHUB_EVENT_NAME: 'merge_group',
+        PROBARA_BRANCH: branch,
+        PROBARA_SNAP_PULL_REQUEST: '41',
+      },
+    );
+    expect(queued.exitCode, queued.stderr).toBe(0);
+    expect(created()[0]).toMatchObject({ branch, mergeQueuePullRequestNumbers: [41, 42] });
+
+    const pushed = await upload({}, {});
+    expect(pushed.exitCode).not.toBe(0);
+    expect(pushed.stderr).toContain(
+      'set PROBARA_SNAP_MERGE_QUEUE_PULL_REQUESTS only in a merge_group run',
+    );
   });
 
   it('lets the job skip and wait for a build the same way, and not download it', async () => {

@@ -98,14 +98,15 @@ says so.
 
 The log gives the reason and what to do. The most common ones:
 
-| Code                                                       | What to do                                                                  |
-| ---------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `snap_oidc_not_enabled`                                    | Turn on GitHub Actions sign-in in the Snap settings                         |
-| `github_app_not_installed`, `github_repository_not_linked` | Install the integration, and set the repository as the **Default** one      |
-| `snap_tokenless_unavailable`                               | Turn on uploads from forks, and check the integration and the repository    |
-| `snap_project_ambiguous`                                   | Set `PROBARA_PROJECT`                                                       |
-| `snap_commit_mismatch`                                     | Nothing: the pull request has a newer commit, whose own run sends its build |
-| `snap_oidc_event_unsupported`                              | Run the job on one of the events above                                      |
+| Code                                                       | What to do                                                                                                   |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `snap_oidc_not_enabled`                                    | Turn on GitHub Actions sign-in in the Snap settings                                                          |
+| `github_app_not_installed`, `github_repository_not_linked` | Install the integration, and set the repository as the **Default** one                                       |
+| `snap_tokenless_unavailable`                               | Turn on uploads from forks, and check the integration and the repository                                     |
+| `snap_project_ambiguous`                                   | Set `PROBARA_PROJECT`                                                                                        |
+| `snap_commit_mismatch`                                     | Nothing: the pull request has a newer commit, whose own run sends its build                                  |
+| `snap_ci_token_mismatch`                                   | Leave the commit, branch and pull request unset, and give the pull requests of a queue only on `merge_group` |
+| `snap_oidc_event_unsupported`                              | Run the job on one of the events above                                                                       |
 
 ## What to check out
 
@@ -230,7 +231,8 @@ on:
 
 Nothing else is needed: the build is of the commit of the queue, compared with the branch it merges
 into, and names the pull request of the queue branch. GitHub names only the last pull request of a
-group. When your workflow knows the others, give them all, and the changes accepted in each one count:
+group. When your workflow knows the others, give them all, and the changes accepted in each one count.
+Set the variable only on `merge_group`: without a token, Probara refuses it on any other event.
 
 ```bash
 export PROBARA_SNAP_MERGE_QUEUE_PULL_REQUESTS="41,42"

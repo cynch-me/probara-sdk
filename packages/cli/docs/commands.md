@@ -1287,7 +1287,7 @@ says what that one is. Each field is optional, and wins over the flags:
 - `baseName` is the name the screenshot had before, or a list of them in order: it is compared with
   the one the baseline holds, instead of counting as added.
 - `diff` says how different the images must be to count as a change: `strict`, `sensitive`, `standard`,
-  `tolerant`, `relaxed`, or `{ "detectors": [{ "colorThreshold": 0.2, "minDiffArea": 4 }] }`. Without
+  `tolerant`, `relaxed`, or `{ "detectors": [{ "colorThreshold": 0.2, "minDiffArea": "4px" }] }`. Without
   it, the setting of the project is used. It took the place of `threshold`, which is an error now.
 - `mediaType` (`screen` or `print`), `locale`, `document` (the size of the whole page), `story`,
   `browserVersion` and `automationLibrary` (`{ "name", "version" }`) are taken too.

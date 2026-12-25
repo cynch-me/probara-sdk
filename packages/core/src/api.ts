@@ -18,19 +18,12 @@ type GeneratedReportRequest = NonNullable<
 
 /**
  * One automated result of a report. `contextParameters` names the entries of `parameters` that are
- * reporter context: shown on the result, never a parameter of a case the report creates. It is absent
- * when there are none. `output` is the end of what a failed execution printed. Both are hand-typed: the
- * generated spec predates them.
+ * reporter context: shown on the result, never a parameter of a case the report creates.
  */
-export type ReportResultEntry = GeneratedReportRequest['results'][number] & {
-  contextParameters?: string[];
-  output?: string;
-};
+export type ReportResultEntry = GeneratedReportRequest['results'][number];
 
 /** The body of a report. */
-export type ReportRequest = Omit<GeneratedReportRequest, 'results'> & {
-  results: ReportResultEntry[];
-};
+export type ReportRequest = GeneratedReportRequest;
 
 /** The run a report reuses (`{ ulid, source? }`) or creates (`{ name, ... }`). */
 export type ReportRunInput = ReportRequest['run'];

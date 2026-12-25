@@ -452,8 +452,7 @@ const OTHER_PROVIDERS: readonly OtherProvider[] = [
     },
   },
   {
-    // Bamboo: Probara has no name for it.
-    provider: 'other',
+    provider: 'bamboo',
     detect: (read) => read('bamboo_buildNumber') !== undefined,
     read(read) {
       const url = read('bamboo_planRepository_repositoryUrl');
@@ -485,8 +484,8 @@ const OTHER_PROVIDERS: readonly OtherProvider[] = [
     },
   },
   {
-    // Evergreen: Probara has no name for it, and a task only gets its own id.
-    provider: 'other',
+    // A task only gets its own id.
+    provider: 'evergreen',
     detect: (read) => read('EVR_TASK_ID') !== undefined,
     read(read) {
       const { job, patch, version, commit } =
@@ -513,7 +512,8 @@ const MACHINES: Readonly<Record<string, (read: Read) => string | undefined>> = {
   jenkins: (read) =>
     join([read('NODE_NAME'), read('BUILD_TAG')], (node, build) => `${node} ${build}`),
   bitbucket_pipelines: (read) => read('BITBUCKET_STEP_UUID'),
-  other: (read) => read('bamboo_buildResultKey') ?? read('EVR_TASK_ID'),
+  bamboo: (read) => read('bamboo_buildResultKey'),
+  evergreen: (read) => read('EVR_TASK_ID'),
 };
 
 /** `value` as it is, or its digest when the server would not take it whole. */

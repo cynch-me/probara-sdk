@@ -2437,6 +2437,8 @@
                   "google_cloud_build",
                   "drone",
                   "semaphore",
+                  "bamboo",
+                  "evergreen",
                   "other",
                   null
                 ]
@@ -3859,6 +3861,10 @@
             "maxLength": 1000,
             "description": "The test file, relative to the repository root."
           },
+          "output": {
+            "type": "string",
+            "description": "What the test printed. Kept only for an execution that failed, and only its last 16000 characters."
+          },
           "owners": {
             "type": "array",
             "items": {
@@ -4619,6 +4625,8 @@
                   "google_cloud_build",
                   "drone",
                   "semaphore",
+                  "bamboo",
+                  "evergreen",
                   "other",
                   null
                 ]
@@ -5672,6 +5680,8 @@
                           "google_cloud_build",
                           "drone",
                           "semaphore",
+                          "bamboo",
+                          "evergreen",
                           "other",
                           null
                         ]
@@ -5888,6 +5898,8 @@
                           "google_cloud_build",
                           "drone",
                           "semaphore",
+                          "bamboo",
+                          "evergreen",
                           "other",
                           null
                         ]

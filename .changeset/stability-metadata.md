@@ -11,7 +11,7 @@
 Every report now says where it comes from, so Probara can tell a flaky test from a change that
 broke it: the CI provider (GitHub Actions, GitLab CI, CircleCI, Azure Pipelines, Jenkins, Bitbucket
 Pipelines, Buildkite, Travis CI, TeamCity, AWS CodeBuild, Google Cloud Build, Drone, Semaphore, and
-Bamboo and Evergreen, sent as another provider), the repository, branch, commit and author, the pull request, the workflow, the job and the shard. A
+Bamboo and Evergreen), the repository, branch, commit and author, the pull request, the workflow, the job and the shard. A
 pull request build reports the head commit of the pull request, not the temporary merge commit.
 Outside a CI, the branch and the commit come from git. A CI without a run id warns: set
 `PROBARA_CI_RUN_ID`. Each result carries its attempt, its error,

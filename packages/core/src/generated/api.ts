@@ -388,7 +388,7 @@ export interface components {
             /** @description Where the run came from, every field optional. `repository` is `owner/name`, with nested groups when the host has them; with `provider: github_actions` it is exactly `owner/name` and the commit is a 7–40 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only. */
             source?: {
                 /** @enum {string|null} */
-                provider?: "github_actions" | "gitlab_ci" | "circleci" | "azure_pipelines" | "jenkins" | "bitbucket_pipelines" | "buildkite" | "travis_ci" | "teamcity" | "aws_codebuild" | "google_cloud_build" | "drone" | "semaphore" | "other" | null;
+                provider?: "github_actions" | "gitlab_ci" | "circleci" | "azure_pipelines" | "jenkins" | "bitbucket_pipelines" | "buildkite" | "travis_ci" | "teamcity" | "aws_codebuild" | "google_cloud_build" | "drone" | "semaphore" | "bamboo" | "evergreen" | "other" | null;
                 repository?: string | null;
                 branch?: string | null;
                 commit?: string | null;
@@ -740,6 +740,8 @@ export interface components {
             error?: components["schemas"]["ReportErrorInput"];
             /** @description The test file, relative to the repository root. */
             file?: string;
+            /** @description What the test printed. Kept only for an execution that failed, and only its last 16000 characters. */
+            output?: string;
             /** @description The code owners of the test file. */
             owners?: string[];
             /** @description True when CI did not block on this failure because the test is quarantined. */
@@ -904,7 +906,7 @@ export interface components {
             configurations: components["schemas"]["RunConfigurationSummary"][];
             source: {
                 /** @enum {string|null} */
-                provider: "github_actions" | "gitlab_ci" | "circleci" | "azure_pipelines" | "jenkins" | "bitbucket_pipelines" | "buildkite" | "travis_ci" | "teamcity" | "aws_codebuild" | "google_cloud_build" | "drone" | "semaphore" | "other" | null;
+                provider: "github_actions" | "gitlab_ci" | "circleci" | "azure_pipelines" | "jenkins" | "bitbucket_pipelines" | "buildkite" | "travis_ci" | "teamcity" | "aws_codebuild" | "google_cloud_build" | "drone" | "semaphore" | "bamboo" | "evergreen" | "other" | null;
                 repository: string | null;
                 branch: string | null;
                 commit: string | null;
@@ -1132,7 +1134,7 @@ export interface components {
                 /** @description Where the run came from, every field optional. `repository` is `owner/name`, with nested groups when the host has them; with `provider: github_actions` it is exactly `owner/name` and the commit is a 7–40 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only. */
                 source?: {
                     /** @enum {string|null} */
-                    provider?: "github_actions" | "gitlab_ci" | "circleci" | "azure_pipelines" | "jenkins" | "bitbucket_pipelines" | "buildkite" | "travis_ci" | "teamcity" | "aws_codebuild" | "google_cloud_build" | "drone" | "semaphore" | "other" | null;
+                    provider?: "github_actions" | "gitlab_ci" | "circleci" | "azure_pipelines" | "jenkins" | "bitbucket_pipelines" | "buildkite" | "travis_ci" | "teamcity" | "aws_codebuild" | "google_cloud_build" | "drone" | "semaphore" | "bamboo" | "evergreen" | "other" | null;
                     repository?: string | null;
                     branch?: string | null;
                     commit?: string | null;
@@ -1167,7 +1169,7 @@ export interface components {
                 /** @description Where the run came from, every field optional. `repository` is `owner/name`, with nested groups when the host has them; with `provider: github_actions` it is exactly `owner/name` and the commit is a 7–40 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only. */
                 source?: {
                     /** @enum {string|null} */
-                    provider?: "github_actions" | "gitlab_ci" | "circleci" | "azure_pipelines" | "jenkins" | "bitbucket_pipelines" | "buildkite" | "travis_ci" | "teamcity" | "aws_codebuild" | "google_cloud_build" | "drone" | "semaphore" | "other" | null;
+                    provider?: "github_actions" | "gitlab_ci" | "circleci" | "azure_pipelines" | "jenkins" | "bitbucket_pipelines" | "buildkite" | "travis_ci" | "teamcity" | "aws_codebuild" | "google_cloud_build" | "drone" | "semaphore" | "bamboo" | "evergreen" | "other" | null;
                     repository?: string | null;
                     branch?: string | null;
                     commit?: string | null;

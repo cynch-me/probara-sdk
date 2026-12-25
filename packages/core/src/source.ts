@@ -31,6 +31,8 @@ export const RUN_SOURCE_PROVIDERS = [
   'google_cloud_build',
   'drone',
   'semaphore',
+  'bamboo',
+  'evergreen',
   'other',
 ] as const;
 

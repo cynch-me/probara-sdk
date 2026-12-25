@@ -134,7 +134,7 @@ describe('sanitizeRunSource', () => {
       ).toEqual({
         source: {},
         warnings: [
-          'Ignored a source provider that is not one of github_actions, gitlab_ci, circleci, azure_pipelines, jenkins, bitbucket_pipelines, buildkite, travis_ci, teamcity, aws_codebuild, google_cloud_build, drone, semaphore, other',
+          'Ignored a source provider that is not one of github_actions, gitlab_ci, circleci, azure_pipelines, jenkins, bitbucket_pipelines, buildkite, travis_ci, teamcity, aws_codebuild, google_cloud_build, drone, semaphore, bamboo, evergreen, other',
           'Ignored a source repository that is not owner/name',
           'Ignored a blank source commitAuthor',
           'Ignored a source pullRequestNumber that is not an integer from 1 to 2147483647',

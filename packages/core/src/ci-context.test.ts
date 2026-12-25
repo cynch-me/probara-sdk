@@ -472,7 +472,7 @@ describe('detectCiContext', () => {
     expect(detectCiContext(pullRequest)).toEqual({
       buildName: 'Shop - Web - feat-cart #42',
       source: {
-        provider: 'other',
+        provider: 'bamboo',
         ci: true,
         branch: 'feat/cart',
         commit: HEAD,
@@ -494,7 +494,7 @@ describe('detectCiContext', () => {
         bamboo_resultsUrl: 'https://bamboo.acme.test/browse/X',
       }),
     ).toEqual({
-      provider: 'other',
+      provider: 'bamboo',
       ci: true,
       branch: 'main',
       buildUrl: 'https://bamboo.acme.test/browse/X',
@@ -506,7 +506,7 @@ describe('detectCiContext', () => {
     const task = (id: string) => sourceOf({ EVR_TASK_ID: id });
     const mainline = `shop_ubuntu_unit_tests_${HEAD}_26_01_31_09_08_07`;
     expect(task(mainline)).toEqual({
-      provider: 'other',
+      provider: 'evergreen',
       ci: true,
       commit: HEAD,
       ciRunId: `${HEAD}_26_01_31_09_08_07`,
@@ -515,13 +515,17 @@ describe('detectCiContext', () => {
     });
     const patch = `shop_ubuntu_unit_tests_patch_${MERGE}_697dc3a1b2c3d4e5f6071829_26_01_31_09_08_07`;
     expect(task(patch)).toEqual({
-      provider: 'other',
+      provider: 'evergreen',
       ci: true,
       ciRunId: '697dc3a1b2c3d4e5f6071829',
       ciJob: 'shop_ubuntu_unit_tests',
       machine: patch,
     });
-    expect(task('another-form')).toEqual({ provider: 'other', ci: true, machine: 'another-form' });
+    expect(task('another-form')).toEqual({
+      provider: 'evergreen',
+      ci: true,
+      machine: 'another-form',
+    });
   });
 
   it('lets the PROBARA variables override every field', () => {

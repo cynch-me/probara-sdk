@@ -28,10 +28,10 @@ import {
   type TestResultInput,
 } from '@probara/core';
 import { repeatNewTestsRequest, resolveSetup, type ProbaraPlaywrightOptions } from './options.js';
-import { CASE_ANNOTATION } from './metadata.js';
+import { CASE_ANNOTATION, NO_REPEAT_ANNOTATION, readMetadata } from './metadata.js';
 import { runOutcomeOf } from './outcome.js';
 import { LEFT_OUT_ANNOTATION, RepeatLimits } from './repeat-limits.js';
-import { keyOf, selectRepeats } from './repeats.js';
+import { placeOf, selectRepeats } from './repeats.js';
 import { readSnapScreenshots } from './snap.js';
 import {
   createTestContextFile,
@@ -118,6 +118,19 @@ const REPEATS_FIXTURE_MISSING =
 const PREPROCESS_MISSING =
   'repeatNewTests needs Playwright 1.62 or later: no copy of repeatEach was left out, and none is reported as a repeat';
 
+const MAX_FAILURES_COUNT =
+  'maxFailures (-x): Playwright would count the afterEach hook of a repeat that is left out';
+
+const NO_REPEAT_TOO_LATE = `probara.noRepeat() came too late, as the repeats of the test were already chosen: annotate the test with { type: '${NO_REPEAT_ANNOTATION}' }, or ${REPEATS_FIXTURE_MISSING}`;
+
+/** Whether an attempt called `probara.noRepeat()`, or added its annotation. */
+function saysNoRepeat(test: TestCase, result: TestResult): boolean {
+  return (
+    annotationsOf(test, result).some(({ type }) => type === NO_REPEAT_ANNOTATION) ||
+    readMetadata(result.attachments).metadata.noRepeat
+  );
+}
+
 function isCopy(test: TestCase): boolean {
   return test.repeatEachIndex > 0;
 }
@@ -175,8 +188,8 @@ export default class ProbaraPlaywrightReporter implements Reporter {
   private readonly errors: string[] = [];
   /** The last failed attempt of each test, as handed to core, for the exit code. */
   private readonly failedAttempts = new Map<TestCase, TestResultInput>();
-  /** The keys of the new tests this run repeats. */
-  private repeatedKeys: ReadonlySet<string> = new Set();
+  /** The new tests this run repeats, by {@link placeOf}. */
+  private repeated: ReadonlySet<string> = new Set();
   private failOnFlakyNewTests = false;
   /** Tells the copies of the new tests whether to run, by how long the first attempt took. */
   private limits: RepeatLimits | undefined;
@@ -219,10 +232,11 @@ export default class ProbaraPlaywrightReporter implements Reporter {
       const plan = await loadRepeatPlan(setup.core);
       const selection = selectRepeats(suite, plan, {
         rootDir: resolve(setup.core.rootDir ?? config.rootDir),
+        maxFailures: config.maxFailures,
         identityOf: (test) => declaredTestOf(test, setup.projectCodes),
       });
       for (const test of selection.excluded) testRun.exclude(test);
-      this.repeatedKeys = selection.repeatedKeys;
+      this.repeated = selection.repeated;
       this.failOnFlakyNewTests = plan?.failOnFlaky === true;
       if (plan !== undefined && selection.measured.length > 0) {
         const rules = createRepeatRules(plan);
@@ -234,17 +248,29 @@ export default class ProbaraPlaywrightReporter implements Reporter {
         setup.core.logger?.warn(
           `${selection.newTests} tests look new, too many to trust the list: none is repeated`,
         );
-      } else if (selection.repeatedKeys.size > 0) {
+      } else if (selection.repeatedTests > 0) {
         setup.core.logger?.info(
-          `Repeating ${selection.repeatedKeys.size} new ${selection.repeatedKeys.size === 1 ? 'test' : 'tests'}`,
+          `Repeating ${selection.repeatedTests} new ${selection.repeatedTests === 1 ? 'test' : 'tests'}`,
         );
         if (selection.byTimeout > 0) {
           setup.core.logger?.info(
             `${selection.byTimeout} of them by their timeout: ${REPEATS_FIXTURE_MISSING}`,
           );
         }
+        if (selection.byMaxFailures > 0) {
+          setup.core.logger?.warn(
+            `${selection.byMaxFailures} of them by their timeout, as the run has ${MAX_FAILURES_COUNT}`,
+          );
+        }
       } else if (selection.newTests > 0 && !suite.allTests().some(isCopy)) {
         setup.core.logger?.warn(REPEAT_EACH_MISSING);
+      }
+      if (selection.heldBack > 0) {
+        setup.core.logger?.info(
+          selection.heldBack === 1
+            ? '1 new test does not repeat: its serial group has tests that do not'
+            : `${selection.heldBack} new tests do not repeat: their serial groups have tests that do not`,
+        );
       }
     } catch (error) {
       this.logError(`Could not choose the new tests to repeat: ${messageOf(error)}`);
@@ -299,9 +325,9 @@ export default class ProbaraPlaywrightReporter implements Reporter {
     }
   }
 
-  onTestBegin(test: TestCase): void {
+  onTestBegin(test: TestCase, result: TestResult): void {
     try {
-      this.limits?.began(test.id);
+      this.limits?.began(test.id, result.retry);
     } catch (error) {
       this.logError(`Could not limit the repeats of ${titleOf(test)}: ${messageOf(error)}`);
     }
@@ -310,13 +336,12 @@ export default class ProbaraPlaywrightReporter implements Reporter {
   /** Called once per attempt: every retry is a result of its own, in attempt order. */
   onTestEnd(test: TestCase, result: TestResult): void {
     try {
-      if (result.retry === 0) {
-        this.limits?.ended(test.id, result.status === 'skipped' ? undefined : result.duration);
-      }
-      if (annotationsOf(test, result).some(({ type }) => type === LEFT_OUT_ANNOTATION)) {
+      this.limitRepeats(test, result);
+      if (this.isLeftOut(test, result)) {
         this.leftOut.add(test);
         return;
       }
+      if (this.saysNothing(test, result)) return;
     } catch (error) {
       this.logError(`Could not limit the repeats of ${titleOf(test)}: ${messageOf(error)}`);
     }
@@ -325,6 +350,44 @@ export default class ProbaraPlaywrightReporter implements Reporter {
       return;
     }
     this.reportAttempt(test, result);
+  }
+
+  /** Lets the first attempt of a new test decide how many of its copies run. */
+  private limitRepeats(test: TestCase, result: TestResult): void {
+    if (saysNoRepeat(test, result)) {
+      if (this.limits?.asks(test.id) === true) this.limits.never(test.id);
+      else if (this.repeated.has(placeOf(test)) && !this.isLeftOut(test, result)) {
+        this.session.warnOnce(NO_REPEAT_TOO_LATE, titleOf(test));
+      }
+    }
+    const strategy = (this.config as { retryStrategy?: unknown } | undefined)?.retryStrategy;
+    const failed = result.status !== test.expectedStatus;
+    this.limits?.ended(test.id, {
+      retry: result.retry,
+      outcome: result.status === 'skipped' ? 'skipped' : failed ? 'failed' : 'ran',
+      durationMs: result.duration,
+      retriesNext:
+        result.retry < test.retries && (strategy === undefined || strategy === 'immediate'),
+    });
+  }
+
+  /**
+   * Whether an attempt is of a copy that was one too many. After an `afterEach` hook that failed in
+   * one, Playwright skips the rest of its serial group without asking.
+   */
+  private isLeftOut(test: TestCase, result: TestResult): boolean {
+    return (
+      annotationsOf(test, result).some(({ type }) => type === LEFT_OUT_ANNOTATION) ||
+      (result.status === 'skipped' &&
+        this.limits?.leavesOut(test.id, test.repeatEachIndex) === true)
+    );
+  }
+
+  /** Whether an attempt that did not end, or not begin, comes after one of the same test that did. */
+  private saysNothing(test: TestCase, result: TestResult): boolean {
+    if (result.status === 'interrupted') return result.retry > 0 || isCopy(test);
+    const neverRan = result.status === 'skipped' && test.expectedStatus !== 'skipped';
+    return neverRan && isCopy(test) && this.repeated.has(placeOf(test));
   }
 
   private reportAttempt(test: TestCase, result: TestResult): void {
@@ -339,7 +402,7 @@ export default class ProbaraPlaywrightReporter implements Reporter {
       }
       // Counted as core sends it: mapped by statusMapping, then left out by statusFilter.
       this.session.count(attempt.input, test);
-      const input = this.repeatedKeys.has(keyOf(declaredTestOf(test, this.context.projectCodes)))
+      const input = this.repeated.has(placeOf(test))
         ? { ...attempt.input, repeat: 'new_test' as const }
         : attempt.input;
       this.probara.addResult(input);
@@ -399,8 +462,8 @@ export default class ProbaraPlaywrightReporter implements Reporter {
       repeated: {
         failOnFlaky: this.failOnFlakyNewTests,
         groupOf: (test) => {
-          const key = keyOf(declaredTestOf(test, this.context.projectCodes));
-          return this.repeatedKeys.has(key) ? key : undefined;
+          const place = placeOf(test);
+          return this.repeated.has(place) ? place : undefined;
         },
       },
     });

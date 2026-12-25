@@ -23,7 +23,7 @@ export interface RunFacts {
   failedAttempts: ReadonlyMap<TestCase, TestResultInput>;
   /** The copies of new tests that ended without running: they say nothing, not even in a hook. */
   leftOut?: ReadonlySet<TestCase> | undefined;
-  /** The new tests that were repeated, by identity, and whether a flaky one fails the run. */
+  /** The new tests that were repeated, one of each project, and whether a flaky one fails the run. */
   repeated?: { groupOf(test: TestCase): string | undefined; failOnFlaky: boolean } | undefined;
 }
 
@@ -54,10 +54,11 @@ function sharedHookFailed(result: TestResult): boolean {
   return failed(result.steps);
 }
 
-/** Whether no attempt of a test that was meant to run did: a serial group, a limit of failures... */
+/** Whether no attempt of a test that was meant to run ended: a serial group, a limit of failures... */
 function neverRan(test: TestCase): boolean {
   return (
-    test.expectedStatus !== 'skipped' && test.results.every((result) => result.status === 'skipped')
+    test.expectedStatus !== 'skipped' &&
+    test.results.every(({ status }) => status === 'skipped' || status === 'interrupted')
   );
 }
 
@@ -80,7 +81,10 @@ export function runOutcomeOf(facts: RunFacts): RunOutcome {
   if (status === 'interrupted') otherFailures.push('The run was interrupted');
   if (status === 'timedout') otherFailures.push('The run reached its globalTimeout');
 
-  const unrun = tests.filter(neverRan);
+  const groupOf = (test: TestCase) => repeated?.groupOf(test) ?? test;
+  const ran = new Set(tests.filter((test) => !neverRan(test)).map(groupOf));
+  // A repeated test ran when one of its copies did: a serial group stops where one of its tests fails.
+  const unrun = tests.filter((test) => !ran.has(groupOf(test)));
   if (unrun.length > 0) otherFailures.push(`Did not run: ${named(unrun)}`);
 
   const flaky = tests.filter((test) => test.outcome() === 'flaky');

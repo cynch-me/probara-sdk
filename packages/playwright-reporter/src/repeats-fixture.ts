@@ -7,7 +7,7 @@
  * ```
  *
  * A copy of `repeatEach` that is one too many ends as skipped, before its `beforeEach` hooks, its
- * fixtures and its body. Nothing changes for any other test, nor without the reporter.
+ * fixtures and its body. The copies of a serial group run whole or not at all. Nothing changes for any other test, nor without the reporter.
  */
 import { test as base, expect } from '@playwright/test';
 import { LEFT_OUT_ANNOTATION, mayRepeat } from './repeat-limits.js';

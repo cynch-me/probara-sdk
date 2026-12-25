@@ -330,11 +330,17 @@ describe('quarantine and repeats in playwright test', () => {
       const SLOW = "test('is slow', () => new Promise((end) => setTimeout(end, 3_300)));\n";
       const measure = async (
         content: string,
-        { config = '', args = [] as string[], failOnFlaky = false, head = MEASURED } = {},
+        {
+          config = '',
+          args = [] as string[],
+          failOnFlaky = false,
+          head = MEASURED,
+          knownNames = ['passes'],
+        } = {},
       ) => {
         fake.setStability('PRB', {
           repeatNewTests: { ...REPEATS, failOnFlaky, steps: STEPS },
-          knownTests: [known('passes')],
+          knownTests: knownNames.map(known),
         });
         const dir = `run-${(count += 1)}`;
         await mkdir(join(workspace.dir, dir));
@@ -445,7 +451,7 @@ describe('quarantine and repeats in playwright test', () => {
             },
           );
           expect(result.exitCode, result.stderr).toBe(0);
-          expect(times()).toEqual({ passes: 2, opens: 22, closes: 14 });
+          expect(times()).toEqual({ passes: 2, opens: 14, closes: 14 });
         },
         TIMEOUT,
       );
@@ -466,19 +472,98 @@ describe('quarantine and repeats in playwright test', () => {
         TIMEOUT,
       );
 
-      it(
-        'does not hold the run when a first attempt never runs',
-        async () => {
+      const GROUP = (opens: string) =>
+        "test.describe.serial('group', () => {\n" +
+        '  let cart;\n' +
+        `  test('opens', async ({}, info) => { ${opens} await new Promise((end) => setTimeout(end, 1_900)); cart = 1; });\n` +
+        "  test('closes', async () => { expect(cart).toBe(1); await new Promise((end) => setTimeout(end, 1_300)); });\n" +
+        '});\n';
+
+      it.each([
+        ['every test passes', GROUP(''), 'workers: 3', { passes: 1, opens: 3, closes: 3 }],
+        [
+          'the first one fails once and a retry fixes it',
+          GROUP("if (info.repeatEachIndex + info.retry === 0) throw new Error('no');"),
+          'workers: 3, retries: 1',
+          { passes: 1, opens: 4, closes: 4 },
+        ],
+        [
+          'the first one fails once, with one worker',
+          GROUP("if (info.repeatEachIndex + info.retry === 0) throw new Error('no');"),
+          'workers: 1, retries: 1',
+          { passes: 1, opens: 4, closes: 4 },
+        ],
+        [
+          'the first one fails once without retries, so the others count as long as they may take',
+          GROUP("if (info.repeatEachIndex === 0) throw new Error('no');"),
+          'workers: 3',
+          { passes: 1, opens: 2, closes: 2 },
+        ],
+      ])(
+        'repeats a serial group whole, by the time of all its tests, when %s',
+        async (_name, content, config, expected) => {
           const started = Date.now();
+          const result = await measure(content, { config });
+          expect(result.exitCode, result.stdout + result.stderr).toBe(0);
+          expect(times()).toEqual(expected);
+          expect(Date.now() - started).toBeLessThan(45_000);
+        },
+        TIMEOUT,
+      );
+
+      it(
+        'repeats a serial group by the time all its tests may take without the import',
+        async () => {
+          const result = await measure(GROUP(''), { head: TEST, config: 'timeout: 12_000' });
+          expect(result.exitCode, result.stderr).toBe(0);
+          expect(times()).toEqual({ passes: 1, opens: 2, closes: 2 });
+        },
+        TIMEOUT,
+      );
+
+      it(
+        'does not repeat a serial group with a test that is not new',
+        async () => {
+          const result = await measure(GROUP(''), { knownNames: ['passes', 'group > opens'] });
+          expect(result.exitCode, result.stderr).toBe(0);
+          expect(times()).toEqual({ passes: 1, opens: 1, closes: 1 });
+          expect(result.stderr).toContain(
+            '1 new test does not repeat: its serial group has tests that do not',
+          );
+        },
+        TIMEOUT,
+      );
+
+      it.each([
+        ['the import', MEASURED],
+        ['no import', TEST],
+      ])(
+        'exits 1 when a new test always fails in one project and passes in the other, with %s',
+        async (_name, head) => {
           const result = await measure(
-            "test.describe.serial('group', () => {\n" +
-              "  test('opens', ({}, info) => { if (info.repeatEachIndex === 0) throw new Error('no'); });\n" +
-              "  test('closes', () => {});\n" +
-              '});\n',
-            { config: 'workers: 4' },
+            "test('is new', ({}, info) => { if (info.project.name === 'b') throw new Error('no'); });\n",
+            { head, config: "projects: [{ name: 'a' }, { name: 'b' }]" },
           );
           expect(result.exitCode, result.stderr).toBe(1);
-          expect(Date.now() - started).toBeLessThan(30_000);
+          expect(result.stderr).not.toContain('failed and then passed');
+        },
+        TIMEOUT,
+      );
+
+      it.each<[string, string, string[]]>([
+        ['maxFailures', 'maxFailures: 1, workers: 4', []],
+        ['-x', 'workers: 4', ['-x']],
+      ])(
+        'goes by the timeout with %s, so no copy that is left out counts as a failure',
+        async (_name, config, args) => {
+          const content =
+            'let cart;\ntest.beforeEach(() => { cart = { close() {} }; });\n' +
+            'test.afterEach(() => { cart.close(); });\n' +
+            SLOW;
+          const result = await measure(content, { config, args });
+          expect(result.exitCode, result.stderr).toBe(0);
+          expect(times()).toEqual({ passes: 1, 'is slow': 2 });
+          expect(result.stderr.match(/maxFailures/g)).toHaveLength(1);
         },
         TIMEOUT,
       );

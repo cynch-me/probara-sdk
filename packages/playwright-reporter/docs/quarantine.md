@@ -108,8 +108,13 @@ test('adds up the cart', () => {
 With it, the first attempt of a new test decides how many of its copies run. The others end as skipped in
 Playwright's own report, without their `beforeEach` hooks, their fixtures or their body; Probara does not
 receive them, and they do not change the exit code. If you have a `test` of your own, join both with
-[`mergeTests`](https://playwright.dev/docs/test-fixtures#combine-custom-fixtures-from-multiple-modules).
-The `test` of `@probara/playwright-reporter/test-context` already does it.
+[`mergeTests`](https://playwright.dev/docs/test-fixtures#combine-custom-fixtures-from-multiple-modules),
+the one of the reporter first: `mergeTests(repeats, yours)`. In the other order your automatic fixtures
+(`auto: true`) also run in the copies that are left out. The `test` of
+`@probara/playwright-reporter/test-context` already has the repeats.
+
+Tests that depend on each other go in a serial group (`test.describe.serial`): its copies run whole or not at
+all, by the time of the whole group, and only when all its tests are new.
 
 Every attempt is a result in Probara, marked as a repeat. A new test passes when any attempt passed,
 unless the project says that a flaky new test fails the job.
@@ -124,7 +129,9 @@ unless the project says that a flaky new test fails the job.
   test, after Playwright knows how many times to run it.
 - A test with the `test` of `@playwright/test` is repeated by its timeout instead, the longest it can
   take: two more times with the default 30 seconds, none without a timeout. So is a copy that `--shard`
-  puts in another shard than its first attempt.
+  puts in another shard than its first attempt, and every new test of a run with `maxFailures` (`-x`):
+  an `afterEach` hook may fail in a copy that is left out, and Playwright would count it. A serial group
+  goes by the sum of its timeouts.
 - A copy that starts before the first attempt ends waits for it, and keeps its worker meanwhile. Each copy
   has a worker process of its own, so `beforeAll` and `afterAll` run even for one that is left out.
 - Without `repeatEach`, or before Playwright 1.62, one warning says that nothing is repeated.

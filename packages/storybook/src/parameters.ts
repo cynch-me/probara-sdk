@@ -139,6 +139,11 @@ export function mergeSettings<T extends object>(base: T, over: object | undefine
 }
 
 function unknownOf(settings: object, more: readonly string[]): string | undefined {
+  if ('threshold' in settings) {
+    throw new TypeError(
+      'threshold is no option any more: use diff, such as "tolerant" or { detectors }',
+    );
+  }
   return Object.keys(settings).find((key) => !HOW.has(key) && !more.includes(key));
 }
 

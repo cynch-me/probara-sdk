@@ -195,6 +195,11 @@ describe('capturesOf', () => {
 
   it.each([
     [{ mode: {} }, 'parameters.probara: "mode" is no option'],
+    [{ threshold: 0.2 }, 'threshold is no option any more: use diff'],
+    [
+      { modes: { dark: { probara: { threshold: 0.2 } } } },
+      'threshold is no option any more: use diff',
+    ],
     [{ modes: { dark: 'dark' } }, 'the mode "dark" must be an object of globals'],
     [{ modes: { dark: { probara: { modes: {} } } } }, '"modes" is no option of a mode'],
     [{ modes: { 'a]': {} } }, 'the name of a mode'],

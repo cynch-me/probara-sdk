@@ -323,8 +323,10 @@ two packages of the same name as one.
 - **Identity**: the package, then the test name split on `/`:
   `example.com/shop/cart > TestCart > adds_an_item`. Go writes spaces in subtest names as `_`.
 - **Parent tests**: gotestsum writes a parent test as a testcase of its own, next to its subtests.
-  The CLI drops a parent that has subtests, unless it failed on its own (none of its subtests
-  failed), so a failure is never lost and never counted twice.
+  The CLI drops a parent that has subtests, unless it failed by itself: none of its subtests failed,
+  or its own output has an error line (`cart_test.go:12: ...`) or a panic. A line of `t.Log` looks
+  the same, so a parent that logs is kept too when a subtest fails. A `t.Fail()` without a message
+  next to a failed subtest leaves no line, and is not seen: use `t.Error`.
 - **Statuses**: every failure is `<failure>`; the notes hold the test's output (`=== RUN`, the
   `file.go:17:` lines and `--- FAIL`). The skip reason is taken from the `t.Skip` line.
 - **Panics**: a panic ends the test binary, so the tests of that package that had not run yet are
@@ -532,6 +534,71 @@ blocked	-	api.orders > rejects an unknown order
 passed	-	health check
 Total: 3 results from 1 file (2 passed, 0 failed, 0 skipped, 1 blocked)
 ```
+
+### Commands of other tools
+
+These write a report that is read as `generic`:
+
+| Tool                  | Command                                                                                    | Needs                                             |
+| --------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------- |
+| RSpec                 | `bundle exec rspec --format progress --format RspecJunitFormatter --out reports/rspec.xml` | the gem `rspec_junit_formatter`                   |
+| PHPUnit               | `vendor/bin/phpunit --log-junit reports/phpunit.xml`                                       | nothing                                           |
+| Pest                  | `vendor/bin/pest --log-junit reports/pest.xml`                                             | nothing                                           |
+| NUnit, xUnit, MSTest  | `dotnet test --logger "junit;LogFilePath=reports/{assembly}.xml"`                          | the package `JunitXml.TestLogger` in each project |
+| Robot Framework       | `robot --outputdir reports --xunit robot.xml tests`                                        | nothing                                           |
+| Gradle                | `./gradlew test`, which writes `build/test-results/test/*.xml`                             | nothing                                           |
+| GoogleTest            | `./cart_test --gtest_output=xml:reports/cart.xml`                                          | nothing                                           |
+| CTest                 | `ctest --output-junit reports/ctest.xml`                                                   | CMake 3.21                                        |
+| Swift Testing, XCTest | `swift test --xunit-output reports/swift.xml`                                              | nothing                                           |
+| Mocha                 | `npx mocha --reporter mocha-junit-reporter --reporter-options mochaFile=reports/mocha.xml` | the package `mocha-junit-reporter`                |
+
+## Repeat new tests
+
+When a project repeats new tests (its stability settings), `probara run` does it for any tool that
+writes JUnit. `--repeat-command` is the command that runs **one** test. Once the main command ends, it
+runs for each test of the `--junit` report that the project does not know yet, 10, 5, 3 or 2 times by
+how long the test took, as the project says:
+
+```text
+probara run --junit reports/pytest.xml --repeat-command 'pytest "{id}" --junitxml={report}' -- pytest --junitxml=reports/pytest.xml
+```
+
+| Tool    | `--repeat-command`                                                                                          |
+| ------- | ----------------------------------------------------------------------------------------------------------- |
+| pytest  | `pytest "{id}" --junitxml={report}`                                                                         |
+| Go      | `gotestsum --junitfile {report} -- -count=1 -run "{id}" {class}`                                            |
+| RSpec   | `bundle exec rspec "{file}" --example-matches "^{name:regex}$" --format RspecJunitFormatter --out {report}` |
+| PHPUnit | `vendor/bin/phpunit --filter "/::{name:regex}$/" --log-junit {report} "{file}"`                             |
+| Gradle  | `./gradlew test --rerun --tests "{id}"` (Gradle 7.6)                                                        |
+| Maven   | `mvn test "-Dtest={id}"`                                                                                    |
+
+Quote the whole command with single quotes in a POSIX shell, so that it does not read `$`.
+
+| Placeholder | Stands for                                                                                                                                                                          |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `{id}`      | What the tool selects a test by: `tests/test_cart.py::TestCart::test_pays` for pytest, `^TestCart$/^pays$` for Go, `acme.CartTest#pays` for Surefire, `<class>.<name>` for the rest |
+| `{name}`    | The `name` of the testcase                                                                                                                                                          |
+| `{class}`   | Its `classname`                                                                                                                                                                     |
+| `{file}`    | Its `file`; for pytest, the file of its module                                                                                                                                      |
+| `{report}`  | A new JUnit file for the repeat. Without it, the files of `--junit` that the repeat writes are read                                                                                 |
+
+`{name:regex}` (and the same for the others) escapes the value for a regular expression.
+
+- **No shell runs it**: the command is split into arguments first, and a name stays inside the argument
+  its placeholder is in, whatever it holds. So `&&`, `|` and `$VARIABLE` mean nothing here: put them in a
+  script and start that. A placeholder in the script of a shell (`sh -c "... {name}"`) is an error.
+- **On Windows**, a `.bat` or `.cmd` file (`gradlew.bat`, `mvn.cmd`) cannot take a quote: a test with one in
+  its name is not repeated, with a warning. The same goes for a name that would read as an option.
+- **The exit code**: a new test that passed at least once does not fail the job, unless the project says
+  that a flaky new test does. One that never passed does, and so does any other failure.
+- **Only a known pass counts**: a repeat that skips the test, writes no report, does not hold the test in it,
+  crashes, or exits with an error although the test passed is no pass. A warning says which.
+- **Opt out** of repeats with `--repeat-exclude "Cart.pays*"`: the whole name of the test, or
+  `<class>.<name>`, where `*` stands for any text. Repeat it for more patterns. `PROBARA_REPEAT_NEW_TESTS=0`
+  turns repeats off for a run.
+- A test without a `time` in the report is not repeated, nor two testcases of one name. Nothing is when too
+  many tests look new at once.
+- `--dry-run` repeats too, and sends nothing.
 
 ## See also
 

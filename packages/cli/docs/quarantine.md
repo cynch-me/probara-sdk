@@ -98,6 +98,12 @@ What a tool does not write in its report cannot be seen in it: a coverage thresh
 the same exit code as the tests, an RSpec error outside the examples, or a build step in the same
 script. Wrap one test command, and run the other checks in their own step.
 
+## New tests
+
+A project can repeat the tests it does not know yet, so a flaky one shows before it is merged. With
+`--repeat-command`, `probara run` does it for any tool that writes JUnit
+([the command of each tool](junit.md#repeat-new-tests)). A new test that never passed fails the job.
+
 ## Options
 
 | To                                     | Do                                                                   |

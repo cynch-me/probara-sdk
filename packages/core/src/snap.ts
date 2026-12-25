@@ -10,9 +10,10 @@ import type {
   SnapScreenshotEntry,
   SnapScreenshotTest,
 } from './api.js';
-import { detectSnapCiSource } from './ci.js';
+import { envReader } from './ci.js';
 import { snapParentCommits } from './snap-git.js';
 import { snapNonceOf } from './snap-settings.js';
+import { resolveSnapSource, type SnapSourceOptions } from './snap-source.js';
 import { snapPageUrl, type SnapTool } from './snap-transport.js';
 import { createIdempotencyKey, ProbaraApiError, type ProbaraClient } from './client.js';
 import { resolveConfig, type ProbaraOptions } from './config.js';
@@ -56,9 +57,10 @@ export interface SnapScreenshotInput {
 
 /**
  * Options of {@link uploadSnapScreenshots}. The connection falls back to the `PROBARA_*` variables
- * like a reporter's (`PROBARA_API_TOKEN`, `PROBARA_PROJECT`, `PROBARA_BASE_URL`); the commit,
- * branches, pull request and nonce come from the CI (`PROBARA_COMMIT`, `PROBARA_BRANCH`; see
- * `detectSnapCiSource`).
+ * like a reporter's (`PROBARA_API_TOKEN`, `PROBARA_PROJECT`, `PROBARA_BASE_URL`); the commit, the
+ * branches and the pull request to their own variables, then to what the CI and git say (see
+ * `resolveSnapSource`). A `source` with a branch or a full commit, the option of a reporter, names
+ * them when `branch` and `commit` do not.
  */
 export interface UploadSnapOptions
   extends
@@ -72,15 +74,22 @@ export interface UploadSnapOptions
       | 'clientName'
       | 'timeoutMs'
       | 'maxRetries'
+      | 'source'
     >,
-    RuntimeOptions {
+    RuntimeOptions,
+    SnapSourceOptions {
   screenshots: readonly SnapScreenshotInput[];
-  /** The build name, when one run uploads several builds. Probara's `default` when unset. */
+  /**
+   * The build name, when one run uploads several builds. `PROBARA_SNAP_BUILD_NAME`, else Probara's
+   * `default` when unset.
+   */
   buildName?: string | undefined;
   /**
-   * What the shards of one CI run share, so they join one build. For a sharded run it defaults to
-   * what the CI gives (the run id and attempt on GitHub Actions, else the provider's pipeline id);
-   * a run without shards sends none, and is a build of its own.
+   * What the jobs of one CI run share, so they join one build; `PROBARA_SNAP_NONCE` when unset. Set
+   * without a `shard`, the job joins the build of the nonce as with `parallel`, and the build waits
+   * for `finalizeSnapBuildByNonce`. Not set, a sharded or parallel run takes what the CI gives (the
+   * run id and attempt on GitHub Actions, else the provider's pipeline id), and any other run sends
+   * none: it is a build of its own, complete at once.
    */
   nonce?: string | undefined;
   /**
@@ -101,7 +110,7 @@ export interface UploadSnapOptions
   runUlid?: string | undefined;
   /** The Probara package that uploads the screenshots: `@probara/core` and its version when unset. */
   sdk?: SnapTool | undefined;
-  /** Files uploaded at a time. Defaults to 4. */
+  /** Files uploaded at a time, from 1. Defaults to 4, also for a value that is no whole number. */
   concurrency?: number | undefined;
   /**
    * The git checkout whose history names the commits Probara picks the baseline among (see
@@ -237,7 +246,7 @@ class SnapProblem extends Error {}
 
 interface Prepared {
   entry: SnapScreenshotEntry;
-  bytes: Uint8Array;
+  input: SnapScreenshotInput;
 }
 
 function isPng(bytes: Uint8Array): boolean {
@@ -263,7 +272,7 @@ async function prepare(input: SnapScreenshotInput, uploader: SnapTool): Promise<
   const sdk = toolOf(input.sdk) ?? uploader;
   const automationLibrary = toolOf(input.automationLibrary);
   return {
-    bytes,
+    input,
     entry: {
       name,
       sha256: sha256Of(bytes),
@@ -386,16 +395,39 @@ export async function uploadSnapScreenshots(options: UploadSnapOptions): Promise
   }
 }
 
+/** The commit and the branch of the run source, for a reporter whose user set them there. */
+function runSourceOf({ source }: UploadSnapOptions): SnapSourceOptions {
+  if (source === undefined || source === false) return {};
+  const { commit, branch } = source;
+  return { branch, ...(FULL_COMMIT.test(commit?.toLowerCase() ?? '') ? { commit } : {}) };
+}
+
+/** The bytes of a prepared screenshot, read again so a run never holds all its files in memory. */
+async function preparedBytesOf({ entry, input }: Prepared): Promise<Uint8Array> {
+  const bytes = await bytesOf(input);
+  if (input.body === undefined && sha256Of(bytes) !== entry.sha256) {
+    throw new SnapProblem(`the file of the screenshot "${entry.name}" changed while it was sent`);
+  }
+  return bytes;
+}
+
+function concurrencyOf(value: number | undefined): number {
+  return value !== undefined && Number.isInteger(value) && value > 0 ? value : DEFAULT_CONCURRENCY;
+}
+
 async function upload(
   options: UploadSnapOptions,
   counts: { screenshots: number; files: number },
 ): Promise<SnapSummary> {
-  const sharded = options.shard !== undefined && options.shard.total > 1;
-  const parallel = options.parallel === true && !sharded;
+  const env = options.env ?? process.env;
+  const { shard } = options;
+  const sharded = shard !== undefined && shard.total > 1;
+  const chosenNonce = options.nonce ?? envReader(env)('PROBARA_SNAP_NONCE');
+  const parallel =
+    !sharded && (options.parallel === true || (chosenNonce !== undefined && shard === undefined));
   if (options.screenshots.length === 0 && !sharded && !parallel) {
     return { status: 'empty', ...counts };
   }
-  const env = options.env ?? process.env;
   const resolution = resolveConfig(
     {
       enabled: options.enabled,
@@ -421,24 +453,35 @@ async function upload(
   if (!resolution.ok) return failed(logger, resolution.problems.join('; '));
   const { config } = resolution;
 
-  const ci = detectSnapCiSource(env);
-  const commit = ci.headCommit?.toLowerCase();
+  const cwd = options.cwd ?? process.cwd();
+  const runSource = runSourceOf(options);
+  const source = await resolveSnapSource({
+    commit: options.commit ?? runSource.commit,
+    branch: options.branch ?? runSource.branch,
+    baseBranch: options.baseBranch,
+    pullRequest: options.pullRequest,
+    env,
+    cwd,
+    findPullRequest: true,
+    fetch: options.fetch,
+    logger,
+  });
+  if (source.problems.length > 0) throw new SnapProblem(source.problems.join('; '));
+  const { commit, branch, baseBranch, pullRequestNumber, ciProvider } = source;
   if (commit === undefined || !FULL_COMMIT.test(commit)) {
     throw new SnapProblem('the commit must be a full 40-character SHA: set PROBARA_COMMIT');
   }
-  if (ci.branch === undefined) {
+  if (branch === undefined) {
     throw new SnapProblem('the branch is not known: set PROBARA_BRANCH');
   }
-  const { shard } = options;
-  const split = shard !== undefined && shard.total > 1;
   // Only the shards of a run share the CI's nonce: two whole jobs of one CI run are two builds.
-  const nonce = split || parallel ? snapNonceOf(options.nonce, env) : options.nonce;
+  const nonce = sharded || parallel ? snapNonceOf(chosenNonce, env) : chosenNonce;
   if (parallel && nonce === undefined) {
     throw new SnapProblem(
       'a run split across machines needs a nonce its machines share, and this CI gives none: set one (PROBARA_SNAP_NONCE in a reporter) to the same value on every machine',
     );
   }
-  if (split && nonce === undefined) {
+  if (sharded && nonce === undefined) {
     throw new SnapProblem(
       'a sharded run needs a nonce its shards share, and this CI gives none: set one (PROBARA_SNAP_NONCE in a reporter) to the same value in every shard',
     );
@@ -453,32 +496,35 @@ async function upload(
   for (const input of options.screenshots) prepared.push(await prepare(input, uploader));
   checkIdentities(prepared);
   const parentCommits = await snapParentCommits({
-    cwd: options.cwd ?? process.cwd(),
+    cwd,
     commit,
-    branch: ci.branch,
-    baseBranch: ci.baseBranch,
+    branch,
+    baseBranch,
+    defaultBranch: source.defaultBranch,
+    pullRequest: pullRequestNumber !== undefined,
+    testMerge: source.testMerge,
     logger,
   });
 
-  const bytesByDigest = new Map(prepared.map(({ entry, bytes }) => [entry.sha256, bytes]));
-  const name = options.buildName;
+  const preparedByDigest = new Map(prepared.map((one) => [one.entry.sha256, one]));
+  const name = options.buildName ?? envReader(env)('PROBARA_SNAP_BUILD_NAME');
   const body: CreateSnapBuildRequest = {
     ...(name === undefined ? {} : { name }),
     commit,
-    branch: ci.branch,
-    ...(ci.baseBranch === undefined ? {} : { baseBranch: ci.baseBranch }),
-    ...(ci.pullRequestNumber === undefined ? {} : { pullRequestNumber: ci.pullRequestNumber }),
-    ...(ci.provider === undefined ? {} : { ciProvider: ci.provider }),
+    branch,
+    ...(baseBranch === undefined ? {} : { baseBranch }),
+    ...(pullRequestNumber === undefined ? {} : { pullRequestNumber }),
+    ...(ciProvider === undefined ? {} : { ciProvider }),
     // A build without a nonce is finalized by its one shard; with one, by its shard total, or by
     // an explicit finalize when its machines send no total.
     ...(nonce === undefined
       ? {}
       : parallel
         ? { ciNonce: nonce }
-        : { ciNonce: nonce, shard: shard ?? { index: 0, total: 1 } }),
+        : { ciNonce: nonce, ...(shard === undefined ? {} : { shard }) }),
     ...(options.runUlid === undefined ? {} : { runUlid: options.runUlid }),
     ...(parentCommits === undefined ? {} : { parentCommits }),
-    files: [...bytesByDigest.keys()].map((sha256) => ({ sha256 })),
+    files: [...preparedByDigest.keys()].map((sha256) => ({ sha256 })),
   };
 
   const client: ProbaraClient = clientOf(config, options, logger);
@@ -489,9 +535,10 @@ async function upload(
   const { build, shardUlid } = created;
 
   const uploadFiles = (digests: readonly string[]) =>
-    inParallel(digests, options.concurrency ?? DEFAULT_CONCURRENCY, async (sha256) => {
-      const bytes = bytesByDigest.get(sha256);
-      if (bytes === undefined) return;
+    inParallel(digests, concurrencyOf(options.concurrency), async (sha256) => {
+      const one = preparedByDigest.get(sha256);
+      if (one === undefined) return;
+      const bytes = await preparedBytesOf(one);
       const content = new Blob([new Uint8Array(bytes)], { type: 'image/png' });
       await client.uploadSnapFile(projectId, build.ulid, sha256, content);
       counts.files += 1;

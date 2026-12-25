@@ -1,3 +1,4 @@
+import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import type { Logger } from './logger.js';
 import { waitForSnapBuild, type WaitSnapOptions } from './snap-wait.js';
@@ -83,6 +84,7 @@ function setup(builds: Build[], states: Build[] = [], options: Partial<WaitSnapO
   const wait = () =>
     waitForSnapBuild({
       env: ENV,
+      cwd: tmpdir(),
       fetch: fetchImpl,
       random: () => 0,
       logger,
@@ -279,6 +281,53 @@ describe('waitForSnapBuild', () => {
     expect(noNonce.loud()).toEqual([
       'error: Could not wait for the Snap build: no Snap build named "default" has the nonce "nightly-7"',
     ]);
+  });
+
+  it('reads no endpoint but the list of builds and the build, and says what a refused token lacks', async () => {
+    const urls: string[] = [];
+    const { wait, loud } = setup([], [], {
+      nonce: 'nightly-7',
+      fetch: (input) => {
+        urls.push(new URL(input).pathname);
+        return Promise.resolve(
+          json(403, {
+            error: {
+              code: 'forbidden',
+              message: 'an app token may only make the calls of its scopes',
+            },
+          }),
+        );
+      },
+    });
+
+    expect(await wait()).toMatchObject({
+      status: 'failed',
+      error: { status: 403, code: 'forbidden' },
+    });
+    expect(urls).toEqual(['/api/v1/projects/SHOP/snap/builds']);
+    expect(loud()).toEqual([
+      'error: Could not wait for the Snap build: Probara answered 403 forbidden: an app token may only make the calls of its scopes: PROBARA_API_TOKEN must be allowed to read the Snap builds of SHOP: an app token needs the Test reporting scope, any other token the access to the project',
+    ]);
+  });
+
+  it('finds the build by PROBARA_SNAP_NONCE and PROBARA_SNAP_BUILD_NAME, and by a commit that was set', async () => {
+    const variables = { PROBARA_SNAP_NONCE: 'nightly-7', PROBARA_SNAP_BUILD_NAME: 'mobile' };
+    const byVariable = setup([build({ name: 'mobile', ciNonce: 'nightly-7' })], [complete()], {
+      env: { ...ENV, ...variables },
+    });
+    expect((await byVariable.wait()).status).toBe('complete');
+    expect(byVariable.urls[0]).toBe(
+      '/api/v1/projects/SHOP/snap/builds?name=mobile&ciNonce=nightly-7&pageSize=1',
+    );
+
+    const byCommit = setup([build()], [complete()], {
+      env: { ...ENV, PROBARA_COMMIT: 'b'.repeat(40) },
+      commit: COMMIT,
+    });
+    expect((await byCommit.wait()).status).toBe('complete');
+    expect(byCommit.urls[0]).toBe(
+      `/api/v1/projects/SHOP/snap/builds?name=default&commit=${COMMIT}&pageSize=1`,
+    );
   });
 
   it('sends nothing while reporting is off, and never logs the token', async () => {

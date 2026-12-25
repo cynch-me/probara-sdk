@@ -51,6 +51,12 @@ export {
   type SnapFinalizeSummary,
 } from './snap-finalize.js';
 export { snapsOf, type SnapExecution } from './snap-collect.js';
+export {
+  resolveSnapSource,
+  type ResolveSnapSourceOptions,
+  type SnapSource,
+  type SnapSourceOptions,
+} from './snap-source.js';
 export { waitForSnapBuild, type SnapWaitSummary, type WaitSnapOptions } from './snap-wait.js';
 export {
   checkSnapName,
@@ -69,8 +75,10 @@ export {
   type SnapTool,
 } from './snap-transport.js';
 export {
+  resolvePullRequestSetting,
   resolveSnapSettings,
   snapNonceOf,
+  type PullRequestSettingResolution,
   type SnapSettings,
   type SnapSettingsInput,
 } from './snap-settings.js';
@@ -112,13 +120,8 @@ export {
   type StepError,
 } from './channel.js';
 export { detailsOf, type AttemptDetails } from './channel-details.js';
-export {
-  detectCiSource,
-  detectSnapCiSource,
-  type CiInfo,
-  type ReadTextFile,
-  type SnapCiInfo,
-} from './ci.js';
+export { detectCiSource, type CiInfo } from './ci.js';
+export { detectSnapCiSource, type ReadTextFile, type SnapCiInfo } from './snap-ci.js';
 export { closeRun, type CloseRunOptions, type CloseRunSummary } from './close-run.js';
 export {
   createRun,

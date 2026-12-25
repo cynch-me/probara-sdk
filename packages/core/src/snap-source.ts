@@ -1,0 +1,232 @@
+/**
+ * The source of a Probara Snap build: the commit, the branches and the pull request it is of. Each
+ * one is the option that was set, else its variable, else what the CI says, else what git says.
+ */
+import { envReader, type Env } from './ci.js';
+import type { Logger } from './logger.js';
+import { runGit, type GitRunner } from './snap-git.js';
+import { detectSnapCiSource, type ReadTextFile, type SnapCiInfo } from './snap-ci.js';
+import { resolvePullRequestSetting } from './snap-settings.js';
+
+/** What names the source of a Snap build, over the variables and what the CI says. */
+export interface SnapSourceOptions {
+  /** `PROBARA_COMMIT`: the commit the screenshots are of, a full SHA. */
+  commit?: string | undefined;
+  /** `PROBARA_BRANCH`: the branch the screenshots are of. */
+  branch?: string | undefined;
+  /**
+   * `PROBARA_SNAP_BASE_BRANCH`: the branch the build is compared with. Defaults to the one the pull
+   * request targets, else to the default branch of the repository.
+   */
+  baseBranch?: string | undefined;
+  /** `PROBARA_SNAP_PULL_REQUEST`: the number of the pull or merge request, or `false` for none. */
+  pullRequest?: number | false | undefined;
+}
+
+/** Options of {@link resolveSnapSource}. */
+export interface ResolveSnapSourceOptions extends SnapSourceOptions {
+  /** The environment `PROBARA_*` and CI variables are read from. Defaults to `process.env`. */
+  env?: Env | undefined;
+  /** The git checkout. Defaults to the current directory. */
+  cwd?: string | undefined;
+  /**
+   * Asks the GitHub API, with `GITHUB_TOKEN` when the job has it, for the open pull request of a
+   * commit GitHub Actions names none for (a push). Defaults to `false`: no request is sent.
+   */
+  findPullRequest?: boolean | undefined;
+  /** Defaults to the global `fetch`. */
+  fetch?: typeof fetch | undefined;
+  /** Reads the event payload of GitHub Actions. Defaults to the file system. */
+  readFile?: ReadTextFile | undefined;
+  /** Defaults to {@link runGit}. */
+  git?: GitRunner | undefined;
+  /** Where the reason a pull request was not found goes, at the debug level. */
+  logger?: Logger | undefined;
+}
+
+/** What {@link resolveSnapSource} found. A field nothing names is missing. */
+export interface SnapSource {
+  /** Lowercase, as found: only an upload requires a full SHA. */
+  commit?: string;
+  branch?: string;
+  /** The branch that was set, else the one the pull request targets. */
+  baseBranch?: string;
+  /** The default branch of the repository, where the CI says it. */
+  defaultBranch?: string;
+  pullRequestNumber?: number;
+  /** The merge of the base branch and `commit` the CI built, when it built one. */
+  testMerge?: string;
+  /** Such as `github-actions`. */
+  ciProvider?: string;
+  /** The repository, `owner/name`, where GitHub Actions or the origin of the checkout names it. */
+  repository?: string;
+  /** The values that cannot be used, each named. */
+  problems: string[];
+}
+
+/** Read here, so that what the CI itself says stays known beside them. */
+const OVERRIDES: readonly string[] = [
+  'PROBARA_COMMIT',
+  'PROBARA_BRANCH',
+  'PROBARA_SNAP_BASE_BRANCH',
+  'PROBARA_SNAP_PULL_REQUEST',
+];
+const FULL_COMMIT = /^[0-9a-f]{40}$/i;
+const GITHUB_TIMEOUT_MS = 10_000;
+const LOOKUP_EVENTS: readonly string[] = ['push', 'workflow_run', 'check_run'];
+
+/** `owner/name` of a remote URL, without its host and credentials. */
+function repositoryOf(url: string | undefined): string | undefined {
+  return /[:/]([^:/\s]+\/[^:/\s]+?)(?:\.git)?\/?$/.exec(url ?? '')?.[1];
+}
+
+function gitReader(git: GitRunner, cwd: string) {
+  return async (...args: string[]): Promise<string | undefined> => {
+    try {
+      const output = (await git(args, cwd)).trim();
+      return output === '' ? undefined : output;
+    } catch {
+      return undefined;
+    }
+  };
+}
+
+interface OpenPullRequest {
+  number: number;
+  baseBranch?: string | undefined;
+}
+
+/** The open pull request whose head is `commit`, as the GitHub API lists those of the branch. */
+async function openPullRequestOf(
+  { repository, commit, branch }: { repository: string; commit: string; branch: string },
+  token: string,
+  api: string,
+  fetchImpl: typeof fetch,
+): Promise<OpenPullRequest | undefined> {
+  const [owner = ''] = repository.split('/');
+  const query = new URLSearchParams({
+    state: 'open',
+    head: branch.includes(':') ? branch : `${owner}:${branch}`,
+    per_page: '30',
+  });
+  const response = await fetchImpl(`${api}/repos/${repository}/pulls?${query.toString()}`, {
+    headers: { accept: 'application/vnd.github+json', authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
+  });
+  if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
+  const pulls = (await response.json()) as {
+    number: number;
+    head?: { sha?: string };
+    base?: { ref?: string };
+  }[];
+  const pull = pulls.find(({ head }) => head?.sha?.toLowerCase() === commit.toLowerCase());
+  return pull === undefined ? undefined : { number: pull.number, baseBranch: pull.base?.ref };
+}
+
+/**
+ * The pull request of a GitHub Actions run whose event names none. None on the default branch: its
+ * builds are references, even while a pull request merges it into another branch.
+ */
+async function findPullRequest(
+  ci: SnapCiInfo,
+  source: { commit: string | undefined; branch: string | undefined },
+  options: ResolveSnapSourceOptions,
+  env: Env,
+): Promise<OpenPullRequest | undefined> {
+  const read = envReader(env);
+  const token = read('GITHUB_TOKEN');
+  const { repository, defaultBranch } = ci;
+  const { commit, branch } = source;
+  if (
+    options.findPullRequest !== true ||
+    ci.provider !== 'github-actions' ||
+    !LOOKUP_EVENTS.includes(read('GITHUB_EVENT_NAME') ?? '') ||
+    token === undefined ||
+    repository === undefined ||
+    commit === undefined ||
+    branch === undefined ||
+    defaultBranch === undefined ||
+    branch === defaultBranch
+  ) {
+    return undefined;
+  }
+  try {
+    return await openPullRequestOf(
+      { repository, commit, branch },
+      token,
+      read('GITHUB_API_URL') ?? 'https://api.github.com',
+      options.fetch ?? fetch,
+    );
+  } catch (error) {
+    const reason = error instanceof Error ? error.name : 'unknown error';
+    options.logger?.debug(`GitHub named no pull request of the commit (${reason})`);
+    return undefined;
+  }
+}
+
+/**
+ * Resolves the source of a Snap build: every option wins over its variable, which wins over what
+ * the CI says (see {@link detectSnapCiSource}); git gives the commit and the branch of the checkout
+ * without a CI, or where one names neither. On GitHub Actions a missing commit stays missing: the
+ * event builds another commit than the one checked out. Never rejects.
+ */
+export async function resolveSnapSource(
+  options: ResolveSnapSourceOptions = {},
+): Promise<SnapSource> {
+  const env = options.env ?? process.env;
+  const read = envReader(env);
+  const text = (option: string | undefined, name: string) => {
+    const given = option?.trim() ?? '';
+    return given === '' ? read(name) : given;
+  };
+  const overrides = Object.fromEntries(OVERRIDES.map((name) => [name, undefined]));
+  const ci = detectSnapCiSource({ ...env, ...overrides }, options.readFile);
+  const git = gitReader(options.git ?? runGit, options.cwd ?? process.cwd());
+
+  const chosenCommit = text(options.commit, 'PROBARA_COMMIT');
+  let commit = chosenCommit ?? ci.headCommit;
+  if (chosenCommit === undefined && (commit === undefined || !FULL_COMMIT.test(commit))) {
+    if (commit !== undefined || ci.provider !== 'github-actions') {
+      const args = ['rev-parse', '--verify', '--quiet', '--end-of-options'];
+      commit = (await git(...args, `${commit ?? 'HEAD'}^{commit}`)) ?? commit;
+    }
+  }
+  const checkedOut = async () => {
+    const branch = await git('rev-parse', '--abbrev-ref', 'HEAD');
+    return branch === 'HEAD' ? undefined : branch;
+  };
+  const branch = text(options.branch, 'PROBARA_BRANCH') ?? ci.branch ?? (await checkedOut());
+  const repository =
+    ci.repository ??
+    (ci.provider === undefined
+      ? repositoryOf(await git('config', '--get', 'remote.origin.url'))
+      : undefined);
+
+  const pullRequest = resolvePullRequestSetting(options.pullRequest, 'pullRequest', env);
+  const found =
+    pullRequest.value === undefined && ci.pullRequestNumber === undefined
+      ? await findPullRequest(ci, { commit, branch }, options, env)
+      : undefined;
+  const number =
+    pullRequest.value === false
+      ? undefined
+      : (pullRequest.value ?? ci.pullRequestNumber ?? found?.number);
+  const targeted = ci.baseBranch ?? found?.baseBranch;
+  const baseBranch = text(options.baseBranch, 'PROBARA_SNAP_BASE_BRANCH') ?? targeted;
+  const mergesBase = targeted !== undefined && baseBranch === targeted && ci.commit !== commit;
+
+  const values = {
+    commit: commit?.toLowerCase(),
+    branch,
+    baseBranch,
+    defaultBranch: ci.defaultBranch,
+    pullRequestNumber: number,
+    testMerge: mergesBase ? ci.commit?.toLowerCase() : undefined,
+    ciProvider: ci.provider,
+    repository,
+  };
+  return {
+    ...Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)),
+    problems: pullRequest.problem === undefined ? [] : [pullRequest.problem],
+  };
+}

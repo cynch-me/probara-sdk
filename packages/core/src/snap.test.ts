@@ -24,6 +24,8 @@ const ENV = {
   PROBARA_BRANCH: 'feat/cart',
 };
 
+const NO_BASELINE = 'The Snap build may get no baseline to compare with';
+
 const scratch = mkdtempSync(join(tmpdir(), 'probara-core-snap-'));
 afterAll(() => {
   rmSync(scratch, { recursive: true, force: true });
@@ -138,7 +140,8 @@ function setup(options: Partial<UploadSnapOptions> = {}, held: readonly string[]
           ? url.includes('/files/')
           : url.endsWith(':finalize'),
     );
-  const loud = () => lines.filter((line) => !line.startsWith('debug: '));
+  const loud = () =>
+    lines.filter((line) => !line.startsWith('debug: ') && !line.includes(NO_BASELINE));
   return { upload, requests, to, lines, loud, files, scripted, most: () => mostInFlight };
 }
 
@@ -734,6 +737,104 @@ describe('uploadSnapScreenshots', () => {
     expect(sharded.to('create')[0]?.body).toMatchObject({ ciNonce: 'run-42', shard });
   });
 
+  it('joins a build with no shard total by a nonce that was set, and leaves it to the finalize', async () => {
+    const env = { ...ENV, PROBARA_SNAP_NONCE: 'nightly-7' };
+    const byVariable = setup({ env });
+    const byOption = setup({ env, nonce: 'mine' });
+
+    await byVariable.upload([home]);
+    await byOption.upload([home]);
+
+    expect(byVariable.to('create')[0]?.body).toMatchObject({ ciNonce: 'nightly-7' });
+    expect(byVariable.to('create')[0]?.body).not.toHaveProperty('shard');
+    expect(byOption.to('create')[0]?.body).toMatchObject({ ciNonce: 'mine' });
+    expect(byVariable.loud()).toEqual([
+      `info: Sent 1 screenshot to the Snap build #4 (1 new file), which waits for "probara snap finalize": ${BUILD_URL}`,
+    ]);
+
+    const without = setup({ env });
+    expect(await without.upload([])).toMatchObject({ status: 'uploaded', screenshots: 0 });
+    expect(without.to('create')[0]?.body).toMatchObject({ ciNonce: 'nightly-7', files: [] });
+
+    const whole = setup({ env, shard: { index: 0, total: 1 } });
+    await whole.upload([home]);
+    expect(whole.to('create')[0]?.body).toMatchObject({ shard: { index: 0, total: 1 } });
+  });
+
+  it('sends the commit, the branches, the pull request and the build name that were set', async () => {
+    const variables = {
+      PROBARA_SNAP_BASE_BRANCH: 'develop',
+      PROBARA_SNAP_PULL_REQUEST: '40',
+      PROBARA_SNAP_BUILD_NAME: 'mobile',
+    };
+    const byVariable = setup({ env: { ...ENV, ...variables } });
+    await byVariable.upload([home]);
+    expect(byVariable.to('create')[0]?.body).toMatchObject({
+      commit: COMMIT,
+      branch: 'feat/cart',
+      baseBranch: 'develop',
+      pullRequestNumber: 40,
+      name: 'mobile',
+    });
+
+    const byOption = setup({
+      env: { ...ENV, ...variables },
+      commit: HEAD,
+      branch: 'fix/cart',
+      baseBranch: 'release',
+      pullRequest: false,
+      buildName: 'desktop',
+    });
+    await byOption.upload([home]);
+    expect(byOption.to('create')[0]?.body).toMatchObject({
+      commit: HEAD,
+      branch: 'fix/cart',
+      baseBranch: 'release',
+      name: 'desktop',
+    });
+    expect(byOption.to('create')[0]?.body).not.toHaveProperty('pullRequestNumber');
+
+    const byRunSource = setup({ source: { commit: HEAD, branch: 'fix/cart' } });
+    await byRunSource.upload([home]);
+    expect(byRunSource.to('create')[0]?.body).toMatchObject({ commit: HEAD, branch: 'fix/cart' });
+    const shortSource = setup({ source: { commit: 'abc1234' } });
+    await shortSource.upload([home]);
+    expect(shortSource.to('create')[0]?.body).toMatchObject({ commit: COMMIT });
+
+    const wrong = setup({ env: { ...ENV, PROBARA_SNAP_PULL_REQUEST: '#40' } });
+    await wrong.upload([home]);
+    expect(wrong.requests).toEqual([]);
+    expect(wrong.loud()).toEqual([
+      'error: Could not send the Snap screenshots: PROBARA_SNAP_PULL_REQUEST must be the number of a pull request, or false for none',
+    ]);
+  });
+
+  it.each([0, -1, 1.5, Number.NaN])(
+    'uploads every file with a concurrency of %s, as with none',
+    async (concurrency) => {
+      const { upload, to } = setup({ concurrency });
+      await expect(upload([home, cart])).resolves.toMatchObject({ status: 'uploaded', files: 2 });
+      expect(to('upload')).toHaveLength(2);
+    },
+  );
+
+  it('refuses a file that changed after its build was created, without sending it', async () => {
+    const path = join(scratch, 'changing.png');
+    writeFileSync(path, png(7));
+    const { upload, to, scripted, loud } = setup();
+    scripted.create.shift = () => {
+      writeFileSync(path, png(8));
+      return undefined;
+    };
+
+    await expect(upload([{ name: 'home', path }])).resolves.toMatchObject({ status: 'failed' });
+
+    expect(to('upload')).toEqual([]);
+    expect(loud()).toEqual([
+      'error: Could not send the Snap screenshots: the file of the screenshot "home" changed while it was sent',
+    ]);
+  });
+
   it('reads a screenshot from its file, and lowercases the commit', async () => {
     const path = join(scratch, 'home.png');
     writeFileSync(path, png(9));
@@ -808,14 +909,29 @@ describe('uploadSnapScreenshots', () => {
       });
     });
 
+    it('sends the merge base with the default branch for a branch without a pull request', async () => {
+      const { upload, to } = setup({
+        env: { ...ENV, PROBARA_COMMIT: shas['F1'] as string, PROBARA_BRANCH: 'feature' },
+        cwd: repo,
+      });
+
+      await upload([home]);
+
+      expect(to('create')[0]?.body).toMatchObject({ parentCommits: [shas['C1'], shas['C0']] });
+      expect(to('create')[0]?.body).not.toHaveProperty('baseBranch');
+    });
+
     it('still sends the build without parentCommits outside a git repository', async () => {
       const outside = mkdtempSync(join(tmpdir(), 'probara-core-snap-outside-'));
       try {
-        const { upload, to, loud } = setup({ env: mergeRequest(), cwd: outside });
+        const { upload, to, loud, lines } = setup({ env: mergeRequest(), cwd: outside });
 
         await expect(upload([home])).resolves.toMatchObject({ status: 'uploaded' });
 
         expect(to('create')[0]?.body).not.toHaveProperty('parentCommits');
+        expect(lines.filter((line) => line.startsWith('warn: '))).toEqual([
+          expect.stringContaining(NO_BASELINE),
+        ]);
         expect(loud()).toEqual([
           `info: Sent 1 screenshot to the Snap build #4 (1 new file): ${BUILD_URL}`,
         ]);

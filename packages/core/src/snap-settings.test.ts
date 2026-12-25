@@ -18,6 +18,24 @@ describe('resolveSnapSettings', () => {
     expect(resolveSnapSettings({}, {})).toEqual({ snap: false, problems: [] });
   });
 
+  it('reads the base branch and the pull request of a build', () => {
+    const variables = { PROBARA_SNAP_BASE_BRANCH: 'develop', PROBARA_SNAP_PULL_REQUEST: '40' };
+    expect(resolveSnapSettings({}, variables)).toEqual({
+      snap: false,
+      baseBranch: 'develop',
+      pullRequest: 40,
+      problems: [],
+    });
+    expect(
+      resolveSnapSettings({ snapBaseBranch: ' main ', snapPullRequest: false }, variables),
+    ).toEqual({ snap: false, baseBranch: 'main', pullRequest: false, problems: [] });
+    expect(resolveSnapSettings({}, { PROBARA_SNAP_PULL_REQUEST: 'false' }).pullRequest).toBe(false);
+    expect(resolveSnapSettings({ snapBaseBranch: 7, snapPullRequest: 'x' }, {}).problems).toEqual([
+      'snapBaseBranch must be a string',
+      'snapPullRequest must be the number of a pull request, or false for none',
+    ]);
+  });
+
   it('names the options of a wrong type', () => {
     expect(
       resolveSnapSettings({ snap: 'yes', snapBuildName: 7, snapNonce: 8 }, {}).problems,
@@ -34,6 +52,7 @@ describe('snapNonceOf', () => {
 
   it('is the nonce that was set, else what the CI gives', () => {
     expect(snapNonceOf('mine', env)).toBe('mine');
+    expect(snapNonceOf(undefined, { ...env, PROBARA_SNAP_NONCE: 'nightly-7' })).toBe('nightly-7');
     expect(snapNonceOf(undefined, env)).toBe('4521');
     expect(snapNonceOf(undefined, {})).toBeUndefined();
   });

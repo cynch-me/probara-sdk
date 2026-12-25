@@ -3,6 +3,7 @@
  * the last step of a run split across machines, after every machine sent its screenshots.
  */
 import type { SnapBuild } from './api.js';
+import { envReader } from './ci.js';
 import { createIdempotencyKey, ProbaraApiError } from './client.js';
 import { resolveConfig, type ProbaraOptions } from './config.js';
 import { createConsoleLogger, redact, type Logger } from './logger.js';
@@ -36,9 +37,9 @@ export interface FinalizeSnapOptions
       | 'maxRetries'
     >,
     RuntimeOptions {
-  /** The build name the machines sent. Probara's `default` when unset. */
+  /** The build name the machines sent. `PROBARA_SNAP_BUILD_NAME`, else Probara's `default` when unset. */
   buildName?: string | undefined;
-  /** The nonce the machines sent. What the CI gives when unset (see `snapNonceOf`). */
+  /** The nonce the machines sent. `PROBARA_SNAP_NONCE`, else what the CI gives when unset. */
   nonce?: string | undefined;
 }
 
@@ -126,7 +127,7 @@ async function finalize(options: FinalizeSnapOptions): Promise<SnapFinalizeSumma
   const ciNonce = snapNonceOf(options.nonce, env);
   if (ciNonce === undefined) return failed(logger, NONCE_MISSING);
 
-  const name = options.buildName;
+  const name = options.buildName ?? envReader(env)('PROBARA_SNAP_BUILD_NAME');
   const build = await clientOf(config, options, logger).finalizeSnapBuildByNonce(
     config.projectId,
     { ...(name === undefined ? {} : { name }), ciNonce },

@@ -1,6 +1,7 @@
 /**
  * The commits Probara Snap picks the baseline build among: the merge base of the head commit and
- * its base branch, then its ancestors, closest first. Read from the local git history, deepened
+ * its base branch (else the default branch of the repository), then its ancestors, closest first.
+ * Read from the local git history, deepened
  * from origin when the checkout is shallow, so Snap needs no link to the git provider. Node only.
  *
  * The branches come from the CI, where whoever opens a pull request names them. git is therefore
@@ -21,8 +22,17 @@ export interface SnapParentCommitsInput {
   commit: string;
   /** The branch of the build. */
   branch: string;
-  /** The branch a pull request targets. Without it, the list starts at `commit`. */
+  /** The branch the build is compared with. Without it, the default branch of the repository. */
   baseBranch?: string | undefined;
+  /** The default branch, when the CI says it. Otherwise the remote says it (`origin/HEAD`). */
+  defaultBranch?: string | undefined;
+  /** The build is of a pull request: its branch is never the base, not even one of the same name. */
+  pullRequest?: boolean | undefined;
+  /**
+   * The merge commit of the base branch and `commit` the CI may have checked out. When it did, the
+   * list starts at its first parent: the screenshots hold everything the base branch had then.
+   */
+  testMerge?: string | undefined;
   logger: Logger;
   /** Defaults to {@link runGit}. */
   git?: GitRunner | undefined;
@@ -37,6 +47,7 @@ const LAST_DEPTH = 1000;
 const DEPTH_STEP = 200;
 const HEAD_REF = 'refs/probara/snap/head';
 const BASE_REF = 'refs/probara/snap/base';
+const ORIGIN_HEAD = 'refs/remotes/origin/HEAD';
 const FULL_COMMIT = /^[0-9a-f]{40}$/;
 const UNSAFE_BRANCH = /[\s:^~?*[\\]|\.\.|^[-+]/;
 const LOCK_RETRIES = 3;
@@ -44,7 +55,10 @@ const LOCK_DELAY_MS = 500;
 const GIT_TIMEOUT_MS = 120_000;
 const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
 
-/** git from the PATH, without a shell, never prompting for credentials. */
+/**
+ * git from the PATH, without a shell, never prompting for credentials. Only a fetch reaches the
+ * remote: a read of a partial clone does not download the objects it lacks.
+ */
 export const runGit: GitRunner = (args, cwd) =>
   new Promise((resolve, reject) => {
     execFile(
@@ -55,7 +69,11 @@ export const runGit: GitRunner = (args, cwd) =>
         timeout: GIT_TIMEOUT_MS,
         maxBuffer: MAX_OUTPUT_BYTES,
         windowsHide: true,
-        env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+        env: {
+          ...process.env,
+          GIT_TERMINAL_PROMPT: '0',
+          ...(args[0] === 'fetch' ? {} : { GIT_NO_LAZY_FETCH: '1' }),
+        },
       },
       (error, stdout, stderr) => {
         if (error === null) {
@@ -67,6 +85,9 @@ export const runGit: GitRunner = (args, cwd) =>
       },
     );
   });
+
+/** Why the history cannot be read, in the words of the warning. */
+class HistoryProblem extends Error {}
 
 interface Context {
   cwd: string;
@@ -80,12 +101,11 @@ function outputOf(error: unknown): string {
   return `${messageOf(error)}\n${typeof stderr === 'string' ? stderr : ''}`.trim();
 }
 
+const LOCK_CONTENTION =
+  /\.lock': File exists|Another git process seems to be running|shallow file has changed|cannot lock ref/;
+
 function isLockContention(error: unknown): boolean {
-  const output = outputOf(error);
-  return (
-    output.includes(".lock': File exists") ||
-    output.includes('Another git process seems to be running')
-  );
+  return LOCK_CONTENTION.test(outputOf(error));
 }
 
 /** Fetches `refs` from origin; retries while another git process holds a `.git/*.lock`. */
@@ -140,20 +160,32 @@ async function firstCommitOf(
   return undefined;
 }
 
+/** Fetches the first of `refs` origin gives into `target`, and returns it. */
+async function fetchFirst(
+  context: Context,
+  options: readonly string[],
+  refs: readonly string[],
+  target: string,
+): Promise<string | undefined> {
+  for (const ref of refs) {
+    if (await fetchFromOrigin(context, options, [`${ref}:${target}`])) return ref;
+  }
+  return undefined;
+}
+
 /**
  * The merge base of `commit` (else the fetched head branch) and the base branch. In a shallow
- * clone both branches are fetched deeper and deeper (200 commits, then 400... up to 1000) until
- * one is found; a branch origin does not give is read from the local history.
+ * clone both are fetched deeper and deeper (200 commits, then 400... up to 1000) until one is
+ * found; a branch origin does not give is read from the local history.
  */
 async function mergeBaseOf(
   context: Context,
   input: { commit: string; branch: string; baseBranch: string },
   shallow: boolean,
-): Promise<string | undefined> {
+): Promise<string> {
   const { commit, branch, baseBranch } = input;
-  if (UNSAFE_BRANCH.test(branch) || UNSAFE_BRANCH.test(baseBranch)) {
-    context.logger.debug('Snap reads no git history for a branch name git would refuse');
-    return undefined;
+  if (UNSAFE_BRANCH.test(baseBranch)) {
+    throw new HistoryProblem('git accepts no branch with the name of the base branch');
   }
   const depths: (number | undefined)[] = [];
   if (shallow) {
@@ -161,16 +193,16 @@ async function mergeBaseOf(
   } else {
     depths.push(undefined);
   }
+  let headRefs = [commit, ...(UNSAFE_BRANCH.test(branch) || branch === baseBranch ? [] : [branch])];
+  if (!shallow && (await commitOf(context, commit)) !== undefined) headRefs = [];
   let headFetched = false;
   let baseFetched = false;
-  let headFetchable = true;
   let baseFetchable = true;
   for (const depth of depths) {
     const options = ['--force', ...(depth === undefined ? [] : ['--depth', String(depth)])];
-    if (headFetchable) {
-      headFetchable = await fetchFromOrigin(context, options, [`${branch}:${HEAD_REF}`]);
-      headFetched ||= headFetchable;
-    }
+    const headRef = await fetchFirst(context, options, headRefs, HEAD_REF);
+    headRefs = headRef === undefined ? [] : [headRef];
+    headFetched ||= headRef !== undefined;
     if (baseFetchable) {
       baseFetchable = await fetchFromOrigin(context, options, [`${baseBranch}:${BASE_REF}`]);
       baseFetched ||= baseFetchable;
@@ -181,10 +213,9 @@ async function mergeBaseOf(
       baseFetched ? [BASE_REF] : [`refs/remotes/origin/${baseBranch}`, baseBranch],
     );
     if (head === undefined || base === undefined) {
-      context.logger.debug(
-        `Snap finds no commit for ${head === undefined ? branch : baseBranch} in the git history`,
+      throw new HistoryProblem(
+        `the git history has no commit of ${head === undefined ? branch : baseBranch}, and origin gives none`,
       );
-      return undefined;
     }
     try {
       const mergeBase = (
@@ -194,20 +225,71 @@ async function mergeBaseOf(
     } catch (error) {
       context.logger.debug(`git merge-base found none yet: ${outputOf(error)}`);
     }
-    if (!headFetchable && !baseFetchable) break;
+    if (headRefs.length === 0 && !baseFetchable) break;
   }
-  context.logger.debug(`Snap finds no merge base of ${branch} and ${baseBranch}`);
+  throw new HistoryProblem(
+    `${branch} and ${baseBranch} share no commit in the git history: check the base branch, or fetch the whole history (fetch-depth: 0 in actions/checkout)`,
+  );
+}
+
+/**
+ * The first parent of `merge` when it is what is checked out and it merges `commit`. The raw
+ * commit is read, since a shallow clone hides the parents of its last commit from every other read.
+ */
+async function testMergeParentOf(
+  context: Context,
+  merge: string,
+  commit: string,
+): Promise<string | undefined> {
+  if (merge === commit || (await commitOf(context, 'HEAD')) !== merge) return undefined;
+  let raw: string;
+  try {
+    raw = await context.git(['cat-file', 'commit', 'HEAD'], context.cwd);
+  } catch (error) {
+    context.logger.debug(`git cat-file of the merge commit failed: ${outputOf(error)}`);
+    return undefined;
+  }
+  const [headers = ''] = raw.split('\n\n');
+  const parents = [...headers.matchAll(/^parent ([0-9a-f]{40})$/gm)].map(([, sha]) => sha);
+  return parents.length === 2 && parents[1] === commit ? parents[0] : undefined;
+}
+
+/** The default branch as the remote says it, else the `main` or `master` the repository has. */
+async function defaultBranchOf(context: Context): Promise<string | undefined> {
+  const reads: [args: string[], branch: RegExp][] = [
+    [['symbolic-ref', '--quiet', ORIGIN_HEAD], /^refs\/remotes\/origin\/(\S+)$/m],
+    [['ls-remote', '--symref', 'origin', 'HEAD'], /^ref: refs\/heads\/(\S+)\tHEAD$/m],
+  ];
+  for (const [args, pattern] of reads) {
+    try {
+      const branch = pattern.exec(await context.git(args, context.cwd))?.[1];
+      if (branch !== undefined) return branch;
+    } catch (error) {
+      context.logger.debug(`git ${args[0] ?? ''} names no default branch: ${outputOf(error)}`);
+    }
+  }
+  for (const branch of ['main', 'master']) {
+    const refs = [`refs/remotes/origin/${branch}`, `refs/heads/${branch}`];
+    if ((await firstCommitOf(context, refs)) !== undefined) return branch;
+  }
   return undefined;
 }
 
-/** `start` and its ancestors, closest first, at most {@link SNAP_PARENT_COMMITS_MAX}. */
+/**
+ * `start` and its ancestors, closest first, at most {@link SNAP_PARENT_COMMITS_MAX}. In a shallow
+ * clone they are fetched, from `branch` when origin gives no commit by its SHA.
+ */
 async function historyFrom(
   context: Context,
   start: string,
+  branch: string,
   shallow: boolean,
-): Promise<string[] | undefined> {
-  if (shallow && (await commitOf(context, start)) !== undefined) {
-    await fetchFromOrigin(context, [`--depth=${SNAP_PARENT_COMMITS_MAX}`], [start]);
+): Promise<string[]> {
+  if (shallow) {
+    const refs = [start, ...(UNSAFE_BRANCH.test(branch) ? [] : [branch])];
+    for (const ref of refs) {
+      if (await fetchFromOrigin(context, [`--depth=${SNAP_PARENT_COMMITS_MAX}`], [ref])) break;
+    }
   }
   let output: string;
   try {
@@ -224,20 +306,19 @@ async function historyFrom(
     );
   } catch (error) {
     context.logger.debug(`git log of ${start} failed: ${outputOf(error)}`);
-    return undefined;
+    throw new HistoryProblem(`the git history has no commit ${start}`);
   }
   const commits = output
     .split('\n')
     .map((line) => line.trim())
     .filter((line) => line !== '');
-  if (commits.length === 0 || !commits.every((sha) => FULL_COMMIT.test(sha))) return undefined;
+  if (commits.length === 0 || !commits.every((sha) => FULL_COMMIT.test(sha))) {
+    throw new HistoryProblem(`git lists no history of the commit ${start}`);
+  }
   return commits.slice(0, SNAP_PARENT_COMMITS_MAX);
 }
 
-async function findParentCommits(
-  input: SnapParentCommitsInput,
-  git: GitRunner,
-): Promise<string[] | undefined> {
+async function findParentCommits(input: SnapParentCommitsInput, git: GitRunner): Promise<string[]> {
   const context: Context = {
     cwd: input.cwd,
     git,
@@ -245,26 +326,37 @@ async function findParentCommits(
     sleep: input.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
   };
   const commit = input.commit.toLowerCase();
-  if (!FULL_COMMIT.test(commit)) return undefined;
+  if (!FULL_COMMIT.test(commit)) throw new HistoryProblem('the commit is no full 40-character SHA');
   let shallow: boolean;
   try {
     shallow = (await git(['rev-parse', '--is-shallow-repository'], input.cwd)).trim() === 'true';
   } catch (error) {
-    input.logger.debug(
-      `Snap reads no git history (git is missing or this is no git repository): ${outputOf(error)}`,
+    input.logger.debug(`git cannot read the checkout: ${outputOf(error)}`);
+    throw new HistoryProblem(
+      'git is missing or this is no git checkout: upload from the checkout of the repository',
     );
-    return undefined;
   }
-  const { baseBranch } = input;
-  const start =
-    baseBranch === undefined || baseBranch === input.branch
-      ? commit
-      : await mergeBaseOf(context, { commit, branch: input.branch, baseBranch }, shallow);
-  if (start === undefined) return undefined;
-  const commits = await historyFrom(context, start, shallow);
-  if (commits !== undefined) {
-    input.logger.debug(`Snap looks for the baseline among ${commits.length} commits from ${start}`);
+  const { branch, pullRequest = false } = input;
+  const baseBranch = input.baseBranch ?? input.defaultBranch ?? (await defaultBranchOf(context));
+  if (baseBranch === undefined) {
+    throw new HistoryProblem(
+      'the default branch of the repository is not known: set PROBARA_SNAP_BASE_BRANCH',
+    );
   }
+  const testMergeParent =
+    input.testMerge === undefined
+      ? undefined
+      : await testMergeParentOf(context, input.testMerge.toLowerCase(), commit);
+  let start = testMergeParent;
+  if (start === undefined && baseBranch === branch && !pullRequest) {
+    if ((await commitOf(context, commit)) === undefined) {
+      throw new HistoryProblem(`the git history has no commit ${commit}`);
+    }
+    start = commit;
+  }
+  start ??= await mergeBaseOf(context, { commit, branch, baseBranch }, shallow);
+  const commits = await historyFrom(context, start, baseBranch, shallow);
+  input.logger.debug(`Snap looks for the baseline among ${commits.length} commits from ${start}`);
   return commits;
 }
 
@@ -272,10 +364,11 @@ const cache = new WeakMap<GitRunner, Map<string, Promise<string[] | undefined>>>
 
 /**
  * The commits Probara Snap picks the baseline build among: the merge base of `commit` and the base
- * branch (`commit` itself without one), then its ancestors, closest first, at most 300. Read once
- * per checkout, commit and branches in a process. Never rejects: `undefined` when git is missing,
- * the directory is no git repository, a fetch fails or no merge base is found, since a build
- * without a baseline is better than no build.
+ * branch, else the default branch (`commit` itself on that branch), then its ancestors, closest
+ * first, at most 300. The own commits of another branch are never among them: their builds hold
+ * changes nobody accepted. Read once per checkout, commit and branches in a process. Never rejects:
+ * when git is missing, the directory is no checkout or no merge base is found, it warns once and
+ * resolves `undefined`, since a build without a baseline is better than no build.
  */
 export function snapParentCommits(input: SnapParentCommitsInput): Promise<string[] | undefined> {
   const git = input.git ?? runGit;
@@ -284,11 +377,20 @@ export function snapParentCommits(input: SnapParentCommitsInput): Promise<string
     runs = new Map();
     cache.set(git, runs);
   }
-  const key = JSON.stringify([input.cwd, input.commit, input.branch, input.baseBranch]);
+  const key = JSON.stringify([
+    input.cwd,
+    input.commit,
+    input.branch,
+    input.baseBranch,
+    input.defaultBranch,
+    input.pullRequest,
+    input.testMerge,
+  ]);
   let found = runs.get(key);
   if (found === undefined) {
     found = findParentCommits(input, git).catch((error: unknown) => {
-      input.logger.debug(`Snap reads no git history: ${outputOf(error)}`);
+      const reason = error instanceof HistoryProblem ? error.message : outputOf(error);
+      input.logger.warn(`The Snap build may get no baseline to compare with: ${reason}`);
       return undefined;
     });
     runs.set(key, found);

@@ -1,0 +1,311 @@
+/**
+ * Detection of what a Probara Snap build needs from the CI, on top of what a run source holds: the
+ * head commit, branch and number of a pull request, the branches of the baseline and the nonce. The
+ * source of a run (`detectCiSource`) reads none of it.
+ */
+import { readFileSync } from 'node:fs';
+import {
+  CI_PROVIDERS,
+  ciSourceOf,
+  compose,
+  envReader,
+  positiveInteger,
+  stripPrefix,
+  unlessTag,
+  type CiInfo,
+  type CiProvider,
+  type Env,
+  type Read,
+} from './ci.js';
+
+/**
+ * What a Probara Snap build needs from the CI on top of {@link CiInfo}: the commit and the base
+ * branch screenshots are compared for, and what makes the jobs of one CI run join one build.
+ * `pullRequestNumber` is the pull or merge request of every provider that gives one.
+ */
+export interface SnapCiInfo extends CiInfo {
+  /**
+   * The commit the screenshots are of, and the one that gets the status of the build: the head of
+   * the pull or merge request where `commit` is a merge commit the CI made or a commit of the
+   * default branch, otherwise `commit`. Missing on a `pull_request_target`, `workflow_run` or
+   * `check_run` event of GitHub Actions whose payload (`GITHUB_EVENT_PATH`) cannot be read.
+   */
+  headCommit?: string;
+  /** The branch a pull or merge request targets, where the provider says. */
+  baseBranch?: string;
+  /** The default branch of the repository, where the provider says. */
+  defaultBranch?: string;
+  /**
+   * What the jobs of one CI run share: the run id and attempt on GitHub Actions (`9876-2`), else
+   * the provider's pipeline id.
+   */
+  snapNonce?: string;
+}
+
+/** Reads a file as UTF-8 text; throws when it cannot. */
+export type ReadTextFile = (path: string) => string;
+
+type Field = (read: Read) => string | undefined;
+
+/** Where one provider says what Snap reads and a run source does not. */
+interface SnapRules {
+  /** The head commit, when the commit of the provider is a test merge. */
+  headCommit?: Field;
+  /** The branch, when it differs from the one of the run source. */
+  branch?: Field;
+  baseBranch?: Field;
+  defaultBranch?: Field;
+  pullRequest?: Field;
+  /** What the jobs of one pipeline share, apart from re-runs where the provider tells them apart. */
+  nonce: Field;
+}
+
+const variable =
+  (name: string): Field =>
+  (read) =>
+    read(name);
+
+/** The merge request of a branch pipeline: the first open one of a branch that is not the default. */
+function openMergeRequestOf(read: Read): string | undefined {
+  if (read('CI_COMMIT_REF_NAME') === read('CI_DEFAULT_BRANCH')) return undefined;
+  return /!(\d+)/.exec(read('CI_OPEN_MERGE_REQUESTS') ?? '')?.[1];
+}
+
+const RULES: Readonly<Record<string, SnapRules>> = {
+  'github-actions': {
+    baseBranch: variable('GITHUB_BASE_REF'),
+    nonce: (read) =>
+      compose([read('GITHUB_RUN_ID')], (runId) => `${runId}-${read('GITHUB_RUN_ATTEMPT') ?? '1'}`),
+  },
+  gitlab: {
+    headCommit: variable('CI_MERGE_REQUEST_SOURCE_BRANCH_SHA'),
+    baseBranch: variable('CI_MERGE_REQUEST_TARGET_BRANCH_NAME'),
+    defaultBranch: variable('CI_DEFAULT_BRANCH'),
+    pullRequest: (read) => read('CI_MERGE_REQUEST_IID') ?? openMergeRequestOf(read),
+    nonce: variable('CI_PIPELINE_ID'),
+  },
+  circleci: {
+    pullRequest: (read) =>
+      /\/pull\/(\d+)/.exec(read('CIRCLE_PULL_REQUEST') ?? '')?.[1] ?? read('CIRCLE_PR_NUMBER'),
+    nonce: variable('CIRCLE_WORKFLOW_ID'),
+  },
+  'azure-pipelines': {
+    headCommit: variable('SYSTEM_PULLREQUEST_SOURCECOMMITID'),
+    baseBranch: variable('SYSTEM_PULLREQUEST_TARGETBRANCH'),
+    // external: the id is the number in Azure Repos alone; for GitHub it is GitHub's internal id.
+    pullRequest: (read) =>
+      read('BUILD_REPOSITORY_PROVIDER') === 'TfsGit'
+        ? read('SYSTEM_PULLREQUEST_PULLREQUESTID')
+        : read('SYSTEM_PULLREQUEST_PULLREQUESTNUMBER'),
+    nonce: variable('BUILD_BUILDID'),
+  },
+  jenkins: {
+    branch: variable('CHANGE_BRANCH'),
+    baseBranch: variable('CHANGE_TARGET'),
+    pullRequest: variable('CHANGE_ID'),
+    nonce: variable('BUILD_TAG'),
+  },
+  bitbucket: {
+    baseBranch: variable('BITBUCKET_PR_DESTINATION_BRANCH'),
+    pullRequest: variable('BITBUCKET_PR_ID'),
+    nonce: variable('BITBUCKET_PIPELINE_UUID'),
+  },
+  buildkite: {
+    baseBranch: variable('BUILDKITE_PULL_REQUEST_BASE_BRANCH'),
+    defaultBranch: variable('BUILDKITE_PIPELINE_DEFAULT_BRANCH'),
+    pullRequest: variable('BUILDKITE_PULL_REQUEST'),
+    nonce: variable('BUILDKITE_BUILD_ID'),
+  },
+  travis: {
+    headCommit: variable('TRAVIS_PULL_REQUEST_SHA'),
+    baseBranch: (read) =>
+      positiveInteger(read('TRAVIS_PULL_REQUEST')) === undefined
+        ? undefined
+        : read('TRAVIS_BRANCH'),
+    pullRequest: variable('TRAVIS_PULL_REQUEST'),
+    nonce: variable('TRAVIS_BUILD_ID'),
+  },
+  bitrise: {
+    baseBranch: variable('BITRISEIO_GIT_BRANCH_DEST'),
+    pullRequest: variable('BITRISE_PULL_REQUEST'),
+    nonce: variable('BITRISEIO_PIPELINE_ID'),
+  },
+  heroku: { nonce: variable('HEROKU_TEST_RUN_ID') },
+};
+
+/** The providers of a run source, then the ones only Snap knows. */
+const SNAP_PROVIDERS: readonly CiProvider[] = [
+  ...CI_PROVIDERS,
+  {
+    name: 'travis',
+    detect: (read) => read('TRAVIS') === 'true',
+    info: (read) => ({
+      // external: on a pull request build TRAVIS_BRANCH is the branch it targets.
+      branch:
+        read('TRAVIS_PULL_REQUEST_BRANCH') ?? unlessTag(read('TRAVIS_BRANCH'), read('TRAVIS_TAG')),
+      commit: read('TRAVIS_COMMIT'),
+      buildUrl: read('TRAVIS_BUILD_WEB_URL'),
+    }),
+  },
+  {
+    name: 'bitrise',
+    detect: (read) => read('BITRISE_IO') === 'true',
+    info: (read) => ({
+      branch: unlessTag(read('BITRISE_GIT_BRANCH'), read('BITRISE_GIT_TAG')),
+      commit: read('BITRISE_GIT_COMMIT'),
+      buildUrl: read('BITRISE_BUILD_URL'),
+    }),
+  },
+  {
+    name: 'heroku',
+    detect: (read) => read('HEROKU_TEST_RUN_ID') !== undefined,
+    info: (read) => ({
+      branch: read('HEROKU_TEST_RUN_BRANCH'),
+      commit: read('HEROKU_TEST_RUN_COMMIT_VERSION'),
+    }),
+  },
+];
+
+/** The events of GitHub Actions whose `GITHUB_SHA` is a commit of the default branch. */
+const FOREIGN_COMMIT_EVENTS: readonly string[] = [
+  'pull_request_target',
+  'workflow_run',
+  'check_run',
+];
+
+/** A JSON value read by path, each step `undefined` when it is missing. */
+function valueAt(value: unknown, ...path: readonly (string | number)[]): unknown {
+  let found = value;
+  for (const key of path) {
+    if (typeof found !== 'object' || found === null) return undefined;
+    found = (found as Record<string | number, unknown>)[key];
+  }
+  return found;
+}
+
+function textAt(value: unknown, ...path: readonly (string | number)[]): string | undefined {
+  const found = valueAt(value, ...path);
+  return typeof found === 'string' && found.trim() !== '' ? found.trim() : undefined;
+}
+
+interface GitHubEvent {
+  headCommit?: string | undefined;
+  branch?: string | undefined;
+  baseBranch?: string | undefined;
+  defaultBranch?: string | undefined;
+  pullRequest?: string | undefined;
+}
+
+/** The base branch and the pull request of a GitHub merge queue branch. */
+function mergeQueueOf(branch: string | undefined): GitHubEvent {
+  const match = /^gh-readonly-queue\/(.+)\/pr-(\d+)-[0-9a-f]+$/.exec(branch ?? '');
+  return { baseBranch: match?.[1], pullRequest: match?.[2] };
+}
+
+function pullRequestAt(payload: unknown, ...path: readonly (string | number)[]): GitHubEvent {
+  const number = valueAt(payload, ...path, 'number');
+  return {
+    headCommit: textAt(payload, ...path, 'head', 'sha'),
+    baseBranch: textAt(payload, ...path, 'base', 'ref'),
+    pullRequest: typeof number === 'number' ? String(number) : undefined,
+  };
+}
+
+/** The head branch of a workflow run, after its owner (`octocat:main`) when it is of a fork. */
+function workflowRunBranch(payload: unknown, repository: string | undefined): string | undefined {
+  const branch = textAt(payload, 'workflow_run', 'head_branch');
+  const source = textAt(payload, 'workflow_run', 'head_repository', 'full_name');
+  const owner = textAt(payload, 'workflow_run', 'head_repository', 'owner', 'login');
+  return branch === undefined ||
+    owner === undefined ||
+    source === undefined ||
+    source === repository
+    ? branch
+    : `${owner}:${branch}`;
+}
+
+/** What the event of a GitHub Actions run and its payload say. */
+function gitHubEventOf(
+  read: Read,
+  branch: string | undefined,
+  readFile: ReadTextFile,
+): GitHubEvent {
+  const name = read('GITHUB_EVENT_NAME') ?? '';
+  const path = read('GITHUB_EVENT_PATH');
+  let payload: unknown;
+  try {
+    payload = path === undefined ? undefined : JSON.parse(readFile(path));
+  } catch {
+    payload = undefined;
+  }
+  const defaultBranch = textAt(payload, 'repository', 'default_branch');
+  if (name === 'merge_group') return { defaultBranch, ...mergeQueueOf(branch) };
+  if (name.startsWith('pull_request')) {
+    return { defaultBranch, ...pullRequestAt(payload, 'pull_request') };
+  }
+  if (name === 'workflow_run') {
+    return {
+      defaultBranch,
+      ...pullRequestAt(payload, 'workflow_run', 'pull_requests', 0),
+      headCommit: textAt(payload, 'workflow_run', 'head_sha'),
+      branch: workflowRunBranch(payload, read('GITHUB_REPOSITORY')),
+    };
+  }
+  if (name === 'check_run') {
+    return {
+      defaultBranch,
+      ...pullRequestAt(payload, 'check_run', 'pull_requests', 0),
+      headCommit: textAt(payload, 'check_run', 'head_sha'),
+      branch: textAt(payload, 'check_run', 'check_suite', 'head_branch'),
+    };
+  }
+  return { defaultBranch };
+}
+
+/**
+ * {@link detectCiSource}, plus what a Probara Snap build is created from: the head commit, the base
+ * and the default branch, the pull or merge request and the nonce the jobs of one CI run share (see
+ * {@link SnapCiInfo}). It also knows Travis CI, Bitrise and Heroku CI. `PROBARA_COMMIT`,
+ * `PROBARA_BRANCH`, `PROBARA_SNAP_BASE_BRANCH` and `PROBARA_SNAP_PULL_REQUEST` (a number, or
+ * `false` for none) win over what the CI says.
+ *
+ * On GitHub Actions the event payload names the pull request of `pull_request`,
+ * `pull_request_target`, `workflow_run` and `check_run`, whose commit is its head. A `merge_group`
+ * run keeps its commit and its queue branch (`gh-readonly-queue/<base>/pr-<n>-<sha>`), and reports
+ * `<base>` as the base branch and `<n>` as the pull request.
+ */
+export function detectSnapCiSource(
+  env: Env = process.env,
+  readFile: ReadTextFile = (path) => readFileSync(path, 'utf8'),
+): SnapCiInfo {
+  const read = envReader(env);
+  const provider = SNAP_PROVIDERS.find((candidate) => candidate.detect(read));
+  const { pullRequestNumber, branch, ...source } = ciSourceOf(provider, read);
+  const rules = provider === undefined ? undefined : RULES[provider.name];
+  const onGitHub = provider?.name === 'github-actions';
+  const event = onGitHub ? gitHubEventOf(read, branch, readFile) : {};
+  const builtCommit =
+    onGitHub && FOREIGN_COMMIT_EVENTS.includes(read('GITHUB_EVENT_NAME') ?? '')
+      ? undefined
+      : source.commit;
+  const pullRequest = read('PROBARA_SNAP_PULL_REQUEST');
+  const values = {
+    ...source,
+    branch: read('PROBARA_BRANCH') ?? event.branch ?? rules?.branch?.(read) ?? branch,
+    pullRequestNumber:
+      pullRequest === 'false'
+        ? undefined
+        : (positiveInteger(pullRequest) ??
+          positiveInteger(event.pullRequest ?? rules?.pullRequest?.(read)) ??
+          pullRequestNumber),
+    headCommit:
+      read('PROBARA_COMMIT') ?? event.headCommit ?? rules?.headCommit?.(read) ?? builtCommit,
+    baseBranch:
+      read('PROBARA_SNAP_BASE_BRANCH') ??
+      event.baseBranch ??
+      stripPrefix(rules?.baseBranch?.(read), 'refs/heads/'),
+    defaultBranch: event.defaultBranch ?? rules?.defaultBranch?.(read),
+    snapNonce: rules?.nonce(read),
+  };
+  return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
+}

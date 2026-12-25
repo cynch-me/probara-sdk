@@ -83,6 +83,13 @@ describe('finalizeSnapBuildByNonce', () => {
     await finalize();
 
     expect(requests.map(({ body }) => body)).toEqual([{ name: 'mobile', ciNonce: '4521' }]);
+
+    const variables = { PROBARA_SNAP_BUILD_NAME: 'desktop', PROBARA_SNAP_NONCE: 'nightly-7' };
+    const named = setup(() => json(200, BUILD), { env: { ...env, ...variables } });
+    await named.finalize();
+    expect(named.requests.map(({ body }) => body)).toEqual([
+      { name: 'desktop', ciNonce: 'nightly-7' },
+    ]);
   });
 
   it('sends nothing without a nonce, saying how to set one', async () => {

@@ -3,7 +3,7 @@
  * without the GitHub status Probara posts.
  */
 import type { SnapBuild } from './api.js';
-import { detectSnapCiSource } from './ci.js';
+import { envReader } from './ci.js';
 import { ProbaraApiError, type ProbaraClient } from './client.js';
 import { resolveConfig, type ProbaraOptions } from './config.js';
 import { createConsoleLogger, redact, type Logger } from './logger.js';
@@ -17,6 +17,8 @@ import {
   secretsOf,
   type RuntimeOptions,
 } from './runtime.js';
+import { detectSnapCiSource } from './snap-ci.js';
+import { resolveSnapSource } from './snap-source.js';
 
 /**
  * Options of {@link waitForSnapBuild}. The connection falls back to the `PROBARA_*` variables like
@@ -39,13 +41,17 @@ export interface WaitSnapOptions
     RuntimeOptions {
   /** The ULID of the build. Wins over the nonce and the commit. */
   buildUlid?: string | undefined;
-  /** The build name the jobs sent. Probara's `default` when unset. */
+  /** The build name the jobs sent. `PROBARA_SNAP_BUILD_NAME`, else Probara's `default` when unset. */
   buildName?: string | undefined;
   /**
-   * The nonce the jobs sent. Unset, the nonce the CI gives is tried, then the commit of the CI
-   * (`PROBARA_COMMIT` wins), for a build sent without a nonce.
+   * The nonce the jobs sent, else `PROBARA_SNAP_NONCE`. Without either, the nonce the CI gives is
+   * tried, then the commit, for a build sent without a nonce.
    */
   nonce?: string | undefined;
+  /** The commit the build is of: `PROBARA_COMMIT`, else the one the CI or git says when unset. */
+  commit?: string | undefined;
+  /** The git checkout that names the commit without a CI. Defaults to the current directory. */
+  cwd?: string | undefined;
   /** How long to wait for the build to be compared, in milliseconds. Defaults to 15 minutes. */
   waitTimeoutMs?: number | undefined;
   /** How long to wait between two reads of the build, in milliseconds. Defaults to 5 seconds. */
@@ -135,7 +141,11 @@ export async function waitForSnapBuild(options: WaitSnapOptions = {}): Promise<S
   try {
     return await wait(options);
   } catch (error) {
-    const message = redact(messageOf(error), secrets);
+    const refused = error instanceof ProbaraApiError && error.status === 403;
+    const message = redact(
+      `${messageOf(error)}${refused ? `: ${tokenHint(options)}` : ''}`,
+      secrets,
+    );
     const logger = safeLogger(options.logger ?? createConsoleLogger({ debug: false }), secrets);
     logger.error(`${FAILURE}: ${message}`);
     return {
@@ -148,6 +158,11 @@ export async function waitForSnapBuild(options: WaitSnapOptions = {}): Promise<S
   }
 }
 
+function tokenHint({ projectId, env = process.env }: WaitSnapOptions): string {
+  const project = projectId ?? envReader(env)('PROBARA_PROJECT') ?? 'the project';
+  return `PROBARA_API_TOKEN must be allowed to read the Snap builds of ${project}: an app token needs the Test reporting scope, any other token the access to the project`;
+}
+
 /** The newest build of the name and the nonce, else of the name and the commit, as `options` name it. */
 async function findBuild(
   client: ProbaraClient,
@@ -156,26 +171,27 @@ async function findBuild(
   env: NonNullable<RuntimeOptions['env']>,
 ): Promise<SnapBuild> {
   if (options.buildUlid !== undefined) return client.getSnapBuild(projectId, options.buildUlid);
-  const name = options.buildName ?? 'default';
+  const read = envReader(env);
+  const name = options.buildName ?? read('PROBARA_SNAP_BUILD_NAME') ?? 'default';
+  const nonce = options.nonce ?? read('PROBARA_SNAP_NONCE');
   const newest = async (filter: { ciNonce: string } | { commit: string }) =>
     (await client.listSnapBuilds(projectId, { name, ...filter, pageSize: 1 })).items[0];
-  if (options.nonce !== undefined) {
-    const build = await newest({ ciNonce: options.nonce });
+  if (nonce !== undefined) {
+    const build = await newest({ ciNonce: nonce });
     if (build === undefined) {
-      throw new NoBuild(`no Snap build named "${name}" has the nonce "${options.nonce}"`);
+      throw new NoBuild(`no Snap build named "${name}" has the nonce "${nonce}"`);
     }
     return build;
   }
-  const ci = detectSnapCiSource(env);
-  if (ci.snapNonce === undefined && ci.headCommit === undefined)
-    throw new NoBuild(NOTHING_NAMES_IT);
-  const byNonce = ci.snapNonce === undefined ? undefined : await newest({ ciNonce: ci.snapNonce });
+  const { snapNonce } = detectSnapCiSource(env);
+  const { commit } = await resolveSnapSource({ commit: options.commit, cwd: options.cwd, env });
+  if (snapNonce === undefined && commit === undefined) throw new NoBuild(NOTHING_NAMES_IT);
+  const byNonce = snapNonce === undefined ? undefined : await newest({ ciNonce: snapNonce });
   if (byNonce !== undefined) return byNonce;
-  const commit = ci.headCommit?.toLowerCase();
   const byCommit = commit === undefined ? undefined : await newest({ commit });
   if (byCommit !== undefined) return byCommit;
   const of = [
-    ...(ci.snapNonce === undefined ? [] : [`the nonce "${ci.snapNonce}"`]),
+    ...(snapNonce === undefined ? [] : [`the nonce "${snapNonce}"`]),
     ...(commit === undefined ? [] : [`the commit ${commit}`]),
   ].join(' or ');
   throw new NoBuild(`no Snap build named "${name}" has ${of}`);

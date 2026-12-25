@@ -4,7 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Logger } from './logger.js';
-import { runGit, snapParentCommits, type GitRunner } from './snap-git.js';
+import {
+  runGit,
+  snapParentCommits,
+  type GitRunner,
+  type SnapParentCommitsInput,
+} from './snap-git.js';
 
 const scratch = mkdtempSync(join(tmpdir(), 'probara-core-snap-git-'));
 afterAll(() => {
@@ -68,6 +73,7 @@ let origin = '';
 let main: string[] = [];
 let feature: string[] = [];
 let orphan: string[] = [];
+let locks = 0;
 
 /** A clone of the origin: shallow (`--depth 1`) unless `full`. */
 function cloneOf(name: string, branch: string, full = false): string {
@@ -97,7 +103,7 @@ beforeAll(() => {
   orphan = commits(origin, 'unrelated', 3);
 }, 60_000);
 
-describe('snapParentCommits', () => {
+describe('snapParentCommits', { timeout: 20_000 }, () => {
   it('starts at the merge base of the head and its base branch, deepening a shallow clone, at most 300', async () => {
     const clone = cloneOf('pull-request', 'feature');
     const parents = await snapParentCommits({
@@ -166,6 +172,138 @@ describe('snapParentCommits', () => {
     });
     expect(parents?.slice(0, 3)).toEqual([main[319], main[318], main[317]]);
     expect(parents).toHaveLength(300);
+  });
+
+  it('starts at the merge base with the default branch for a branch without a pull request', async () => {
+    const parentsOf = (clone: string, input: Partial<SnapParentCommitsInput> = {}) =>
+      snapParentCommits({
+        cwd: clone,
+        commit: feature.at(-1) as string,
+        branch: 'feature',
+        git: recording().runner,
+        logger: silent,
+        ...input,
+      });
+
+    const remoteHead = cloneOf('remote-head', 'feature');
+    git(remoteHead, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
+    expect((await parentsOf(remoteHead))?.[0]).toBe(main[305]);
+
+    const asked = cloneOf('asked-head', 'feature');
+    git(asked, 'remote', 'set-head', 'origin', '--delete');
+    expect((await parentsOf(asked))?.[0]).toBe(main[305]);
+
+    const named = cloneOf('named-default', 'feature');
+    git(named, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/unrelated');
+    expect((await parentsOf(named, { defaultBranch: 'main' }))?.[0]).toBe(main[305]);
+  });
+
+  it('never starts at the own commits of a pull request whose branch is named like its base', async () => {
+    const clone = cloneOf('fork-main', 'feature');
+    const parents = await snapParentCommits({
+      cwd: clone,
+      commit: feature.at(-1) as string,
+      branch: 'main',
+      baseBranch: 'main',
+      pullRequest: true,
+      git: recording().runner,
+      logger: silent,
+    });
+    expect(parents?.[0]).toBe(main[305]);
+  });
+
+  it('starts at the first parent of the test merge the CI checked out', async () => {
+    const head = feature.at(-1) as string;
+    const target = main.at(-1) as string;
+    const tree = git(origin, 'rev-parse', `${target}^{tree}`);
+    const merge = git(origin, 'commit-tree', tree, '-p', target, '-p', head, '-m', 'merge');
+    git(origin, 'update-ref', 'refs/pull/17/merge', merge);
+    const clone = cloneOf('test-merge', 'main');
+    git(clone, 'fetch', '--quiet', '--depth', '1', 'origin', 'refs/pull/17/merge');
+    git(clone, 'checkout', '--quiet', 'FETCH_HEAD');
+    const input = {
+      commit: head,
+      branch: 'feature',
+      baseBranch: 'main',
+      pullRequest: true,
+      testMerge: merge,
+      logger: silent,
+    };
+
+    const parents = await snapParentCommits({ ...input, cwd: clone, git: recording().runner });
+    expect(parents?.slice(0, 2)).toEqual([main[319], main[318]]);
+    expect(parents).toHaveLength(300);
+
+    const atHead = cloneOf('test-merge-head', 'feature');
+    const own = await snapParentCommits({ ...input, cwd: atHead, git: recording().runner });
+    expect(own?.[0]).toBe(main[305]);
+  });
+
+  it('takes the head from its branch when origin gives no commit by its SHA', async () => {
+    const clone = cloneOf('no-sha', 'main');
+    const refusing: GitRunner = (args, cwd) =>
+      args[0] === 'fetch' && args.some((arg) => /^[0-9a-f]{40}/.test(arg))
+        ? Promise.reject(new Error('Server does not allow request for unadvertised object'))
+        : runGit(args, cwd);
+    const parents = await snapParentCommits({
+      cwd: clone,
+      commit: feature.at(-1) as string,
+      branch: 'feature',
+      baseBranch: 'main',
+      git: refusing,
+      logger: silent,
+    });
+    expect(parents?.[0]).toBe(main[305]);
+  });
+
+  describe('when the history cannot be read', () => {
+    const warnings = async (input: Partial<SnapParentCommitsInput>, times = 1) => {
+      const lines: string[] = [];
+      const runner = recording(input.git).runner;
+      for (let time = 0; time < times; time += 1) {
+        await expect(
+          snapParentCommits({
+            cwd: scratch,
+            commit: feature.at(-1) as string,
+            branch: 'feature',
+            ...input,
+            git: runner,
+            logger: { ...silent, warn: (message) => lines.push(message) },
+          }),
+        ).resolves.toBeUndefined();
+      }
+      return lines;
+    };
+
+    it('warns once that the build has no baseline, and why', async () => {
+      const outside = mkdtempSync(join(tmpdir(), 'probara-core-snap-norepo-'));
+      try {
+        expect(await warnings({ cwd: outside }, 2)).toEqual([
+          'The Snap build may get no baseline to compare with: git is missing or this is no git checkout: upload from the checkout of the repository',
+        ]);
+      } finally {
+        rmSync(outside, { recursive: true, force: true });
+      }
+      expect(
+        await warnings({ cwd: cloneOf('no-base', 'feature'), baseBranch: 'unrelated' }),
+      ).toEqual([
+        'The Snap build may get no baseline to compare with: feature and unrelated share no commit in the git history: check the base branch, or fetch the whole history (fetch-depth: 0 in actions/checkout)',
+      ]);
+    });
+
+    it('asks for the base branch when nothing names the default one', async () => {
+      const clone = cloneOf('no-default', 'feature');
+      git(clone, 'remote', 'remove', 'origin');
+      expect(await warnings({ cwd: clone })).toEqual([
+        'The Snap build may get no baseline to compare with: the default branch of the repository is not known: set PROBARA_SNAP_BASE_BRANCH',
+      ]);
+    });
+  });
+
+  it('never lets a read fetch the missing objects of a partial clone', async () => {
+    const lazy = (command: string) =>
+      runGit(['-c', `alias.probe=!echo "${command}=$GIT_NO_LAZY_FETCH"`, 'probe'], origin);
+    expect((await lazy('log')).trim()).toBe('log=1');
   });
 
   it('starts at the head when the base branch is the branch itself', async () => {
@@ -292,15 +430,20 @@ describe('snapParentCommits', () => {
     expect(orphan).toHaveLength(3);
   });
 
-  it('retries a fetch that meets a .git lock held by another git process', async () => {
-    const clone = cloneOf('locked', 'feature');
+  it.each([
+    ["fatal: Unable to create '/repo/.git/shallow.lock': File exists."],
+    ['fatal: shallow file has changed since we read it'],
+    ["error: cannot lock ref 'refs/probara/snap/head': is at a1 but expected b2"],
+  ])('retries a fetch that meets another git process: %s', async (stderr) => {
+    locks += 1;
+    const clone = cloneOf(`locked-${locks}`, 'feature');
     let locked = 1;
     const { runner, calls } = recording((args, cwd) => {
       if (args[0] === 'fetch' && locked > 0) {
         locked -= 1;
         return Promise.reject(
           Object.assign(new Error('Command failed: git fetch'), {
-            stderr: `fatal: Unable to create '${clone}/.git/shallow.lock': File exists.`,
+            stderr,
           }),
         );
       }

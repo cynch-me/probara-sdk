@@ -282,6 +282,38 @@ describe.each(JEST_VERSIONS)('quarantine and repeats in $name', (jest) => {
     TIMEOUT,
   );
 
+  it.each([
+    ['names', { displayName: 'a' }, { displayName: 'b' }],
+    ['no names', {}, {}],
+  ])(
+    'exits 1 when a new test always fails in one project and passes in the other, with %s',
+    async (_name, first, second) => {
+      fake.setStability('SHOP', {
+        repeatNewTests: REPEATS,
+        knownTests: [{ caseDisplayId: 'SHOP-1', automationKey: 'cart.test.js > passes' }],
+      });
+      const projects = [first, second].map((project, index) => ({
+        ...project,
+        rootDir: '<rootDir>',
+        globals: { BROKEN: index === 1 },
+        setupFilesAfterEnv: ['@probara/jest-reporter/setup'],
+      }));
+      const result = await run(
+        {
+          'cart.test.js':
+            PASSES + "test('is new', () => { if (BROKEN) throw new Error('no'); });\n",
+        },
+        { config: { projects } },
+      );
+      expect(result.stderr).toContain('Test Suites:');
+      expect(entries().filter((entry) => entry.endsWith('| new_test | passed'))).toHaveLength(4);
+      expect(entries().filter((entry) => entry.endsWith('| new_test | failed'))).toHaveLength(4);
+      expect(result.exitCode, result.stderr).toBe(1);
+      expect(result.stderr).not.toContain('failed and then passed');
+    },
+    TIMEOUT,
+  );
+
   describe('a new test passes only with an attempt known to have passed', () => {
     const only = async (body: string) => {
       fake.setStability('SHOP', {

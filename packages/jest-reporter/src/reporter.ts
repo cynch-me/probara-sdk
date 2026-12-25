@@ -262,7 +262,7 @@ export class ProbaraJestReporter {
     { run: string; selects: Selector; tests: number; skipped: number; ran: number } | undefined;
   private readonly globalConfig: JestGlobalConfig;
   /** The last attempts Jest reported, by file, and what failed outside them, for the exit code. */
-  private finals: { path: string; attempt: JestAttempt }[] = [];
+  private finals: { path: string; project: string; attempt: JestAttempt }[] = [];
   private fileFailures: string[] = [];
   /** The failed attempts handed to core, by {@link outcomeOf}. */
   private readonly failedInputs = new Map<string, TestResultInput[]>();
@@ -462,7 +462,7 @@ export class ProbaraJestReporter {
       const index = file.runs.findIndex((run) => run.project === project);
       const [run] = index === -1 ? [] : file.runs.splice(index, 1);
       if (file.runs.length === 0) this.files.delete(path);
-      for (const attempt of result.testResults) this.finals.push({ path, attempt });
+      for (const attempt of result.testResults) this.finals.push({ path, project, attempt });
       const failure = result.testExecError;
       if (failure !== undefined && failure !== null) {
         const reason = firstLine(failure.message ?? '') || firstLine(failure.stack ?? '');
@@ -542,11 +542,14 @@ export class ProbaraJestReporter {
     if (results === undefined || this.watch) return undefined;
     const attempts = this.finals
       .filter(({ attempt }) => ran(attempt))
-      .map(({ path, attempt }): FinalAttempt => {
+      .map(({ path, project, attempt }): FinalAttempt => {
+        const id = testIdOf(path, attempt);
         const failed = attempt.status === 'failed';
         return {
           label: [this.relativeFile(path), ...attempt.ancestorTitles, attempt.title].join(' › '),
-          test: testIdOf(path, attempt),
+          // Two projects may run one file: a test that passes in one says nothing of the other.
+          test: JSON.stringify([project, id]),
+          repeated: this.repeatedTests.has(id),
           failed,
           input: failed ? this.failedInputs.get(outcomeOf(path, attempt))?.shift() : undefined,
         };
@@ -556,7 +559,6 @@ export class ProbaraJestReporter {
       results,
       attempts,
       fileFailures: this.fileFailures,
-      repeated: this.repeatedTests,
       failOnFlaky: this.repeatPlan?.failOnFlaky === true,
     });
   }

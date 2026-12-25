@@ -36,8 +36,10 @@ export interface JestRunResults {
 export interface FinalAttempt {
   /** What names it in a message: its file and its title. */
   label: string;
-  /** The test, the same for every copy of a repeated one. */
+  /** The test in its project, the same for every copy of a repeated one. */
   test: string;
+  /** Whether it was repeated because it is new. */
+  repeated: boolean;
   failed: boolean;
   /** What the reporter handed to core for it, if it did. */
   input: TestResultInput | undefined;
@@ -49,8 +51,7 @@ export interface RunFacts {
   attempts: readonly FinalAttempt[];
   /** What failed outside a test, a line each: a file that did not run, a hook after its tests. */
   fileFailures: readonly string[];
-  /** The tests that were repeated because they are new, and whether a flaky one fails the run. */
-  repeated: ReadonlySet<string>;
+  /** Whether a flaky new test fails the run. */
   failOnFlaky: boolean;
 }
 
@@ -80,7 +81,7 @@ function snapshotsExplained(results: JestRunResults): boolean {
 
 /** The outcome of the run, or `undefined` when Jest does not hand its results over. */
 export function runOutcomeOf(facts: RunFacts): RunOutcome {
-  const { config, results, attempts, fileFailures, repeated, failOnFlaky } = facts;
+  const { config, results, attempts, fileFailures, failOnFlaky } = facts;
   const otherFailures = [...fileFailures];
   const failed = attempts.filter((attempt) => attempt.failed);
 
@@ -111,14 +112,14 @@ export function runOutcomeOf(facts: RunFacts): RunOutcome {
   const failures: TestResultInput[] = [];
   const flakyNewTests: TestResultInput[] = [];
   const named = new Set<string>();
-  for (const { label, test, input } of failed) {
+  for (const { label, test, repeated, input } of failed) {
     if (input === undefined) {
       otherFailures.push(`Failed, and is not reported to Probara: ${label}`);
     } else {
       // A new test that failed in several of its repeats is one failure.
-      if (repeated.has(test) && named.has(test)) continue;
+      if (repeated && named.has(test)) continue;
       named.add(test);
-      const flakyNew = !failOnFlaky && repeated.has(test) && passed.has(test);
+      const flakyNew = !failOnFlaky && repeated && passed.has(test);
       (flakyNew ? flakyNewTests : failures).push(input);
     }
   }

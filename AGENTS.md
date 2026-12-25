@@ -28,6 +28,7 @@ It is a pnpm workspace:
 | `@probara/rollup-plugin`       | `packages/rollup-plugin/`       | Rollup plugin: debug IDs, release and source map upload        |
 | `@probara/bundler-plugin-core` | `packages/bundler-plugin-core/` | Private: the shared build step of the bundler plugins          |
 | `@probara/test-support`        | `packages/test-support/`        | Private: the fake Probara and the docs harness helpers         |
+| Agent skills                   | `skills/`                       | What users install with `npx skills add`: Snap setup, review   |
 
 Adapters (the CLI, and the Playwright, Jest, Cypress, Vitest and Cucumber reporters) build on `@probara/core` and
 only translate their source into core results. Anything two adapters would both need belongs in
@@ -57,7 +58,9 @@ generate:api`). Never hand-edit `packages/core/src/generated/`, and never depend
   in a real `playwright test`, and checks the options tables against the reporter's types;
   `packages/jest-reporter/test/docs/` does the same in a real `jest`, and
   `packages/vitest-reporter/test/docs/` in a real `vitest`, and `packages/cucumber-reporter/test/docs/` in a real `cucumber-js`. Change the docs with the behavior
-  ([docs are tested](CONTRIBUTING.md#docs-are-tested)).
+  ([docs are tested](CONTRIBUTING.md#docs-are-tested)). `packages/cli/test/docs/skills.test.ts` checks
+  `skills/` too: every option, command, variable and MCP operation a skill names exists. Its list of
+  operations is a copy of the server's: update it when the server changes.
 - **Fixtures are tool output.** Never hand-edit `packages/cli/test/fixtures/`; regenerate a
   dialect with `packages/cli/test/fixtures/<dialect>/generate.sh`
   ([JUnit fixtures](CONTRIBUTING.md#junit-fixtures)).

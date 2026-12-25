@@ -309,6 +309,24 @@ A complete job for every CI, per package:
 | Jenkins             | [Guide](packages/cli/docs/ci/jenkins.md)         | [Guide](packages/playwright-reporter/docs/ci/jenkins.md)         | [Guide](packages/jest-reporter/docs/ci/jenkins.md)         | [Guide](packages/vitest-reporter/docs/ci/jenkins.md)         |
 | **Sharded runs**    | [Guide](packages/cli/docs/ci/sharding.md)        | [Guide](packages/playwright-reporter/docs/ci/sharding.md)        | [Guide](packages/jest-reporter/docs/ci/sharding.md)        | [Guide](packages/vitest-reporter/docs/ci/sharding.md)        |
 
+## Agent skills
+
+Skills teach a coding agent, such as Claude Code, Codex or Cursor, to work with
+[Probara Snap](packages/cli/docs/ci/snap.md). Install them in your project:
+
+```sh
+npx skills add cynch-me/probara-sdk
+```
+
+| Skill                                                        | What the agent does with it                                                             |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| [`probara-snap-setup`](skills/probara-snap-setup/SKILL.md)   | Adds visual tests to a project: package, stable captures, CI credentials, shards        |
+| [`probara-snap-review`](skills/probara-snap-review/SKILL.md) | Reviews the build of a pull request: looks at each change, comments, submits one review |
+| [`probara-snap-flaky`](skills/probara-snap-flaky/SKILL.md)   | Finds the unstable tests, and fixes, stabilizes, ignores or resolves each one           |
+
+The last two need the [MCP server of Probara](https://docs.probara.net/en/developers/mcp/) connected to the agent. Then ask
+for it: _Review the visual changes of this pull request with probara-snap-review. I decide._
+
 ## Contributing
 
 Contributions are welcome. The requirements, the set-up steps and every command are in

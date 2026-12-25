@@ -358,13 +358,13 @@ async function seedSnapBuild(
 
 /**
  * What a `probara snap wait` waits for: the build its name and nonce name (or, without a nonce, of
- * the commit the CI builds, set when the CI gives none), already compared with no changes.
+ * the commit the CI builds, set when the CI gives none), already compared with no changes. Answers its ULID.
  */
 async function seedComparedSnapBuild(
   args: readonly string[],
   env: Record<string, string | undefined>,
   fake: FakeProbara,
-): Promise<void> {
+): Promise<string> {
   const settings = resolveSnapSettings(
     { snapBuildName: flagOf(args, 'build-name'), snapNonce: flagOf(args, 'nonce') },
     env,
@@ -389,6 +389,7 @@ async function seedComparedSnapBuild(
   );
   const { build } = (await response.json()) as { build: { ulid: string } };
   fake.concludeSnapBuild(build.ulid, { jobStatus: 'complete', conclusion: 'no-changes' });
+  return build.ulid;
 }
 
 /**
@@ -397,7 +398,7 @@ async function seedComparedSnapBuild(
  *
  * A `probara snap finalize` completes the build the machines of the run sent before it, which this
  * does not model either: the build of its name and nonce is seeded, with one finalized shard. A
- * `probara snap wait` or `probara snap download` gets that build compared, and the commands that send a build
+ * `probara snap wait` or `probara snap download` gets that build compared (its ULID in place of the one of `--build`), and the commands that send a build
  * the commit and the branch a CI gives, and a split one its nonce. A value of a GitHub matrix is 1.
  *
  * In CI files a run ULID reaches `probara run close` through the pipeline (job outputs,
@@ -422,7 +423,8 @@ export async function runBlock(
     }
     if (args[0] === 'snap' && args[1] === 'finalize') await seedSnapBuild(args, runEnv, fake);
     if (args[0] === 'snap' && (args[1] === 'wait' || args[1] === 'download')) {
-      await seedComparedSnapBuild(args, runEnv, fake);
+      const seeded = await seedComparedSnapBuild(args, runEnv, fake);
+      args = args.map((arg, index) => (args[index - 1] === '--build' ? seeded : arg));
     }
     if (args[0] === 'snap' && ['upload', 'skip', 'finalize'].includes(args[1] ?? '')) {
       runEnv.PROBARA_COMMIT ??= 'a'.repeat(40);

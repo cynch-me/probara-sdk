@@ -53,7 +53,6 @@ describe('resolveConfig', () => {
         source: {},
         sendSource: true,
         upload: { ci: false },
-        policy: { configurations: [] },
         quarantine: 'on',
         repeatNewTests: true,
         createMissingCases: true,
@@ -109,7 +108,6 @@ describe('resolveConfig', () => {
       source: {},
       sendSource: true,
       upload: { ci: false },
-      policy: { configurations: [] },
       quarantine: 'on',
       repeatNewTests: true,
       createMissingCases: false,
@@ -965,7 +963,6 @@ describe('resolveConfig', () => {
           variant: ' linux ',
           codeowners: 'docs/OWNERS',
           repeatNewTests: false,
-          run: { environment: 'Staging' },
         },
         { ...githubEnv, PROBARA_VARIANT: 'windows' },
       );
@@ -980,7 +977,6 @@ describe('resolveConfig', () => {
       expect(config).toMatchObject({
         codeowners: 'docs/OWNERS',
         repeatNewTests: false,
-        policy: { environment: 'Staging', configurations: [] },
       });
     });
 

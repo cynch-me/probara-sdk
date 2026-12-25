@@ -5415,6 +5415,22 @@
             "maxLength": 80,
             "description": "The environment name or slug the results will be reported with."
           },
+          "environmentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "The same environment by its ULID."
+          },
+          "runUlid": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "The run the results will be added to. Its environment and configurations replace the others."
+          },
           "variant": {
             "type": [
               "string",
@@ -5446,6 +5462,15 @@
               "additionalProperties": false
             },
             "maxItems": 20
+          },
+          "configurationUlids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "maxItems": 20,
+            "description": "The same configurations by their ULIDs."
           },
           "cursor": {
             "type": [

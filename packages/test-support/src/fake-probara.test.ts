@@ -398,6 +398,14 @@ describe('the stability routes of the fake Probara', () => {
     });
   });
 
+  it('quarantines nothing by its rules in a run it does not have', async () => {
+    fake.setStability('PRB', { quarantined: [quarantined('a')] });
+    const { body } = await post('/api/v1/projects/PRB/stability/ci-policy', {
+      runUlid: '01J8Z0000000000000000000R9',
+    });
+    expect(body).toMatchObject({ quarantineEnabled: true, quarantined: [] });
+  });
+
   it('has quarantine off for a project nobody set up', async () => {
     const { body } = await post('/api/v1/projects/NEW/stability/ci-policy', {});
     expect(body).toMatchObject({ quarantineEnabled: false, quarantined: [], nextCursor: null });

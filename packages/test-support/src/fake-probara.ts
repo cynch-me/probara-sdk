@@ -869,7 +869,12 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
 
   function stabilityPolicy(projectId: string, body: StabilityPolicyRequest): FakeReply {
     const project = stability.get(projectId);
-    const { page, nextCursor } = pageOf(projectId, project?.quarantined ?? [], body.cursor);
+    // The tests of a run the project does not have: only those quarantined by hand, as in Probara.
+    const unknownRun = body.runUlid != null && !runs.has(body.runUlid);
+    const quarantined = (project?.quarantined ?? []).filter(
+      ({ source }) => !unknownRun || source === 'override',
+    );
+    const { page, nextCursor } = pageOf(projectId, quarantined, body.cursor);
     const policy: StabilityPolicyPage = {
       quarantineEnabled: project !== undefined && project.quarantineEnabled !== false,
       quarantined: page,

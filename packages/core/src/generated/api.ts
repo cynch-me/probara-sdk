@@ -1078,11 +1078,17 @@ export interface components {
         StabilityCiPolicyInput: {
             /** @description The environment name or slug the results will be reported with. */
             environment?: string | null;
+            /** @description The same environment by its ULID. */
+            environmentId?: string | null;
+            /** @description The run the results will be added to. Its environment and configurations replace the others. */
+            runUlid?: string | null;
             variant?: string | null;
             configurations?: {
                 group: string;
                 name: string;
             }[];
+            /** @description The same configurations by their ULIDs. */
+            configurationUlids?: string[];
             cursor?: string | null;
         };
         StabilityCiQuarantinedTest: {

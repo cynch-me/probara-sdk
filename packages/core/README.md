@@ -646,6 +646,9 @@ quarantined test, `otherFailures` is empty and Probara recorded those results. O
 original one. An adapter must list whatever it cannot explain in `otherFailures`: a failure is never
 excused by omission. Core logs the decision with the names, the reasons and the links.
 
+The quarantined tests are those of the place the results go to: the environment and configurations of
+`run`, by name or by ULID, or those of the reused run (`run.ulid`, `run.ulids`).
+
 An adapter that cannot change the exit code of its tool says so in `exitCodeFixed`; its users run the tool
 with `probara run`, which applies the decision.
 

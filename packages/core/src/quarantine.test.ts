@@ -240,6 +240,37 @@ describe('quarantine', () => {
     expect(policies).toEqual([where, { ...where, cursor: '1' }, { ...where, cursor: '2' }]);
   });
 
+  describe('asks where the results belong', () => {
+    const ENVIRONMENT = '01J8Z0000000000000000000E1';
+    const CONFIGURATION = '01J8Z0000000000000000000C1';
+    const OTHER_RUN = '01J8Z0000000000000000000R2';
+    const asked = async (options: ReporterOptions, results = [one]) =>
+      (await run(results, { failures: results }, {}, options)).policies;
+
+    it('by ULID, when the new run is described by ULID', async () => {
+      expect(
+        await asked({ run: { environmentId: ENVIRONMENT, configurationUlids: [CONFIGURATION] } }),
+      ).toEqual([{ environmentId: ENVIRONMENT, configurationUlids: [CONFIGURATION] }]);
+    });
+
+    it('by the run, when it is reused: its own environment and configurations count', async () => {
+      const options = { variant: 'linux', run: { ulid: OTHER_RUN, environment: 'Staging' } };
+      expect(await asked(options)).toEqual([{ runUlid: OTHER_RUN, variant: 'linux' }]);
+    });
+
+    it('for each project by its own run', async () => {
+      const inOther = failed('other', { caseDisplayId: 'PAY-1' });
+      const policies = await asked(
+        {
+          projects: ['PAY'],
+          run: { environment: 'Staging', milestone: 'M-1', ulids: { PAY: OTHER_RUN } },
+        },
+        [one, inOther],
+      );
+      expect(policies).toEqual([{ environment: 'Staging' }, { runUlid: OTHER_RUN }]);
+    });
+  });
+
   describe('matching', () => {
     const statusOf = async (result: TestResultInput, quarantined: QuarantinedTest[]) =>
       (await run([result], { failures: [result] }, { quarantined })).quarantine?.status;

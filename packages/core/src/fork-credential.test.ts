@@ -156,6 +156,11 @@ describe('the reports of a pull request from a fork', () => {
     expect(routes().slice(4)).toEqual(['ci-policy', 'ci-known-tests']);
   });
 
+  it('never names a run to reuse in the policy: the results of a fork go into a run of their own', async () => {
+    await run(env({ PROBARA_RUN_ULID: '01J8Z0000000000000000000R2' }));
+    expect(sent.find(({ route }) => route === 'ci-policy')?.body).toEqual({});
+  });
+
   it('warns once when Probara refuses, and keeps the exit code', async () => {
     accepts = false;
     const { summary, seen } = await run();

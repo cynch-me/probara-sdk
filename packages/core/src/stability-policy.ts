@@ -74,20 +74,42 @@ async function everyPage<Page extends { nextCursor: string | null }>(
   }
 }
 
+/**
+ * Where the results of `projectId` go, named as its report names it: the run they are added to,
+ * whose own environment and configurations count, or those of the run its report creates.
+ */
+function placeOf(
+  { projectId: main, projects, run: mainRun, fork }: PolicyConfig,
+  projectId: string,
+): Omit<StabilityPolicyRequest, 'variant' | 'cursor'> {
+  const run =
+    projectId === main ? mainRun : projects.find((other) => other.projectId === projectId)?.run;
+  if (run === undefined) return {};
+  // Probara puts the results of a fork in a run of their own, whatever run the report names.
+  if ('ulid' in run) return fork === undefined ? { runUlid: run.ulid } : {};
+  const { environmentId, environment, configurationUlids, configurations = [] } = run;
+  return {
+    ...(environmentId === undefined ? {} : { environmentId }),
+    ...(environment === undefined ? {} : { environment }),
+    ...(configurationUlids.length === 0 ? {} : { configurationUlids: [...configurationUlids] }),
+    ...(configurations.length === 0
+      ? {}
+      : { configurations: configurations.map(({ group, name }) => ({ group, name })) }),
+  };
+}
+
+type PolicyConfig = Pick<ResolvedConfig, 'projectId' | 'projects' | 'run' | 'fork' | 'upload'>;
+
 /** The policy of `projectId` where the results of `config` belong. Rejects when it cannot be read. */
 export async function readStabilityPolicy(
   client: ProbaraClient,
   projectId: string,
-  config: Pick<ResolvedConfig, 'policy' | 'upload'>,
+  config: PolicyConfig,
 ): Promise<StabilityPolicy> {
-  const { environment, configurations } = config.policy;
   const { variant } = config.upload;
   const where: StabilityPolicyRequest = {
-    ...(environment === undefined ? {} : { environment }),
+    ...placeOf(config, projectId),
     ...(variant === undefined ? {} : { variant }),
-    ...(configurations.length === 0
-      ? {}
-      : { configurations: configurations.map(({ group, name }) => ({ group, name })) }),
   };
   const pages = await everyPage((cursor) =>
     client.readStabilityPolicy(projectId, {

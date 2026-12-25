@@ -6,5 +6,6 @@ Quarantine: `reporter.complete(outcome)` takes the failures of the run and every
 failed, reads which tests Probara quarantined, and says in `summary.quarantine` whether the exit code
 may be 0. It may only when every failure is a quarantined test, nothing else failed, and Probara
 recorded those failures. `quarantine: false` (`PROBARA_QUARANTINE=0`) turns it off and `'dry-run'`
-only says what it would do. `loadRepeatPlan` and `createNewTestRepeater` read which tests are new to
+only says what it would do. The quarantined tests are those of the environment and configurations
+the results go to, or of the reused run. `loadRepeatPlan` and `createNewTestRepeater` read which tests are new to
 the project and how often to repeat them.

@@ -229,12 +229,6 @@ export interface ResolvedUpload {
   readonly variant?: string;
 }
 
-/** What the CI policy of a project is asked for: where the results of this run belong. */
-export interface ResolvedPolicyContext {
-  readonly environment?: string;
-  readonly configurations: readonly Readonly<RunConfiguration>[];
-}
-
 /** Whether quarantine changes the exit code, only says what it would do, or is off. */
 export type QuarantineMode = 'on' | 'dry-run' | 'off';
 
@@ -250,7 +244,6 @@ export interface ResolvedConfig {
   /** Whether `source` is sent at all (`source: false` turns it off): git then completes it. */
   readonly sendSource: boolean;
   readonly upload: ResolvedUpload;
-  readonly policy: ResolvedPolicyContext;
   readonly quarantine: QuarantineMode;
   readonly repeatNewTests: boolean;
   /** `codeowners`, when set. */
@@ -980,20 +973,6 @@ function resolveQuarantine(settings: Settings, option: unknown): QuarantineMode 
   return option === false ? 'off' : 'on';
 }
 
-/**
- * The environment and configurations, by name, the results of the run belong to: those of the new
- * run, or those the settings name for a reused one (which keeps its own, but the tests quarantined
- * there are still asked by name).
- */
-function resolvePolicyContext(env: Env, run: ProbaraRunOptions): ResolvedPolicyContext {
-  // Problems and warnings about these settings are the run's own: this only reads them again.
-  const { environment, configurations } = resolveNewRun(new Settings(env), run, () => '');
-  return {
-    ...(environment === undefined ? {} : { environment }),
-    configurations: configurations ?? [],
-  };
-}
-
 /** The status rules of a configuration: `statusMapping`, then `statusFilter`. */
 export interface StatusRules {
   readonly statusMapping: StatusMapping;
@@ -1312,7 +1291,6 @@ export function resolveConfig(
     source,
     sendSource: options.source !== false,
     upload: { ...upload, ...(variant === undefined ? {} : { variant }) },
-    policy: resolvePolicyContext(env, runOptions),
     quarantine,
     repeatNewTests,
     ...(codeowners === undefined ? {} : { codeowners: codeowners.value }),

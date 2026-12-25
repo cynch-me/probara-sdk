@@ -50,6 +50,10 @@ export type FakeRoute =
   | 'snapFinalizeShard'
   | 'snapFinalizeBuild'
   | 'snapFinalizeBuildByNonce'
+  | 'snapSettings'
+  | 'snapListDiffs'
+  | 'snapImage'
+  | 'snapMask'
   | 'errorEnvelope';
 
 /** The body of a Snap file upload (`PUT .../snap/builds/{buildUlid}/files/{sha256}`), as it arrived. */
@@ -72,6 +76,8 @@ export interface FakeSnapBuild {
   number: number;
   projectId: string;
   name: string;
+  /** The options of the build the creating request sent, besides the ones below. */
+  options: FakeSnapBuildOptions;
   commit: string;
   branch: string;
   baseBranch: string | null;
@@ -89,9 +95,36 @@ export interface FakeSnapBuild {
   /** The screenshots of the build by comparison status, once compared. */
   diffCounts: FakeSnapDiffCounts;
   /** The shards of the build, in creation order; `screenshots` once finalized. */
-  shards: { ulid: string; index: number | null; screenshots?: unknown[] }[];
+  shards: {
+    ulid: string;
+    index: number | null;
+    screenshots?: unknown[];
+    testReport?: unknown;
+  }[];
   /** The screenshots of every finalized shard, in arrival order. */
   screenshots: Record<string, unknown>[];
+}
+
+/** What a Snap build is besides its commit; a field the request left out holds Probara's default. */
+export interface FakeSnapBuildOptions {
+  headCommit: string | null;
+  commitDetails: unknown;
+  ciRunId: string | null;
+  ciRunAttempt: number | null;
+  mode: string;
+  subset: boolean;
+  skipped: boolean;
+  referenceBranch: string | null;
+  referenceCommit: string | null;
+  mergeQueuePullRequestNumbers: readonly number[];
+}
+
+/** How a screenshot of a Snap build compared: by its name, with the baseline and the mask it has. */
+export interface FakeSnapComparison {
+  name: string;
+  status: 'added' | 'removed' | 'unchanged' | 'changed';
+  base?: Uint8Array;
+  mask?: Uint8Array;
 }
 
 /** How many screenshots of a Snap build compared to each status. */
@@ -245,6 +278,8 @@ export interface FakeProbara {
    * conclusion and review status, an error, or expired. Throws for a build the fake does not hold.
    */
   concludeSnapBuild(ulid: string, conclusion: FakeSnapConclusion): void;
+  /** Says how the screenshots of a Snap build compared. Without it, each one is `added`. */
+  compareSnapBuild(ulid: string, comparisons: readonly FakeSnapComparison[]): void;
   /** Answers requests of `route` with `reply` (see {@link FailOptions}). */
   fail(route: FakeRoute, reply: FakeReply, options?: FailOptions): void;
   close(): Promise<void>;
@@ -265,6 +300,8 @@ export interface FakeProbaraOptions {
    * with 409 `snap_screenshot_limit_reached`. Without it, every shard fits.
    */
   snapScreenshotAllowance?: number;
+  /** The base branch the Snap settings of every project name; none without it. */
+  snapDefaultBaseBranch?: string;
 }
 
 /** A scenario a sync stored: its case, and the content its steps, Background and Examples hold. */
@@ -391,6 +428,52 @@ function snapMetadataProblem(entry: Record<string, unknown>): string | undefined
   return checks.find(([, value, valid]) => value !== undefined && !valid(value))?.[0];
 }
 
+/** The options of a build creation, with Probara's defaults for the ones left out. */
+function snapOptionsOf(body: Readonly<Record<string, unknown>>): FakeSnapBuildOptions {
+  const textOf = (name: string) => (typeof body[name] === 'string' ? body[name] : null);
+  const queue = body['mergeQueuePullRequestNumbers'];
+  return {
+    headCommit: textOf('headCommit'),
+    commitDetails: body['commitDetails'] ?? null,
+    ciRunId: textOf('ciRunId'),
+    ciRunAttempt: typeof body['ciRunAttempt'] === 'number' ? body['ciRunAttempt'] : null,
+    mode: textOf('mode') ?? 'ci',
+    subset: body['subset'] === true,
+    skipped: body['skipped'] === true,
+    referenceBranch: textOf('referenceBranch'),
+    referenceCommit: textOf('referenceCommit'),
+    mergeQueuePullRequestNumbers: Array.isArray(queue) ? (queue as number[]) : [],
+  };
+}
+
+type SnapJoin = FakeSnapBuildOptions & { commit: string; 'shard.total': number | null };
+
+/** The refusal of a job that sends other options than the build of its nonce holds, as Probara words it. */
+function snapJoinRefusal(stored: SnapJoin, requested: SnapJoin): FakeReply | undefined {
+  const shared = [
+    'commit',
+    'skipped',
+    'shard.total',
+    'headCommit',
+    'mode',
+    'subset',
+    'referenceBranch',
+    'referenceCommit',
+    'mergeQueuePullRequestNumbers',
+  ] as const;
+  const valueOf = (options: SnapJoin, field: (typeof shared)[number]) => {
+    const value = options[field];
+    return typeof value === 'object' && value !== null ? value.join(',') : value;
+  };
+  const field = shared.find((name) => valueOf(stored, name) !== valueOf(requested, name));
+  return field === undefined
+    ? undefined
+    : snapConflict(
+        `a build with this name and CI nonce exists with another ${field}: every job of a build sends the same options`,
+        { field, stored: valueOf(stored, field), requested: valueOf(requested, field) },
+      );
+}
+
 function snapConflict(message: string, details?: unknown): FakeReply {
   return {
     status: 409,
@@ -477,6 +560,9 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
   const snapBuilds: FakeSnapBuild[] = [];
   const snapFiles = new Set<string>();
   let snapShardCount = 0;
+  const snapContents = new Map<string, Uint8Array>();
+  const snapImages = new Map<string, Uint8Array>();
+  const snapComparisons = new Map<string, readonly FakeSnapComparison[]>();
   let snapCharged = 0;
   let address = '';
 
@@ -492,7 +578,10 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
       pullRequestNumber: build.pullRequestNumber,
       jobStatus: build.jobStatus,
       errorCode: build.errorCode,
-      type: null,
+      type: build.options.skipped ? 'skipped' : null,
+      mode: build.options.mode,
+      subset: build.options.subset,
+      headCommit: build.options.headCommit,
       conclusion: build.conclusion,
       reviewStatus: build.reviewStatus,
       baseBuildUlid: null,
@@ -514,7 +603,8 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
    * the `ciNonce` each was created with.
    */
   function listSnapBuilds(projectId: string, query: URLSearchParams): FakeReply {
-    const filters = ['name', 'branch', 'commit', 'ciNonce', 'runUlid'] as const;
+    const filters = ['name', 'branch', 'ciNonce', 'runUlid'] as const;
+    const commit = query.get('commit');
     const page = Number(query.get('page') ?? '1');
     const pageSize = Number(query.get('pageSize') ?? '50');
     if (!Number.isInteger(page) || page < 1) return refusedSnap('page: Invalid');
@@ -523,6 +613,10 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
     }
     const matching = snapBuilds
       .filter((build) => build.projectId === projectId)
+      .filter(
+        (build) =>
+          commit === null || build.commit === commit || build.options.headCommit === commit,
+      )
       .filter((build) =>
         filters.every((filter) => {
           const value = query.get(filter);
@@ -567,6 +661,10 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
     if (runUlid !== undefined && (typeof runUlid !== 'string' || !runs.has(runUlid))) {
       return refusedSnap('runUlid: not a run of this project');
     }
+    const requested = snapOptionsOf(body);
+    if (requested.skipped && files.length > 0) {
+      return refusedSnap('files: a skipped build takes no screenshots');
+    }
     const { index, total } = (shard ?? {}) as { index?: unknown; total?: unknown };
     if (shard !== undefined) {
       if (typeof ciNonce !== 'string') return refusedSnap('shard: requires ciNonce');
@@ -577,8 +675,9 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
         return refusedSnap('shard.index: must be less than shard.total');
       }
     }
-    const shardIndex = shard === undefined ? null : (index as number);
-    const shardTotal = shard === undefined ? null : (total as number);
+    const inShards = shard !== undefined && !requested.skipped;
+    const shardIndex = inShards ? (index as number) : null;
+    const shardTotal = inShards ? (total as number) : null;
     let build =
       typeof ciNonce === 'string'
         ? snapBuilds.find(
@@ -589,16 +688,23 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
           )
         : undefined;
     if (build !== undefined) {
-      if (build.jobStatus !== 'pending') return snapConflict('The build takes no more uploads');
-      if (build.commit !== commit || build.shardTotal !== shardTotal) {
-        return snapConflict('The build with this name and nonce has another commit or shard total');
+      if (build.jobStatus !== 'pending' && !(build.options.skipped && requested.skipped)) {
+        return snapConflict(`snap build is ${build.jobStatus} and takes no more uploads`, {
+          jobStatus: build.jobStatus,
+        });
       }
+      const refusal = snapJoinRefusal(
+        { commit: build.commit, 'shard.total': build.shardTotal, ...build.options },
+        { commit, 'shard.total': shardTotal, ...requested },
+      );
+      if (refusal !== undefined) return refusal;
     } else {
       build = {
         ulid: ulidOf('SB', snapBuilds.length + 1),
         number: snapBuilds.filter((other) => other.projectId === projectId).length + 1,
         projectId,
         name,
+        options: requested,
         commit,
         branch,
         baseBranch: typeof body['baseBranch'] === 'string' ? body['baseBranch'] : null,
@@ -609,15 +715,21 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
         shardTotal,
         runUlid: typeof runUlid === 'string' ? runUlid : null,
         parentCommits: Array.isArray(parentCommits) ? (parentCommits as string[]) : null,
-        jobStatus: 'pending',
+        jobStatus: requested.skipped ? 'complete' : 'pending',
         errorCode: null,
-        conclusion: null,
+        conclusion: requested.skipped ? 'no-changes' : null,
         reviewStatus: null,
         diffCounts: { pending: 0, added: 0, removed: 0, unchanged: 0, changed: 0, error: 0 },
         shards: [],
         screenshots: [],
       };
       snapBuilds.push(build);
+    }
+    if (requested.skipped) {
+      return {
+        status: 201,
+        body: { build: snapBuildReply(build), shardUlid: null, missingFiles: [] },
+      };
     }
     let joined =
       shardIndex === null ? undefined : build.shards.find((entry) => entry.index === shardIndex);
@@ -659,6 +771,7 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
     if (upload.sha256 !== sha256) return refuse('sha256_mismatch');
     const stored = !snapFiles.has(sha256);
     snapFiles.add(sha256);
+    snapContents.set(sha256, raw);
     return { status: 200, body: { sha256, stored } };
   }
 
@@ -718,12 +831,59 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
     }
     snapCharged += entries.length;
     shard.screenshots = entries;
+    const { testReport } = raw as { testReport?: unknown };
+    if (testReport !== undefined) shard.testReport = testReport;
     build.screenshots.push(...entries);
     const finalized = build.shards.filter((entry) => entry.screenshots !== undefined).length;
     if (build.ciNonce === null || (build.shardTotal !== null && finalized >= build.shardTotal)) {
       build.jobStatus = 'progress';
     }
     return { status: 200, body: snapBuildReply(build) };
+  }
+
+  /** The comparisons of a build, one page, with the images a reader of them asks for next. */
+  function listSnapDiffs(projectId: string, buildUlid: string, query: URLSearchParams): FakeReply {
+    const build = snapBuildOf(projectId, buildUlid);
+    if (build === undefined) return { status: 404 };
+    const comparisons =
+      snapComparisons.get(buildUlid) ??
+      build.screenshots.map(({ name }) => ({ name: name as string, status: 'added' as const }));
+    const imageOf = (kind: string, index: number, bytes: Uint8Array | undefined, name: string) => {
+      if (bytes === undefined) return null;
+      const ulid = `${buildUlid}-${kind}${index}`;
+      snapImages.set(ulid, bytes);
+      const { browser, viewport, colorMode } =
+        build.screenshots.find((screenshot) => screenshot['name'] === name) ?? {};
+      return {
+        ulid,
+        buildUlid,
+        name,
+        browser: browser ?? null,
+        viewport: viewport ?? null,
+        colorMode: colorMode ?? null,
+      };
+    };
+    const items = comparisons.map((comparison: FakeSnapComparison, index) => {
+      const { name, status, base, mask } = comparison;
+      const taken = build.screenshots.find((screenshot) => screenshot['name'] === name);
+      const bytes = snapContents.get(String(taken?.['sha256']));
+      imageOf('mask', index, mask, name);
+      return {
+        ulid: `${buildUlid}-mask${index}`,
+        status,
+        maskAvailable: mask !== undefined,
+        base: imageOf('base', index, base, name),
+        compare: status === 'removed' ? null : imageOf('compare', index, bytes, name),
+      };
+    });
+    const wanted = query.get('status');
+    const kept = items.filter(({ status }) => wanted === null || status === wanted);
+    const start = Number(query.get('cursor') ?? '0');
+    const end = start + Number(query.get('limit') ?? '50');
+    return {
+      status: 200,
+      body: { items: kept.slice(start, end), nextCursor: end < kept.length ? String(end) : null },
+    };
   }
 
   /** Finalizes a build with a nonce and no shard total, as both finalize routes of a build do. */
@@ -1138,6 +1298,10 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
     const caseKeysPath = match(/^\/api\/v1\/runs\/([^/]+)\/case-keys$/);
     const gherkinSyncPath = match(/^\/api\/v1\/projects\/([^/]+)\/gherkin-sync$/);
     const snapBuildsPath = match(/^\/api\/v1\/projects\/([^/]+)\/snap\/builds$/);
+    const snapSettingsPath = match(/^\/api\/v1\/projects\/([^/]+)\/snap\/settings$/);
+    const snapReadPath = match(
+      /^\/api\/v1\/projects\/([^/]+)\/snap\/builds\/([^/:]+)\/(diffs|screenshots\/[^/]+\/image|diffs\/[^/]+\/mask)$/,
+    );
     const snapBuildPath = match(/^\/api\/v1\/projects\/([^/]+)\/snap\/builds\/([^/:]+)$/);
     const snapFilePath = match(
       /^\/api\/v1\/projects\/([^/]+)\/snap\/builds\/([^/:]+)\/files\/([^/]+)$/,
@@ -1186,6 +1350,23 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
         body: json(),
         projectId: gherkinSyncPath[1],
       };
+    } else if (method === 'GET' && snapReadPath !== null) {
+      const [, projectId, buildUlid, kind = ''] = snapReadPath;
+      const route =
+        kind === 'diffs' ? 'snapListDiffs' : kind.endsWith('/mask') ? 'snapMask' : 'snapImage';
+      entry = {
+        route,
+        method,
+        path,
+        headers,
+        body: undefined,
+        projectId,
+        buildUlid,
+        search: url.search,
+      };
+    } else if (method === 'GET' && snapSettingsPath !== null) {
+      const [, projectId] = snapSettingsPath;
+      entry = { route: 'snapSettings', method, path, headers, body: undefined, projectId };
     } else if (method === 'POST' && snapBuildsPath !== null) {
       const [, projectId] = snapBuildsPath;
       entry = { route: 'snapCreateBuild', method, path, headers, body: json(), projectId };
@@ -1363,6 +1544,39 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
       case 'snapFinalizeBuild':
         send(response, finalizeSnapBuild(entry.projectId ?? '', entry.buildUlid ?? ''));
         return;
+      case 'snapSettings': {
+        const chosen = options.snapDefaultBaseBranch ?? null;
+        send(response, {
+          status: 200,
+          body: {
+            defaultBaseBranch: chosen,
+            autoApprovedBranches: null,
+            autoApprovalEnabled: true,
+            effective: {
+              defaultBaseBranch: chosen ?? 'main',
+              autoApprovedBranches: chosen ?? 'main',
+            },
+          },
+        });
+        return;
+      }
+      case 'snapListDiffs':
+        send(
+          response,
+          listSnapDiffs(entry.projectId ?? '', entry.buildUlid ?? '', url.searchParams),
+        );
+        return;
+      case 'snapImage':
+      case 'snapMask': {
+        const image = snapImages.get(path.split('/').at(-2) ?? '');
+        if (image === undefined) {
+          send(response, { status: 404 });
+          return;
+        }
+        response.writeHead(200, { 'content-type': 'image/png' });
+        response.end(image);
+        return;
+      }
       case 'snapFinalizeBuildByNonce':
         send(response, finalizeSnapBuildByNonce(entry.projectId ?? '', entry.body));
         return;
@@ -1411,6 +1625,9 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
       if (reviewStatus !== undefined) build.reviewStatus = reviewStatus;
       if (errorCode !== undefined) build.errorCode = errorCode;
       build.diffCounts = { ...build.diffCounts, ...diffCounts };
+    },
+    compareSnapBuild(ulid, comparisons) {
+      snapComparisons.set(ulid, comparisons);
     },
     seedRun({ projectId = 'PRB', state = 'open', ulid, cases: seeded = [] } = {}) {
       const run = newRun(projectId, 'Seeded run');

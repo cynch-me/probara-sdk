@@ -13,7 +13,6 @@ const KINDS = {
 
 /** What a user asks of a screenshot that the API does not take, by the name of its option. */
 const OPTIONS = {
-  baseName: 'baseName',
   description: 'description',
   diff: 'diff',
   tags: 'tag',

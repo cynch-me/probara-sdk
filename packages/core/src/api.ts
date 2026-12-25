@@ -185,3 +185,18 @@ export type ListSnapBuildsQuery = NonNullable<ListSnapBuilds['parameters']['quer
 
 /** A page of Snap builds, each with the `ciNonce` it was created with. */
 export type SnapBuildPage = ListSnapBuilds['responses'][200]['content']['application/json'];
+
+/** The Snap settings of a project: the values somebody set, and the `effective` ones Probara uses. */
+export type SnapSettingsResponse =
+  paths['/api/v1/projects/{projectId}/snap/settings']['get']['responses'][200]['content']['application/json'];
+
+type ListSnapBuildDiffs = paths[`${SnapBuilds}/{buildUlid}/diffs`]['get'];
+
+/** The filters and the page of the comparisons of a build. */
+export type ListSnapBuildDiffsQuery = NonNullable<ListSnapBuildDiffs['parameters']['query']>;
+
+/** A page of the comparisons of a build, with the `nextCursor` of the next one. */
+export type SnapDiffPage = ListSnapBuildDiffs['responses'][200]['content']['application/json'];
+
+/** The comparison of one screenshot with its baseline. */
+export type SnapDiffItem = SnapDiffPage['items'][number];

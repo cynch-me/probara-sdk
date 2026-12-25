@@ -701,6 +701,75 @@ describe('the Snap routes of the fake Probara', () => {
     expect(fake.snapBuilds()).toHaveLength(1);
   });
 
+  it('names the option a job of a build does not share with the others', async () => {
+    const shared = { ciNonce: 'run-7', headCommit: 'b'.repeat(40), subset: true };
+    await created({ ...shared, shard: { index: 0, total: 2 } });
+
+    const other = await created({ ...shared, subset: false, shard: { index: 1, total: 2 } });
+    expect(other).toMatchObject({
+      status: 409,
+      body: {
+        error: { code: 'conflict', details: { field: 'subset', stored: true, requested: false } },
+      },
+    });
+    expect((await created({ ...shared, shard: { index: 1, total: 2 } })).status).toBe(201);
+    expect(fake.snapBuilds()).toMatchObject([{ options: { subset: true, mode: 'ci' } }]);
+  });
+
+  it('answers a skipped build without a shard, and joins it again', async () => {
+    const skip = { skipped: true, files: [], ciNonce: 'run-8' };
+    for (let job = 0; job < 2; job += 1) {
+      expect(await created(skip)).toMatchObject({
+        status: 201,
+        body: { shardUlid: null, build: { type: 'skipped', jobStatus: 'complete' } },
+      });
+    }
+    expect(fake.snapBuilds()).toHaveLength(1);
+    expect((await created({ ciNonce: 'run-8', files: [] })).body).toMatchObject({
+      error: { details: { jobStatus: 'complete' } },
+    });
+    expect((await created({ skipped: true })).status).toBe(422);
+  });
+
+  it('answers the Snap settings, the comparisons of a build and their images', async () => {
+    const read = (path: string) => fetch(`${fake.baseUrl}/api/v1/projects/PRB/snap/${path}`);
+    expect(await (await read('settings')).json()).toMatchObject({
+      defaultBaseBranch: null,
+      effective: { defaultBaseBranch: 'main' },
+    });
+
+    const { build, shardUlid } = await created();
+    await put(`${BUILDS}/${build.ulid}/files/${SHA}`, PNG);
+    await post(`${BUILDS}/${build.ulid}/shards/${shardUlid}:finalize`, {
+      screenshots: [{ name: 'home', sha256: SHA }],
+      testReport: { status: 'passed' },
+    });
+    expect(fake.snapBuilds()[0]?.shards[0]?.testReport).toEqual({ status: 'passed' });
+    const mask = Buffer.from('mask');
+    fake.compareSnapBuild(build.ulid, [
+      { name: 'home', status: 'changed', base: PNG, mask },
+      { name: 'gone', status: 'removed', base: PNG },
+    ]);
+
+    const page = (await (await read(`builds/${build.ulid}/diffs?limit=1`)).json()) as {
+      items: { ulid: string; status: string; compare: { ulid: string } }[];
+      nextCursor: string;
+    };
+    expect(page).toMatchObject({ items: [{ status: 'changed' }], nextCursor: '1' });
+    const rest = await read(`builds/${build.ulid}/diffs?cursor=${page.nextCursor}`);
+    expect(await rest.json()).toMatchObject({
+      items: [{ status: 'removed', compare: null }],
+      nextCursor: null,
+    });
+    const image = await read(
+      `builds/${build.ulid}/screenshots/${page.items[0]?.compare.ulid ?? ''}/image`,
+    );
+    expect(Buffer.from(await image.arrayBuffer())).toEqual(PNG);
+    const masked = await read(`builds/${build.ulid}/diffs/${page.items[0]?.ulid ?? ''}/mask`);
+    expect(await masked.text()).toBe('mask');
+    expect((await read(`builds/${build.ulid}/screenshots/none/image`)).status).toBe(404);
+  });
+
   it('records the parentCommits of a build, and refuses more than 300 or one that is not a full SHA', async () => {
     const parents = ['b'.repeat(40), 'c'.repeat(40)];
     const answer = await created({

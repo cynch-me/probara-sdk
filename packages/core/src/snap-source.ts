@@ -5,7 +5,13 @@
 import { envReader, type Env } from './ci.js';
 import type { Logger } from './logger.js';
 import { runGit, type GitRunner } from './snap-git.js';
-import { detectSnapCiSource, type ReadTextFile, type SnapCiInfo } from './snap-ci.js';
+import {
+  detectSnapCiSource,
+  FOREIGN_COMMIT_EVENTS,
+  type ReadTextFile,
+  type SnapCiInfo,
+  type SnapCommitDetails,
+} from './snap-ci.js';
 import { resolvePullRequestSetting } from './snap-settings.js';
 
 /** What names the source of a Snap build, over the variables and what the CI says. */
@@ -48,6 +54,10 @@ export interface ResolveSnapSourceOptions extends SnapSourceOptions {
 export interface SnapSource {
   /** Lowercase, as found: only an upload requires a full SHA. */
   commit?: string;
+  /** The merge of `commit` and its base branch the CI ran the tests on, when it is another commit. */
+  builtCommit?: string;
+  /** The title and the author of `commit`, where the CI says them. */
+  commitDetails?: SnapCommitDetails;
   branch?: string;
   /** The branch that was set, else the one the pull request targets. */
   baseBranch?: string;
@@ -58,6 +68,12 @@ export interface SnapSource {
   testMerge?: string;
   /** Such as `github-actions`. */
   ciProvider?: string;
+  /** The run of the CI, which its attempts share. */
+  ciRunId?: string;
+  /** The attempt of the run, on GitHub Actions. */
+  ciRunAttempt?: number;
+  /** The pull requests of a merge queue run, as far as the CI names them. */
+  mergeQueuePullRequests?: number[];
   /** The repository, `owner/name`, where GitHub Actions or the origin of the checkout names it. */
   repository?: string;
   /** The values that cannot be used, each named. */
@@ -74,6 +90,31 @@ const OVERRIDES: readonly string[] = [
 const FULL_COMMIT = /^[0-9a-f]{40}$/i;
 const GITHUB_TIMEOUT_MS = 10_000;
 const LOOKUP_EVENTS: readonly string[] = ['push', 'workflow_run', 'check_run'];
+
+/** The merge commit the CI built, when `commit` is the head it merged. */
+function builtCommitOf(ci: SnapCiInfo, commit: string | undefined, env: Env): string | undefined {
+  const built = ci.commit?.toLowerCase();
+  const foreign =
+    ci.provider === 'github-actions' &&
+    FOREIGN_COMMIT_EVENTS.includes(envReader(env)('GITHUB_EVENT_NAME') ?? '');
+  return built !== undefined &&
+    FULL_COMMIT.test(built) &&
+    !foreign &&
+    commit !== undefined &&
+    built !== commit &&
+    commit === ci.headCommit?.toLowerCase()
+    ? built
+    : undefined;
+}
+
+function commitDetailsOf(
+  ci: SnapCiInfo,
+  commit: string | undefined,
+): SnapCommitDetails | undefined {
+  if (ci.commitDetails === undefined || ci.commitDetails.commit !== commit) return undefined;
+  const { title, authorName } = ci.commitDetails;
+  return { title, authorName };
+}
 
 /** `owner/name` of a remote URL, without its host and credentials. */
 function repositoryOf(url: string | undefined): string | undefined {
@@ -217,6 +258,11 @@ export async function resolveSnapSource(
 
   const values = {
     commit: commit?.toLowerCase(),
+    builtCommit: builtCommitOf(ci, commit?.toLowerCase(), env),
+    commitDetails: commitDetailsOf(ci, commit?.toLowerCase()),
+    ciRunId: ci.runId,
+    ciRunAttempt: ci.runAttempt,
+    mergeQueuePullRequests: ci.mergeQueuePullRequests,
     branch,
     baseBranch,
     defaultBranch: ci.defaultBranch,

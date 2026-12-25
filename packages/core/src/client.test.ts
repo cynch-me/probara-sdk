@@ -1328,15 +1328,96 @@ describe('the Snap methods of the client', () => {
     shardTotal: null,
     shardsFinalized: 0,
     screenshotCount: 0,
-    diffCounts: { pending: 0, added: 0, removed: 0, unchanged: 0, changed: 0, error: 0 },
+    diffCounts: {
+      pending: 0,
+      added: 0,
+      removed: 0,
+      unchanged: 0,
+      changed: 0,
+      error: 0,
+      skipped: 0,
+    },
     runUlid: null,
     run: null,
     url: `https://app.probara.test/projects/SHOP/snap/${BUILD}`,
     repository: null,
+    headCommit: null,
+    commitDetails: null,
+    baseBranchOrigin: null,
+    referenceBranch: null,
+    referenceCommit: null,
+    pullRequest: null,
+    mergeQueuePullRequestNumbers: [],
+    mergeQueueBaseBuildUlids: [],
+    mode: 'ci',
+    subset: false,
+    ciProvider: null,
+    ciRunId: null,
+    ciRunAttempt: null,
+    baselineVerdict: null,
+    baselineEligibility: { eligible: false, reasons: ['incomplete'], onlyForBaseBranch: null },
+    testReport: null,
+    reusedShards: 0,
     createdAt: 1,
     finalizedAt: null,
   };
   const builds = 'https://app.probara.test/api/v1/projects/SHOP/snap/builds';
+
+  it('takes a skipped build, which has no shard to finalize', async () => {
+    const answer = { build, shardUlid: null, missingFiles: [] };
+    const { client } = harness([json(201, answer)]);
+    const request = { commit: build.commit, branch: 'main', files: [], skipped: true };
+    await expect(client.createSnapBuild('SHOP', request, { idempotencyKey: KEY })).resolves.toEqual(
+      answer,
+    );
+  });
+
+  it('reads the Snap settings of a project', async () => {
+    const settings = {
+      defaultBaseBranch: null,
+      autoApprovedBranches: null,
+      autoApprovalEnabled: true,
+      effective: { defaultBaseBranch: 'main', autoApprovedBranches: 'main' },
+    };
+    const { client, calls } = harness([json(200, settings), json(200, { effective: {} })]);
+
+    await expect(client.getSnapSettings('SHOP')).resolves.toEqual(settings);
+    expect(calls[0]?.url).toBe('https://app.probara.test/api/v1/projects/SHOP/snap/settings');
+    await expect(client.getSnapSettings('SHOP')).rejects.toMatchObject({
+      code: 'invalid_response',
+    });
+  });
+
+  it('lists the comparisons of a build and downloads its images as bytes, retried', async () => {
+    const png = new Uint8Array([0x89, 0x50, 0xff, 0x00]);
+    const image = () => new Response(png, { headers: { 'content-type': 'image/png' } });
+    const page = { items: [{ ulid: 'D1' }], nextCursor: 'next' };
+    const { client, calls } = harness([
+      json(200, page),
+      apiError(503, 'internal_error'),
+      image(),
+      image(),
+      apiError(403, 'forbidden'),
+    ]);
+
+    await expect(
+      client.listSnapBuildDiffs('SHOP', BUILD, { status: 'changed', cursor: 'c 1' }),
+    ).resolves.toEqual(page);
+    await expect(client.getSnapScreenshotImage('SHOP', BUILD, 'S1')).resolves.toEqual(png);
+    await expect(client.getSnapDiffMask('SHOP', BUILD, 'D1')).resolves.toEqual(png);
+    await expect(client.getSnapDiffMask('SHOP', BUILD, 'D1')).rejects.toMatchObject({
+      status: 403,
+      code: 'forbidden',
+    });
+
+    expect(calls.map(({ url }) => url)).toEqual([
+      `${builds}/${BUILD}/diffs?status=changed&cursor=c+1`,
+      `${builds}/${BUILD}/screenshots/S1/image`,
+      `${builds}/${BUILD}/screenshots/S1/image`,
+      `${builds}/${BUILD}/diffs/D1/mask`,
+      `${builds}/${BUILD}/diffs/D1/mask`,
+    ]);
+  });
 
   it('creates a build with a JSON POST under one idempotency key, retried', async () => {
     const request: CreateSnapBuildRequest = {

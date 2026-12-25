@@ -73,6 +73,21 @@ function publishedSpec(): OpenApiDocument {
           responses: { '200': { description: 'Sync applied' } },
         },
       },
+      '/api/v1/projects/{projectId}/snap/settings': {
+        get: { operationId: 'getSnapSettings', responses: { '200': { description: 'Settings' } } },
+      },
+      '/api/v1/projects/{projectId}/snap/builds/{buildUlid}/diffs': {
+        get: { operationId: 'listSnapBuildDiffs', responses: { '200': { description: 'Diffs' } } },
+      },
+      '/api/v1/projects/{projectId}/snap/builds/{buildUlid}/diffs/{diffUlid}/mask': {
+        get: { operationId: 'getSnapDiffMask', responses: { '200': { description: 'Mask' } } },
+      },
+      '/api/v1/projects/{projectId}/snap/builds/{buildUlid}/screenshots/{screenshotUlid}/image': {
+        get: {
+          operationId: 'getSnapScreenshotImage',
+          responses: { '200': { description: 'Image' } },
+        },
+      },
       '/api/v1/projects/{projectId}/snap/builds': {
         post: {
           operationId: 'createSnapBuild',
@@ -124,10 +139,14 @@ describe('renderApiOutputs', () => {
       '/api/v1/projects/{projectId}/runs',
       '/api/v1/projects/{projectId}/snap/builds',
       '/api/v1/projects/{projectId}/snap/builds/{buildUlid}',
+      '/api/v1/projects/{projectId}/snap/builds/{buildUlid}/diffs',
+      '/api/v1/projects/{projectId}/snap/builds/{buildUlid}/diffs/{diffUlid}/mask',
       '/api/v1/projects/{projectId}/snap/builds/{buildUlid}/files/{sha256}',
+      '/api/v1/projects/{projectId}/snap/builds/{buildUlid}/screenshots/{screenshotUlid}/image',
       '/api/v1/projects/{projectId}/snap/builds/{buildUlid}/shards/{shardUlid}:finalize',
       '/api/v1/projects/{projectId}/snap/builds/{buildUlid}:finalize',
       '/api/v1/projects/{projectId}/snap/builds:finalize',
+      '/api/v1/projects/{projectId}/snap/settings',
       '/api/v1/runs/{runUlid}/case-keys',
       '/api/v1/runs/{runUlid}/close',
       '/api/v1/runs/{runUlid}/results/{resultUlid}/attachments',
@@ -158,6 +177,33 @@ describe('renderApiOutputs', () => {
     expect(outputs.types).not.toContain('deleteResultAttachments');
   });
 
+  it('keeps a field with a default optional: a request may leave it out', async () => {
+    const spec = publishedSpec();
+    const { post } = (spec.paths as Record<string, Record<string, unknown>>)[
+      '/api/v1/projects/{projectId}/reports'
+    ] as { post: Record<string, unknown> };
+    post['requestBody'] = {
+      content: {
+        'application/json': {
+          schema: { type: 'object', properties: { mode: { type: 'string', default: 'ci' } } },
+        },
+      },
+    };
+    post['responses'] = {
+      '200': {
+        description: 'Named',
+        content: { 'application/json': { schema: { $ref: '#/components/schemas/Named' } } },
+      },
+    };
+    const close = { type: 'boolean', default: false };
+    const schemas = { Named: { type: 'object', properties: { close } } };
+
+    const { types } = await renderApiOutputs({ ...spec, components: { schemas } });
+
+    expect(types).toContain('mode?: string');
+    expect(types).toContain('close?: boolean');
+  });
+
   it('asks for the report, run creation, run close, result attachment, run case key, Gherkin sync and Snap operations', () => {
     expect(API_OPERATIONS).toEqual([
       { path: '/api/v1/projects/{projectId}/reports', method: 'post' },
@@ -167,6 +213,7 @@ describe('renderApiOutputs', () => {
       { path: '/api/v1/runs/{runUlid}/results/{resultUlid}/attachments', method: 'patch' },
       { path: '/api/v1/runs/{runUlid}/case-keys', method: 'get' },
       { path: '/api/v1/projects/{projectId}/gherkin-sync', method: 'post' },
+      { path: '/api/v1/projects/{projectId}/snap/settings', method: 'get' },
       { path: '/api/v1/projects/{projectId}/snap/builds', method: 'post' },
       { path: '/api/v1/projects/{projectId}/snap/builds', method: 'get' },
       { path: '/api/v1/projects/{projectId}/snap/builds/{buildUlid}', method: 'get' },
@@ -180,6 +227,15 @@ describe('renderApiOutputs', () => {
       },
       { path: '/api/v1/projects/{projectId}/snap/builds/{buildUlid}:finalize', method: 'post' },
       { path: '/api/v1/projects/{projectId}/snap/builds:finalize', method: 'post' },
+      { path: '/api/v1/projects/{projectId}/snap/builds/{buildUlid}/diffs', method: 'get' },
+      {
+        path: '/api/v1/projects/{projectId}/snap/builds/{buildUlid}/screenshots/{screenshotUlid}/image',
+        method: 'get',
+      },
+      {
+        path: '/api/v1/projects/{projectId}/snap/builds/{buildUlid}/diffs/{diffUlid}/mask',
+        method: 'get',
+      },
     ]);
   });
 });

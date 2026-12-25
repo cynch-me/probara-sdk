@@ -11,6 +11,7 @@
 import { execFile } from 'node:child_process';
 import type { Logger } from './logger.js';
 import { messageOf } from './runtime.js';
+import type { SnapCommitDetails } from './snap-ci.js';
 
 /** Runs git with `args` in `cwd` and resolves its stdout; rejects when git fails or is missing. */
 export type GitRunner = (args: readonly string[], cwd: string) => Promise<string>;
@@ -26,6 +27,10 @@ export interface SnapParentCommitsInput {
   baseBranch?: string | undefined;
   /** The default branch, when the CI says it. Otherwise the remote says it (`origin/HEAD`). */
   defaultBranch?: string | undefined;
+  /** The default branch when neither the CI, the remote nor the repository names one. */
+  fallbackBranch?: string | undefined;
+  /** The full SHA the list starts at, when the build is compared with one commit. */
+  from?: string | undefined;
   /** The build is of a pull request: its branch is never the base, not even one of the same name. */
   pullRequest?: boolean | undefined;
   /**
@@ -336,8 +341,18 @@ async function findParentCommits(input: SnapParentCommitsInput, git: GitRunner):
       'git is missing or this is no git checkout: upload from the checkout of the repository',
     );
   }
-  const { branch, pullRequest = false } = input;
-  const baseBranch = input.baseBranch ?? input.defaultBranch ?? (await defaultBranchOf(context));
+  const { branch, pullRequest = false, from } = input;
+  if (from !== undefined) {
+    if (!shallow && (await commitOf(context, from)) === undefined) {
+      await fetchFromOrigin(context, [], [from]);
+    }
+    return await historyFrom(context, from, input.baseBranch ?? branch, shallow);
+  }
+  const baseBranch =
+    input.baseBranch ??
+    input.defaultBranch ??
+    (await defaultBranchOf(context)) ??
+    input.fallbackBranch;
   if (baseBranch === undefined) {
     throw new HistoryProblem(
       'the default branch of the repository is not known: set PROBARA_SNAP_BASE_BRANCH',
@@ -358,6 +373,26 @@ async function findParentCommits(input: SnapParentCommitsInput, git: GitRunner):
   const commits = await historyFrom(context, start, baseBranch, shallow);
   input.logger.debug(`Snap looks for the baseline among ${commits.length} commits from ${start}`);
   return commits;
+}
+
+/** The title and the author of `commit`, when the local history has it: it is never fetched. */
+export async function snapCommitDetails(
+  commit: string,
+  cwd: string,
+  git: GitRunner = runGit,
+): Promise<SnapCommitDetails | undefined> {
+  try {
+    const output = await git(
+      ['log', '-1', '--no-show-signature', '--format=%an%x00%B', '--end-of-options', commit, '--'],
+      cwd,
+    );
+    const [author = '', message = ''] = output.split('\0');
+    const title = message.split('\n', 1)[0]?.trim() ?? '';
+    const authorName = author.trim();
+    return title === '' || authorName === '' ? undefined : { title, authorName };
+  } catch {
+    return undefined;
+  }
 }
 
 const cache = new WeakMap<GitRunner, Map<string, Promise<string[] | undefined>>>();
@@ -383,6 +418,8 @@ export function snapParentCommits(input: SnapParentCommitsInput): Promise<string
     input.branch,
     input.baseBranch,
     input.defaultBranch,
+    input.fallbackBranch,
+    input.from,
     input.pullRequest,
     input.testMerge,
   ]);

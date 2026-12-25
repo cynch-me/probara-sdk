@@ -129,6 +129,8 @@ describe('detectSnapCiSource', () => {
       headCommit: HEAD,
       baseBranch: 'main',
       snapNonce: '9876-2',
+      runId: '9876',
+      runAttempt: 2,
     });
   });
 
@@ -241,6 +243,7 @@ describe('detectSnapCiSource', () => {
       headCommit: MERGE,
       buildUrl: 'https://app.travis-ci.com/acme/shop/builds/7001',
       snapNonce: '7001',
+      runId: '7001',
     });
     expect(
       detectSnapCiSource({
@@ -280,6 +283,7 @@ describe('detectSnapCiSource', () => {
       pullRequestNumber: 25,
       buildUrl: 'https://app.bitrise.io/build/ab',
       snapNonce: 'pipe-1',
+      runId: 'pipe-1',
     });
     expect(
       detectSnapCiSource({
@@ -293,6 +297,7 @@ describe('detectSnapCiSource', () => {
       commit: HEAD,
       headCommit: HEAD,
       snapNonce: 'run-9',
+      runId: 'run-9',
     });
   });
 

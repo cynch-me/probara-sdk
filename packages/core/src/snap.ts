@@ -6,19 +6,27 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type {
   CreateSnapBuildRequest,
+  FinalizeSnapShardRequest,
   SnapBuild,
   SnapScreenshotEntry,
   SnapScreenshotTest,
 } from './api.js';
-import { envReader } from './ci.js';
-import { snapParentCommits } from './snap-git.js';
+import { envReader, type Env } from './ci.js';
+import {
+  resolveSnapBuildOptions,
+  SNAP_BUILD_VARIABLES,
+  type SnapBuildOptions,
+  type SnapBuildOptionsResolution,
+} from './snap-build-options.js';
+import { snapCommitDetails, snapParentCommits } from './snap-git.js';
+import { snapProjectBranches } from './snap-project-settings.js';
 import { snapNonceOf } from './snap-settings.js';
-import { resolveSnapSource, type SnapSourceOptions } from './snap-source.js';
+import { resolveSnapSource, type SnapSource, type SnapSourceOptions } from './snap-source.js';
 import { acceptedSnaps, reportLeftOutSnaps } from './snap-contract.js';
 import type { SnapTool } from './snap-options.js';
 import { snapPageUrl, type SnapFacts } from './snap-transport.js';
 import { createIdempotencyKey, ProbaraApiError, type ProbaraClient } from './client.js';
-import { resolveConfig, type ProbaraOptions } from './config.js';
+import { resolveConfig, type ProbaraOptions, type ResolvedConfig } from './config.js';
 import { createConsoleLogger, redact, type Logger } from './logger.js';
 import { VERSION } from './version.js';
 import {
@@ -75,7 +83,8 @@ export interface UploadSnapOptions
       | 'source'
     >,
     RuntimeOptions,
-    SnapSourceOptions {
+    SnapSourceOptions,
+    SnapBuildOptions {
   screenshots: readonly SnapScreenshotInput[];
   /**
    * The build name, when one run uploads several builds. `PROBARA_SNAP_BUILD_NAME`, else Probara's
@@ -106,6 +115,13 @@ export interface UploadSnapOptions
   parallel?: boolean | undefined;
   /** The Probara run the build belongs to, when the job reported one. */
   runUlid?: string | undefined;
+  /** How the tests of this job went, shown with the build. */
+  testReport?: SnapTestReport | undefined;
+  /**
+   * Answers what would be sent (`dryRun` of the summary) and sends nothing: no request to Probara
+   * or to GitHub, no `git fetch`, and no token needed.
+   */
+  dryRun?: boolean | undefined;
   /** The Probara package that uploads the screenshots: `@probara/core` and its version when unset. */
   sdk?: SnapTool | undefined;
   /** Files uploaded at a time, from 1. Defaults to 4, also for a value that is no whole number. */
@@ -117,16 +133,21 @@ export interface UploadSnapOptions
   cwd?: string | undefined;
 }
 
+/** How the tests of a job went: their outcome, when they started (epoch milliseconds) and how long they took. */
+export type SnapTestReport = NonNullable<FinalizeSnapShardRequest['testReport']>;
+
 /** What {@link uploadSnapScreenshots} did. */
 export interface SnapSummary {
   /**
    * - `uploaded`: the shard is finalized; `build.url` is the build's page. A shard of a sharded
    *   run is finalized without screenshots too, so its build does not wait for it.
-   * - `empty`: no screenshot to send in a run without shards; nothing was sent.
+   * - `empty`: no screenshot to send in a whole run without shards; nothing was sent.
+   * - `skipped`: the build of a run without screenshots (`skipped`) was created and passed.
+   * - `dry-run`: nothing was sent; `dryRun` holds what would be.
    * - `disabled`: reporting is off or not configured; nothing was sent.
    * - `failed`: a problem before any request, or a refused or failed request (`error`).
    */
-  status: 'uploaded' | 'empty' | 'disabled' | 'failed';
+  status: 'uploaded' | 'empty' | 'skipped' | 'dry-run' | 'disabled' | 'failed';
   build?: { ulid: string; number: number; url: string; jobStatus: SnapBuild['jobStatus'] };
   /** Screenshots recorded in the build. */
   screenshots: number;
@@ -137,6 +158,8 @@ export interface SnapSummary {
    * plan's monthly allowance. The message never holds the token.
    */
   error?: { message: string; code?: string; status?: number };
+  /** The build and the screenshots of a `dry-run`, without the commits of its git history. */
+  dryRun?: { build: CreateSnapBuildRequest; screenshots: SnapScreenshotEntry[] };
 }
 
 const DEFAULT_CONCURRENCY = 4;
@@ -155,6 +178,11 @@ const MAX_ANNOTATION_TYPE_LENGTH = 128;
 const MAX_ANNOTATION_DESCRIPTION_LENGTH = 2048;
 const MAX_TAGS = 50;
 const MAX_TAG_LENGTH = 128;
+const MAX_BASE_NAMES = 10;
+const MAX_BASE_NAME_LENGTH = 255;
+const MAX_COMMIT_TITLE_LENGTH = 500;
+const MAX_COMMIT_AUTHOR_LENGTH = 255;
+const TEST_REPORT_STATUSES: readonly unknown[] = ['passed', 'failed', 'timedout', 'interrupted'];
 
 /** `value` trimmed and cut to `max` characters, or `undefined` when it is no text or blank. */
 function textOf(value: unknown, max: number): string | undefined {
@@ -214,6 +242,28 @@ function tagsOf(tags: unknown): string[] | undefined {
   return kept.size === 0 ? undefined : [...kept];
 }
 
+/** The names to compare with, in order: one stays a text, as it was given. */
+function baseNameOf(given: unknown): SnapScreenshotEntry['baseName'] {
+  if (typeof given === 'string') return textOf(given, MAX_BASE_NAME_LENGTH);
+  if (!Array.isArray(given)) return undefined;
+  const names = (given as unknown[])
+    .map((name) => textOf(name, MAX_BASE_NAME_LENGTH))
+    .filter((name) => name !== undefined);
+  return names.length === 0 ? undefined : [...new Set(names)].slice(0, MAX_BASE_NAMES);
+}
+
+/** The report with only the times Probara takes; none without a known status. */
+function testReportOf(report: SnapTestReport | undefined): SnapTestReport | undefined {
+  if (report === undefined || !TEST_REPORT_STATUSES.includes(report.status)) return undefined;
+  const startedAt = integerOf(Math.round(report.startedAt ?? NaN), 0);
+  const durationMs = integerOf(Math.round(report.durationMs ?? NaN), 0);
+  return {
+    status: report.status,
+    ...(startedAt === undefined ? {} : { startedAt }),
+    ...(durationMs === undefined ? {} : { durationMs }),
+  };
+}
+
 /** The test of a screenshot with only what the Snap API accepts of its location, retries, annotations and tags. */
 function testEntryOf(test: SnapScreenshotTest): SnapScreenshotTest {
   const { line, column, retries, annotations, tags, ...rest } = test;
@@ -269,10 +319,12 @@ async function prepare(input: SnapScreenshotInput, uploader: SnapTool): Promise<
   const url = urlOf(input.url);
   const sdk = toolOf(input.sdk) ?? uploader;
   const automationLibrary = toolOf(input.automationLibrary);
+  const baseName = baseNameOf(input.baseName);
   return {
     input,
     entry: {
       name,
+      ...(baseName === undefined ? {} : { baseName }),
       sha256: sha256Of(bytes),
       ...(browser === undefined ? {} : { browser }),
       ...(viewport === undefined
@@ -325,6 +377,46 @@ function missingFilesOf(error: unknown): string[] | undefined {
   const missing = (error.details as { missingFiles?: unknown } | null | undefined)?.missingFiles;
   if (!Array.isArray(missing) || missing.length === 0) return undefined;
   return missing.filter((digest): digest is string => typeof digest === 'string');
+}
+
+/** What the jobs of a build must agree on, by the field a refused join names. */
+const SHARED_FIELDS: Readonly<Record<string, string>> = {
+  commit: 'commit (PROBARA_COMMIT)',
+  headCommit: 'head commit of the pull request',
+  branch: 'branch (PROBARA_BRANCH)',
+  baseBranch: 'base branch (PROBARA_SNAP_BASE_BRANCH)',
+  pullRequestNumber: 'pull request (PROBARA_SNAP_PULL_REQUEST)',
+  'shard.total': 'number of shards',
+  mode: `mode (${SNAP_BUILD_VARIABLES.mode})`,
+  subset: `subset (${SNAP_BUILD_VARIABLES.subset})`,
+  skipped: `skip (${SNAP_BUILD_VARIABLES.skipped})`,
+  referenceBranch: `reference branch (${SNAP_BUILD_VARIABLES.referenceBranch})`,
+  referenceCommit: `reference commit (${SNAP_BUILD_VARIABLES.referenceCommit})`,
+  mergeQueuePullRequestNumbers: `pull requests of the merge queue (${SNAP_BUILD_VARIABLES.mergeQueuePullRequests})`,
+};
+
+function shownValue(value: unknown): string {
+  if (value === null) return 'none';
+  return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
+/** A refused join in plain words, or `undefined` for any other failure. */
+function joinProblemOf(error: unknown, nonce: string | undefined): string | undefined {
+  if (!(error instanceof ProbaraApiError) || error.status !== 409 || error.code !== 'conflict') {
+    return undefined;
+  }
+  const details = (error.details ?? {}) as Record<string, unknown>;
+  const { field, stored, requested, jobStatus } = details;
+  if (typeof field === 'string') {
+    const values =
+      stored === undefined || requested === undefined || Array.isArray(stored)
+        ? ''
+        : `: the first one sent ${shownValue(stored)} and this one ${shownValue(requested)}`;
+    return `the jobs of this build do not agree on the ${SHARED_FIELDS[field] ?? field}${values}. Give every job the same value, or a build name of its own`;
+  }
+  return typeof jobStatus === 'string' && nonce !== undefined
+    ? `the build of the nonce "${nonce}" is ${jobStatus} and takes no more screenshots: a new run, or a new attempt of one, needs a nonce of its own`
+    : undefined;
 }
 
 /** Runs `task` over `items`, at most `concurrency` at a time; the first failure stops the rest. */
@@ -413,46 +505,131 @@ function concurrencyOf(value: number | undefined): number {
   return value !== undefined && Number.isInteger(value) && value > 0 ? value : DEFAULT_CONCURRENCY;
 }
 
+/** The connection of an upload; a build is no run, so the runs and projects of a reporter do not apply. */
+function connectionOf(options: UploadSnapOptions) {
+  return {
+    enabled: options.enabled,
+    apiToken: options.apiToken,
+    projectId: options.projectId,
+    baseUrl: options.baseUrl,
+    run: { ulids: {} },
+    projects: [],
+    source: false as const,
+    debug: options.debug,
+    clientName: options.clientName,
+    timeoutMs: options.timeoutMs,
+    maxRetries: options.maxRetries,
+  };
+}
+
+/** How the job joins its build. */
+interface Join {
+  nonce: string | undefined;
+  shard: UploadSnapOptions['shard'];
+  /** The build waits for `finalizeSnapBuildByNonce`. */
+  parallel: boolean;
+}
+
+function joinOf(options: UploadSnapOptions, env: Env): Join & { problem?: string } {
+  const { shard } = options;
+  const sharded = shard !== undefined && shard.total > 1;
+  const chosen = options.nonce ?? envReader(env)('PROBARA_SNAP_NONCE');
+  const parallel =
+    !sharded && (options.parallel === true || (chosen !== undefined && shard === undefined));
+  // Only the shards of a run share the CI's nonce: two whole jobs of one CI run are two builds.
+  const nonce = sharded || parallel ? snapNonceOf(chosen, env) : chosen;
+  const join = { nonce, shard, parallel };
+  if (nonce !== undefined || !(sharded || parallel)) return join;
+  return {
+    ...join,
+    problem: parallel
+      ? 'a run split across machines needs a nonce its machines share, and this CI gives none: set one (PROBARA_SNAP_NONCE in a reporter) to the same value on every machine'
+      : 'a sharded run needs a nonce its shards share, and this CI gives none: set one (PROBARA_SNAP_NONCE in a reporter) to the same value in every shard',
+  };
+}
+
+/**
+ * The commits the baseline is looked for among. None for a build that is not compared with the git
+ * history: a monitoring one and a skipped one. The settings of the project are read only when
+ * neither the options nor the pull request name the branch.
+ */
+async function historyOf(
+  source: SnapSource & { commit: string; branch: string },
+  build: SnapBuildOptionsResolution,
+  {
+    cwd,
+    logger,
+    read,
+  }: { cwd: string; logger: Logger; read: () => ReturnType<typeof snapProjectBranches> },
+): Promise<string[] | undefined> {
+  if (build.mode === 'monitoring' || build.skipped === true) return undefined;
+  const { commit, branch, defaultBranch, pullRequestNumber, testMerge } = source;
+  const baseBranch = build.referenceBranch ?? source.baseBranch;
+  const project =
+    baseBranch === undefined && build.referenceCommit === undefined ? await read() : {};
+  return await snapParentCommits({
+    cwd,
+    commit,
+    branch,
+    baseBranch,
+    defaultBranch: project.chosen ?? defaultBranch,
+    fallbackBranch: project.effective,
+    from: build.referenceCommit,
+    pullRequest: pullRequestNumber !== undefined,
+    testMerge: baseBranch === source.baseBranch ? testMerge : undefined,
+    logger,
+  });
+}
+
+async function detailsOf(
+  { commitDetails }: SnapSource,
+  commit: string,
+  cwd: string,
+): Promise<CreateSnapBuildRequest['commitDetails']> {
+  const found = commitDetails ?? (await snapCommitDetails(commit, cwd));
+  const title = textOf(found?.title, MAX_COMMIT_TITLE_LENGTH);
+  const authorName = textOf(found?.authorName, MAX_COMMIT_AUTHOR_LENGTH);
+  return title === undefined || authorName === undefined ? undefined : { title, authorName };
+}
+
+/** The fields that were set: a field nobody named stays out of the request. */
+function defined<T extends object>(fields: T): { [K in keyof T]?: Exclude<T[K], undefined> } {
+  return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as {
+    [K in keyof T]?: Exclude<T[K], undefined>;
+  };
+}
+
+function connected(config: ResolvedConfig | undefined): ResolvedConfig {
+  if (config === undefined) throw new SnapProblem('the connection to Probara is not configured');
+  return config;
+}
+
 async function upload(
   options: UploadSnapOptions,
   counts: { screenshots: number; files: number },
 ): Promise<SnapSummary> {
   const env = options.env ?? process.env;
-  const { shard } = options;
-  const sharded = shard !== undefined && shard.total > 1;
-  const chosenNonce = options.nonce ?? envReader(env)('PROBARA_SNAP_NONCE');
-  const parallel =
-    !sharded && (options.parallel === true || (chosenNonce !== undefined && shard === undefined));
-  const screenshots = acceptedSnaps(options.screenshots);
-  if (options.screenshots.length === 0 && !sharded && !parallel) {
-    return { status: 'empty', ...counts };
-  }
-  const resolution = resolveConfig(
-    {
-      enabled: options.enabled,
-      apiToken: options.apiToken,
-      projectId: options.projectId,
-      baseUrl: options.baseUrl,
-      // A build is no run: the runs and projects of a reporter do not apply.
-      run: { ulids: {} },
-      projects: [],
-      source: false,
-      debug: options.debug,
-      clientName: options.clientName,
-      timeoutMs: options.timeoutMs,
-      maxRetries: options.maxRetries,
-    },
-    env,
-  );
+  const chosen = resolveSnapBuildOptions(options, env);
+  const skipped = chosen.skipped === true;
+  const { problem, ...join } = joinOf(options, env);
+  const { nonce, shard, parallel } = join;
+  const waited =
+    parallel || skipped || chosen.subset === true || (shard !== undefined && shard.total > 1);
+  const given = skipped ? [] : options.screenshots;
+  const screenshots = acceptedSnaps(given);
+  if (given.length === 0 && !waited) return { status: 'empty', ...counts };
+  const resolution = resolveConfig(connectionOf(options), env);
   const logger = loggerOf(resolution, options, env);
-  if (!resolution.ok && resolution.disabled) {
+  const dryRun = options.dryRun === true;
+  if (!dryRun && !resolution.ok) {
+    if (!resolution.disabled) return failed(logger, resolution.problems.join('; '));
     logger.debug(resolution.reason);
     return { status: 'disabled', ...counts };
   }
-  if (!resolution.ok) return failed(logger, resolution.problems.join('; '));
-  const { config } = resolution;
-  reportLeftOutSnaps(options.screenshots, logger);
-  if (screenshots.length === 0 && !sharded && !parallel) return { status: 'empty', ...counts };
+  const config = resolution.ok ? resolution.config : undefined;
+  if (chosen.problems.length > 0) throw new SnapProblem(chosen.problems.join('; '));
+  reportLeftOutSnaps(given, logger);
+  if (screenshots.length === 0 && !waited) return { status: 'empty', ...counts };
 
   const cwd = options.cwd ?? process.cwd();
   const runSource = runSourceOf(options);
@@ -463,30 +640,19 @@ async function upload(
     pullRequest: options.pullRequest,
     env,
     cwd,
-    findPullRequest: true,
+    findPullRequest: !dryRun,
     fetch: options.fetch,
     logger,
   });
   if (source.problems.length > 0) throw new SnapProblem(source.problems.join('; '));
-  const { commit, branch, baseBranch, pullRequestNumber, ciProvider } = source;
+  const { commit, branch } = source;
   if (commit === undefined || !FULL_COMMIT.test(commit)) {
     throw new SnapProblem('the commit must be a full 40-character SHA: set PROBARA_COMMIT');
   }
   if (branch === undefined) {
     throw new SnapProblem('the branch is not known: set PROBARA_BRANCH');
   }
-  // Only the shards of a run share the CI's nonce: two whole jobs of one CI run are two builds.
-  const nonce = sharded || parallel ? snapNonceOf(chosenNonce, env) : chosenNonce;
-  if (parallel && nonce === undefined) {
-    throw new SnapProblem(
-      'a run split across machines needs a nonce its machines share, and this CI gives none: set one (PROBARA_SNAP_NONCE in a reporter) to the same value on every machine',
-    );
-  }
-  if (sharded && nonce === undefined) {
-    throw new SnapProblem(
-      'a sharded run needs a nonce its shards share, and this CI gives none: set one (PROBARA_SNAP_NONCE in a reporter) to the same value in every shard',
-    );
-  }
+  if (problem !== undefined) throw new SnapProblem(problem);
   if (screenshots.length > MAX_SCREENSHOTS_PER_SHARD) {
     throw new SnapProblem(
       `a job sends at most ${MAX_SCREENSHOTS_PER_SHARD} screenshots: this one took ${screenshots.length}`,
@@ -496,44 +662,71 @@ async function upload(
   const uploader = toolOf(options.sdk) ?? DEFAULT_SDK;
   for (const input of screenshots) prepared.push(await prepare(input, uploader));
   checkIdentities(prepared);
-  const parentCommits = await snapParentCommits({
-    cwd,
-    commit,
-    branch,
-    baseBranch,
-    defaultBranch: source.defaultBranch,
-    pullRequest: pullRequestNumber !== undefined,
-    testMerge: source.testMerge,
-    logger,
-  });
+  const parentCommits = dryRun
+    ? undefined
+    : await historyOf({ ...source, commit, branch }, chosen, {
+        cwd,
+        logger,
+        read: () => snapProjectBranches(connected(config), options, logger),
+      });
 
   const preparedByDigest = new Map(prepared.map((one) => [one.entry.sha256, one]));
   const name = options.buildName ?? envReader(env)('PROBARA_SNAP_BUILD_NAME');
   const body: CreateSnapBuildRequest = {
-    ...(name === undefined ? {} : { name }),
-    commit,
+    ...defined({
+      name,
+      headCommit: source.builtCommit === undefined ? undefined : commit,
+      commitDetails: await detailsOf(source, commit, cwd),
+      baseBranch: source.baseBranch,
+      pullRequestNumber: source.pullRequestNumber,
+      ciProvider: source.ciProvider,
+      ciRunId: source.ciRunId,
+      ciRunAttempt: source.ciRunAttempt,
+      // A build without a nonce is finalized by its one shard; with one, by its shard total, or by
+      // an explicit finalize when its machines send no total.
+      ciNonce: nonce,
+      shard: nonce === undefined || parallel || skipped ? undefined : shard,
+      mode: chosen.mode,
+      subset: chosen.subset,
+      skipped: chosen.skipped,
+      referenceBranch: chosen.referenceBranch,
+      referenceCommit: chosen.referenceCommit,
+      mergeQueuePullRequestNumbers: chosen.mergeQueuePullRequests ?? source.mergeQueuePullRequests,
+      runUlid: options.runUlid,
+      parentCommits,
+    }),
+    commit: source.builtCommit ?? commit,
     branch,
-    ...(baseBranch === undefined ? {} : { baseBranch }),
-    ...(pullRequestNumber === undefined ? {} : { pullRequestNumber }),
-    ...(ciProvider === undefined ? {} : { ciProvider }),
-    // A build without a nonce is finalized by its one shard; with one, by its shard total, or by
-    // an explicit finalize when its machines send no total.
-    ...(nonce === undefined
-      ? {}
-      : parallel
-        ? { ciNonce: nonce }
-        : { ciNonce: nonce, ...(shard === undefined ? {} : { shard }) }),
-    ...(options.runUlid === undefined ? {} : { runUlid: options.runUlid }),
-    ...(parentCommits === undefined ? {} : { parentCommits }),
     files: [...preparedByDigest.keys()].map((sha256) => ({ sha256 })),
   };
+  const sent = `${prepared.length} ${prepared.length === 1 ? 'screenshot' : 'screenshots'}`;
+  if (dryRun) {
+    logger.info(
+      `Dry run: ${sent} would go to the Snap build "${name ?? 'default'}" of ${commit} on ${branch}. Nothing was sent`,
+    );
+    return {
+      status: 'dry-run',
+      screenshots: prepared.length,
+      files: 0,
+      dryRun: { build: body, screenshots: prepared.map(({ entry }) => entry) },
+    };
+  }
 
-  const client: ProbaraClient = clientOf(config, options, logger);
-  const { projectId } = config;
-  const created = await client.createSnapBuild(projectId, body, {
-    idempotencyKey: createIdempotencyKey(),
-  });
+  const client: ProbaraClient = clientOf(connected(config), options, logger);
+  const { projectId } = connected(config);
+  const created = await client
+    .createSnapBuild(projectId, body, { idempotencyKey: createIdempotencyKey() })
+    .catch((error: unknown) => {
+      const refusal = joinProblemOf(error, nonce);
+      if (refusal === undefined || !(error instanceof ProbaraApiError)) throw error;
+      const { status, code, details, retryable } = error;
+      throw new ProbaraApiError(refusal, { status, code, details, retryable });
+    });
   const { build, shardUlid } = created;
+  if (shardUlid === null) {
+    logger.info(`Skipped the Snap build #${build.number}: ${build.url}`);
+    return { status: 'skipped', build: summaryOf(build), ...counts };
+  }
 
   const uploadFiles = (digests: readonly string[]) =>
     inParallel(digests, concurrencyOf(options.concurrency), async (sha256) => {
@@ -544,12 +737,13 @@ async function upload(
       await client.uploadSnapFile(projectId, build.ulid, sha256, content);
       counts.files += 1;
     });
+  const testReport = testReportOf(options.testReport);
   const finalize = () =>
     client.finalizeSnapShard(
       projectId,
       build.ulid,
       shardUlid,
-      { screenshots: prepared.map(({ entry }) => entry) },
+      { screenshots: prepared.map(({ entry }) => entry), ...defined({ testReport }) },
       { idempotencyKey: createIdempotencyKey() },
     );
 
@@ -575,7 +769,6 @@ async function upload(
       `Finalized the shard ${shard.index + 1} of ${shard.total} of the Snap build #${finalized.number} without screenshots: ${finalized.url}`,
     );
   }
-  const sent = `${prepared.length} ${prepared.length === 1 ? 'screenshot' : 'screenshots'}`;
   const fresh = `${counts.files} new ${counts.files === 1 ? 'file' : 'files'}`;
   if (prepared.length > 0) {
     const waits = parallel ? ', which waits for "probara snap finalize"' : '';
@@ -583,14 +776,9 @@ async function upload(
       `Sent ${sent} to the Snap build #${finalized.number} (${fresh})${waits}: ${finalized.url}`,
     );
   }
-  return {
-    status: 'uploaded',
-    build: {
-      ulid: finalized.ulid,
-      number: finalized.number,
-      url: finalized.url,
-      jobStatus: finalized.jobStatus,
-    },
-    ...counts,
-  };
+  return { status: 'uploaded', build: summaryOf(finalized), ...counts };
+}
+
+function summaryOf({ ulid, number, url, jobStatus }: SnapBuild): NonNullable<SnapSummary['build']> {
+  return { ulid, number, url, jobStatus };
 }

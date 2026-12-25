@@ -330,6 +330,13 @@ describe('waitForSnapBuild', () => {
     );
   });
 
+  it('says that a skipped build took no screenshots', async () => {
+    const skipped = setup([build()], [{ ...complete(), type: 'skipped' }], { buildUlid: ULID });
+
+    expect(await skipped.wait()).toMatchObject({ status: 'complete', unacceptedChanges: false });
+    expect(skipped.lines.join('\n')).toContain('is complete: skipped, without screenshots');
+  });
+
   it('sends nothing while reporting is off, and never logs the token', async () => {
     const off = setup([build()], [], {
       buildUlid: ULID,

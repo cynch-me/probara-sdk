@@ -17,10 +17,13 @@ import type {
   GherkinSyncResponse,
   ReportRequest,
   ReportResponse,
+  ListSnapBuildDiffsQuery,
   ListSnapBuildsQuery,
   RunCaseKeysPage,
   SnapBuild,
   SnapBuildPage,
+  SnapDiffPage,
+  SnapSettingsResponse,
   StageAttachmentsResponse,
   UploadSnapFileResponse,
 } from './api.js';
@@ -436,6 +439,42 @@ export interface ProbaraClient {
     options?: SignalOptions,
   ): Promise<SnapBuildPage>;
 
+  /** Reads the Snap settings of a project (`GET /api/v1/projects/{projectId}/snap/settings`). */
+  getSnapSettings(projectId: string, options?: SignalOptions): Promise<SnapSettingsResponse>;
+
+  /**
+   * Lists the comparisons of a build (`GET .../snap/builds/{buildUlid}/diffs`), a page at a time.
+   * A CI token cannot read them: 403.
+   */
+  listSnapBuildDiffs(
+    projectId: string,
+    buildUlid: string,
+    query?: ListSnapBuildDiffsQuery,
+    options?: SignalOptions,
+  ): Promise<SnapDiffPage>;
+
+  /**
+   * The PNG of a screenshot (`GET .../snap/builds/{buildUlid}/screenshots/{screenshotUlid}/image`).
+   * A CI token cannot read it: 403.
+   */
+  getSnapScreenshotImage(
+    projectId: string,
+    buildUlid: string,
+    screenshotUlid: string,
+    options?: SignalOptions,
+  ): Promise<Uint8Array>;
+
+  /**
+   * The PNG that marks what changed in a comparison
+   * (`GET .../snap/builds/{buildUlid}/diffs/{diffUlid}/mask`). A CI token cannot read it: 403.
+   */
+  getSnapDiffMask(
+    projectId: string,
+    buildUlid: string,
+    diffUlid: string,
+    options?: SignalOptions,
+  ): Promise<Uint8Array>;
+
   /**
    * Deletes a recording link (`DELETE /api/v1/vis-recording-links/{linkUlid}`, `204`); the
    * Vises it received are kept.
@@ -507,7 +546,7 @@ const RETRYABLE_STATUSES: ReadonlySet<number> = new Set([408, 429, 500, 502, 503
 const HEADER_SAFE_TOKEN = /^[\x21-\x7E]+$/;
 
 type Attempt =
-  | { kind: 'response'; response: Response; text: string | undefined }
+  | { kind: 'response'; response: Response; body: string | Uint8Array | undefined }
   | { kind: 'network'; error: unknown; timedOut: boolean };
 
 /** Waits `ms`, or less when `signal` aborts first. */
@@ -653,9 +692,35 @@ function isCreateSnapBuildResponse(value: unknown): value is CreateSnapBuildResp
   const { build, shardUlid, missingFiles } = value as Record<string, unknown>;
   return (
     isSnapBuild(build) &&
-    typeof shardUlid === 'string' &&
+    (shardUlid === null || typeof shardUlid === 'string') &&
     Array.isArray(missingFiles) &&
     missingFiles.every((digest) => typeof digest === 'string')
+  );
+}
+
+function isSnapSettings(value: unknown): value is SnapSettingsResponse {
+  if (typeof value !== 'object' || value === null) return false;
+  const { defaultBaseBranch, effective } = value as Record<string, unknown>;
+  return (
+    (defaultBaseBranch === null || typeof defaultBaseBranch === 'string') &&
+    typeof effective === 'object' &&
+    effective !== null &&
+    typeof (effective as Record<string, unknown>)['defaultBaseBranch'] === 'string'
+  );
+}
+
+function isSnapDiffPage(value: unknown): value is SnapDiffPage {
+  if (typeof value !== 'object' || value === null) return false;
+  const { items, nextCursor } = value as Record<string, unknown>;
+  return (
+    Array.isArray(items) &&
+    items.every(
+      (item: unknown) =>
+        typeof item === 'object' &&
+        item !== null &&
+        typeof (item as Record<string, unknown>)['ulid'] === 'string',
+    ) &&
+    (nextCursor === null || typeof nextCursor === 'string')
   );
 }
 
@@ -672,6 +737,8 @@ interface Operation<T> {
   /** What a success body is, in the `invalid_response` message. */
   readonly expected: string;
   readonly isResponse: (value: unknown) => value is T;
+  /** The success body is a file: `isResponse` gets its bytes, not a JSON value. */
+  readonly bytes?: true;
 }
 
 const COMMIT_ATTACHMENTS: Operation<CommitAttachmentsResponse> = {
@@ -770,6 +837,25 @@ function searchOf(query: object): string {
   }
   return search.size === 0 ? '' : `?${search.toString()}`;
 }
+
+const SNAP_SETTINGS: Operation<SnapSettingsResponse> = {
+  name: 'Snap settings request',
+  expected: 'the Snap settings of a project',
+  isResponse: isSnapSettings,
+};
+
+const SNAP_DIFF_PAGE: Operation<SnapDiffPage> = {
+  name: 'Snap comparison list request',
+  expected: 'a page of Snap comparisons',
+  isResponse: isSnapDiffPage,
+};
+
+const SNAP_IMAGE: Operation<Uint8Array> = {
+  name: 'Snap image download',
+  expected: 'an image',
+  isResponse: (value): value is Uint8Array => value instanceof Uint8Array && value.length > 0,
+  bytes: true,
+};
 
 /** A request answered `204` with no body. */
 function noContent(name: string): Operation<void> {
@@ -919,6 +1005,7 @@ export function createClient(options: ClientOptions): ProbaraClient {
     init: RequestInit,
     callerSignal: AbortSignal | undefined,
     attemptTimeoutMs: number,
+    bytes = false,
   ): Promise<Attempt> {
     const timeout = AbortSignal.timeout(attemptTimeoutMs);
     const signal = callerSignal === undefined ? timeout : AbortSignal.any([callerSignal, timeout]);
@@ -926,7 +1013,9 @@ export function createClient(options: ClientOptions): ProbaraClient {
       const response = await fetchImpl(url, { ...init, signal });
       // A success body is read under the same timeout: a body that fails to arrive is a network
       // failure, retried under the same idempotency key (the server replays what it stored).
-      return { kind: 'response', response, text: response.ok ? await response.text() : undefined };
+      if (!response.ok) return { kind: 'response', response, body: undefined };
+      const body = bytes ? new Uint8Array(await response.arrayBuffer()) : await response.text();
+      return { kind: 'response', response, body };
     } catch (error) {
       if (callerSignal?.aborted === true) throw callerSignal.reason;
       return { kind: 'network', error, timedOut: timeout.aborted };
@@ -946,8 +1035,12 @@ export function createClient(options: ClientOptions): ProbaraClient {
     });
   }
 
-  function toResponse<T>(operation: Operation<T>, response: Response, text: string): T {
-    const parsed = parseJson(text);
+  function toResponse<T>(
+    operation: Operation<T>,
+    response: Response,
+    body: string | Uint8Array,
+  ): T {
+    const parsed = typeof body === 'string' ? parseJson(body) : body;
     if (operation.isResponse(parsed)) return parsed;
     throw new ProbaraApiError(
       `Probara answered ${response.status} with a body that is not ${operation.expected}`,
@@ -1007,12 +1100,12 @@ export function createClient(options: ClientOptions): ProbaraClient {
         },
         ...(body === undefined ? {} : { body }),
       };
-      const outcome = await attempt(url, init, signal, spec.timeoutMs);
+      const outcome = await attempt(url, init, signal, spec.timeoutMs, operation.bytes);
       const last = number >= attempts;
 
       if (outcome.kind === 'response') {
-        const { response, text } = outcome;
-        if (response.ok) return toResponse(operation, response, text ?? '');
+        const { response } = outcome;
+        if (response.ok) return toResponse(operation, response, outcome.body ?? '');
         const retryable = isRetryableStatus(response);
         if (!retryable || last) throw await toApiError(response, retryable);
         const delay = retryAfterMs(response, now()) ?? backoffMs(number - 1);
@@ -1137,6 +1230,22 @@ export function createClient(options: ClientOptions): ProbaraClient {
     async listSnapBuilds(projectId, query = {}, { signal } = {}) {
       const path = `${snapBuildsPath(projectId)}${searchOf(query)}`;
       return send(SNAP_BUILD_PAGE, { method: 'GET', path, signal, timeoutMs });
+    },
+    async getSnapSettings(projectId, { signal } = {}) {
+      const path = `/api/v1/projects/${encodeURIComponent(projectId)}/snap/settings`;
+      return send(SNAP_SETTINGS, { method: 'GET', path, signal, timeoutMs });
+    },
+    async listSnapBuildDiffs(projectId, buildUlid, query = {}, { signal } = {}) {
+      const path = `${snapBuildPath(projectId, buildUlid)}/diffs${searchOf(query)}`;
+      return send(SNAP_DIFF_PAGE, { method: 'GET', path, signal, timeoutMs });
+    },
+    async getSnapScreenshotImage(projectId, buildUlid, screenshotUlid, { signal } = {}) {
+      const path = `${snapBuildPath(projectId, buildUlid)}/screenshots/${encodeURIComponent(screenshotUlid)}/image`;
+      return send(SNAP_IMAGE, { method: 'GET', path, signal, timeoutMs });
+    },
+    async getSnapDiffMask(projectId, buildUlid, diffUlid, { signal } = {}) {
+      const path = `${snapBuildPath(projectId, buildUlid)}/diffs/${encodeURIComponent(diffUlid)}/mask`;
+      return send(SNAP_IMAGE, { method: 'GET', path, signal, timeoutMs });
     },
     async listVises(query = {}, { signal } = {}) {
       const path = `/api/v1/vises${searchOf(query)}`;

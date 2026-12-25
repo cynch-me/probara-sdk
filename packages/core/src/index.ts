@@ -25,12 +25,16 @@ export type {
   ReportRunInput,
   ResultStatus,
   RunCaseKey,
+  ListSnapBuildDiffsQuery,
   ListSnapBuildsQuery,
   RunCaseKeysPage,
   SnapBuild,
   SnapBuildPage,
+  SnapDiffItem,
+  SnapDiffPage,
   SnapScreenshotEntry,
   SnapScreenshotTest,
+  SnapSettingsResponse,
   StageAttachmentsResponse,
   StagedAttachment,
   StepKeyword,
@@ -43,8 +47,15 @@ export {
   uploadSnapScreenshots,
   type SnapScreenshotInput,
   type SnapSummary,
+  type SnapTestReport,
   type UploadSnapOptions,
 } from './snap.js';
+export {
+  resolveSnapBuildOptions,
+  SNAP_BUILD_VARIABLES,
+  type SnapBuildOptions,
+  type SnapBuildOptionsResolution,
+} from './snap-build-options.js';
 export {
   finalizeSnapBuildByNonce,
   type FinalizeSnapOptions,
@@ -63,7 +74,14 @@ export {
   type SnapSource,
   type SnapSourceOptions,
 } from './snap-source.js';
-export { waitForSnapBuild, type SnapWaitSummary, type WaitSnapOptions } from './snap-wait.js';
+export {
+  findSnapBuild,
+  SnapBuildNotFound,
+  waitForSnapBuild,
+  type SnapBuildLookup,
+  type SnapWaitSummary,
+  type WaitSnapOptions,
+} from './snap-wait.js';
 export {
   checkSnapName,
   duplicateSnapName,
@@ -115,10 +133,14 @@ export {
 export {
   resolvePullRequestSetting,
   resolveSnapSettings,
+  resolveSnapSubset,
   snapNonceOf,
+  snapUploadSettings,
   type PullRequestSettingResolution,
+  type SnapAdapterOptions,
   type SnapSettings,
   type SnapSettingsInput,
+  type SnapTestSelection,
 } from './snap-settings.js';
 export {
   createAdapterSession,
@@ -159,7 +181,12 @@ export {
 } from './channel.js';
 export { detailsOf, type AttemptDetails } from './channel-details.js';
 export { detectCiSource, type CiInfo } from './ci.js';
-export { detectSnapCiSource, type ReadTextFile, type SnapCiInfo } from './snap-ci.js';
+export {
+  detectSnapCiSource,
+  type ReadTextFile,
+  type SnapCiInfo,
+  type SnapCommitDetails,
+} from './snap-ci.js';
 export { closeRun, type CloseRunOptions, type CloseRunSummary } from './close-run.js';
 export {
   createRun,

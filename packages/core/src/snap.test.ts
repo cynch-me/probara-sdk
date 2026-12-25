@@ -87,6 +87,7 @@ function setup(options: Partial<UploadSnapOptions> = {}, held: readonly string[]
   const fetchImpl: typeof fetch = async (input, init = {}) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const method = init.method ?? 'GET';
+    if (url.endsWith('/snap/settings')) return apiError(404, 'not_found');
     const upload = /\/files\/([0-9a-f]{64})$/.exec(url);
     const body: unknown =
       upload === null ? JSON.parse(init.body as string) : await (init.body as Blob).arrayBuffer();
@@ -385,12 +386,15 @@ describe('uploadSnapScreenshots', () => {
 
     expect(to('create')[0]?.body).toEqual({
       name: 'e2e',
-      commit: HEAD,
+      commit: 'c'.repeat(40),
+      headCommit: HEAD,
       branch: 'feat/cart',
       baseBranch: 'main',
       pullRequestNumber: 17,
       ciProvider: 'github-actions',
       ciNonce: '9876-2',
+      ciRunId: '9876',
+      ciRunAttempt: 2,
       shard: { index: 0, total: 2 },
       runUlid: '01J9Z3K4M5N6P7Q8R9S0T1V2X9',
       files: [{ sha256: sha256Of(png(1)) }],
@@ -428,6 +432,7 @@ describe('uploadSnapScreenshots', () => {
       branch: main.branch,
       baseBranch: 'main',
       pullRequestNumber: 42,
+      mergeQueuePullRequestNumbers: [42],
       ciProvider: 'github-actions',
       files: [{ sha256: sha256Of(png(1)) }],
     });
@@ -592,11 +597,11 @@ describe('uploadSnapScreenshots', () => {
 
     expect(summary).toMatchObject({ status: 'uploaded', screenshots: 1 });
     expect((to('finalize')[0]?.body as FinalizeSnapShardRequest).screenshots).toEqual([
-      { name: 'home', sha256: sha256Of(png(1)), sdk: CORE_SDK },
+      { name: 'home', baseName: 'old-home', sha256: sha256Of(png(1)), sdk: CORE_SDK },
     ]);
     expect(loud().filter((line) => line.startsWith('warn: '))).toEqual([
       'warn: Probara Snap does not take 1 repeated screenshot, 2 ARIA snapshots and 1 text snapshot yet: left out',
-      'warn: Probara Snap does not take the baseName, description, diff and tag of a screenshot yet: left out',
+      'warn: Probara Snap does not take the description, diff and tag of a screenshot yet: left out',
     ]);
   });
 

@@ -5,6 +5,8 @@
  */
 import { envReader, positiveInteger } from './ci.js';
 import { resolveBooleanSetting, resolveTextSetting } from './config.js';
+import type { Logger } from './logger.js';
+import { resolveSnapBuildOptions, type SnapBuildOptionsResolution } from './snap-build-options.js';
 import { detectSnapCiSource } from './snap-ci.js';
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -21,9 +23,39 @@ export interface SnapSettingsInput {
   snapBaseBranch?: unknown;
   /** `PROBARA_SNAP_PULL_REQUEST`: the number of the pull request, or `false` for none. */
   snapPullRequest?: unknown;
+  /** `PROBARA_SNAP_MODE`: `ci` or `monitoring`. */
+  snapMode?: unknown;
+  /** `PROBARA_SNAP_SUBSET`: only a part of the tests ran. */
+  snapSubset?: unknown;
+  /** `PROBARA_SNAP_SKIPPED`: the run takes no screenshots. */
+  snapSkipped?: unknown;
+  /** `PROBARA_SNAP_REFERENCE_BRANCH`: the branch to compare with instead of the base branch. */
+  snapReferenceBranch?: unknown;
+  /** `PROBARA_SNAP_REFERENCE_COMMIT`: the commit to compare with. */
+  snapReferenceCommit?: unknown;
 }
 
-export interface SnapSettings {
+/** The {@link SnapBuildOptions} as the options of an adapter, each over its variable. */
+export interface SnapAdapterOptions {
+  /**
+   * `PROBARA_SNAP_MODE`: `ci` compares the Probara Snap build with the git history, `monitoring` with the latest
+   * accepted monitoring build of the same name. Defaults to `ci`.
+   */
+  snapMode?: 'ci' | 'monitoring' | undefined;
+  /**
+   * `PROBARA_SNAP_SUBSET`: only a part of the tests ran, so the screenshots the build does not hold are skipped, not
+   * removed. Detected when the command of the run picks its tests by what changed or failed; `false` says the run is whole.
+   */
+  snapSubset?: boolean | undefined;
+  /** `PROBARA_SNAP_SKIPPED`: the run takes no screenshots, and its Probara Snap build passes at once. */
+  snapSkipped?: boolean | undefined;
+  /** `PROBARA_SNAP_REFERENCE_BRANCH`: the branch the Probara Snap build is compared with instead of the base branch. */
+  snapReferenceBranch?: string | undefined;
+  /** `PROBARA_SNAP_REFERENCE_COMMIT`: the commit the Probara Snap build is compared with, a full SHA. */
+  snapReferenceCommit?: string | undefined;
+}
+
+export interface SnapSettings extends Omit<SnapBuildOptionsResolution, 'problems'> {
   /** `false` unless the option or its variable turns it on. */
   snap: boolean;
   /** Probara's `default` when unset. */
@@ -88,20 +120,75 @@ export function resolveSnapSettings(
     env,
   );
   const pullRequest = resolvePullRequestSetting(input.snapPullRequest, 'snapPullRequest', env);
+  const { problems, ...build } = resolveSnapBuildOptions(
+    {
+      mode: input.snapMode,
+      subset: input.snapSubset,
+      skipped: input.snapSkipped,
+      referenceBranch: input.snapReferenceBranch,
+      referenceCommit: input.snapReferenceCommit,
+    },
+    env,
+    (name) => `snap${name.charAt(0).toUpperCase()}${name.slice(1)}`,
+  );
   return {
     snap: snap.value ?? false,
     ...(buildName.value === undefined ? {} : { buildName: buildName.value }),
     ...(nonce.value === undefined ? {} : { nonce: nonce.value }),
     ...(baseBranch.value === undefined ? {} : { baseBranch: baseBranch.value }),
     ...(pullRequest.value === undefined ? {} : { pullRequest: pullRequest.value }),
+    ...build,
     problems: [
       snap.problem,
       buildName.problem,
       nonce.problem,
       baseBranch.problem,
       pullRequest.problem,
+      ...problems,
     ].filter((problem) => problem !== undefined),
   };
+}
+
+/** The part of the settings `uploadSnapScreenshots` takes, as it takes it. */
+export function snapUploadSettings(
+  settings: SnapSettings,
+): Omit<SnapSettings, 'snap' | 'problems'> {
+  return Object.fromEntries(
+    Object.entries(settings).filter(([name]) => name !== 'snap' && name !== 'problems'),
+  );
+}
+
+/** How the command of a run picks its tests, each as its user wrote it (`--last-failed`). */
+export interface SnapTestSelection {
+  /** By what changed or failed: it picks other tests each time. */
+  varying?: string | undefined;
+  /** By name, file or tag: it may be the whole visual suite of every run, or a part of it. */
+  fixed?: string | undefined;
+}
+
+/**
+ * Whether the build is a subset: what was set, else whether the run picks its tests by what changed
+ * or failed. A run that filters them by name or file is not taken for one, since a command that
+ * always does would never have a baseline: the log says what to set.
+ */
+export function resolveSnapSubset(
+  chosen: boolean | undefined,
+  { varying, fixed }: SnapTestSelection,
+  logger?: Logger,
+): boolean | undefined {
+  if (chosen !== undefined) return chosen;
+  if (varying !== undefined) {
+    logger?.info(
+      `${varying} ran a part of the tests: the Snap build is a subset, so the screenshots it does not hold are skipped, not removed (snapSubset: false when it ran them all)`,
+    );
+    return true;
+  }
+  if (fixed !== undefined) {
+    logger?.info(
+      `${fixed} filters the tests of this run: when it leaves out a part of the visual tests, set snapSubset: true (PROBARA_SNAP_SUBSET=true), or their screenshots count as removed. snapSubset: false hides this line`,
+    );
+  }
+  return undefined;
 }
 
 /**

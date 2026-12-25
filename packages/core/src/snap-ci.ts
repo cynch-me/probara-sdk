@@ -40,6 +40,20 @@ export interface SnapCiInfo extends CiInfo {
    * the provider's pipeline id.
    */
   snapNonce?: string;
+  /** What the provider says of a commit, to show with the build of that commit. */
+  commitDetails?: SnapCommitDetails & { commit: string };
+  /** The run of the provider: the run id of GitHub Actions, else its pipeline id. */
+  runId?: string;
+  /** The attempt of the run, on GitHub Actions: `1`, then one more for each re-run. */
+  runAttempt?: number;
+  /** The pull requests a merge queue run tests: the one the queue branch of GitHub names. */
+  mergeQueuePullRequests?: number[];
+}
+
+/** The first line of a commit message and the name of its author. */
+export interface SnapCommitDetails {
+  title: string;
+  authorName: string;
 }
 
 /** Reads a file as UTF-8 text; throws when it cannot. */
@@ -58,6 +72,11 @@ interface SnapRules {
   pullRequest?: Field;
   /** What the jobs of one pipeline share, apart from re-runs where the provider tells them apart. */
   nonce: Field;
+  /** The run, when the nonce is not only that. */
+  runId?: Field;
+  commitTitle?: Field;
+  /** `Name <email>`: only the name is kept. */
+  commitAuthor?: Field;
 }
 
 const variable =
@@ -76,6 +95,7 @@ const RULES: Readonly<Record<string, SnapRules>> = {
     baseBranch: variable('GITHUB_BASE_REF'),
     nonce: (read) =>
       compose([read('GITHUB_RUN_ID')], (runId) => `${runId}-${read('GITHUB_RUN_ATTEMPT') ?? '1'}`),
+    runId: variable('GITHUB_RUN_ID'),
   },
   gitlab: {
     headCommit: variable('CI_MERGE_REQUEST_SOURCE_BRANCH_SHA'),
@@ -83,6 +103,8 @@ const RULES: Readonly<Record<string, SnapRules>> = {
     defaultBranch: variable('CI_DEFAULT_BRANCH'),
     pullRequest: (read) => read('CI_MERGE_REQUEST_IID') ?? openMergeRequestOf(read),
     nonce: variable('CI_PIPELINE_ID'),
+    commitTitle: variable('CI_COMMIT_TITLE'),
+    commitAuthor: variable('CI_COMMIT_AUTHOR'),
   },
   circleci: {
     pullRequest: (read) =>
@@ -167,7 +189,7 @@ const SNAP_PROVIDERS: readonly CiProvider[] = [
 ];
 
 /** The events of GitHub Actions whose `GITHUB_SHA` is a commit of the default branch. */
-const FOREIGN_COMMIT_EVENTS: readonly string[] = [
+export const FOREIGN_COMMIT_EVENTS: readonly string[] = [
   'pull_request_target',
   'workflow_run',
   'check_run',
@@ -194,6 +216,28 @@ interface GitHubEvent {
   baseBranch?: string | undefined;
   defaultBranch?: string | undefined;
   pullRequest?: string | undefined;
+  commitDetails?: SnapCiInfo['commitDetails'];
+}
+
+/** Without both, or without its SHA, a commit has no details. */
+function detailsOf(
+  commit: string | undefined,
+  message: string | undefined,
+  author: string | undefined,
+): SnapCiInfo['commitDetails'] {
+  const title = message?.split('\n', 1)[0]?.trim() ?? '';
+  const authorName = author?.replace(/<[^>]*>\s*$/, '').trim() ?? '';
+  return commit === undefined || title === '' || authorName === ''
+    ? undefined
+    : { commit: commit.toLowerCase(), title, authorName };
+}
+
+function commitDetailsAt(payload: unknown, ...path: string[]): SnapCiInfo['commitDetails'] {
+  return detailsOf(
+    textAt(payload, ...path, 'id'),
+    textAt(payload, ...path, 'message'),
+    textAt(payload, ...path, 'author', 'name'),
+  );
 }
 
 /** The base branch and the pull request of a GitHub merge queue branch. */
@@ -239,7 +283,10 @@ function gitHubEventOf(
     payload = undefined;
   }
   const defaultBranch = textAt(payload, 'repository', 'default_branch');
-  if (name === 'merge_group') return { defaultBranch, ...mergeQueueOf(branch) };
+  if (name === 'merge_group') {
+    const commitDetails = commitDetailsAt(payload, 'merge_group', 'head_commit');
+    return { defaultBranch, commitDetails, ...mergeQueueOf(branch) };
+  }
   if (name.startsWith('pull_request')) {
     return { defaultBranch, ...pullRequestAt(payload, 'pull_request') };
   }
@@ -249,6 +296,7 @@ function gitHubEventOf(
       ...pullRequestAt(payload, 'workflow_run', 'pull_requests', 0),
       headCommit: textAt(payload, 'workflow_run', 'head_sha'),
       branch: workflowRunBranch(payload, read('GITHUB_REPOSITORY')),
+      commitDetails: commitDetailsAt(payload, 'workflow_run', 'head_commit'),
     };
   }
   if (name === 'check_run') {
@@ -259,7 +307,7 @@ function gitHubEventOf(
       branch: textAt(payload, 'check_run', 'check_suite', 'head_branch'),
     };
   }
-  return { defaultBranch };
+  return { defaultBranch, commitDetails: commitDetailsAt(payload, 'head_commit') };
 }
 
 /**
@@ -288,6 +336,10 @@ export function detectSnapCiSource(
     onGitHub && FOREIGN_COMMIT_EVENTS.includes(read('GITHUB_EVENT_NAME') ?? '')
       ? undefined
       : source.commit;
+  const queued =
+    onGitHub && read('GITHUB_EVENT_NAME') === 'merge_group'
+      ? positiveInteger(event.pullRequest)
+      : undefined;
   const pullRequest = read('PROBARA_SNAP_PULL_REQUEST');
   const values = {
     ...source,
@@ -306,6 +358,12 @@ export function detectSnapCiSource(
       stripPrefix(rules?.baseBranch?.(read), 'refs/heads/'),
     defaultBranch: event.defaultBranch ?? rules?.defaultBranch?.(read),
     snapNonce: rules?.nonce(read),
+    commitDetails:
+      event.commitDetails ??
+      detailsOf(source.commit, rules?.commitTitle?.(read), rules?.commitAuthor?.(read)),
+    runId: (rules?.runId ?? rules?.nonce)?.(read),
+    runAttempt: onGitHub ? positiveInteger(read('GITHUB_RUN_ATTEMPT')) : undefined,
+    mergeQueuePullRequests: queued === undefined ? undefined : [queued],
   };
   return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
 }

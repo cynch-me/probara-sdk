@@ -47,6 +47,16 @@ describe('toResultInput, for an execution of a retried or repeated test', () => 
   });
 });
 
+describe('toResultInput, for the native tags of a test', () => {
+  it('adds them to the case, but for the ones that say something to Probara', () => {
+    const input = resultOf(
+      reported({ tags: ['@smoke', 'PRB-4', 'probara_no_repeat', 'slow'] }),
+      context,
+    );
+    expect(input.case).toEqual({ tags: ['smoke', 'slow'] });
+  });
+});
+
 describe('toResultInput', () => {
   it('sends a passed test as passed, keyed by its file, its describes and its title, with when and how long it ran', () => {
     const input = resultOf(reported({ durationMs: 12.4, startedAt: 1_700_000_000_000 }), context);

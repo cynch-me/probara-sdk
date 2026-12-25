@@ -10,6 +10,7 @@ import {
   hasFileExtension,
   linkedCaseIds,
   metadataResultFields,
+  nativeTagsOf,
   type AttachmentInput,
   type ChannelLine,
   type ResultStatus,
@@ -59,7 +60,7 @@ export interface ReportedTest {
   retry: number;
   /** The lines of the `probara.*` helpers called in this execution, in the order they were written. */
   lines?: readonly ChannelLine[] | undefined;
-  /** The native tags of the test (Vitest 4.1 and later): the case of a report takes them when it creates it. */
+  /** The native tags of the test (Vitest 4.1 and later): its case takes them. */
   tags?: readonly string[] | undefined;
   /** Where the test is declared in its file, when Vitest says. */
   location?: { line: number; column: number } | undefined;
@@ -235,16 +236,11 @@ function annotatedFileOf(
   };
 }
 
-/** The distinct items of `list`, in their first order. */
-function distinct(list: readonly string[]): string[] {
-  return [...new Set(list)];
-}
-
 /**
  * The result of one execution of a test of the run, or `undefined` when `probara.ignore()` left it out.
  * A passed test carries no error, as in the JUnit output. The helpers' lines of the execution say the
  * rest: the cases of `probara.id()` are linked first, then those of the title; the title, suite, comment,
- * parameters, links and steps are the helpers' own, and the case a report creates takes the tags and
+ * parameters, links and steps are the helpers' own, and the case takes the tags and
  * fields of the helpers and the native tags (V-D11, V-D19).
  */
 export function toResultInput(
@@ -278,15 +274,13 @@ export function toResultInput(
     test.state === 'failed'
       ? endOfOutput([(test.logs ?? []).map(({ content }) => content).join('')])
       : undefined;
-  const metadata = metadataResultFields(
-    { ...details.metadata, tags: distinct([...details.metadata.tags, ...(test.tags ?? [])]) },
-    {
-      caseIds: linkedCaseIds(details.metadata.ids, ids),
-      caseSteps: details.caseSteps,
-      issueUrlTemplate: context.issueUrlTemplate,
-      warn: context.warn,
-    },
-  );
+  const metadata = metadataResultFields(details.metadata, {
+    nativeTags: nativeTagsOf(test.tags ?? [], context.projectCodes),
+    caseIds: linkedCaseIds(details.metadata.ids, ids),
+    caseSteps: details.caseSteps,
+    issueUrlTemplate: context.issueUrlTemplate,
+    warn: context.warn,
+  });
   // The project is the reporter's own value: context, shown on the result and never a parameter of a new
   // case. A project the test set with probara.parameters() wins over it, and it stays data (V-D46).
   const { parameters: own = {}, ...metadataFields } = metadata;

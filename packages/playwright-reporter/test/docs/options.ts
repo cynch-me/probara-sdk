@@ -26,6 +26,7 @@ export function realOptions(): OptionEntry[] {
 const SET_BY_THE_REPORTER = new Set([
   'PROBARA_TEST_CONTEXT_FILE',
   'PROBARA_RUN_COMMAND',
+  'PROBARA_RUN_DRY_RUN',
   'PROBARA_RUN_VERDICT_FILE',
 ]);
 

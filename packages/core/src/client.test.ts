@@ -1346,6 +1346,7 @@ describe('the Snap methods of the client', () => {
     headCommit: null,
     commitDetails: null,
     baseBranchOrigin: null,
+    diff: null,
     referenceBranch: null,
     referenceCommit: null,
     pullRequest: null,

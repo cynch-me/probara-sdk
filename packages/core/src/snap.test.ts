@@ -1059,51 +1059,70 @@ describe('uploadSnapScreenshots', () => {
               files: string[];
             };
             const part = /-\d+-of-\d+$/.exec(name)?.[0] ?? '';
-            const names = files.map(
-              (file) => read(join(folder, name), `${file}.probara.json`)['name'],
-            );
+            const names = files
+              .map((file) => read(join(folder, name), `${file}.probara.json`)['name'])
+              .sort();
             return [`${build.buildName ?? 'default'}${part}`, names];
           }),
       );
     const shard = (index: number, total: number) => ({ shard: { index, total } });
 
-    it('replaces what the run before wrote, whatever its build name, and nothing else', async () => {
+    it('replaces its own build, and says which others an earlier run left there', async () => {
       const { folder, upload } = saveTo('again', { buildName: 'before' });
       await upload([home, cart]);
       writeFileSync(join(folder, 'mine.png'), png(9));
       await saveTo('again', { sdk: { name: '@probara/other', version: '1.0.0' } }).upload([home]);
-      await saveTo('again', { buildName: 'after' }).upload([cart]);
-      expect(heldIn(folder)).toEqual({ after: ['cart'], default: ['home'] });
+      const next = saveTo('again', { buildName: 'after' });
+      await next.upload([cart]);
+      await next.upload([home]);
+      expect(heldIn(folder)).toEqual({
+        before: ['cart', 'home'],
+        after: ['home'],
+        default: ['home'],
+      });
       expect(existsSync(join(folder, 'mine.png'))).toBe(true);
+      const told = next.loud().filter((line) => line.startsWith('warn'));
+      expect(told).toHaveLength(2);
+      expect(told[0]).toContain(
+        `${folder} still holds what another run saved: the build "before".`,
+      );
+      expect(told[0]).toContain('remove the folder before the tests');
     });
 
     it('keeps the builds of one run apart, also when they take the same screenshot or have like names', async () => {
       const outputBuildNames = ['ui/web', 'ui-web'];
       const { folder } = saveTo('names');
+      const warned: string[] = [];
       for (const buildName of outputBuildNames) {
-        await saveTo('names', { buildName, outputBuildNames }).upload([home]);
+        const { upload, loud } = saveTo('names', { buildName, outputBuildNames });
+        await upload([home]);
+        warned.push(...loud().filter((line) => line.startsWith('warn')));
       }
       expect(heldIn(folder)).toEqual({ 'ui/web': ['home'], 'ui-web': ['home'] });
-      const nonce = { PROBARA_SNAP_NONCE: 'run-1' };
-      await saveTo('names', { buildName: 'one', env: nonce }).upload([home]);
-      await saveTo('names', { buildName: 'two', env: nonce }).upload([home]);
-      expect(heldIn(folder)).toEqual({ one: ['home'], two: ['home'] });
+      const env = { PROBARA_SNAP_NONCE: 'run-1' };
+      const inRun = saveTo('one-run', { buildName: 'one', env });
+      await inRun.upload([home]);
+      const second = saveTo('one-run', { buildName: 'two', env });
+      await second.upload([home]);
+      expect(heldIn(inRun.folder)).toEqual({ one: ['home'], two: ['home'] });
+      warned.push(...second.loud().filter((line) => line.startsWith('warn')));
+      expect(warned).toEqual([]);
     });
 
-    it('keeps the shards of a run together, and takes away those of another total or another run', async () => {
+    it('replaces its own shard only: the others may come from a cache, saved by another run', async () => {
       const { folder } = saveTo('shards');
       const env = { PROBARA_SNAP_NONCE: 'run-1' };
-      for (const index of [0, 1, 2]) await saveTo('shards', { ...shard(index, 3) }).upload([home]);
+      for (const index of [0, 1]) await saveTo('shards', shard(index, 2)).upload([home]);
+      const again = saveTo('shards', { ...shard(1, 2), env });
+      expect(await again.upload([])).toMatchObject({ status: 'saved' });
+      expect(heldIn(folder)).toEqual({ 'default-1-of-2': ['home'], 'default-2-of-2': [] });
+      expect(again.loud()[0]).toContain(
+        'still holds what another run saved: the build "default" (shard 1 of 2).',
+      );
+      const other = saveTo('shards', { ...shard(0, 3), env });
+      await other.upload([cart]);
       expect(Object.keys(heldIn(folder))).toHaveLength(3);
-      await saveTo('shards', shard(0, 2)).upload([cart]);
-      expect(await saveTo('shards', shard(1, 2)).upload([])).toMatchObject({ status: 'saved' });
-      expect(heldIn(folder)).toEqual({ 'default-1-of-2': ['cart'], 'default-2-of-2': [] });
-      await saveTo('shards', { ...shard(1, 2), env }).upload([home]);
-      expect(heldIn(folder)).toEqual({ 'default-2-of-2': ['home'] });
-      await saveTo('shards', { ...shard(0, 2), env }).upload([cart]);
-      expect(Object.keys(heldIn(folder))).toHaveLength(2);
-      await saveTo('shards').upload([cart]);
-      expect(heldIn(folder)).toEqual({ default: ['cart'] });
+      expect(other.loud()[0]).toContain('"default" (shard 1 of 2), "default" (shard 2 of 2)');
     });
 
     it('takes away only the folders it made', async () => {
@@ -1211,6 +1230,38 @@ describe('uploadSnapScreenshots', () => {
       { ...home, browser: 'firefox' },
     ]);
     expect(browsers.to('finalize')).toHaveLength(1);
+  });
+
+  it('sends one name of a test that ran in two projects as two screenshots, each with its project', async () => {
+    const { upload, to, loud } = setup();
+    const long = 'p'.repeat(300);
+
+    await upload([
+      { ...home, test: { ...takenBy('home.spec.ts > renders'), project: 'spanish' } },
+      { ...cart, name: 'home', test: { ...takenBy('home.spec.ts > renders'), project: 'english' } },
+      { ...cart, name: 'home', test: { ...takenBy('home.spec.ts > renders'), project: long } },
+    ]);
+
+    const [sent] = to('finalize').map(({ body }) => body as { screenshots: { test: unknown }[] });
+    const projects = sent?.screenshots.map(({ test }) => (test as { project: string }).project);
+    expect(projects?.slice(0, 2)).toEqual(['spanish', 'english']);
+    expect(projects?.[2]).toMatch(/^p{246}~[0-9a-f]{8}$/);
+    expect(loud().filter((line) => line.startsWith('error'))).toEqual([]);
+  });
+
+  it('refuses one name taken twice by a test in one project', async () => {
+    const { upload, requests, loud } = setup();
+    const test = { ...takenBy('a'), project: 'spanish' };
+
+    await upload([
+      { ...home, test },
+      { ...cart, name: 'home', test },
+    ]);
+
+    expect(requests).toEqual([]);
+    expect(loud()).toEqual([
+      expect.stringContaining('two screenshots of one test are named "home"'),
+    ]);
   });
 
   it('sends the same name taken by two tests as two screenshots of the build', async () => {

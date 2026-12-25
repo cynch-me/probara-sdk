@@ -48,7 +48,7 @@ export interface FinalizeSnapOptions
     RuntimeOptions {
   /**
    * The build name the machines sent, else `PROBARA_SNAP_BUILD_NAME`. Without either, every build of the nonce
-   * is finalized, and Probara's `default` when the builds of the nonce cannot be listed.
+   * is finalized, and it fails when they cannot be listed.
    */
   buildName?: string | undefined;
   /** The nonce the machines sent. `PROBARA_SNAP_NONCE`, else what the CI gives when unset. */
@@ -138,28 +138,20 @@ async function heldBy(client: ProbaraClient, projectId: string, build: SnapBuild
 
 const NAMES_LISTED = 200;
 
-/** The builds the machines of the nonce sent and no shard total completes, the oldest first; none, with a warning, when they cannot be read. */
+/** The builds the machines of the nonce sent and no shard total completes, the oldest first. */
 async function openBuilds(
   client: ProbaraClient,
   projectId: string,
   ciNonce: string,
-  logger: Logger,
 ): Promise<SnapBuild[]> {
-  try {
-    const builds = new Map<string, SnapBuild>();
-    for (let page = 1; ; page += 1) {
-      const query = { ciNonce, pageSize: NAMES_LISTED, ...(page === 1 ? {} : { page }) };
-      const { items } = await client.listSnapBuilds(projectId, query);
-      for (const build of items) builds.set(build.name, build);
-      if (items.length < NAMES_LISTED) break;
-    }
-    return [...builds.values()].filter(({ shardTotal }) => shardTotal === null).reverse();
-  } catch (error) {
-    logger.warn(
-      `Could not list the Snap builds of the nonce, so only the one named "default" is finalized: ${messageOf(error)}`,
-    );
-    return [];
+  const builds = new Map<string, SnapBuild>();
+  for (let page = 1; ; page += 1) {
+    const query = { ciNonce, pageSize: NAMES_LISTED, ...(page === 1 ? {} : { page }) };
+    const { items } = await client.listSnapBuilds(projectId, query);
+    for (const build of items) builds.set(build.name, build);
+    if (items.length < NAMES_LISTED) break;
   }
+  return [...builds.values()].filter(({ shardTotal }) => shardTotal === null).reverse();
 }
 
 async function finalize(
@@ -214,10 +206,17 @@ async function finalize(
     const { ulid, number, url, jobStatus } = build;
     return { ulid, number, url, jobStatus };
   };
-  const joined =
-    name === undefined && login !== 'github-tokenless'
-      ? await openBuilds(client, projectId, ciNonce, logger)
-      : [];
+  let joined: SnapBuild[] = [];
+  if (name === undefined && login !== 'github-tokenless') {
+    try {
+      joined = await openBuilds(client, projectId, ciNonce);
+    } catch (thrown) {
+      const { message, ...answer } = refusalOf(thrown, secrets);
+      const explained = `the builds of the nonce could not be listed, and any of them would stay open (give the name of one to finalize it alone): ${message}`;
+      logger.error(`${FAILURE}: ${explained}`);
+      return { status: 'failed', error: { message: explained, ...answer } };
+    }
+  }
   if (joined.length === 0) {
     const build = await finalizeNamed(name === undefined ? {} : { name });
     return { status: 'finalized', build };

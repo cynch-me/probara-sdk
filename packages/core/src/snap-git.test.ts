@@ -73,6 +73,8 @@ let origin = '';
 let main: string[] = [];
 let feature: string[] = [];
 let orphan: string[] = [];
+let long: string[] = [];
+let old: string[] = [];
 let locks = 0;
 
 /** A clone of the origin: shallow (`--depth 1`) unless `full`. */
@@ -101,10 +103,12 @@ beforeAll(() => {
   main = commits(origin, 'main', 320);
   feature = commits(origin, 'feature', 250, main[305]);
   orphan = commits(origin, 'unrelated', 3);
+  long = commits(origin, 'long', 5200);
+  old = commits(origin, 'old', 2, long[1000]);
 }, 60_000);
 
 describe('snapParentCommits', { timeout: 20_000 }, () => {
-  it('starts at the merge base of the head and its base branch, deepening a shallow clone, at most 300', async () => {
+  it('starts at the merge base of the head and its base branch, deepening a shallow clone', async () => {
     const clone = cloneOf('pull-request', 'feature');
     const parents = await snapParentCommits({
       cwd: clone,
@@ -116,7 +120,7 @@ describe('snapParentCommits', { timeout: 20_000 }, () => {
     });
     expect(parents?.[0]).toBe(main[305]);
     expect(parents?.[1]).toBe(main[304]);
-    expect(parents).toHaveLength(300);
+    expect(parents).toHaveLength(306);
   });
 
   it('starts at the merge base from the merge commit checkout of a pull request, which lacks the head', async () => {
@@ -161,8 +165,13 @@ describe('snapParentCommits', { timeout: 20_000 }, () => {
     expect(git(clone, 'rev-parse', '--is-shallow-repository')).toBe('false');
   });
 
-  it('sends as many commits as Probara takes, and deepens a shallow clone to 1,000 at most', async () => {
-    const input = { commit: main.at(-1) as string, branch: 'main', logger: silent, max: 5000 };
+  const depthsOf = (calls: readonly string[][]) =>
+    calls
+      .filter((args) => args[0] === 'fetch')
+      .map((args) => Number(args.find((arg) => arg.startsWith('--depth='))?.slice(8)));
+
+  it('sends as many commits as Probara takes, and deepens a shallow clone step by step up to them', async () => {
+    const input = { commit: main.at(-1) as string, branch: 'main', logger: silent };
     const whole = await snapParentCommits({
       ...input,
       cwd: cloneOf('all-history', 'main', true),
@@ -177,7 +186,62 @@ describe('snapParentCommits', { timeout: 20_000 }, () => {
       git: runner,
     });
     expect(shallow).toHaveLength(320);
-    expect(calls.filter((args) => args[0] === 'fetch').at(-1)).toContain('--depth=1000');
+    expect(depthsOf(calls)).toEqual([1000]);
+
+    const deep = recording();
+    const most = await snapParentCommits({
+      ...input,
+      ...{ commit: long.at(-1) as string, branch: 'long', baseBranch: 'long' },
+      cwd: cloneOf('long-history', 'long'),
+      git: deep.runner,
+    });
+    expect(most).toEqual([...long].reverse().slice(0, 5000));
+    expect(depthsOf(deep.calls)).toEqual([1000, 2000, 3500, 5000]);
+  });
+
+  it('finds a merge base thousands of commits away', async () => {
+    const parents = await snapParentCommits({
+      cwd: cloneOf('old-branch', 'old'),
+      commit: old.at(-1) as string,
+      branch: 'old',
+      baseBranch: 'long',
+      git: recording().runner,
+      logger: silent,
+    });
+    expect(parents).toHaveLength(1001);
+    expect(parents?.[0]).toBe(long[1000]);
+  });
+
+  it('keeps what it has when deepening the clone takes a minute, or origin stops answering', async () => {
+    const input = {
+      commit: long.at(-1) as string,
+      branch: 'long',
+      baseBranch: 'long',
+      logger: silent,
+    };
+    let clock = 0;
+    const slow = recording();
+    const inTime = await snapParentCommits({
+      ...input,
+      cwd: cloneOf('slow', 'long'),
+      git: (args, cwd) => {
+        if (args[0] === 'fetch') clock += 40_000;
+        return slow.runner(args, cwd);
+      },
+      now: () => clock,
+    });
+    expect(depthsOf(slow.calls)).toEqual([1000, 2000]);
+    expect(inTime).toHaveLength(2000);
+
+    const refused = await snapParentCommits({
+      ...input,
+      cwd: cloneOf('refused', 'long'),
+      git: (args, cwd) =>
+        args.includes('--depth=2000')
+          ? Promise.reject(new Error('the remote end hung up'))
+          : runGit(args, cwd),
+    });
+    expect(refused).toHaveLength(1000);
   });
 
   it('starts at the commit itself on a push without a base branch (the default branch)', async () => {
@@ -190,7 +254,7 @@ describe('snapParentCommits', { timeout: 20_000 }, () => {
       logger: silent,
     });
     expect(parents?.slice(0, 3)).toEqual([main[319], main[318], main[317]]);
-    expect(parents).toHaveLength(300);
+    expect(parents).toHaveLength(320);
   });
 
   it('starts at the merge base with the default branch for a branch without a pull request', async () => {
@@ -251,7 +315,7 @@ describe('snapParentCommits', { timeout: 20_000 }, () => {
 
     const parents = await snapParentCommits({ ...input, cwd: clone, git: recording().runner });
     expect(parents?.slice(0, 2)).toEqual([main[319], main[318]]);
-    expect(parents).toHaveLength(300);
+    expect(parents).toHaveLength(320);
 
     const atHead = cloneOf('test-merge-head', 'feature');
     const own = await snapParentCommits({ ...input, cwd: atHead, git: recording().runner });

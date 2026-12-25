@@ -4,6 +4,7 @@ import * as limits from './limits.js';
 
 // Drift guard: every limit the published OpenAPI expresses must match the constant core enforces.
 interface Schema {
+  $ref?: string;
   type?: string | string[];
   description?: string;
   properties?: Record<string, Schema>;
@@ -24,15 +25,22 @@ interface Operation {
 
 const spec = JSON.parse(
   readFileSync(new URL('../openapi/probara-api.json', import.meta.url), 'utf8'),
-) as { paths: Record<string, Record<string, Operation>> };
+) as {
+  paths: Record<string, Record<string, Operation>>;
+  components: { schemas: Record<string, Schema> };
+};
 
 const request = spec.paths['/api/v1/projects/{projectId}/reports']?.['post']?.requestBody.content[
   'application/json'
 ]?.schema as Schema;
 
 function at(schema: Schema | undefined, ...keys: string[]): Schema {
-  let current = schema;
-  for (const key of keys) current = current?.properties?.[key];
+  const inFull = (given: Schema | undefined) =>
+    given?.$ref === undefined
+      ? given
+      : spec.components.schemas[given.$ref.slice('#/components/schemas/'.length)];
+  let current = inFull(schema);
+  for (const key of keys) current = inFull(current?.properties?.[key]);
   if (current === undefined) throw new Error(`No schema at ${keys.join('.')}`);
   return current;
 }

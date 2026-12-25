@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { isAbsolute, relative, sep } from 'node:path';
 import { buildAutomationKey } from './automation-key.js';
 import type { SnapScreenshotInput } from './snap.js';
+import { identityOf } from './snap-contract.js';
 import {
   SNAP_CONTENT_TYPE,
   SNAP_IMAGE_CONTENT_TYPE,
@@ -28,6 +29,8 @@ const MAX_CASE_IDS = 20;
 export interface SnapExecution {
   /** Zero-based retry of the execution. */
   retry: number;
+  /** The project of the runner, when its config has several: the same test in another one takes other screenshots. */
+  project?: string | undefined;
   /** The root the automation keys are relative to. */
   rootDir?: string | undefined;
   /** The browser the test ran in, such as `chromium`. */
@@ -86,7 +89,7 @@ function fileOf(file: string, rootDir: string | undefined): string {
 /** The test of a screenshot: its key and cases as the report sends them, the attempt, and where it is declared. */
 export function snapTestOf(
   input: TestResultInput,
-  { retry, rootDir, line, column, retries, annotations, tags }: SnapExecution,
+  { retry, project, rootDir, line, column, retries, annotations, tags }: SnapExecution,
 ): NonNullable<SnapScreenshotInput['test']> {
   const { identity } = input;
   const ids = [
@@ -96,6 +99,7 @@ export function snapTestOf(
   return {
     automationKey:
       input.automationKey ?? buildAutomationKey(identity, rootDir === undefined ? {} : { rootDir }),
+    ...(project === undefined || project.trim() === '' ? {} : { project: project.trim() }),
     ...(ids.length === 0 ? {} : { caseDisplayIds: ids }),
     titlePath: identity.titlePath
       .slice(0, MAX_TITLE_SEGMENTS)
@@ -194,4 +198,16 @@ export function snapsOf(
     input: rest,
     screenshots: snapCapturesOf(all, snapTestOf(input, execution), execution),
   };
+}
+
+/**
+ * The screenshots of a test after one more attempt: of each one, the last attempt that took it, so what only an earlier
+ * attempt reached is kept. The screenshot of a failure is of its attempt, so every one is kept.
+ */
+export function keepLastTaken(
+  earlier: readonly SnapScreenshotInput[],
+  latest: readonly SnapScreenshotInput[],
+): SnapScreenshotInput[] {
+  const taken = new Set(latest.map(identityOf));
+  return [...earlier.filter((each) => !taken.has(identityOf(each))), ...latest];
 }

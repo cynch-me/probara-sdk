@@ -60,7 +60,8 @@ export interface SnapPage {
   ): unknown;
   /**
    * How an element can be seen: as `itself`, when it has a size and is not hidden, or only by its `content`, which
-   * `frame` surrounds. None when nothing of it is seen. Of a `canvas`, only its content counts.
+   * `frame` surrounds, or by the part its containers show of it. None when nothing of it is seen. Scrolls to it first.
+   * Of a `canvas`, only its content counts.
    */
   look(element: unknown, canvas?: SnapCanvas): SnapLook | undefined;
   facts(): SnapPageFacts;
@@ -96,8 +97,22 @@ interface PageNode {
   removeAttribute(name: string): void;
   getBoundingClientRect(): PageRect;
   getClientRects(): { readonly length: number };
+  /** Without the scrollbars, before any transform. */
+  readonly clientWidth: number;
+  readonly clientHeight: number;
+  /** The width of the left and of the top border. */
+  readonly clientLeft: number;
+  readonly clientTop: number;
+  scrollLeft: number;
+  scrollTop: number;
+  scrollIntoView(options: { block: string; inline: string; behavior: string }): void;
   readonly nodeType: number;
   readonly textContent: string | null;
+  readonly parentNode: PageNode | null;
+  readonly assignedSlot?: PageNode | null;
+  /** Of a shadow root: the element that has it. */
+  readonly host?: PageNode;
+  querySelectorAll(selector: string): Iterable<PageNode>;
   readonly childNodes: Iterable<PageNode>;
   readonly children: Iterable<PageNode>;
   readonly shadowRoot?: PageNode | null;
@@ -557,27 +572,72 @@ export function createSnapPage(target: object): SnapPage {
     };
   }
 
-  function isDecorated(style: PageStyle): boolean {
-    const says = (name: string) => style.getPropertyValue(name);
-    const isSet = (name: string) => !['', 'none', 'auto'].includes(says(name));
-    const color = says('background-color');
+  /** Whether a computed color paints nothing: its alpha alone says so. */
+  function isClear(color: string): boolean {
+    if (['', 'none', 'transparent'].includes(color)) return true;
+    const alpha = color.includes('/')
+      ? color.split('/').at(-1)
+      : /^(?:rgb|hsl)a?\(/.test(color)
+        ? color.split(',')[3]
+        : undefined;
+    return alpha !== undefined && (parseFloat(alpha) === 0 || alpha.trim().startsWith('none'));
+  }
+
+  /** The colors a computed value holds. */
+  function colorsIn(value: string): string[] {
     return (
-      !(color === '' || color === 'transparent' || /[,/]\s*0\)$/.test(color)) ||
-      isSet('background-image') ||
-      isSet('box-shadow') ||
-      (isSet('outline-style') && parseFloat(says('outline-width')) > 0) ||
-      ['top', 'right', 'bottom', 'left'].some(
-        (side) => parseFloat(says(`border-${side}-width`)) > 0,
-      )
+      value.match(/\b(?:rgba?|hsla?|hwb|color|lab|lch|oklab|oklch)\([^()]*\)|\btransparent\b/g) ??
+      []
     );
   }
+
+  function hasShadow(shadows: string): boolean {
+    return shadows.split(/,(?![^(]*\))/).some((shadow) => {
+      const colors = colorsIn(shadow);
+      const lengths = colors.reduce((rest, color) => rest.replace(color, ''), shadow);
+      return /[1-9]/.test(lengths) && !colors.every(isClear);
+    });
+  }
+
+  function hasPicture(images: string): boolean {
+    const colors = colorsIn(images);
+    return (
+      !/^(?:none(?:, )?)*$/.test(images) &&
+      (colors.length === 0 || !colors.every(isClear) || images.includes('url('))
+    );
+  }
+
+  function isDecorated(style: PageStyle): boolean {
+    const says = (name: string) => style.getPropertyValue(name);
+    const hasLine = (name: string) =>
+      !['', 'none', 'hidden'].includes(says(`${name}-style`)) &&
+      parseFloat(says(`${name}-width`)) > 0 &&
+      !isClear(says(`${name}-color`));
+    return (
+      !isClear(says('background-color')) ||
+      hasPicture(says('background-image')) ||
+      hasShadow(says('box-shadow')) ||
+      ['outline', 'border-top', 'border-right', 'border-bottom', 'border-left'].some(hasLine)
+    );
+  }
+
+  function showsText(style: PageStyle): boolean {
+    const says = (name: string) => style.getPropertyValue(name);
+    return (
+      !isClear(says('-webkit-text-fill-color') || says('color')) || hasShadow(says('text-shadow'))
+    );
+  }
+
+  const SHAPE = /^(?:path|line|polyline|polygon|rect|circle|ellipse)$/i;
 
   /** Whether a box has something to see of its own, which a mere container has not. */
   function draws(node: PageNode, style: PageStyle): boolean {
     const drawn =
-      /^(?:img|canvas|video|audio|iframe|object|embed|input|textarea|select|button|progress|meter|hr|image|use|path|line|rect|circle|ellipse|polygon|polyline)$/i;
+      /^(?:img|canvas|video|audio|iframe|object|embed|input|textarea|select|button|progress|meter|hr|image|use)$/i;
     return (
       drawn.test(node.tagName) ||
+      (SHAPE.test(node.tagName) &&
+        (!isClear(style.getPropertyValue('fill')) || strokeOf(node, style) > 0)) ||
       isDecorated(style) ||
       ['::before', '::after'].some((pseudo) => {
         const own = view.getComputedStyle(node, pseudo);
@@ -593,29 +653,210 @@ export function createSnapPage(target: object): SnapPage {
 
   /** Half of the line around a shape, which its box leaves out. */
   function strokeOf(node: PageNode, style: PageStyle): number {
-    const isShape = /^(?:path|line|polyline|polygon|rect|circle|ellipse)$/i.test(node.tagName);
-    if (!isShape || ['', 'none'].includes(style.getPropertyValue('stroke'))) return 0;
+    if (!SHAPE.test(node.tagName) || isClear(style.getPropertyValue('stroke'))) return 0;
     return (parseFloat(style.getPropertyValue('stroke-width')) || 0) / 2;
+  }
+
+  /** How far a box is seen: one in the flow, an absolute one and a fixed one, each cut by other containers. */
+  interface Bounds {
+    flow: Area;
+    absolute: Area;
+    fixed: Area;
+  }
+
+  /** The part of the page a `clip-path` leaves of a box; none when it cuts nothing, or by a shape read from elsewhere. */
+  function clipPathOf(style: PageStyle, box: Area): Area | undefined {
+    const [, shape, said = ''] =
+      /^(inset|polygon|circle|ellipse)\((.*)\)/.exec(style.getPropertyValue('clip-path')) ?? [];
+    if (shape === undefined) return undefined;
+    const lengthOf = (value: string | undefined, whole: number) => {
+      const length = parseFloat(value ?? '');
+      if (Number.isNaN(length)) return undefined;
+      return value?.endsWith('%') === true ? (length * whole) / 100 : length;
+    };
+    if (shape === 'inset') {
+      const [top = '0', right = top, bottom = top, left = right] = (said.split(' round ')[0] ?? '')
+        .trim()
+        .split(/\s+/);
+      const cut = [
+        lengthOf(top, box.height) ?? 0,
+        lengthOf(right, box.width) ?? 0,
+        lengthOf(bottom, box.height) ?? 0,
+        lengthOf(left, box.width) ?? 0,
+      ];
+      return grown(
+        box,
+        cut.map((each) => -each),
+      );
+    }
+    if (shape === 'polygon') {
+      const points = said
+        .replace(/^(?:nonzero|evenodd),/, '')
+        .split(',')
+        .map((point) => {
+          const [x, y] = point.trim().split(/\s+/);
+          return {
+            x: box.x + (lengthOf(x, box.width) ?? 0),
+            y: box.y + (lengthOf(y, box.height) ?? 0),
+            width: 0,
+            height: 0,
+          };
+        });
+      return around(points);
+    }
+    const [radii = '', center = '50% 50%'] = said.split(/\bat\b/);
+    const [x, y = '50%'] = center.trim().split(/\s+/);
+    const [across, down = across] = radii.trim().split(/\s+/);
+    const diagonal = Math.hypot(box.width, box.height) / Math.SQRT2;
+    const at = {
+      x: box.x + (lengthOf(x, box.width) ?? box.width / 2),
+      y: box.y + (lengthOf(y, box.height) ?? box.height / 2),
+    };
+    const wide = lengthOf(across, shape === 'circle' ? diagonal : box.width);
+    const high = lengthOf(down, shape === 'circle' ? diagonal : box.height);
+    if (wide === undefined || high === undefined) return undefined;
+    return { x: at.x - wide, y: at.y - high, width: 2 * wide, height: 2 * high };
+  }
+
+  /** As far as an element is seen in `bounds`, and what is inside of it. */
+  function boundsIn(
+    node: PageNode,
+    style: PageStyle,
+    bounds: Bounds,
+  ): { shown: Area; inner: Bounds } {
+    const says = (name: string) => style.getPropertyValue(name);
+    const display = says('display');
+    if (display === 'contents') return { shown: bounds.flow, inner: bounds };
+    const position = says('position');
+    const box = areaOf(node);
+    const path = clipPathOf(style, box);
+    const cutBy = (cut: Area | undefined, areas: Bounds): Bounds =>
+      cut === undefined
+        ? areas
+        : {
+            flow: meetOf(areas.flow, cut),
+            absolute: meetOf(areas.absolute, cut),
+            fixed: meetOf(areas.fixed, cut),
+          };
+    const outer = cutBy(path, bounds);
+    const shown =
+      position === 'fixed' ? outer.fixed : position === 'absolute' ? outer.absolute : outer.flow;
+    if (display === 'inline') {
+      return {
+        shown,
+        inner: { ...outer, flow: shown, absolute: position === 'static' ? outer.absolute : shown },
+      };
+    }
+    const contains = /paint|strict|content/.test(says('contain'));
+    /** The overflow of the page is the one of the window, which scrolls. */
+    const isPage =
+      node === root ||
+      (node === document.body &&
+        view.getComputedStyle(root).getPropertyValue('overflow-x') === 'visible');
+    const cuts = (axis: 'x' | 'y') =>
+      contains || (!isPage && !['', 'visible'].includes(says(`overflow-${axis}`)));
+    const across = cuts('x');
+    const down = cuts('y');
+    const far = 1e9;
+    const scale = {
+      x: box.width / (node.offsetWidth ?? 0) || 1,
+      y: box.height / (node.offsetHeight ?? 0) || 1,
+    };
+    const isHtml = node.offsetWidth !== undefined;
+    const flow =
+      across || down
+        ? meetOf(shown, {
+            x: across ? box.x + (isHtml ? node.clientLeft * scale.x : 0) : -far,
+            y: down ? box.y + (isHtml ? node.clientTop * scale.y : 0) : -far,
+            width: across ? (isHtml ? node.clientWidth * scale.x : box.width) : 2 * far,
+            height: down ? (isHtml ? node.clientHeight * scale.y : box.height) : 2 * far,
+          })
+        : shown;
+    const holdsFixed =
+      contains ||
+      says('contain').includes('layout') ||
+      [
+        'transform',
+        'translate',
+        'rotate',
+        'scale',
+        'perspective',
+        'filter',
+        'backdrop-filter',
+      ].some((name) => !['', 'none'].includes(says(name))) ||
+      /transform|translate|rotate|scale|perspective|filter/.test(says('will-change'));
+    return {
+      shown,
+      inner: {
+        flow,
+        absolute: holdsFixed || position !== 'static' ? flow : outer.absolute,
+        fixed: holdsFixed ? flow : outer.fixed,
+      },
+    };
+  }
+
+  /** The containers of an element as it is drawn, the nearest first. */
+  function containersOf(node: PageNode): PageNode[] {
+    const containers: PageNode[] = [];
+    let each: PageNode | undefined = node;
+    for (;;) {
+      each = each.assignedSlot ?? each.parentNode ?? each.host;
+      if (each === undefined) return containers;
+      if (each.nodeType === 1) containers.push(each);
+    }
+  }
+
+  function boundsAround(node: PageNode): Bounds {
+    const page: Area = { x: 0, y: 0, ...documentSize() };
+    return containersOf(node).reduceRight<Bounds>(
+      (bounds, each) => boundsIn(each, view.getComputedStyle(each), bounds).inner,
+      { flow: page, absolute: page, fixed: page },
+    );
+  }
+
+  /** Scrolls an element into view, as a screenshot of it does: what a container scrolled away is drawn nowhere. */
+  function reveal(node: PageNode): void {
+    const hasSize = (each: PageNode) => {
+      const { width, height } = each.getBoundingClientRect();
+      return width > 0 && height > 0;
+    };
+    const target = [node, ...node.querySelectorAll('*')].find(hasSize);
+    if (target === undefined) return;
+    const before = containersOf(target).map((each) => ({
+      each,
+      left: each.scrollLeft,
+      top: each.scrollTop,
+    }));
+    target.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    for (const { each, left, top } of before) {
+      if (each.scrollLeft === left && each.scrollTop === top) continue;
+      undo.push(() => {
+        each.scrollLeft = left;
+        each.scrollTop = top;
+      });
+    }
   }
 
   /** The boxes with something to see in a node and under it, each as far as its containers show it. */
   function seenIn(node: PageNode, ignore?: string, own = true): Area[] {
     const seen: Area[] = [];
-    const page: Area = { x: 0, y: 0, ...documentSize() };
     const add = (area: Area, clip: Area) => {
       const shown = meetOf(area, clip);
       if (shown.width > 0 && shown.height > 0 && (shown.width > 1 || shown.height > 1)) {
         seen.push(shown);
       }
     };
-    /** `clip` bounds what is in the flow, and `outer` what an absolute element is placed in. */
-    const visit = (each: PageNode, clip: Area, outer: Area, parent?: PageStyle) => {
+    const visit = (each: PageNode, bounds: Bounds, parent?: PageStyle) => {
       if (each.nodeType === 3) {
-        if (parent?.getPropertyValue('visibility') !== 'visible' || !each.textContent?.trim())
+        if (
+          parent?.getPropertyValue('visibility') !== 'visible' ||
+          !each.textContent?.trim() ||
+          !showsText(parent)
+        )
           return;
         const range = document.createRange();
         range.selectNodeContents(each);
-        for (const rect of range.getClientRects()) add(areaOfRect(rect), clip);
+        for (const rect of range.getClientRects()) add(areaOfRect(rect), bounds.flow);
         return;
       }
       if (each.nodeType !== 1) return;
@@ -624,21 +865,15 @@ export function createSnapPage(target: object): SnapPage {
       const style = view.getComputedStyle(each);
       const says = (name: string) => style.getPropertyValue(name);
       if (says('display') === 'none' || says('opacity') === '0') return;
-      const position = says('position');
-      const base = position === 'fixed' ? page : position === 'absolute' ? outer : clip;
-      const area = areaOfRect(each.getBoundingClientRect());
+      const { shown, inner } = boundsIn(each, style, bounds);
       if ((own || each !== node) && says('visibility') === 'visible' && draws(each, style)) {
-        add(grown(area, [strokeOf(each, style)]), base);
+        add(grown(areaOf(each), [strokeOf(each, style)]), shown);
       }
-      const cuts = says('display') !== 'contents' && says('overflow-x') !== 'visible';
-      const inner = cuts ? meetOf(base, area) : base;
-      const placed = position === 'static' && says('transform') === 'none' ? outer : inner;
       const under = each.shadowRoot?.childNodes ?? each.assignedNodes?.() ?? [];
       const nodes = [...under];
-      for (const child of nodes.length > 0 ? nodes : each.childNodes)
-        visit(child, inner, placed, style);
+      for (const child of nodes.length > 0 ? nodes : each.childNodes) visit(child, inner, style);
     };
-    visit(node, page, page);
+    visit(node, boundsAround(node));
     return seen;
   }
 
@@ -653,12 +888,21 @@ export function createSnapPage(target: object): SnapPage {
     node: PageNode,
     canvas?: SnapCanvas,
   ): { look: SnapLook; area: Area } | undefined {
-    const own = areaOf(node);
     if (canvas === undefined) {
-      if (hasOwnBox(node)) return { look: 'itself', area: own };
+      reveal(node);
+      if (hasOwnBox(node)) {
+        const box = areaOf(node);
+        const { shown } = boundsIn(node, view.getComputedStyle(node), boundsAround(node));
+        const area = meetOf(box, shown);
+        if (box.width - area.width < 1 && box.height - area.height < 1) {
+          return { look: 'itself', area: box };
+        }
+        if (area.width > 0 && area.height > 0) return { look: 'content', area };
+      }
       const seen = seenIn(node);
       return seen.length === 0 ? undefined : { look: 'content', area: around(seen) };
     }
+    const own = areaOf(node);
     const { padding, ignore } = canvas;
     const isInside = (area: Area) => {
       const { width, height } = meetOf(area, grown(own, [1]));

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { snapsOf } from './snap-collect.js';
+import { keepLastTaken, snapsOf } from './snap-collect.js';
 import {
   SNAP_CONTENT_TYPE,
   SNAP_IMAGE_CONTENT_TYPE,
@@ -219,5 +219,57 @@ describe('snapsOf', () => {
     );
     expect(lonely.screenshots).toEqual([]);
     expect(lonely.input).not.toHaveProperty('attachments');
+  });
+});
+
+describe('the project of an execution', () => {
+  const taken = (project?: string) =>
+    snapsOf(
+      {
+        ...base,
+        attachments: [
+          { name: SNAP_NAME, body: '{"name":"cart"}', contentType: SNAP_CONTENT_TYPE },
+          { name: SNAP_NAME, body: 'png', contentType: SNAP_IMAGE_CONTENT_TYPE },
+        ],
+      },
+      { retry: 0, project },
+    ).screenshots[0]?.test;
+
+  it('is part of the test of each screenshot, unless it has no name', () => {
+    expect(taken('spanish')).toMatchObject({ project: 'spanish' });
+    expect(taken(' ')).not.toHaveProperty('project');
+    expect(taken()).not.toHaveProperty('project');
+  });
+});
+
+describe('keepLastTaken', () => {
+  const test = (retry: number) => ({ automationKey: 'cart', retry });
+
+  it('keeps of each screenshot the one of the last attempt that took it', () => {
+    const small = { width: 390, height: 844 };
+    const first = [
+      { name: 'cart', test: test(0) },
+      { name: 'cart', viewport: small, test: test(0) },
+      { name: 'cart', kind: 'aria' as const, parentName: 'cart', test: test(0) },
+      { name: 'only-first', test: test(0) },
+    ];
+    const second = [{ name: 'cart', test: test(1) }];
+
+    expect(keepLastTaken(first, second)).toEqual([
+      { name: 'cart', viewport: small, test: test(0) },
+      { name: 'cart', kind: 'aria', parentName: 'cart', test: test(0) },
+      { name: 'only-first', test: test(0) },
+      { name: 'cart', test: test(1) },
+    ]);
+  });
+
+  it('keeps the screenshot of the failure of every attempt', () => {
+    const failure = (retry: number) => ({
+      name: 'cart (failed)',
+      kind: 'failure' as const,
+      test: test(retry),
+    });
+
+    expect(keepLastTaken([failure(0)], [failure(1)])).toEqual([failure(0), failure(1)]);
   });
 });

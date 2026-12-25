@@ -46,11 +46,16 @@ export interface SnapParentCommitsInput {
   git?: GitRunner | undefined;
   /** Waits before a fetch is retried. Defaults to `setTimeout`. */
   sleep?: ((ms: number) => Promise<void>) | undefined;
+  /** The clock the fetches are bounded by. Defaults to `Date.now`. */
+  now?: (() => number) | undefined;
 }
 
-const FIRST_DEPTH = 200;
-const LAST_DEPTH = 1000;
-const DEPTH_STEP = 200;
+/** How many commits a shallow clone is deepened to, one fetch after the other. */
+const DEPTHS = [200, 500, 1000, 2000, 3500, 5000];
+/** The first of them for the ancestors of the commit the list starts at. */
+const HISTORY_DEPTH = 1000;
+/** No fetch starts once the ones before took this long: the build goes with what they gave. */
+const DEEPENING_MS = 60_000;
 const HEAD_REF = 'refs/probara/snap/head';
 const BASE_REF = 'refs/probara/snap/base';
 const ORIGIN_HEAD = 'refs/remotes/origin/HEAD';
@@ -100,6 +105,8 @@ interface Context {
   git: GitRunner;
   logger: Logger;
   sleep: (ms: number) => Promise<void>;
+  /** Whether there is time to fetch more of the history. */
+  hasTime: () => boolean;
   max: number;
 }
 
@@ -182,8 +189,7 @@ async function fetchFirst(
 
 /**
  * The merge base of `commit` (else the fetched head branch) and the base branch. In a shallow
- * clone both are fetched deeper and deeper (200 commits, then 400... up to 1000) until one is
- * found; a branch origin does not give is read from the local history.
+ * clone both are fetched deeper and deeper ({@link DEPTHS}) until one is found or the time is over; a branch origin does not give is read from the local history.
  */
 async function mergeBaseOf(
   context: Context,
@@ -194,12 +200,7 @@ async function mergeBaseOf(
   if (UNSAFE_BRANCH.test(baseBranch)) {
     throw new HistoryProblem('git accepts no branch with the name of the base branch');
   }
-  const depths: (number | undefined)[] = [];
-  if (shallow) {
-    for (let depth = FIRST_DEPTH; depth <= LAST_DEPTH; depth += DEPTH_STEP) depths.push(depth);
-  } else {
-    depths.push(undefined);
-  }
+  const depths: (number | undefined)[] = shallow ? DEPTHS : [undefined];
   let headRefs = [commit, ...(UNSAFE_BRANCH.test(branch) || branch === baseBranch ? [] : [branch])];
   if (!shallow && (await commitOf(context, commit)) !== undefined) headRefs = [];
   let headFetched = false;
@@ -232,7 +233,7 @@ async function mergeBaseOf(
     } catch (error) {
       context.logger.debug(`git merge-base found none yet: ${outputOf(error)}`);
     }
-    if (headRefs.length === 0 && !baseFetchable) break;
+    if ((headRefs.length === 0 && !baseFetchable) || !context.hasTime()) break;
   }
   throw new HistoryProblem(
     `${branch} and ${baseBranch} share no commit in the git history: check the base branch, or fetch the whole history (fetch-depth: 0 in actions/checkout)`,
@@ -282,23 +283,8 @@ async function defaultBranchOf(context: Context): Promise<string | undefined> {
   return undefined;
 }
 
-/**
- * `start` and its ancestors, closest first, at most `max`. In a shallow
- * clone they are fetched, {@link LAST_DEPTH} at most, from `branch` when origin gives no commit by its SHA.
- */
-async function historyFrom(
-  context: Context,
-  start: string,
-  branch: string,
-  shallow: boolean,
-): Promise<string[]> {
-  if (shallow) {
-    const depth = Math.min(context.max, LAST_DEPTH);
-    const refs = [start, ...(UNSAFE_BRANCH.test(branch) ? [] : [branch])];
-    for (const ref of refs) {
-      if (await fetchFromOrigin(context, [`--depth=${depth}`], [ref])) break;
-    }
-  }
+/** `start` and its ancestors in the local history, closest first, at most `max`. */
+async function localHistoryFrom(context: Context, start: string): Promise<string[]> {
   let output: string;
   try {
     output = await context.git(
@@ -319,8 +305,43 @@ async function historyFrom(
   return commits.slice(0, context.max);
 }
 
+/**
+ * `start` and its ancestors, closest first, at most `max`. In a shallow clone they are fetched deeper and deeper, from
+ * `branch` when origin gives no commit by its SHA, until the history or the time is over: then what there is counts.
+ */
+async function historyFrom(
+  context: Context,
+  start: string,
+  branch: string,
+  shallow: boolean,
+): Promise<string[]> {
+  if (!shallow) return localHistoryFrom(context, start);
+  const depths = new Set(
+    DEPTHS.filter((depth) => depth >= HISTORY_DEPTH).map((depth) => Math.min(depth, context.max)),
+  );
+  let refs = [start, ...(UNSAFE_BRANCH.test(branch) ? [] : [branch])];
+  let commits: string[] | undefined;
+  for (const depth of depths) {
+    if (commits !== undefined && !context.hasTime()) break;
+    let given: string | undefined;
+    for (const ref of refs) {
+      if (!(await fetchFromOrigin(context, [`--depth=${depth}`], [ref]))) continue;
+      given = ref;
+      break;
+    }
+    if (given === undefined && commits !== undefined) break;
+    commits = await localHistoryFrom(context, start);
+    if (given === undefined || commits.length < depth) break;
+    refs = [given];
+  }
+  return commits ?? localHistoryFrom(context, start);
+}
+
 async function findParentCommits(input: SnapParentCommitsInput, git: GitRunner): Promise<string[]> {
+  const now = input.now ?? Date.now;
+  const began = now();
   const context: Context = {
+    hasTime: () => now() - began < DEEPENING_MS,
     cwd: input.cwd,
     git,
     max: input.max ?? SNAP_PARENT_COMMITS_MAX,
@@ -397,7 +418,7 @@ const cache = new WeakMap<GitRunner, Map<string, Promise<string[] | undefined>>>
 /**
  * The commits Probara Snap picks the baseline build among: the merge base of `commit` and the base
  * branch, else the default branch (`commit` itself on that branch), then its ancestors, closest
- * first, at most as many as the API accepts (1,000 from a shallow clone). The own commits of another branch are never among them: their builds hold
+ * first, at most as many as the API accepts. A shallow clone is deepened for them, for about a minute. The own commits of another branch are never among them: their builds hold
  * changes nobody accepted. Read once per checkout, commit and branches in a process. Never rejects:
  * when git is missing, the directory is no checkout or no merge base is found, it warns once and
  * resolves `undefined`, since a build without a baseline is better than no build.

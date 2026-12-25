@@ -188,11 +188,18 @@ export type FinalizeSnapBuildByNonceRequest = NonNullable<
   paths[`${SnapBuilds}:finalize`]['post']['requestBody']
 >['content']['application/json'];
 
-/** One screenshot of a shard: its identity, its file and the test that took it. */
-export type SnapScreenshotEntry = FinalizeSnapShardRequest['screenshots'][number];
+type GeneratedSnapScreenshot = FinalizeSnapShardRequest['screenshots'][number];
 
 /** The test a Snap screenshot was taken in. */
-export type SnapScreenshotTest = NonNullable<SnapScreenshotEntry['test']>;
+export type SnapScreenshotTest = NonNullable<GeneratedSnapScreenshot['test']> & {
+  /** The project of the runner the test ran in, when its config has several: part of what tells two screenshots apart. */
+  project?: string | undefined;
+};
+
+/** One screenshot of a shard: its identity, its file and the test that took it. */
+export type SnapScreenshotEntry = Omit<GeneratedSnapScreenshot, 'test'> & {
+  test?: SnapScreenshotTest;
+};
 
 type ListSnapBuilds = paths[SnapBuilds]['get'];
 

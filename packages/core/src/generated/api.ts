@@ -396,7 +396,7 @@ export interface paths {
         put?: never;
         /**
          * Exchange a GitHub Actions ID token for an upload token
-         * @description Answers a token of 10 minutes for the project that uses the repository as its default one and has `githubOidcEnabled`. Ask GitHub for the ID token with the origin of Probara as audience. The token makes and reads Snap builds and reads the Snap settings; it only uploads to builds of the commit, branch, pull request and run of the ID token. `commit` is `GITHUB_SHA`; on a `pull_request` event, `headCommit` is the head commit of the pull request. `token` goes as `Authorization: Bearer` in the upload calls of the project `projectCode` until `expiresAt`. Turning the setting off revokes it. Send no credential here.
+         * @description Answers a token of 10 minutes for the project that uses the repository as its default one and has `githubOidcEnabled`. Ask GitHub for the ID token with the origin of Probara as audience. The token makes and reads Snap builds and reads the Snap settings; it only uploads to builds of the commit, branch, pull request and run of the ID token. `commit` is `GITHUB_SHA`; on a `pull_request` event, `headCommit` is the head commit of the pull request. An event that names no branch (`deployment`, `deployment_status`, `release`, `create` or a tag) takes the branch and pull request of its commit from GitHub, and `repository_dispatch` those of any commit of a branch of the repository; the answer names both, and the builds send them. `token` goes as `Authorization: Bearer` in the upload calls of the project `projectCode` until `expiresAt`. Turning the setting off revokes it. Send no credential here.
          */
         post: operations["createSnapGithubOidcToken"];
         delete?: never;
@@ -430,7 +430,7 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /** @enum {string} */
-        ApiErrorCode: "validation_failed" | "invalid_json" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "service_unavailable" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "payload_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "slack_app_not_configured" | "slack_install_state_invalid" | "slack_install_rejected" | "slack_unavailable" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "snap_oidc_token_invalid" | "snap_oidc_event_unsupported" | "snap_oidc_not_enabled" | "snap_tokenless_unavailable" | "snap_github_run_not_found" | "snap_github_run_not_active" | "snap_commit_mismatch" | "snap_branch_mismatch" | "snap_pull_request_mismatch" | "snap_project_ambiguous" | "snap_ci_token_mismatch" | "github_app_not_installed" | "image_processing_unavailable" | "waitlist_required" | "password_login_disabled" | "linear_integration_not_found" | "gitlab_integration_not_found" | "bitbucket_integration_not_found" | "azure_devops_integration_not_found" | "linear_issue_creation_in_progress" | "gitlab_issue_creation_in_progress" | "bitbucket_issue_creation_in_progress" | "azure_devops_work_item_creation_in_progress" | "linear_unreachable" | "gitlab_unreachable" | "bitbucket_unreachable" | "azure_devops_unreachable" | "linear_issue_rejected" | "gitlab_token_rejected" | "gitlab_project_not_found" | "gitlab_issue_not_found" | "bitbucket_token_rejected" | "bitbucket_repository_outside_workspace" | "bitbucket_repository_not_found" | "bitbucket_issue_tracker_disabled" | "bitbucket_issue_not_found" | "azure_devops_token_rejected" | "azure_devops_project_not_found" | "azure_devops_work_item_rejected" | "azure_devops_work_item_not_found" | "custom_integration_issue_creation_in_progress" | "custom_integration_rejected" | "custom_integration_answer_invalid" | "custom_integration_unreachable" | "scm_integration_disabled" | "gitlab_unavailable" | "azure_devops_unavailable" | "bitbucket_unavailable" | "github_repository_not_linked" | "github_commit_not_found" | "no_code_mapping" | "codeowners_not_found" | "invalid_reporter" | "reporter_required";
+        ApiErrorCode: "validation_failed" | "invalid_json" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "service_unavailable" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "payload_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "slack_app_not_configured" | "slack_install_state_invalid" | "slack_install_rejected" | "slack_unavailable" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "snap_oidc_token_invalid" | "snap_oidc_event_unsupported" | "snap_oidc_not_enabled" | "snap_tokenless_unavailable" | "snap_github_run_not_found" | "snap_github_run_not_active" | "snap_commit_mismatch" | "snap_branch_mismatch" | "snap_branch_unresolved" | "snap_pull_request_mismatch" | "snap_project_ambiguous" | "snap_ci_token_mismatch" | "github_app_not_installed" | "image_processing_unavailable" | "waitlist_required" | "password_login_disabled" | "linear_integration_not_found" | "gitlab_integration_not_found" | "bitbucket_integration_not_found" | "azure_devops_integration_not_found" | "linear_issue_creation_in_progress" | "gitlab_issue_creation_in_progress" | "bitbucket_issue_creation_in_progress" | "azure_devops_work_item_creation_in_progress" | "linear_unreachable" | "gitlab_unreachable" | "bitbucket_unreachable" | "azure_devops_unreachable" | "linear_issue_rejected" | "gitlab_token_rejected" | "gitlab_project_not_found" | "gitlab_issue_not_found" | "bitbucket_token_rejected" | "bitbucket_repository_outside_workspace" | "bitbucket_repository_not_found" | "bitbucket_issue_tracker_disabled" | "bitbucket_issue_not_found" | "azure_devops_token_rejected" | "azure_devops_project_not_found" | "azure_devops_work_item_rejected" | "azure_devops_work_item_not_found" | "custom_integration_issue_creation_in_progress" | "custom_integration_rejected" | "custom_integration_answer_invalid" | "custom_integration_unreachable" | "scm_integration_disabled" | "gitlab_unavailable" | "azure_devops_unavailable" | "bitbucket_unavailable" | "github_repository_not_linked" | "github_commit_not_found" | "no_code_mapping" | "codeowners_not_found" | "invalid_reporter" | "reporter_required";
         ApiTokenUserRef: {
             /** @enum {string} */
             kind: "api_token";
@@ -539,6 +539,20 @@ export interface components {
              * @enum {string}
              */
             mode?: "ci" | "monitoring";
+            /** @description How every image of the build is compared: a preset or detectors. The diff of a screenshot goes before it, and it goes before the setting of the project. */
+            diff?: ("strict" | "sensitive" | "standard" | "tolerant" | "relaxed") | {
+                detectors: {
+                    /** @description How much the color of a pixel must change to count, from 0 (any change) to 1. */
+                    colorThreshold: number;
+                    /** @description How much of the image must change: pixels (20px), a share (0.5%), or the smaller of both (min(20px, 0.02%)). A change of exactly this size is reported. */
+                    minDiffArea: string;
+                }[];
+                /**
+                 * @description classic (default) leaves out the pixels that differ by anti-aliasing; subpixel also leaves out text drawn again less than a pixel away, but reports recolored edges; off counts every pixel.
+                 * @enum {string}
+                 */
+                antialiasing?: "classic" | "subpixel" | "off";
+            };
             /**
              * @description True when only part of the tests ran. The baseline screenshots the build does not send are listed as skipped, not removed, and the build is never a baseline.
              * @default false
@@ -567,8 +581,10 @@ export interface components {
         CreateSnapGithubOidcTokenRequest: {
             /** @description The GitHub Actions ID token, requested with the origin of Probara as audience. */
             token: string;
-            /** @description The commit of the build: GITHUB_SHA. */
+            /** @description The commit of the build: GITHUB_SHA, or on repository_dispatch any commit of a branch of the repository. */
             commit: string;
+            /** @description The branch of the commit, for a run whose event does not name one (deployment, deployment_status, release, create, repository_dispatch or a tag). Probara checks with GitHub that it holds the commit; without it, it takes the only branch whose head is the commit. */
+            branch?: string;
             /** @description The head commit of the pull request, when commit is its merge commit. */
             headCommit?: string;
             /** @description The open pull request of a pushed commit. A pull_request or merge_group run already names it. */
@@ -1068,6 +1084,20 @@ export interface components {
             /** @description The approved builds of the pull requests of a merge queue build. Their approved changes are applied over baseBuildUlid, oldest first, to make its baseline. */
             mergeQueueBaseBuildUlids: string[];
             mode: components["schemas"]["SnapBuildMode"];
+            /** @description The comparison settings sent for the whole build; null when none were. */
+            diff: ("strict" | "sensitive" | "standard" | "tolerant" | "relaxed") | {
+                detectors: {
+                    /** @description How much the color of a pixel must change to count, from 0 (any change) to 1. */
+                    colorThreshold: number;
+                    /** @description How much of the image must change: pixels (20px), a share (0.5%), or the smaller of both (min(20px, 0.02%)). A change of exactly this size is reported. */
+                    minDiffArea: string;
+                }[];
+                /**
+                 * @description classic (default) leaves out the pixels that differ by anti-aliasing; subpixel also leaves out text drawn again less than a pixel away, but reports recolored edges; off counts every pixel.
+                 * @enum {string}
+                 */
+                antialiasing?: "classic" | "subpixel" | "off";
+            } | null;
             /** @description True when only part of the tests ran. */
             subset: boolean;
             /** @description True when a pull request of a fork uploaded the build without a secret. Its workflow is the one of the fork, so only a review approves it, never the merge of its pull request. */
@@ -1299,6 +1329,20 @@ export interface components {
             /** @description The approved builds of the pull requests of a merge queue build. Their approved changes are applied over baseBuildUlid, oldest first, to make its baseline. */
             mergeQueueBaseBuildUlids: string[];
             mode: components["schemas"]["SnapBuildMode"];
+            /** @description The comparison settings sent for the whole build; null when none were. */
+            diff: ("strict" | "sensitive" | "standard" | "tolerant" | "relaxed") | {
+                detectors: {
+                    /** @description How much the color of a pixel must change to count, from 0 (any change) to 1. */
+                    colorThreshold: number;
+                    /** @description How much of the image must change: pixels (20px), a share (0.5%), or the smaller of both (min(20px, 0.02%)). A change of exactly this size is reported. */
+                    minDiffArea: string;
+                }[];
+                /**
+                 * @description classic (default) leaves out the pixels that differ by anti-aliasing; subpixel also leaves out text drawn again less than a pixel away, but reports recolored edges; off counts every pixel.
+                 * @enum {string}
+                 */
+                antialiasing?: "classic" | "subpixel" | "off";
+            } | null;
             /** @description True when only part of the tests ran. */
             subset: boolean;
             /** @description True when a pull request of a fork uploaded the build without a secret. Its workflow is the one of the fork, so only a review approves it, never the merge of its pull request. */
@@ -1398,6 +1442,10 @@ export interface components {
             token: string;
             expiresAt: number;
             projectCode: string;
+            /** @description The branch the builds of this token have to send. */
+            branch: string;
+            /** @description The pull request the builds of this token have to send; null when they send none. */
+            pullRequestNumber: number | null;
         };
         /** @enum {string} */
         SnapColorMode: "light" | "dark";
@@ -1447,10 +1495,23 @@ export interface components {
             commentCount: number;
             /** @description True when the approval was carried forward from the latest earlier diff of this screenshot with the same status, branch and build name, accepted either with the same image or, for a changed one, with a change of the same fingerprint, place, size and new pixels. It follows the decision on that earlier diff until someone reviews this one. */
             carriedForward: boolean;
-            /** @description True when the diff mask of a changed screenshot can be downloaded. A changed text, or a pair of images too large to compare, has none. */
+            /** @description The latest earlier build of the same name, on the same branch or pull request, where somebody accepted a change of this screenshot with the same fingerprint but other pixels or another place. It is a hint and accepts nothing. Null when the latest build with a verdict on such a change rejected it, in any repetition, when the approval was carried forward, and for a change without a fingerprint. */
+            approvedBefore: {
+                diffUlid: string;
+                buildUlid: string;
+                buildNumber: number;
+                reviewer: {
+                    ulid: string;
+                    name: string;
+                } | null;
+                approvedAt: number | null;
+            } | null;
+            /** @description True when the diff mask of a changed screenshot can be downloaded. A changed text, or a pair of images too large even to reduce, has none. */
             maskAvailable: boolean;
             /** @description True when the mask of layoutShift.alignment can be downloaded. */
             alignedMaskAvailable: boolean;
+            /** @description The factor by which two images too large for a comparison pixel by pixel were reduced to compare them, such as 0.6; null when they were not. score, the mask and the fingerprint then come from the reduced images, a change of a few pixels can be missed, and layoutShift is null. The mask keeps the size of the screenshots. */
+            comparedScale: number | null;
             /** @description Identifies the change of a changed screenshot; changes that look alike share it. */
             fingerprint: string | null;
             /** @description With needsReview, how the screenshot behaved in the reference builds of the last 7 days; otherwise null. */
@@ -1472,11 +1533,11 @@ export interface components {
                     flakiness: number;
                 };
             } | null;
-            /** @description The settings that compared the two images, and whether the screenshot or the project set them; null when no pixels were compared. */
+            /** @description The settings that compared the two images, and whether the screenshot, the build or the project set them; null when no pixels were compared. */
             comparedWith: {
                 diff: components["schemas"]["SnapDiffConfig"];
                 /** @enum {string} */
-                source: "screenshot" | "project";
+                source: "screenshot" | "build" | "project";
             } | null;
             /** @description For the screenshot of a failure: true when the last allowed attempt of its test sent no failure. Null for any other. */
             retryPassed: boolean | null;
@@ -1767,7 +1828,7 @@ export interface components {
                 height: number;
             };
             colorMode?: components["schemas"]["SnapColorMode"];
-            /** @description How this image is compared, instead of the setting of the project: a preset or detectors. */
+            /** @description How this image is compared, instead of the settings of the build and of the project: a preset or detectors. */
             diff?: ("strict" | "sensitive" | "standard" | "tolerant" | "relaxed") | {
                 detectors: {
                     /** @description How much the color of a pixel must change to count, from 0 (any change) to 1. */
@@ -1843,8 +1904,8 @@ export interface components {
         SnapSettings: {
             /** @description The stored branch; null when not set. */
             defaultBaseBranch: string | null;
-            /** @description The stored pattern; null when not set. */
-            autoApprovedBranches: string | null;
+            /** @description The stored patterns; null when not set. */
+            autoApprovedBranches: string[] | null;
             autoApprovalEnabled: boolean;
             githubOidcEnabled: boolean;
             tokenlessEnabled: boolean;
@@ -1887,12 +1948,20 @@ export interface components {
                 lastError: string | null;
                 lastErrorAt: number | null;
             } | null;
+            /** @description Why GitHub or GitLab has refused the commit statuses of the project since then; null while they are accepted. */
+            statusRefusal: {
+                /** @enum {string} */
+                provider: "github" | "gitlab";
+                /** @enum {string} */
+                reason: "token_rejected" | "permission_missing" | "repository_not_found" | "connection_removed" | "connection_suspended";
+                since: number;
+            } | null;
             ignoreEnabled: boolean;
             autoIgnoreOccurrences: number | null;
             /** @description The values Probara uses, with the unset ones resolved. autoApprovedBranches is null when auto-approval is off. */
             effective: {
                 defaultBaseBranch: string;
-                autoApprovedBranches: string | null;
+                autoApprovedBranches: string[] | null;
                 diff: components["schemas"]["SnapDiffConfig"];
             };
         };
@@ -2491,6 +2560,8 @@ export interface operations {
                 cursor?: string;
                 /** @description true keeps only the screenshots waiting for a decision (changed, added, removed or unreadable, neither accepted, rejected nor ignored; none in a reference build) and gives each its insights. */
                 needsReview?: "true" | "false";
+                /** @description true keeps only the changes waiting for a decision whose look was approved before: those with approvedBefore. */
+                approvedBefore?: "true" | "false";
                 /** @description Only the diffs with this status. Without it, every diff of the build in review order: error, failure, changed, added, removed, pending, unchanged, retried-failure, skipped, then the highest score first, then by name. */
                 status?: "pending" | "added" | "removed" | "unchanged" | "changed" | "error" | "skipped" | "failure" | "retried-failure";
             };
@@ -3609,7 +3680,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description The body is not valid (`validation_failed`), or the workflow event is not push, pull_request, merge_group, schedule or workflow_dispatch on a branch (`snap_oidc_event_unsupported`) */
+            /** @description The body is not valid (`validation_failed`), the workflow event proves no commit of the repository (`snap_oidc_event_unsupported`), or the branch of the commit has to be sent (`snap_branch_unresolved`) */
             422: {
                 headers: {
                     [name: string]: unknown;

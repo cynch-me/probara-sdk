@@ -864,6 +864,20 @@
             "schema": {
               "type": "string",
               "enum": [
+                "true",
+                "false"
+              ],
+              "description": "true keeps only the changes waiting for a decision whose look was approved before: those with approvedBefore."
+            },
+            "required": false,
+            "description": "true keeps only the changes waiting for a decision whose look was approved before: those with approvedBefore.",
+            "name": "approvedBefore",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
                 "pending",
                 "added",
                 "removed",
@@ -2540,7 +2554,7 @@
           "Snap"
         ],
         "summary": "Exchange a GitHub Actions ID token for an upload token",
-        "description": "Answers a token of 10 minutes for the project that uses the repository as its default one and has `githubOidcEnabled`. Ask GitHub for the ID token with the origin of Probara as audience. The token makes and reads Snap builds and reads the Snap settings; it only uploads to builds of the commit, branch, pull request and run of the ID token. `commit` is `GITHUB_SHA`; on a `pull_request` event, `headCommit` is the head commit of the pull request. `token` goes as `Authorization: Bearer` in the upload calls of the project `projectCode` until `expiresAt`. Turning the setting off revokes it. Send no credential here.",
+        "description": "Answers a token of 10 minutes for the project that uses the repository as its default one and has `githubOidcEnabled`. Ask GitHub for the ID token with the origin of Probara as audience. The token makes and reads Snap builds and reads the Snap settings; it only uploads to builds of the commit, branch, pull request and run of the ID token. `commit` is `GITHUB_SHA`; on a `pull_request` event, `headCommit` is the head commit of the pull request. An event that names no branch (`deployment`, `deployment_status`, `release`, `create` or a tag) takes the branch and pull request of its commit from GitHub, and `repository_dispatch` those of any commit of a branch of the repository; the answer names both, and the builds send them. `token` goes as `Authorization: Bearer` in the upload calls of the project `projectCode` until `expiresAt`. Turning the setting off revokes it. Send no credential here.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -2594,7 +2608,7 @@
             }
           },
           "422": {
-            "description": "The body is not valid (`validation_failed`), or the workflow event is not push, pull_request, merge_group, schedule or workflow_dispatch on a branch (`snap_oidc_event_unsupported`)",
+            "description": "The body is not valid (`validation_failed`), the workflow event proves no commit of the repository (`snap_oidc_event_unsupported`), or the branch of the commit has to be sent (`snap_branch_unresolved`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2904,6 +2918,7 @@
           "snap_github_run_not_active",
           "snap_commit_mismatch",
           "snap_branch_mismatch",
+          "snap_branch_unresolved",
           "snap_pull_request_mismatch",
           "snap_project_ambiguous",
           "snap_ci_token_mismatch",
@@ -3407,6 +3422,65 @@
             "default": "ci",
             "description": "ci compares with the git history. monitoring compares with the latest accepted monitoring build of the same name, whatever its commit, and is never approved without a review."
           },
+          "diff": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "strict",
+                  "sensitive",
+                  "standard",
+                  "tolerant",
+                  "relaxed"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "detectors": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "colorThreshold": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1,
+                          "description": "How much the color of a pixel must change to count, from 0 (any change) to 1."
+                        },
+                        "minDiffArea": {
+                          "type": "string",
+                          "maxLength": 64,
+                          "description": "How much of the image must change: pixels (20px), a share (0.5%), or the smaller of both (min(20px, 0.02%)). A change of exactly this size is reported."
+                        }
+                      },
+                      "required": [
+                        "colorThreshold",
+                        "minDiffArea"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 1,
+                    "maxItems": 8
+                  },
+                  "antialiasing": {
+                    "type": "string",
+                    "enum": [
+                      "classic",
+                      "subpixel",
+                      "off"
+                    ],
+                    "description": "classic (default) leaves out the pixels that differ by anti-aliasing; subpixel also leaves out text drawn again less than a pixel away, but reports recolored edges; off counts every pixel."
+                  }
+                },
+                "required": [
+                  "detectors"
+                ],
+                "additionalProperties": false
+              }
+            ],
+            "description": "How every image of the build is compared: a preset or detectors. The diff of a screenshot goes before it, and it goes before the setting of the project."
+          },
           "subset": {
             "type": "boolean",
             "default": false,
@@ -3430,7 +3504,7 @@
               "type": "string",
               "pattern": "^[0-9a-f]{40}$"
             },
-            "maxItems": 300,
+            "maxItems": 5000,
             "description": "The merge base of the head commit and its base branch, then its ancestors, closest first. Probara picks the baseline build among them."
           },
           "files": {
@@ -3497,7 +3571,13 @@
           "commit": {
             "type": "string",
             "pattern": "^[0-9a-f]{40}$",
-            "description": "The commit of the build: GITHUB_SHA."
+            "description": "The commit of the build: GITHUB_SHA, or on repository_dispatch any commit of a branch of the repository."
+          },
+          "branch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "The branch of the commit, for a run whose event does not name one (deployment, deployment_status, release, create, repository_dispatch or a tag). Probara checks with GitHub that it holds the commit; without it, it takes the only branch whose head is the commit."
           },
           "headCommit": {
             "type": "string",
@@ -5613,6 +5693,68 @@
           "mode": {
             "$ref": "#/components/schemas/SnapBuildMode"
           },
+          "diff": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "strict",
+                  "sensitive",
+                  "standard",
+                  "tolerant",
+                  "relaxed"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "detectors": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "colorThreshold": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1,
+                          "description": "How much the color of a pixel must change to count, from 0 (any change) to 1."
+                        },
+                        "minDiffArea": {
+                          "type": "string",
+                          "maxLength": 64,
+                          "description": "How much of the image must change: pixels (20px), a share (0.5%), or the smaller of both (min(20px, 0.02%)). A change of exactly this size is reported."
+                        }
+                      },
+                      "required": [
+                        "colorThreshold",
+                        "minDiffArea"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 1,
+                    "maxItems": 8
+                  },
+                  "antialiasing": {
+                    "type": "string",
+                    "enum": [
+                      "classic",
+                      "subpixel",
+                      "off"
+                    ],
+                    "description": "classic (default) leaves out the pixels that differ by anti-aliasing; subpixel also leaves out text drawn again less than a pixel away, but reports recolored edges; off counts every pixel."
+                  }
+                },
+                "required": [
+                  "detectors"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The comparison settings sent for the whole build; null when none were."
+          },
           "subset": {
             "type": "boolean",
             "description": "True when only part of the tests ran."
@@ -6281,6 +6423,7 @@
           "mergeQueuePullRequestNumbers",
           "mergeQueueBaseBuildUlids",
           "mode",
+          "diff",
           "subset",
           "tokenless",
           "ciProvider",
@@ -6517,6 +6660,68 @@
           },
           "mode": {
             "$ref": "#/components/schemas/SnapBuildMode"
+          },
+          "diff": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "strict",
+                  "sensitive",
+                  "standard",
+                  "tolerant",
+                  "relaxed"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "detectors": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "colorThreshold": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1,
+                          "description": "How much the color of a pixel must change to count, from 0 (any change) to 1."
+                        },
+                        "minDiffArea": {
+                          "type": "string",
+                          "maxLength": 64,
+                          "description": "How much of the image must change: pixels (20px), a share (0.5%), or the smaller of both (min(20px, 0.02%)). A change of exactly this size is reported."
+                        }
+                      },
+                      "required": [
+                        "colorThreshold",
+                        "minDiffArea"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 1,
+                    "maxItems": 8
+                  },
+                  "antialiasing": {
+                    "type": "string",
+                    "enum": [
+                      "classic",
+                      "subpixel",
+                      "off"
+                    ],
+                    "description": "classic (default) leaves out the pixels that differ by anti-aliasing; subpixel also leaves out text drawn again less than a pixel away, but reports recolored edges; off counts every pixel."
+                  }
+                },
+                "required": [
+                  "detectors"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The comparison settings sent for the whole build; null when none were."
           },
           "subset": {
             "type": "boolean",
@@ -6885,6 +7090,7 @@
           "mergeQueuePullRequestNumbers",
           "mergeQueueBaseBuildUlids",
           "mode",
+          "diff",
           "subset",
           "tokenless",
           "ciProvider",
@@ -6929,12 +7135,26 @@
           },
           "projectCode": {
             "type": "string"
+          },
+          "branch": {
+            "type": "string",
+            "description": "The branch the builds of this token have to send."
+          },
+          "pullRequestNumber": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "exclusiveMinimum": 0,
+            "description": "The pull request the builds of this token have to send; null when they send none."
           }
         },
         "required": [
           "token",
           "expiresAt",
-          "projectCode"
+          "projectCode",
+          "branch",
+          "pullRequestNumber"
         ]
       },
       "SnapColorMode": {
@@ -7110,13 +7330,74 @@
             "type": "boolean",
             "description": "True when the approval was carried forward from the latest earlier diff of this screenshot with the same status, branch and build name, accepted either with the same image or, for a changed one, with a change of the same fingerprint, place, size and new pixels. It follows the decision on that earlier diff until someone reviews this one."
           },
+          "approvedBefore": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "diffUlid": {
+                "type": "string",
+                "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "buildUlid": {
+                "type": "string",
+                "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "buildNumber": {
+                "type": "integer",
+                "exclusiveMinimum": 0
+              },
+              "reviewer": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "ulid": {
+                    "type": "string",
+                    "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "ulid",
+                  "name"
+                ]
+              },
+              "approvedAt": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            },
+            "required": [
+              "diffUlid",
+              "buildUlid",
+              "buildNumber",
+              "reviewer",
+              "approvedAt"
+            ],
+            "description": "The latest earlier build of the same name, on the same branch or pull request, where somebody accepted a change of this screenshot with the same fingerprint but other pixels or another place. It is a hint and accepts nothing. Null when the latest build with a verdict on such a change rejected it, in any repetition, when the approval was carried forward, and for a change without a fingerprint."
+          },
           "maskAvailable": {
             "type": "boolean",
-            "description": "True when the diff mask of a changed screenshot can be downloaded. A changed text, or a pair of images too large to compare, has none."
+            "description": "True when the diff mask of a changed screenshot can be downloaded. A changed text, or a pair of images too large even to reduce, has none."
           },
           "alignedMaskAvailable": {
             "type": "boolean",
             "description": "True when the mask of layoutShift.alignment can be downloaded."
+          },
+          "comparedScale": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "The factor by which two images too large for a comparison pixel by pixel were reduced to compare them, such as 0.6; null when they were not. score, the mask and the fingerprint then come from the reduced images, a change of a few pixels can be missed, and layoutShift is null. The mask keeps the size of the screenshots."
           },
           "fingerprint": {
             "type": [
@@ -7205,6 +7486,7 @@
                 "type": "string",
                 "enum": [
                   "screenshot",
+                  "build",
                   "project"
                 ]
               }
@@ -7213,7 +7495,7 @@
               "diff",
               "source"
             ],
-            "description": "The settings that compared the two images, and whether the screenshot or the project set them; null when no pixels were compared."
+            "description": "The settings that compared the two images, and whether the screenshot, the build or the project set them; null when no pixels were compared."
           },
           "retryPassed": {
             "type": [
@@ -8462,8 +8744,10 @@
           "decisions",
           "commentCount",
           "carriedForward",
+          "approvedBefore",
           "maskAvailable",
           "alignedMaskAvailable",
+          "comparedScale",
           "fingerprint",
           "insights",
           "comparedWith",
@@ -8696,7 +8980,7 @@
                 "additionalProperties": false
               }
             ],
-            "description": "How this image is compared, instead of the setting of the project: a preset or detectors."
+            "description": "How this image is compared, instead of the settings of the build and of the project: a preset or detectors."
           },
           "description": {
             "type": "string",
@@ -8945,10 +9229,13 @@
           },
           "autoApprovedBranches": {
             "type": [
-              "string",
+              "array",
               "null"
             ],
-            "description": "The stored pattern; null when not set."
+            "items": {
+              "type": "string"
+            },
+            "description": "The stored patterns; null when not set."
           },
           "autoApprovalEnabled": {
             "type": "boolean"
@@ -9099,6 +9386,41 @@
               "lastErrorAt"
             ]
           },
+          "statusRefusal": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "github",
+                  "gitlab"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "token_rejected",
+                  "permission_missing",
+                  "repository_not_found",
+                  "connection_removed",
+                  "connection_suspended"
+                ]
+              },
+              "since": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "provider",
+              "reason",
+              "since"
+            ],
+            "description": "Why GitHub or GitLab has refused the commit statuses of the project since then; null while they are accepted."
+          },
           "ignoreEnabled": {
             "type": "boolean"
           },
@@ -9117,9 +9439,12 @@
               },
               "autoApprovedBranches": {
                 "type": [
-                  "string",
+                  "array",
                   "null"
-                ]
+                ],
+                "items": {
+                  "type": "string"
+                }
               },
               "diff": {
                 "$ref": "#/components/schemas/SnapDiffConfig"
@@ -9146,6 +9471,7 @@
           "badgeEnabled",
           "badgeUrl",
           "gitlabRepository",
+          "statusRefusal",
           "ignoreEnabled",
           "autoIgnoreOccurrences",
           "effective"

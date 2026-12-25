@@ -62,7 +62,10 @@ export { sha256Of } from './snap-contract.js';
  * snapshot and the screenshot of a failure come the same way, told by their `kind`.
  */
 export interface SnapScreenshotInput extends Omit<Partial<SnapFacts>, 'kind'> {
-  /** The name of the screenshot: with its test, browser, viewport and color mode, its identity in a build. */
+  /**
+   * The name of the screenshot: with its test (its `automationKey` and `project`), browser, viewport and color mode, its
+   * identity in a build.
+   */
   name: string;
   /** `image` when unset. */
   kind?: 'image' | 'aria' | 'text' | 'failure';
@@ -146,8 +149,8 @@ export interface UploadSnapOptions
    */
   output?: string | undefined;
   /**
-   * The names of all the builds the run saves in `output`, one upload each: what the run before saved of another build
-   * there is taken away.
+   * The names of all the builds the run saves in `output`, one upload each: the others in the folder are told in the
+   * log as what another run left.
    */
   outputBuildNames?: readonly (string | undefined)[] | undefined;
   /**
@@ -548,6 +551,7 @@ async function upload(
         shard: options.shard,
         buildNames: options.outputBuildNames,
       },
+      logger,
     );
     counts.screenshots = entries.length;
     logger.info(

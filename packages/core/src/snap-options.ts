@@ -217,6 +217,8 @@ export interface SnapOrigin {
   sdk?: SnapTool | undefined;
   /** The element to capture is what a story renders into: its content is captured, wherever the page shows it. */
   canvas?: SnapCanvas | undefined;
+  /** The screenshot shows a failure: it is kept for each attempt, and never compared. */
+  failure?: boolean | undefined;
 }
 
 /** The file format of a screenshot, where the framework takes more than one. */

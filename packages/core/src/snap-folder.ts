@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { SnapScreenshotEntry } from './api.js';
-import { createConsoleLogger } from './logger.js';
+import { createConsoleLogger, type Logger } from './logger.js';
 import { identityOf, prepareSnaps, type PreparedSnaps } from './snap-contract.js';
 import type { SnapTool } from './snap-options.js';
 import type { SnapScreenshotInput, SnapTestReport } from './snap.js';
@@ -30,7 +30,7 @@ export interface SavedSnapList {
   build: SavedSnapBuild;
   /** The package that saved it. */
   tool?: string;
-  /** A digest of the nonce the jobs of the run share, where there is one. */
+  /** A digest of the nonce the jobs of the run share, where there is one: what tells its builds from those of another run. */
   run?: string;
   /** The files of the screenshots and the texts, in the folder of the list. */
   files: string[];
@@ -87,7 +87,8 @@ export interface SavingRun {
   buildNames?: readonly (string | undefined)[] | undefined;
 }
 
-const OWN_FOLDER = /-[0-9a-f]{12}(?:-\d+-of-(\d+))?$/;
+/** What the name of a folder of one build, or of one shard of it, ends with. */
+export const SNAP_BUILD_FOLDER = /-[0-9a-f]{12}(?:-(\d+)-of-(\d+))?$/;
 
 function folderNameOf(name: string | undefined, tool: string): string {
   const slug = slugOf(name ?? 'default');
@@ -95,34 +96,40 @@ function folderNameOf(name: string | undefined, tool: string): string {
 }
 
 /**
- * Takes away what an earlier run of the same tool saved. The builds and the shards of this run stay: the ones that
- * share its nonce, and without one the shards of the same total of the builds it names.
+ * The builds and the shards of the same tool that another run left in the folder, in words. They stay, since a cache may
+ * have restored them. The ones that share the nonce of this run are its own, and without a nonce the shards of the same
+ * total of the builds it names.
  */
-async function removeEarlier(
+async function othersIn(
   folder: string,
   {
     tool,
     run,
-    shard,
+    total,
     own,
-  }: { tool: string; run: string | undefined; shard: string; own: string[] },
-): Promise<void> {
-  for (const entry of await readdir(folder, { withFileTypes: true })) {
-    const [part, total] = OWN_FOLDER.exec(entry.name) ?? [];
+  }: { tool: string; run: string | undefined; total: string; own: readonly string[] },
+): Promise<string[]> {
+  const others: string[] = [];
+  for (const entry of (await readdir(folder, { withFileTypes: true })).sort((one, other) =>
+    one.name < other.name ? -1 : 1,
+  )) {
+    const [part, index, saved = ''] = SNAP_BUILD_FOLDER.exec(entry.name) ?? [];
     if (!entry.isDirectory() || part === undefined) continue;
-    const path = join(folder, entry.name);
     let list: Partial<SavedSnapList>;
     try {
-      list = JSON.parse(await readFile(join(path, SNAP_LIST), 'utf8')) as Partial<SavedSnapList>;
+      list = JSON.parse(
+        await readFile(join(folder, entry.name, SNAP_LIST), 'utf8'),
+      ) as Partial<SavedSnapList>;
     } catch {
       continue;
     }
     if (list.tool !== tool) continue;
     const named = own.some((name) => entry.name === name || entry.name.startsWith(`${name}-`));
-    const sameTotal = (total === undefined ? '' : total) === shard;
-    const stays = list.run === run && (named ? sameTotal : run !== undefined);
-    if (!stays) await rm(path, { recursive: true, force: true });
+    if (list.run === run && (named ? saved === total : run !== undefined)) continue;
+    const shard = index === undefined ? '' : ` (shard ${index} of ${saved})`;
+    others.push(`"${list.build?.buildName ?? 'default'}"${shard}`);
   }
+  return others;
 }
 
 /** Writes each file with what is said of it. Answers their names, and those of the traces. */
@@ -137,7 +144,6 @@ async function writeSnaps(
     const content = await files.get(sha256)?.read();
     if (content === undefined) continue;
     const file = fileNameOf(entry, content.type);
-    await writeFile(join(folder, file), new Uint8Array(await content.arrayBuffer()));
     const archive =
       trace === undefined ? undefined : `${TRACES}/${trace.slice(0, HASH_LENGTH)}.zip`;
     if (trace !== undefined && archive !== undefined && !traces.has(archive)) {
@@ -153,6 +159,7 @@ async function writeSnaps(
       join(folder, `${file}${SNAP_SIDECAR}`),
       `${JSON.stringify(sidecar, null, 2)}\n`,
     );
+    await writeFile(join(folder, file), new Uint8Array(await content.arrayBuffer()));
     saved.push(file);
   }
   return { saved, traces };
@@ -179,20 +186,20 @@ export async function saveSnapCaptures(
 }
 
 /**
- * Saves `snaps` in a folder of their own in `folder`, after it took away what an earlier run saved there. Answers
- * how many files it wrote, without what describes them.
+ * Saves `snaps` in a folder of their own in `folder`, in place of what an earlier run saved of the same build and shard,
+ * and logs what another run left beside it. Answers how many files it wrote, without what describes them.
  */
 export async function saveSnaps(
   folder: string,
   snaps: PreparedSnaps,
   build: SavedSnapBuild,
   { tool: { name: tool }, nonce, shard, buildNames }: SavingRun,
+  logger: Logger,
 ): Promise<number> {
   await mkdir(folder, { recursive: true });
   const run = nonce === undefined ? undefined : hashOf(nonce);
   const total = shard === undefined || shard.total < 2 ? '' : `${shard.total}`;
   const own = [build.buildName, ...(buildNames ?? [])].map((name) => folderNameOf(name, tool));
-  await removeEarlier(folder, { tool, run, shard: total, own });
   const part = shard === undefined || total === '' ? '' : `-${shard.index + 1}-of-${total}`;
   const path = join(folder, `${own[0]}${part}`);
   await rm(path, { recursive: true, force: true });
@@ -205,5 +212,11 @@ export async function saveSnaps(
     ...(run === undefined ? {} : { run }),
   };
   await writeFile(join(path, SNAP_LIST), `${JSON.stringify(content, null, 2)}\n`);
+  const others = await othersIn(folder, { tool, run, total, own });
+  if (others.length > 0) {
+    logger.warn(
+      `${folder} still holds what another run saved: the ${others.length === 1 ? 'build' : 'builds'} ${others.join(', ')}. probara snap upload sends that too: remove the folder before the tests if it is no longer wanted`,
+    );
+  }
   return saved.length + traces.size;
 }

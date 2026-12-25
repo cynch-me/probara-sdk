@@ -62,6 +62,7 @@ export {
   type SnapFinalizeSummary,
 } from './snap-finalize.js';
 export {
+  SNAP_BUILD_FOLDER,
   SNAP_LIST,
   SNAP_SIDECAR,
   saveSnapCaptures,
@@ -71,6 +72,7 @@ export {
 export { snapComparisonsOf } from './snap-comparisons.js';
 export {
   isSnapAttachment,
+  keepLastTaken,
   snapCapturesOf,
   snapsOf,
   snapTestOf,

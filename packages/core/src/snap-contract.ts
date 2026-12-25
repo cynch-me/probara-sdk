@@ -31,6 +31,7 @@ const MAX_NAMES_SHOWN = 5;
 const MAX_NAME_LENGTH = 255;
 const MAX_BROWSER_LENGTH = 64;
 const MAX_AUTOMATION_KEY_LENGTH = 1024;
+const MAX_PROJECT_LENGTH = 255;
 const MAX_TEST_FILE_LENGTH = 1024;
 const MAX_TITLES = 50;
 const MAX_TITLE_LENGTH = 1024;
@@ -146,9 +147,10 @@ function baseNameOf(given: unknown): SnapScreenshotEntry['baseName'] {
 
 /** What names a test, within the limits. A case ID that is too long is left out: cut, it would name another case. */
 function testNamesOf(test: SnapScreenshotTest): SnapScreenshotTest {
-  const { automationKey, file, titlePath, caseDisplayIds } = test;
+  const { automationKey, project, file, titlePath, caseDisplayIds } = test;
   return {
     ...test,
+    ...(project === undefined ? {} : { project: shortened(project, MAX_PROJECT_LENGTH) }),
     ...(automationKey === undefined
       ? {}
       : { automationKey: shortened(automationKey, MAX_AUTOMATION_KEY_LENGTH) }),
@@ -171,8 +173,8 @@ function testNamesOf(test: SnapScreenshotTest): SnapScreenshotTest {
 }
 
 function isCut(given: SnapScreenshotTest, kept: SnapScreenshotTest): boolean {
-  const names = ({ automationKey, file, titlePath, caseDisplayIds }: SnapScreenshotTest) =>
-    JSON.stringify([automationKey, file, titlePath, caseDisplayIds]);
+  const names = ({ automationKey, project, file, titlePath, caseDisplayIds }: SnapScreenshotTest) =>
+    JSON.stringify([automationKey, project, file, titlePath, caseDisplayIds]);
   return names(given) !== names(kept);
 }
 
@@ -508,7 +510,7 @@ class Preparation {
 }
 
 /**
- * What makes a screenshot one of its build: the test that took it (its automation key), its name,
+ * What makes a screenshot one of its build: the test that took it (its automation key and its project), its name,
  * browser, viewport, color mode, kind and repeat, and for a failure the retry it is of.
  */
 export function identityOf({
@@ -519,9 +521,13 @@ export function identityOf({
   kind = 'image',
   repeat = 0,
   test,
-}: SnapScreenshotEntry): string {
+}: Pick<
+  SnapScreenshotInput,
+  'name' | 'browser' | 'viewport' | 'colorMode' | 'kind' | 'repeat' | 'test'
+>): string {
   return JSON.stringify([
     test?.automationKey,
+    test?.project,
     name,
     browser,
     viewport?.width,

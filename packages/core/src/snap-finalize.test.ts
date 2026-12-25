@@ -143,12 +143,23 @@ describe('finalizeSnapBuildByNonce', () => {
     expect(listed).toHaveLength(2);
   });
 
-  it('says that it could not list the builds, and finalizes the default one', async () => {
-    const { finalize, lines } = setup(() => json(200, BUILD), { nonce: 'run-42' }, [], true);
-    expect(await finalize()).toMatchObject({ status: 'finalized' });
-    expect(lines.loud()[0]).toMatch(
-      /^warn: Could not list the Snap builds of the nonce, so only the one named "default" is finalized: /,
+  it('fails when it cannot list the builds of the nonce, and finalizes none', async () => {
+    const { finalize, lines, requests } = setup(
+      () => json(200, BUILD),
+      { nonce: 'run-42' },
+      [],
+      true,
     );
+    expect(await finalize()).toMatchObject({
+      status: 'failed',
+      error: { code: 'forbidden', status: 403 },
+    });
+    expect(requests).toEqual([]);
+    expect(lines.loud()).toEqual([
+      expect.stringMatching(
+        /^error: Could not finalize the Snap build: the builds of the nonce could not be listed, and any of them would stay open \(give the name of one to finalize it alone\): /,
+      ),
+    ]);
   });
 
   it('is finalized without a count when the screenshots cannot be listed', async () => {

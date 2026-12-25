@@ -188,6 +188,7 @@ export function snapScreenshotProblem(entry: Record<string, unknown>): string | 
     const fields = test as Record<string, unknown>;
     checks.push(
       ['test.automationKey', fields['automationKey'], (value) => snapText(value, 1024)],
+      ['test.project', fields['project'], (value) => snapText(value, 255)],
       ['test.file', fields['file'], (value) => snapText(value, 1024)],
       ['test.titlePath', fields['titlePath'], (value) => snapTexts(value, 50, 1024)],
       ['test.caseDisplayIds', fields['caseDisplayIds'], (value) => snapTexts(value, 20, 64)],
@@ -201,12 +202,13 @@ export function snapScreenshotProblem(entry: Record<string, unknown>): string | 
   return checks.find(([, value, valid]) => value !== undefined && !valid(value))?.[0];
 }
 
-/** What makes a screenshot one of its build: its test, name, browser, viewport, color mode, kind and repeat. */
+/** What makes a screenshot one of its build: its test and its project, name, browser, viewport, color mode, kind and repeat. */
 export function snapIdentityOf(screenshot: Record<string, unknown>): string {
   const { name, browser, viewport, colorMode, kind = 'image', repeat = 0, test } = screenshot;
-  const { automationKey, retry } = (test ?? {}) as { automationKey?: unknown; retry?: unknown };
+  const { automationKey, project, retry } = (test ?? {}) as Record<string, unknown>;
   return JSON.stringify([
     automationKey ?? null,
+    project ?? null,
     name,
     browser ?? null,
     viewport ?? null,

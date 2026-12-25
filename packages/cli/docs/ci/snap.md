@@ -129,8 +129,10 @@ of the repository.
 
 A run of `deployment_status` or `repository_dispatch` knows its commit, not always its branch. Probara takes the commit
 that was deployed, or the one Vercel names in the `client_payload`. With `GITHUB_TOKEN` in the environment of the step,
-it also finds the open pull request of that commit, and its branch. Without one, a production deployment is of the
-default branch, and any other is of a branch named as its environment: set `PROBARA_BRANCH` to say otherwise.
+it also finds the open pull request of that commit, and its branch. Without one, a production deployment of a
+commit that the default branch holds in the checkout is of the default branch, and any other is of the branch
+`deployment/<environment>`, which no other branch compares with. A dispatch without a `ref` has no branch then, and the command exits 2: set
+`PROBARA_BRANCH`. The branch checked out is never taken for a commit it does not have checked out.
 
 ```yaml
 on: deployment_status

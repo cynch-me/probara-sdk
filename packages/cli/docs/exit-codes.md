@@ -120,7 +120,8 @@ a run: the log says so and links the project's runs.
 - `run create` with `PROBARA_RUN_ULID` already set; `run close` without a run.
 - `snap finalize` without a nonce, when the CI names none either.
 - `snap upload` without a directory, or with one that is missing or, without `--allow-empty`, holds no image; a file of
-  a type Probara does not take, or a `.probara.json` that cannot be used; a
+  a type Probara does not take, or a `.probara.json` that cannot be used; a file a run saved that is missing, or one outside
+  of the folder; a
   `--viewport` or `--shard` that does not parse; no full commit or no branch known (set
   `PROBARA_COMMIT` and `PROBARA_BRANCH` outside a CI).
 - `snap skip`, or `snap finalize --skip-if-empty`, without a full commit or a branch.

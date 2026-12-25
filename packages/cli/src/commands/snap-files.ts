@@ -2,10 +2,11 @@
  * The files `probara snap upload` sends: the images and the ARIA snapshots a directory holds,
  * the texts `--files` names, and what the `.probara.json` next to one says of it. Every problem is found before anything is sent.
  */
-import { readFile, stat } from 'node:fs/promises';
-import { dirname, extname, join, posix, resolve } from 'node:path';
+import { readFile, realpath, stat } from 'node:fs/promises';
+import { extname, isAbsolute, join, posix, relative, sep } from 'node:path';
 import {
   isSnapDiff,
+  SNAP_LIST,
   SNAP_SIDECAR as SIDECAR,
   type SavedSnapBuild,
   type SavedSnapList,
@@ -23,7 +24,7 @@ const TEXT = /\.(?:txt|log|csv|json|ya?ml|xml|html?|md|markdown|css|m?js)$/i;
 /** Texts are named: a directory of screenshots holds others, such as a report of the tool that took them. */
 const DEFAULT_FILES = ['**/*.{png,jpg,jpeg,webp,avif,gif}', '**/*.aria.{yml,yaml}'];
 /** The list a run saves next to the screenshots it did not send. */
-const LISTS = `**/build*${SIDECAR}`;
+const LISTS = `**/${SNAP_LIST}`;
 const NAME = '{name}';
 
 type Field = (value: unknown) => string | undefined;
@@ -119,12 +120,12 @@ interface Sidecar {
   unknown: string[];
 }
 
-async function sidecarOf(path: string, shown: string): Promise<Sidecar | undefined> {
+async function sidecarOf(path: string | undefined, shown: string): Promise<Sidecar | undefined> {
+  if (path === undefined) return undefined;
   let content: string;
   try {
     content = await readFile(path, 'utf8');
-  } catch (error) {
-    if ((error as { code?: unknown }).code === 'ENOENT') return undefined;
+  } catch {
     return { fields: {}, problems: [`${shown} could not be read`], unknown: [] };
   }
   const wrong = (problem: string) => ({ fields: {}, problems: [problem], unknown: [] });
@@ -152,6 +153,29 @@ function patternsOf(parsed: ParsedCommandLine, name: string): string[] | undefin
   return Array.isArray(given) && given.length > 0 ? given : undefined;
 }
 
+const optional =
+  (check: (value: unknown) => boolean): ((value: unknown) => boolean) =>
+  (value) =>
+    value === undefined || check(value);
+const isFlag = (value: unknown) => typeof value === 'boolean';
+
+/** What a list may say of its build. */
+const BUILD_FIELDS: Readonly<Record<keyof SavedSnapBuild, (value: unknown) => boolean>> = {
+  buildName: isText,
+  mode: (value) => value === 'ci' || value === 'monitoring',
+  subset: isFlag,
+  skipped: isFlag,
+  allowEmpty: isFlag,
+  baseBranch: isText,
+  referenceBranch: isText,
+  referenceCommit: isText,
+  testReport: (value) =>
+    isObject(value) &&
+    ['passed', 'failed', 'timedout', 'interrupted'].includes(value['status'] as string) &&
+    optional((start) => typeof start === 'number' && Number.isFinite(start))(value['startedAt']) &&
+    optional((duration) => typeof duration === 'number' && duration >= 0)(value['durationMs']),
+};
+
 function savedListOf(content: string): SavedSnapList | undefined {
   let list: unknown;
   try {
@@ -159,23 +183,33 @@ function savedListOf(content: string): SavedSnapList | undefined {
   } catch {
     return undefined;
   }
-  if (!isObject(list) || !isObject(list['build']) || !Array.isArray(list['files']))
-    return undefined;
-  const files = (list['files'] as unknown[]).filter(
-    (file): file is string => typeof file === 'string',
-  );
-  return { build: list['build'], files };
+  if (!isObject(list)) return undefined;
+  const { build, files } = list;
+  if (!isObject(build) || !Array.isArray(files) || !files.every(isText)) return undefined;
+  return Object.entries(BUILD_FIELDS).every(([name, check]) => optional(check)(build[name]))
+    ? { build, files: files as string[] }
+    : undefined;
 }
 
 /** The builds runs saved under `root`, with the paths of their files from `root`. */
-async function savedListsUnder(root: string, ignore: string[]): Promise<SavedSnapList[]> {
-  const paths = await glob(LISTS, { ...GLOB, cwd: root, ignore });
+async function savedListsUnder(
+  root: string,
+  ignore: string[],
+  folder: Folder,
+): Promise<SavedSnapList[]> {
   const lists: SavedSnapList[] = [];
-  for (const path of paths.sort()) {
-    const list = savedListOf(await readFile(join(root, path), 'utf8'));
-    if (list === undefined) continue;
-    const folder = posix.dirname(path);
-    lists.push({ build: list.build, files: list.files.map((file) => posix.join(folder, file)) });
+  for (const path of (await matching([LISTS], root, ignore, folder)).sort()) {
+    const real = await folder.realPathOf(path);
+    const list = real === undefined ? undefined : savedListOf(await readFile(real, 'utf8'));
+    if (list === undefined) {
+      throw new UsageError(
+        `${folder.shownOf(path)} is not the list of a build a run saved: run the tests again, or remove it`,
+        HELP,
+      );
+    }
+    const files: string[] = [];
+    for (const file of list.files) files.push(await folder.named(path, file));
+    lists.push({ build: list.build, files });
   }
   return lists;
 }
@@ -187,17 +221,70 @@ const GLOB = {
   followSymbolicLinks: false,
 } as const;
 
+/** The only way to a file of a directory: its real path, which is never outside of the one of the directory. */
+interface Folder {
+  /** Answers `undefined` when there is no such file. */
+  realPathOf: (path: string) => Promise<string | undefined>;
+  /** The path from the directory of what a file at `from` names. */
+  named: (from: string, name: string) => Promise<string>;
+  shownOf: (path: string) => string;
+}
+
+function leaves(path: string): boolean {
+  return path === '..' || path.startsWith('../') || path.startsWith(`..${sep}`) || isAbsolute(path);
+}
+
+async function folderAt({ root, shown }: SnapDirectory): Promise<Folder> {
+  const real = await realpath(root);
+  const shownOf = (path: string) => `${shown.replace(/[\\/]+$/, '')}/${path}`;
+  const outside = (what: string) => new UsageError(`${what} is outside of ${shown}`, HELP);
+  const realPathOf = async (path: string) => {
+    let found: string;
+    try {
+      found = await realpath(join(root, path));
+    } catch (error) {
+      if (['ENOENT', 'ENOTDIR'].includes(String((error as { code?: unknown }).code)))
+        return undefined;
+      throw new UsageError(`${shownOf(path)} could not be read`, HELP);
+    }
+    if (leaves(relative(real, found))) throw outside(shownOf(path));
+    return found;
+  };
+  const named = async (from: string, name: string) => {
+    const path = posix.join(posix.dirname(from), name);
+    const foreign = name.includes('\\') || /^[a-z]:/i.test(name) || posix.isAbsolute(name);
+    if (foreign || leaves(path)) throw outside(`${name}, which ${shownOf(from)} names,`);
+    if ((await realPathOf(path)) === undefined) {
+      throw new UsageError(`${shownOf(path)} is missing, and ${shownOf(from)} names it`, HELP);
+    }
+    return path;
+  };
+  return { realPathOf, named, shownOf };
+}
+
+/** The files the patterns match. One behind a link is only looked at, to refuse a link out of the directory. */
+async function matching(
+  patterns: string[],
+  root: string,
+  ignore: string[],
+  { realPathOf }: Folder,
+): Promise<string[]> {
+  const options = { ...GLOB, cwd: root, ignore };
+  const linked = await glob(patterns, { ...options, followSymbolicLinks: true });
+  for (const path of linked) await realPathOf(path);
+  return glob(patterns, options);
+}
+
 interface Found {
   /** From `root` with `/`, sorted. */
   paths: string[];
   lists: SavedSnapList[];
+  folder: Folder;
 }
 
 /** The files to send, and the builds they were saved for. */
-async function filesUnder(
-  parsed: ParsedCommandLine,
-  { root, shown, allowEmpty }: SnapDirectory,
-): Promise<Found> {
+async function filesUnder(parsed: ParsedCommandLine, directory: SnapDirectory): Promise<Found> {
+  const { root, shown, allowEmpty } = directory;
   const isDirectory = await stat(root).then(
     (stats) => stats.isDirectory(),
     () => false,
@@ -205,10 +292,11 @@ async function filesUnder(
   if (!isDirectory) throw new UsageError(`${shown} is not a directory`, HELP);
   const files = patternsOf(parsed, 'files');
   const ignore = patternsOf(parsed, 'ignore') ?? [];
-  const lists = await savedListsUnder(root, ignore);
+  const folder = await folderAt(directory);
+  const lists = await savedListsUnder(root, ignore, folder);
   const listed = lists.flatMap((list) => list.files.map((file) => escapePath(file)));
   const patterns = files ?? [...DEFAULT_FILES, ...listed];
-  const found = await glob(patterns, { ...GLOB, cwd: root, ignore });
+  const found = await matching(patterns, root, ignore, folder);
   const paths = found.filter((path) => !path.endsWith(SIDECAR)).sort();
   if (paths.length === 0 && lists.length === 0 && !allowEmpty) {
     throw new UsageError(
@@ -228,7 +316,7 @@ async function filesUnder(
       HELP,
     );
   }
-  return { paths, lists };
+  return { paths, lists, folder };
 }
 
 /** What the name of a file says of it. */
@@ -281,8 +369,7 @@ export async function screenshotsUnder(
   described: Partial<SnapScreenshotInput>,
   { logger }: CommandContext,
 ): Promise<Map<string | undefined, SnapGroup>> {
-  const { root, shown } = directory;
-  const { paths, lists } = await filesUnder(parsed, directory);
+  const { paths, lists, folder } = await filesUnder(parsed, directory);
   const baseName = stringOf(parsed.values, 'base-name');
   if (baseName !== undefined && !baseName.includes(NAME) && paths.length > 1) {
     throw new UsageError(
@@ -296,8 +383,10 @@ export async function screenshotsUnder(
   const imagesFirst = [...paths].sort((a, b) => Number(ARIA.test(a)) - Number(ARIA.test(b)));
   for (const path of imagesFirst) {
     const { name, ...what } = whatOf(path);
-    const file = `${shown.replace(/[\\/]+$/, '')}/${path}${SIDECAR}`;
-    const sidecar = await sidecarOf(join(root, `${path}${SIDECAR}`), file);
+    const real = await folder.realPathOf(path);
+    if (real === undefined) throw new UsageError(`${folder.shownOf(path)} is missing`, HELP);
+    const file = folder.shownOf(`${path}${SIDECAR}`);
+    const sidecar = await sidecarOf(await folder.realPathOf(`${path}${SIDECAR}`), file);
     problems.push(...(sidecar?.problems ?? []));
     if (sidecar !== undefined && sidecar.unknown.length > 0) {
       logger.warn(
@@ -305,6 +394,10 @@ export async function screenshotsUnder(
       );
     }
     const trace = sidecar?.fields.trace;
+    const tracePath =
+      typeof trace === 'string' && text(trace) === undefined
+        ? await folder.realPathOf(await folder.named(`${path}${SIDECAR}`, trace))
+        : undefined;
     const screenshot: SnapScreenshotInput = {
       name,
       ...described,
@@ -312,8 +405,8 @@ export async function screenshotsUnder(
       ...what,
       ...(what.kind === 'aria' ? sharedWith(images.get(name)) : {}),
       ...sidecar?.fields,
-      ...(typeof trace === 'string' ? { trace: resolve(dirname(join(root, path)), trace) } : {}),
-      path: join(root, path),
+      ...(tracePath === undefined ? {} : { trace: tracePath }),
+      path: real,
     };
     screenshots.set(path, screenshot);
     if (IMAGE.test(path)) images.set(name, screenshot);

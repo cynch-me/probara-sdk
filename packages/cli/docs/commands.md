@@ -1219,8 +1219,8 @@ Exit codes:
      retries. The log says why.
   2  Usage, configuration or input error (unknown option, invalid value, not configured, no
      directory or a directory that is missing or holds no image, a file of a type Probara does not
-     take, a .probara.json that cannot be used, no full commit or no branch known). Nothing was
-     sent.
+     take, a .probara.json that cannot be used, a file a run saved that is missing or out of its
+     folder, no full commit or no branch known). Nothing was sent.
 ```
 
 Use it for screenshots a reporter did not take: a tool of its own, a design system, the stories of
@@ -1286,6 +1286,9 @@ the folders of several runs at once. Those with the same build name are one buil
 ```bash
 probara snap upload packages/shop/.probara-snap packages/admin/.probara-snap
 ```
+
+A list (`build.probara.json`) that is damaged, a file it names that is missing, and a file outside of the folder, by its path or by a
+link, are errors (exit 2): nothing is sent. Run the tests again.
 
 [Cached pipelines](ci/cached-pipelines.md) has whole jobs with Turborepo and Nx.
 

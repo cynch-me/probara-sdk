@@ -8,7 +8,9 @@ token, and each commit gets a whole build, whatever ran.
 
 1. Set `PROBARA_SNAP_OUTPUT` (`snapOutput`) to a folder. The reporters for Playwright, Vitest, Cypress and
    Storybook then write each image there, with a `.probara.json` that holds the rest: the name, the test, the
-   tags, the options, the ARIA snapshot and the trace. A run replaces what the one before saved.
+   tags, the options, the ARIA snapshot and the trace. Each build name and each shard has a
+   folder of its own there. A run replaces what the one before saved, with another build name or shard total too, and the
+   shards of one run stay together.
 2. Declare the folder as an output of the task, and the variable as one of its inputs.
 3. Send the folders with [`probara snap upload`](../commands.md#probara-snap-upload), in a step that is not cached.
 
@@ -69,7 +71,7 @@ jobs:
 ```
 
 The commit, the branch and the pull request are the ones of this job, not the ones of the run that filled the
-cache. With `if: always()`, the screenshots are sent when a test fails too.
+cache. A reference branch, a reference commit or a base branch the run saved is kept, unless the command names another. With `if: always()`, the screenshots are sent when a test fails too.
 
 ## Nx
 

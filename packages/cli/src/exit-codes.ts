@@ -87,7 +87,7 @@ export const EXIT_CODES: readonly ExitCode[] = [
     code: EXIT_USAGE,
     commands: ['snap upload'],
     meaning:
-      'Usage, configuration or input error (unknown option, invalid value, not configured, no directory or a directory that is missing or holds no image, a file of a type Probara does not take, a .probara.json that cannot be used, no full commit or no branch known). Nothing was sent.',
+      'Usage, configuration or input error (unknown option, invalid value, not configured, no directory or a directory that is missing or holds no image, a file of a type Probara does not take, a .probara.json that cannot be used, a file a run saved that is missing or out of its folder, no full commit or no branch known). Nothing was sent.',
   },
   {
     code: EXIT_OK,

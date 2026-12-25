@@ -1,5 +1,8 @@
 import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -283,6 +286,50 @@ describe('probara snap upload', () => {
     );
     expect(runs.colorMode.stderr).toContain('[probara] --color-mode must be one of light, dark');
     expect(fake.requests).toEqual([]);
+  });
+
+  it('looks the branch of a dispatched commit up by its pull request, and never takes the default one', async () => {
+    let pulls: unknown[] = [];
+    const github = createServer((_request, response) => {
+      response.setHeader('content-type', 'application/json');
+      response.end(JSON.stringify(pulls));
+    }).listen(0, '127.0.0.1');
+    await once(github, 'listening');
+    const event = join(workspace, 'dispatch.json');
+    writeFileSync(
+      event,
+      JSON.stringify({
+        repository: { default_branch: 'main' },
+        client_payload: { git: { sha: COMMIT } },
+      }),
+    );
+    const dispatched = env({
+      PROBARA_COMMIT: undefined,
+      PROBARA_BRANCH: undefined,
+      GITHUB_ACTIONS: 'true',
+      GITHUB_EVENT_NAME: 'repository_dispatch',
+      GITHUB_EVENT_PATH: event,
+      GITHUB_REPOSITORY: 'acme/shop',
+      GITHUB_REF_NAME: 'main',
+      GITHUB_TOKEN: 'github-token',
+      GITHUB_SHA: 'b'.repeat(40),
+      GITHUB_API_URL: `http://127.0.0.1:${(github.address() as AddressInfo).port}`,
+    });
+    try {
+      const unknown = await probara(['snap', 'upload', 'stories'], dispatched);
+      expect(unknown.exitCode).toBe(2);
+      expect(unknown.stderr).toContain('The branch is not known: set PROBARA_BRANCH');
+      expect(fake.requests).toEqual([]);
+      const head = { sha: COMMIT, ref: 'feat/cart', repo: { full_name: 'acme/shop' } };
+      pulls = [{ number: 8, state: 'open', head, base: { ref: 'main' } }];
+      const known = await probara(['snap', 'upload', 'stories'], dispatched);
+      expect(known.exitCode, known.stderr).toBe(0);
+      expect(created()).toMatchObject([
+        { commit: COMMIT, branch: 'feat/cart', pullRequestNumber: 8 },
+      ]);
+    } finally {
+      github.close();
+    }
   });
 
   it('is a usage error (2) without a full commit or a branch: nothing is sent', async () => {

@@ -83,8 +83,9 @@ interface BuildTarget {
 /** The build the flags, their variables, the CI and git name, or `undefined` (already logged). */
 async function targetOf(
   parsed: ParsedCommandLine,
-  { io, logger }: CommandContext,
+  context: CommandContext,
 ): Promise<BuildTarget | undefined> {
+  const { io, logger } = context;
   const { values } = parsed;
   const { buildName, nonce, baseBranch } = snapSettingsOf(parsed, io.env);
   const pullRequest = resolvePullRequestSetting(
@@ -104,12 +105,18 @@ async function targetOf(
     io.env,
     (name) => `--${name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`,
   );
-  const { commit, branch } = await resolveSnapSource({
+  const source = {
+    ...runtimeOf(context),
     commit: stringOf(values, 'commit'),
     branch: stringOf(values, 'branch'),
-    env: io.env,
+    pullRequest: pullRequest.value,
     cwd: io.cwd,
-  });
+  };
+  const named = await resolveSnapSource(source);
+  const { commit, branch } =
+    named.branch === undefined && named.commit !== undefined && values.get('dry-run') !== true
+      ? await resolveSnapSource({ ...source, findPullRequest: true })
+      : named;
   const wrong = [pullRequest.problem, ...problems].filter((problem) => problem !== undefined);
   if (wrong.length > 0) {
     for (const problem of wrong) logger.error(problem);
@@ -350,9 +357,17 @@ function testReportOf(saved: readonly SavedSnapBuild[]): SnapTestReport | undefi
       };
 }
 
-/** The options of the build of a group: the ones of the runs that saved it, under what the command says. */
-function savedOptionsOf({ saved, screenshots }: SnapGroup) {
-  const mode = saved.find((build) => build.mode !== undefined)?.mode;
+/** The options of the build of a group: the ones of the runs that saved it, where the command says none. */
+function savedOptionsOf({ saved, screenshots }: SnapGroup, target: BuildTarget) {
+  const first = <Name extends keyof SavedSnapBuild>(name: Name) =>
+    saved.find((build) => build[name] !== undefined)?.[name];
+  const baseBranch = first('baseBranch');
+  const reference = saved.find(
+    (build) => build.referenceBranch !== undefined || build.referenceCommit !== undefined,
+  );
+  const comparesItself =
+    target.referenceBranch !== undefined || target.referenceCommit !== undefined;
+  const mode = first('mode');
   const testReport = testReportOf(saved);
   const skipped = saved.length > 0 && saved.every((build) => build.skipped === true);
   return {
@@ -361,6 +376,10 @@ function savedOptionsOf({ saved, screenshots }: SnapGroup) {
     ...(saved.some(({ allowEmpty }) => allowEmpty) ? { allowEmpty: true } : {}),
     ...(screenshots.length === 0 && skipped ? { skipped: true } : {}),
     ...(testReport === undefined ? {} : { testReport }),
+    ...(baseBranch === undefined ? {} : { baseBranch }),
+    ...(reference === undefined || comparesItself
+      ? {}
+      : { referenceBranch: reference.referenceBranch, referenceCommit: reference.referenceCommit }),
   };
 }
 
@@ -429,7 +448,7 @@ export async function uploadSnapCommand(
     const summary = await uploadSnapScreenshots({
       ...options,
       ...runtimeOf(context),
-      ...savedOptionsOf(group),
+      ...savedOptionsOf(group, target),
       ...target,
       ...(buildName === undefined ? {} : { buildName }),
       sdk: { name: '@probara/cli', version: VERSION },

@@ -460,7 +460,7 @@ describe('Snap', { retries: 0 }, () => {
       cy.probaraSnap('cart');
       cy.probaraSnap('cart-whole', {
         fullPage: true,
-        threshold: 0.1,
+        diff: 'sensitive',
         mask: ['.total'],
         hide: ['.clock'],
         remove: ['.banner'],

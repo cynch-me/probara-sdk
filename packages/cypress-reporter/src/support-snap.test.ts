@@ -129,12 +129,12 @@ describe('cy.probaraSnap', () => {
     expect(described(fake)[0]).not.toHaveProperty('url');
   });
 
-  it('takes the whole page, masks, hides and removes what the options name, and sends the threshold', async () => {
+  it('takes the whole page, masks, hides and removes what the options name, and sends the comparison', async () => {
     const fake = browser();
 
     await snap(fake, 'cart-whole', {
       fullPage: true,
-      threshold: 0.2,
+      diff: 'sensitive',
       mask: ['.total'],
       hide: ['.clock'],
       remove: ['.banner'],
@@ -150,7 +150,7 @@ describe('cy.probaraSnap', () => {
       ['[data-probara-snap="blackout"]', '[data-probara-snap-mask]', '.total'],
       '#FF00FF',
     ]);
-    expect(described(fake)[0]).toMatchObject({ threshold: 0.2 });
+    expect(described(fake)[0]).toMatchObject({ diff: 'sensitive' });
   });
 
   it('holds the page still and masks it while Cypress takes the picture, and gives the page back', async () => {
@@ -274,14 +274,14 @@ describe('cy.probaraSnap', () => {
     expect(fake.screenshots).toHaveLength(3);
   });
 
-  it('refuses a blank name and a threshold out of range', async () => {
+  it('refuses a blank name and a wrong option', async () => {
     const fake = browser();
 
     await expect(snap(fake, ' ')).rejects.toThrow(
       'probaraSnap(): the name must be a non-blank string',
     );
-    await expect(snap(fake, 'cart', { threshold: 2 })).rejects.toThrow(
-      'probaraSnap(): threshold must be a number from 0 to 1',
+    await expect(snap(fake, 'cart', { diff: 'loose' as never })).rejects.toThrow(
+      'probaraSnap(): diff must be strict, sensitive, standard, tolerant or relaxed',
     );
     expect(fake.screenshots).toEqual([]);
   });

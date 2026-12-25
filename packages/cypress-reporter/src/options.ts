@@ -231,6 +231,7 @@ export function resolveSetup(options: ProbaraCypressOptions, rootDir: string): S
     rootDir,
     clientName: CLIENT_NAME,
     logStream: LOG_STREAM,
+    snap: snap.snap,
     adapterProblems: [
       keyIncludesFile.problem,
       captureOutput.problem,

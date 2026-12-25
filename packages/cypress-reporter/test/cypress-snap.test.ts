@@ -36,7 +36,8 @@ interface Screenshot {
   browser?: string;
   viewport?: { width: number; height: number };
   colorMode?: string;
-  threshold?: number;
+  diff?: unknown;
+  kind?: string;
   /** None for a screenshot of `cy.screenshot`. */
   test?: {
     automationKey: string;
@@ -86,7 +87,7 @@ describe('a real cypress run whose specs call cy.probaraSnap', () => {
     // Two tests fail on purpose: the name used twice, and the one that fails after its screenshot.
     expect(run.exitCode, outputOf(run)).toBe(2);
     expect(run.stdout).toContain(
-      `[probara] Sent 13 screenshots to the Snap build #1 (${String(fake.snapFiles().length)} new files): ${fake.baseUrl}/projects/SHOP/snap/${fake.snapBuilds()[0]?.ulid ?? ''}`,
+      `[probara] Sent 16 screenshots to the Snap build #1 (${String(fake.snapFiles().length)} new files): ${fake.baseUrl}/projects/SHOP/snap/${fake.snapBuilds()[0]?.ulid ?? ''}`,
     );
     expect(outputOf(run)).not.toContain(TOKEN);
   });
@@ -96,7 +97,9 @@ describe('a real cypress run whose specs call cy.probaraSnap', () => {
       { commit: COMMIT, branch: 'feat/cart', jobStatus: 'progress', runUlid: fake.runs()[0]?.ulid },
     ]);
     const screenshots = screenshotsOf(fake);
-    const ofTests = screenshots.filter(({ test }) => test !== undefined);
+    const ofTests = screenshots.filter(
+      ({ kind, test }) => kind !== 'failure' && test !== undefined,
+    );
     expect(
       ofTests.map(({ name, test }) => `${test?.automationKey ?? ''} | ${name}`).sort(),
     ).toEqual(
@@ -160,7 +163,7 @@ describe('a real cypress run whose specs call cy.probaraSnap', () => {
     const viewport = screenshotsOf(fake).find(
       ({ name, test }) => name === 'cart' && test?.automationKey === keyOf('takes the cart'),
     );
-    expect(whole?.threshold).toBe(0.1);
+    expect(whole?.diff).toBe('sensitive');
     expect(whole?.sha256).not.toBe(viewport?.sha256);
     // The same name in another test, of a page without its banner: a screenshot of its own.
     const other = screenshotsOf(fake).find(
@@ -189,14 +192,23 @@ describe('a real cypress run whose specs call cy.probaraSnap', () => {
     ]);
   });
 
-  it('sends a screenshot of cy.screenshot with snapScreenshots, named after its spec, and no failure', () => {
-    const plain = screenshotsOf(fake).filter(({ test }) => test === undefined);
+  it('sends a screenshot of cy.screenshot with snapScreenshots, named after its spec, and each failure with its test and retry', () => {
+    const all = screenshotsOf(fake);
+    const plain = all.filter(({ test }) => test === undefined);
     expect(plain.map(({ name }) => name)).toEqual([`${SPEC} plain`]);
+    const failures = all.filter(({ kind }) => kind === 'failure');
+    expect(failures.map(({ test }) => [test?.automationKey, test?.retry]).sort()).toEqual([
+      [keyOf('fails after its screenshot'), 0],
+      [keyOf('takes its screenshots again on its retry'), 0],
+      [keyOf('uses a name twice'), 0],
+    ]);
   });
 
   it('sends the screenshots of the last attempt of a retried test', () => {
     const retried = screenshotsOf(fake).filter(
-      ({ test }) => test?.automationKey === keyOf('takes its screenshots again on its retry'),
+      ({ kind, test }) =>
+        kind !== 'failure' &&
+        test?.automationKey === keyOf('takes its screenshots again on its retry'),
     );
     expect(retried.map(({ name, test }) => [name, test?.retry])).toEqual([
       ['retried', 1],
@@ -216,7 +228,8 @@ describe('a real cypress run whose specs call cy.probaraSnap', () => {
 
   it('keeps the screenshots out of the result attachments, and the failure screenshots in them', () => {
     const staged = fake.stagedFiles();
-    const snapped = new Set(screenshotsOf(fake).map((screenshot) => screenshot.sha256));
+    const captured = screenshotsOf(fake).filter(({ kind }) => kind !== 'failure');
+    const snapped = new Set(captured.map(({ sha256 }) => sha256));
     expect(staged.filter((file) => snapped.has(file.sha256))).toEqual([]);
     expect(staged.filter((file) => file.type.includes('probara.snap'))).toEqual([]);
     // One per failed attempt: the name used twice, the first attempt of the retried test, and the failure.

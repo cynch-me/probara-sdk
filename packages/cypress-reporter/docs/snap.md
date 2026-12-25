@@ -107,28 +107,27 @@ After a command that yields no element, such as `cy.visit()`, it captures the pa
 
 <!-- snap-options-table -->
 
-| Option               | Type                              | Default                         | What it does                                                                                                             |
-| -------------------- | --------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `padding`            | `number \| number[]`              | none                            | Pixels of the page around the element, on all sides or as in CSS: `[vertical, horizontal]`, `[top, right, bottom, left]` |
-| `clip`               | `{ x, y, width, height }`         | none                            | Capture this part of the page                                                                                            |
-| `fullPage`           | `boolean`                         | `false`                         | Take the whole scrollable page instead of the viewport                                                                   |
-| `viewports`          | list, see [viewports](#viewports) | the size of the page            | Take a screenshot at each of these sizes                                                                                 |
-| `mask`               | `string[]`                        | none                            | Paint a box over the elements of these CSS selectors                                                                     |
-| `maskColor`          | `string`                          | `#FF00FF`                       | The color of the boxes                                                                                                   |
-| `hide`               | `string[]`                        | none                            | Make the elements of these CSS selectors invisible, keeping their space                                                  |
-| `remove`             | `string[]`                        | none                            | Take the elements of these CSS selectors out of the layout                                                               |
-| `css`                | `string`                          | none                            | CSS of the capture alone                                                                                                 |
-| `animations`         | `'disabled' \| 'allow'`           | `disabled`                      | `allow` leaves CSS animations and transitions running                                                                    |
-| `stabilize`          | `boolean` or an object of steps   | `true`                          | The [steps](#what-cyprobarasnap-does-before-the-capture) that hold the page still                                        |
-| `timeout`            | `number`                          | `10000`                         | How long the page has to settle, in milliseconds                                                                         |
-| `onBeforeScreenshot` | `(element) => void`               | `Cypress.Screenshot.defaults()` | Called right before the picture, with the page held still                                                                |
-| `onAfterScreenshot`  | `(element, props) => void`        | `Cypress.Screenshot.defaults()` | Called right after the picture, with what Cypress says of the file                                                       |
-| `threshold`          | `number`                          | Probara's default               | How different two pixels must be to count as a change, from 0 to 1                                                       |
-| `diff`               | preset or detectors               | the project's                   | How the screenshot is compared: see [not sent yet](#not-sent-yet)                                                        |
-| `tag`                | `string \| string[]`              | none                            | Tags of the screenshot                                                                                                   |
-| `description`        | `string`                          | none                            | What the screenshot shows, for its reviewer                                                                              |
-| `locale`             | `string`                          | the `lang` of `<html>`          | The language of the page, such as `es-CO`                                                                                |
-| `baseName`           | `string \| string[]`              | its own name                    | The names of the screenshots to compare with, the first that has a baseline                                              |
+| Option               | Type                                      | Default                         | What it does                                                                                                             |
+| -------------------- | ----------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `padding`            | `number \| number[]`                      | none                            | Pixels of the page around the element, on all sides or as in CSS: `[vertical, horizontal]`, `[top, right, bottom, left]` |
+| `clip`               | `{ x, y, width, height }`                 | none                            | Capture this part of the page                                                                                            |
+| `fullPage`           | `boolean`                                 | `false`                         | Take the whole scrollable page instead of the viewport                                                                   |
+| `viewports`          | list, see [viewports](#viewports)         | the size of the page            | Take a screenshot at each of these sizes                                                                                 |
+| `mask`               | `string[]`                                | none                            | Paint a box over the elements of these CSS selectors                                                                     |
+| `maskColor`          | `string`                                  | `#FF00FF`                       | The color of the boxes                                                                                                   |
+| `hide`               | `string[]`                                | none                            | Make the elements of these CSS selectors invisible, keeping their space                                                  |
+| `remove`             | `string[]`                                | none                            | Take the elements of these CSS selectors out of the layout                                                               |
+| `css`                | `string`                                  | none                            | CSS of the capture alone                                                                                                 |
+| `animations`         | `'disabled' \| 'allow'`                   | `disabled`                      | `allow` leaves CSS animations and transitions running                                                                    |
+| `stabilize`          | `boolean` or an object of steps           | `true`                          | The [steps](#what-cyprobarasnap-does-before-the-capture) that hold the page still                                        |
+| `timeout`            | `number`                                  | `10000`                         | How long the page has to settle, in milliseconds                                                                         |
+| `onBeforeScreenshot` | `(element) => void`                       | `Cypress.Screenshot.defaults()` | Called right before the picture, with the page held still                                                                |
+| `onAfterScreenshot`  | `(element, props) => void`                | `Cypress.Screenshot.defaults()` | Called right after the picture, with what Cypress says of the file                                                       |
+| `diff`               | `'tolerant'`, another preset or detectors | the project's                   | How different the images must be to count as a change: see [comparison](#how-screenshots-are-compared)                   |
+| `tag`                | `string \| string[]`                      | none                            | Tags of the screenshot                                                                                                   |
+| `description`        | `string`                                  | none                            | What the screenshot shows, for its reviewer                                                                              |
+| `locale`             | `string`                                  | the `lang` of `<html>`          | The language of the page, such as `es-CO`                                                                                |
+| `baseName`           | `string \| string[]`                      | its own name                    | The names of the screenshots to compare with, the first that has a baseline                                              |
 
 To treat an element the same in every test, mark it in the page:
 
@@ -166,10 +165,42 @@ A page taller than the browser window is captured whole, in parts Cypress joins.
 name (`cypress/e2e/cart.cy.js total`), and is linked to no test. It gets none of the steps above: prefer
 `cy.probaraSnap`.
 
-## Not sent yet
+## How screenshots are compared
 
-Probara Snap does not take `description`, `diff` and `tag` yet: the screenshot is sent without
-them, with one warning.
+`diff` says how different two images must be to count as a change. Without it, the one of the Snap settings of
+the project is used.
+
+- A preset, from the one that sees the most to the one that sees the least: `strict`, `sensitive`, `standard`,
+  `tolerant`, `relaxed`.
+- Detectors of your own: `{ detectors: [{ colorThreshold: 0.2, minDiffArea: 4 }], antialiasing: true }`. A
+  detector finds a change where at least `minDiffArea` pixels differ by more than `colorThreshold`, from 0 to 1.
+
+It took the place of `threshold`: a call that still has it fails, and says so.
+
+What is too long is cut with a warning: a `description` at 2,000 characters, a tag at 128, and the tags after
+the 50th are left out.
+
+## Credentials in CI
+
+`PROBARA_API_TOKEN` sends the results and the screenshots: an app token, or an upload key that reaches one project
+only. In GitHub Actions the screenshots need no token: give the job `id-token: write`, and turn on GitHub Actions
+sign-in in the Snap settings of the project. The pull request of a fork, which gets no secret, is let in by its
+own setting:
+
+```yaml
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PROBARA_SNAP: 'true'
+```
+
+The results still need the token. A job without one sends only its screenshots when the `snap` option is on
+(`PROBARA_SNAP=true`), and says so. [Probara Snap in CI](https://github.com/cynch-me/probara-sdk/blob/main/packages/cli/docs/ci/snap.md#credentials) has
+the setup of each one and what a refusal means.
 
 ## The commit and the branch
 
@@ -338,8 +369,10 @@ of a `cypress run`.
 ## Failure screenshots
 
 The screenshots Cypress takes of a failed attempt and the files a test attaches stay
-[attachments](attachments.md#screenshots) of the result. Only `cy.probaraSnap`, and `cy.screenshot` with
-`snapScreenshots`, send screenshots to Probara Snap. Those of `cy.probaraSnap` are not attached to the result.
+[attachments](attachments.md#screenshots) of the result. With `snapScreenshots`, the ones of a failed attempt are
+sent to Probara Snap too, as failures of the build linked to their test. That needs `attachScreenshots`, which is
+on by default: a failure whose test is not known is left out. The screenshots of `cy.probaraSnap` are not
+attached.
 
 ## When the upload fails
 

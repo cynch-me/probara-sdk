@@ -6,7 +6,11 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startFakeProbara, type FakeProbara } from '@probara/test-support/fake-probara';
+import {
+  githubOidcEnv,
+  startFakeProbara,
+  type FakeProbara,
+} from '@probara/test-support/fake-probara';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { resetRun } from './run.js';
 import { resultsFile, screenshotsFile, sessionDir, writeJson } from './session-files.js';
@@ -176,6 +180,24 @@ describe('the plugin of a run whose tests call cy.probaraSnap', () => {
       `info: Sent 3 screenshots to the Snap build #1 (3 new files): ${fake.baseUrl}/projects/SHOP/snap/${fake.snapBuilds()[0]?.ulid ?? ''}`,
     ]);
     expect(lines.join('\n')).not.toContain(TOKEN);
+  });
+
+  it('sends only the screenshots of a GitHub Actions job without a token that takes part in Snap', async () => {
+    await fake.close();
+    fake = await startFakeProbara({ token: TOKEN, snapCi: { project: 'SHOP', oidc: true } });
+    const events = plugin({ snap: true });
+    Object.assign(reporterEnv(events), {
+      PROBARA_API_TOKEN: '',
+      ...githubOidcEnv(fake.githubOidcUrl),
+    });
+    await run(events, [resultOf('Cart adds an item', 'passed', snapped('cart', 1))]);
+
+    expect(fake.snapBuilds()[0]?.screenshots).toMatchObject([{ name: 'cart' }]);
+    expect(fake.runs()).toEqual([]);
+    expect(fake.reports()).toEqual([]);
+    expect(lines.filter((line) => /API token|error:/.test(line))).toEqual([
+      'info: The API token is not set: this job sends only its Snap screenshots, not its test results',
+    ]);
   });
 
   it('sends with each screenshot the reporter, the page, the browser version, Cypress and the retries its description holds', async () => {
@@ -430,7 +452,7 @@ describe('the plugin of a run whose tests call cy.probaraSnap', () => {
     expect(interactive.config.expose?.probara).toMatchObject({ snap: false });
   });
 
-  it('sends the screenshots of cy.screenshot with snapScreenshots, those of the last attempt, and never a failure', async () => {
+  it('sends the screenshots of cy.screenshot with snapScreenshots, those of the last attempt, and every failure with its test', async () => {
     const png = (seed: number) =>
       new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, seed]);
     const folder = mkdtempSync(join(scratch, 'screenshots-'));
@@ -452,19 +474,28 @@ describe('the plugin of a run whose tests call cy.probaraSnap', () => {
     await shoot(events, 'total (attempt 2)', 2, { name: 'cart/total', testAttemptIndex: 1 });
     await shoot(events, 'Cart -- pays', 3);
     await shoot(events, 'Cart -- pays (failed)', 4, { testFailure: true });
-    writeJson(DIR, resultsFile(SPEC), { spec: SPEC, results: [], ignored: 0 });
-    await events.emit('after:spec', { relative: SPEC }, { stats: { tests: 1, failures: 0 } });
+    const failed = { name: 'pays.png', path: join(folder, 'Cart -- pays (failed).png') };
+    writeJson(DIR, resultsFile(SPEC), {
+      spec: SPEC,
+      results: [resultOf('Cart pays', 'failed', [failed])],
+      ignored: 0,
+    });
+    await events.emit('after:spec', { relative: SPEC }, { stats: { tests: 1, failures: 1 } });
     await events.emit('after:run', { totalDuration: 1 });
 
     const sent = fake.snapBuilds()[0]?.screenshots ?? [];
     expect(sent).toMatchObject([
       { name: 'cypress/e2e/cart.cy.js cart/total', browser: 'electron' },
       { name: 'cypress/e2e/cart.cy.js Cart -- pays', browser: 'electron' },
+      {
+        name: 'cypress/e2e/cart.cy.js Cart -- pays (failed)',
+        kind: 'failure',
+        test: { titlePath: ['Cart pays'], file: SPEC, retry: 0 },
+      },
     ]);
     expect(sent.map(({ sha256 }) => sha256)).toEqual(
-      [2, 3].map((seed) => createHash('sha256').update(png(seed)).digest('hex')),
+      [2, 3, 4].map((seed) => createHash('sha256').update(png(seed)).digest('hex')),
     );
-    expect(lines.join('\n')).toContain('1 failure screenshot');
   });
 
   it('keeps the capture out of the screenshots of failures, which stay attachments', async () => {

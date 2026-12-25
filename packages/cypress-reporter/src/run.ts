@@ -17,6 +17,7 @@ import {
   resolveConfig,
   sessionOptions,
   snapsOf,
+  snapTestOf,
   type AdapterSession,
   type AttachmentInput,
   type Logger,
@@ -297,9 +298,24 @@ function takeSnaps(
     rootDir: run.setup.core.rootDir,
     browser,
   });
+  for (const { path } of input.attachments ?? []) nameFailure(run, path, handed, retry);
   run.snaps.delete(test);
   if (screenshots.length > 0) run.snaps.set(test, screenshots);
   return input;
+}
+
+/** Gives the screenshot of a failure the test whose result carries the same file. */
+function nameFailure(
+  run: RunState,
+  path: string | undefined,
+  result: TestResultInput,
+  retry: number,
+): void {
+  if (path === undefined) return;
+  for (const failure of [...run.snaps.values()].flat()) {
+    if (failure.kind !== 'failure' || failure.path !== path) continue;
+    failure.test = snapTestOf(result, { retry, rootDir: run.setup.core.rootDir });
+  }
 }
 
 function testReportOf(results: CypressRunResults | undefined): SnapTestReport | undefined {
@@ -333,7 +349,7 @@ async function uploadSnaps(
   run.snaps.clear();
   const { snap, snapUpload } = run.setup;
   const skipped = snapUpload.skipped === true;
-  if (run.interactive || !run.reporter.enabled) return;
+  if (run.interactive || !(run.reporter.enabled || run.setup.snapOnly)) return;
   if (screenshots.length === 0 && !snap && !skipped) return;
   const joins = snap || run.parallel || snapUpload.nonce !== undefined;
   if (run.parallel && !snap && !skipped) run.logger.warn(SNAP_OPTION_MISSING);

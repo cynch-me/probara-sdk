@@ -5,6 +5,7 @@ import {
   parseCaseDisplayId,
   projectOfCase,
   toReportEntry,
+  type FailedTest,
   type ReportResultEntry,
   type ReportSummary,
   type ResolvedConfig,
@@ -215,6 +216,11 @@ export function warnIgnoredSource(
   }
 }
 
+/** Whether the summary of a command goes anywhere a script can read it. */
+export function wantsSummary(values: ReadonlyMap<string, OptionValue>): boolean {
+  return values.get('json') === true || (stringOf(values, 'summary-file')?.trim() ?? '') !== '';
+}
+
 /** Writes the summary of a command where `--json` and `--summary-file` ask for it. */
 export async function writeSummary(
   document: unknown,
@@ -233,6 +239,14 @@ export async function writeSummary(
       `Could not write the summary to ${path}: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
+}
+
+/** The failures of a dry run, with the case of each one the policy knows. */
+function failedTestsOf({ quarantined, blocking }: QuarantineSummary): FailedTest[] {
+  return [
+    ...quarantined.map((test) => ({ ...test, quarantined: true })),
+    ...blocking.map((test) => ({ ...test, quarantined: false })),
+  ];
 }
 
 export async function printDryRun(
@@ -269,7 +283,7 @@ export async function printDryRun(
       entries,
       filtered,
       dropped,
-      ...(quarantine === undefined ? {} : { quarantine }),
+      ...(quarantine === undefined ? {} : { failedTests: failedTestsOf(quarantine), quarantine }),
     },
     values,
     context,

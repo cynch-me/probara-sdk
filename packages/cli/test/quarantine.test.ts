@@ -104,6 +104,36 @@ describe('probara import junit --fail-on-failed-tests', () => {
     expect(dry.stderr).toContain('Quarantine dry run: the exit code stays 3 and would be 0');
   });
 
+  it('gives the case and the link of each failed test in the summary', async () => {
+    const link = (id: string) => `${fake.baseUrl}/projects/PRB?case=${id}`;
+    const pays = { title: 'Cart > pays', caseDisplayId: 'PRB-7', url: link('PRB-7') };
+    const dry = await importReport(ANOTHER_FAILURE, ['--dry-run', '--json']);
+    expect(JSON.parse(dry.stdout)).toMatchObject({
+      failedTests: [
+        { ...pays, quarantined: true },
+        { title: 'Cart > ships', automationKey: 'Cart > ships', quarantined: false },
+      ],
+    });
+    const run = await importReport(ANOTHER_FAILURE, ['--json', '--summary-file', 'summary.json']);
+    const document = JSON.parse(run.stdout) as { summary: { failedTests: object[] } };
+    const ships = { title: 'Cart > ships', caseDisplayId: 'PRB-101', url: link('PRB-101') };
+    expect(document).toMatchObject({
+      summary: {
+        failedTests: [
+          { ...pays, error: 'pays broke', quarantined: true },
+          { ...ships, error: 'ships broke', quarantined: false },
+        ],
+        quarantine: { quarantined: [pays], blocking: [ships] },
+      },
+    });
+    expect(JSON.parse(readFileSync(join(dir, 'summary.json'), 'utf8'))).toEqual(document);
+  });
+
+  it('reads the cases of the run only for a summary somebody asked for', async () => {
+    await importReport(ANOTHER_FAILURE);
+    expect(fake.requestsTo('caseKeys')).toHaveLength(0);
+  });
+
   it('is not excused by the quarantine of another repository', async () => {
     fake.setStability('PRB', {
       quarantined: [

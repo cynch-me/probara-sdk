@@ -108,7 +108,26 @@ script. Wrap one test command, and run the other checks in their own step.
 
 `summary.quarantine.status` is `excused`, `blocked`, `dry_run`, `off` or `unavailable`, next to the
 `quarantined` and `blocking` tests, the `otherFailures`, and `originalExitCode` and `exitCode`. Each test
-has its `title`, its `automationKey` and the message of its `error`.
+has its `title`, its `automationKey`, the message of its `error`, and the `caseDisplayId` of its case with
+the `url` of its page in Probara.
+
+`summary.failedTests` lists every test that failed in the end and that Probara recorded, whether or not
+the job uses quarantine. It has the same fields, and `quarantined`:
+
+```json
+{
+  "title": "Cart > ships",
+  "automationKey": "Cart > ships",
+  "caseDisplayId": "SHOP-42",
+  "url": "https://app.probara.net/projects/SHOP?case=SHOP-42",
+  "error": "ships broke",
+  "quarantined": false
+}
+```
+
+A `--dry-run` that asks for quarantine writes `quarantine` and `failedTests` at the root of the document.
+Nothing was recorded, so `caseDisplayId` and `url` are there only for a test linked by its case ID and for
+one in the quarantine list. The credential of a fork cannot read the cases of its run: the same applies.
 
 ## Matrix jobs: set the variant
 

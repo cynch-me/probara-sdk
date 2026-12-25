@@ -231,7 +231,13 @@ async function judgeReports(
     return { exitCode, files, tests };
   }
 
-  const summary = await sendReports(reports, gathered, outcome, { options, setup }, context);
+  const summary = await sendReports(
+    reports,
+    gathered,
+    outcome,
+    { options, setup, values },
+    context,
+  );
   const decision = summary.quarantine;
   logReasons(decision);
   const failed = reportingFailures(summary);

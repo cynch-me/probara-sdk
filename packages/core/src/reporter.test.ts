@@ -894,6 +894,7 @@ describe('createReporter', () => {
       attachmentErrors: [],
       warnings: [],
       projects: [],
+      failedTests: [],
     });
   });
 

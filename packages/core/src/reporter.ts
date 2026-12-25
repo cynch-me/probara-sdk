@@ -31,6 +31,7 @@ import {
   type ResolvedConfig,
   type ResolvedRun,
 } from './config.js';
+import { findRunCases, type FailedTest } from './failed-tests.js';
 import { findRepositoryRoot } from './git.js';
 import { createConsoleLogger, redact, type Logger } from './logger.js';
 import {
@@ -42,6 +43,7 @@ import {
 import {
   identityOf,
   quarantineLines,
+  type QuarantineFailure,
   type QuarantineSummary,
   type RunOutcome,
 } from './quarantine.js';
@@ -56,6 +58,7 @@ import {
   type TestResultInput,
 } from './result.js';
 import {
+  caseUrlOf,
   clientOf,
   configSecrets,
   isOptionsObject,
@@ -89,6 +92,12 @@ export interface ReporterOptions extends ProbaraOptions, RuntimeOptions {
    * and the results go to its first free sibling (`<name>-2.json`, ...).
    */
   replaceResultsFile?: boolean | undefined;
+  /**
+   * Look up the case of each failed test of the summary that was matched by its automation key, for
+   * `caseDisplayId` and `url`: it reads the cases of the run once the results were sent. Defaults to
+   * `false`: only a case that is known already is named. The credential of a fork cannot read them.
+   */
+  linkFailedTests?: boolean | undefined;
   /** What the adapter tells about its upload: the framework and its shard. */
   upload?: UploadOptions | undefined;
 }
@@ -166,6 +175,12 @@ export interface ReportSummary {
    * (`results` is then 0, and `path` is `resultsFile`).
    */
   resultsFile?: { path: string; results: number; error?: string };
+  /**
+   * The tests that failed in the end, of those Probara recorded: with the `outcome` of `complete`,
+   * its `failures`; without it, those whose last result failed or was blocked. A test linked to
+   * several cases is there once per case.
+   */
+  failedTests: FailedTest[];
   /**
    * What quarantine decided, when `complete` was told of a run that failed. The exit code may be 0
    * only when its `status` is `excused`.
@@ -299,6 +314,7 @@ function emptySummary(status: ReportSummary['status']): ReportSummary {
     attachmentErrors: [],
     warnings: [],
     projects: [],
+    failedTests: [],
   };
 }
 
@@ -798,6 +814,11 @@ function activeReporter(
   /** The failures Probara recorded, and those of them recorded as quarantined, by identity. */
   const recordedFailures = new Set<string>();
   const recordedQuarantined = new Set<string>();
+  /** Each test with a recorded failure: its last one, and whether its last result is that one. */
+  const failedOnce = new Map<
+    string,
+    { projectId: string; title: string; entry: ReportResultEntry; ended: boolean }
+  >();
   const clean = (text: string) => redact(text, configSecrets(config));
   /** Whether Probara gave the job of a fork no credential, which was logged when it happened. */
   let refused = false;
@@ -953,9 +974,18 @@ function activeReporter(
         summary.unmatched.push({ reason: outcome.reason, ...pending.label });
         session.summary.unmatched += 1;
       }
-      if (outcome?.outcome === 'recorded' && isFailure(pending.entry.status)) {
-        recordedFailures.add(identityOf(pending.entry));
-        if (pending.entry.quarantined === true) recordedQuarantined.add(identityOf(pending.entry));
+      if (outcome?.outcome === 'recorded') {
+        const { entry, input } = pending;
+        const identity = identityOf(entry);
+        if (isFailure(entry.status)) {
+          recordedFailures.add(identity);
+          if (entry.quarantined === true) recordedQuarantined.add(identity);
+          const { projectId } = session;
+          failedOnce.set(identity, { projectId, title: titleOf(input), entry, ended: true });
+        } else {
+          const failure = failedOnce.get(identity);
+          if (failure !== undefined) failure.ended = false;
+        }
       }
       if (pending.attachments.length === 0) return;
       if (outcome?.outcome === 'recorded') {
@@ -1453,6 +1483,74 @@ function activeReporter(
     summary.quarantine = decision;
   }
 
+  /** Lists the failed tests in the summary, each with its case when it can be known. */
+  async function listFailedTests(outcome: RunOutcome | undefined): Promise<void> {
+    const failures =
+      outcome === undefined
+        ? undefined
+        : new Set(
+            outcome.failures.flatMap((input) =>
+              (convert(input) ?? []).map(({ conversion }) => identityOf(conversion.entry)),
+            ),
+          );
+    const unnamed: QuarantineFailure[] = [];
+    for (const [identity, { projectId, title, entry, ended }] of failedOnce) {
+      if (!(failures?.has(identity) ?? ended)) continue;
+      const { automationKey, caseDisplayId, error } = entry;
+      const test: FailedTest = {
+        title,
+        ...(automationKey === undefined ? {} : { automationKey }),
+        ...(caseDisplayId === undefined
+          ? {}
+          : { caseDisplayId, url: caseUrlOf(config, projectId, caseDisplayId) }),
+        ...(error?.message === undefined ? {} : { error: error.message }),
+        quarantined: entry.quarantined === true,
+      };
+      summary.failedTests.push(test);
+      unnamed.push(test);
+    }
+    const { blocking = [], flakyNewTests = [] } = summary.quarantine ?? {};
+    unnamed.push(...blocking, ...flakyNewTests);
+    await nameCases(unnamed.filter((test) => test.caseDisplayId === undefined));
+  }
+
+  /** Names the case of each of `tests`, all of the configured project: a linked one has its own. */
+  async function nameCases(tests: readonly QuarantineFailure[]): Promise<void> {
+    if (tests.length === 0) return;
+    const { projectId } = config;
+    const matcher =
+      config.quarantine === 'off'
+        ? undefined
+        : await quarantinedIn(projectId).catch(() => undefined);
+    const nameBy = (caseOf: (key: string) => string | undefined): void => {
+      for (const test of tests) {
+        if (test.caseDisplayId !== undefined || test.automationKey === undefined) continue;
+        const caseDisplayId = caseOf(test.automationKey);
+        if (caseDisplayId === undefined) continue;
+        test.caseDisplayId = caseDisplayId;
+        test.url = caseUrlOf(config, projectId, caseDisplayId);
+      }
+    };
+    if (matcher !== undefined) nameBy((key) => matcher.caseOf(key));
+    const recorded = new Set([...failedOnce.values()].map(({ entry }) => entry.automationKey));
+    const keys = new Set(
+      tests.flatMap(({ caseDisplayId, automationKey }) =>
+        caseDisplayId === undefined && automationKey !== undefined && recorded.has(automationKey)
+          ? [automationKey]
+          : [],
+      ),
+    );
+    const run = sessions.get(projectId)?.summary.run;
+    if (options.linkFailedTests !== true || keys.size === 0) return;
+    if (run === undefined || config.fork !== undefined) return;
+    try {
+      const cases = await findRunCases(policyClientOf(config, options, logger), run.ulid, keys);
+      nameBy((key) => cases.get(key));
+    } catch (error) {
+      logger.debug(`Could not read the cases of the failed tests: ${clean(messageOf(error))}`);
+    }
+  }
+
   function logQuarantine(): void {
     if (summary.quarantine !== undefined) logDecision(summary.quarantine, logger, refused);
   }
@@ -1461,6 +1559,7 @@ function activeReporter(
     const ordered = orderedSessions();
     try {
       await sendRest(ordered, outcome);
+      await listFailedTests(outcome);
       // Uploads are only added while reports are recorded, so the list is complete now.
       await Promise.all(uploads);
       for (const session of ordered) {

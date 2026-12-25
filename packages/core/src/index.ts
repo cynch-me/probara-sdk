@@ -128,6 +128,7 @@ export {
 } from './ci.js';
 export { detectCiContext, type CiContext } from './ci-context.js';
 export type { GitFacts, GitReader } from './git.js';
+export type { FailedTest } from './failed-tests.js';
 export type {
   QuarantinedFailure,
   QuarantineFailure,

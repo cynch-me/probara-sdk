@@ -418,6 +418,24 @@ describe('the stability routes of the fake Probara', () => {
     expect(await keys({ repository: 'acme/web' })).toEqual([quarantined('b')]);
   });
 
+  it('lists the cases of the results a run recorded', async () => {
+    fake.setStability('PRB', { quarantined: [quarantined('a')] });
+    const { body } = await post('/api/v1/projects/PRB/reports', {
+      run: { name: 'Run' },
+      results: ['a', 'b', 'b'].map((key) => ({ automationKey: key, title: key, status: 'failed' })),
+    });
+    const { ulid } = body.run as { ulid: string };
+    const keys = await fetch(`${fake.baseUrl}/api/v1/runs/${ulid}/case-keys`, {
+      headers: { authorization: 'Bearer any' },
+    });
+    expect(await keys.json()).toMatchObject({
+      items: [
+        { caseDisplayId: quarantined('a').caseDisplayId, automationKey: 'a' },
+        { caseDisplayId: 'PRB-101', automationKey: 'b' },
+      ],
+    });
+  });
+
   it('has quarantine off for a project nobody set up', async () => {
     const { body } = await post('/api/v1/projects/NEW/stability/ci-policy', {});
     expect(body).toMatchObject({ quarantineEnabled: false, quarantined: [], nextCursor: null });

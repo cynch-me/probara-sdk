@@ -16,6 +16,9 @@ New commands: `probara import bazel` (build event files, JSON or binary), `proba
 `--summary-file` and, for the imports, `--test-exit-code`: the exit code of the test command, so that a
 crash its report does not show still fails the job.
 
+The summary of `--json` and `--summary-file` lists the failed tests in `summary.failedTests`, each with
+the `caseDisplayId` of its case and the `url` of its page.
+
 `--dry-run` now exits as quarantine says, in `probara run` and in the imports with
 `--fail-on-failed-tests`, and still sends nothing. The Probara reporters of a command under
 `probara run --dry-run` send nothing either.

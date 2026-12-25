@@ -195,6 +195,24 @@ $ probara import junit junit.xml --json
         }
       }
     ],
+    "failedTests": [
+      {
+        "title": "login rejects a wrong password",
+        "automationKey": "login rejects a wrong password",
+        "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: \"granted\"\nReceived: \"denied\"",
+        "quarantined": false,
+        "caseDisplayId": "SHOP-102",
+        "url": "https://app.probara.net/projects/SHOP?case=SHOP-102"
+      },
+      {
+        "title": "login crashes on an unexpected exception",
+        "automationKey": "login crashes on an unexpected exception",
+        "error": "TypeError: Cannot read properties of undefined (reading \"token\")",
+        "quarantined": false,
+        "caseDisplayId": "SHOP-103",
+        "url": "https://app.probara.net/projects/SHOP?case=SHOP-103"
+      }
+    ],
     "run": {
       "ulid": "01J9Z3K4M5N6P7Q8R9S0T1V2W3",
       "displayId": "R-1",

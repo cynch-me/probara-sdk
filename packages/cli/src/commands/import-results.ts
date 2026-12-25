@@ -32,6 +32,7 @@ import {
   plural,
   reportingFailures,
   runtimeOf,
+  wantsSummary,
   warnIgnoredSource,
   type DryRun,
   type Tests,
@@ -149,6 +150,7 @@ interface SentFile {
 async function sendFile(
   file: LoadedFile,
   { io, logger }: Pick<CommandContext, 'io' | 'logger'>,
+  linkFailedTests: boolean,
 ): Promise<{ sent: SentFile; failures: string[] }> {
   const { path, setup, results } = file;
   if (setup.kind === 'disabled') logger.info(`${setup.reason}: nothing was sent`);
@@ -161,6 +163,7 @@ async function sendFile(
     ...file.options,
     // The run these results come from ended long ago: its exit code is not decided here.
     quarantine: false,
+    linkFailedTests,
     ...(file.upload === undefined ? {} : { upload: { stored: file.upload } }),
     ...runtimeOf(io, logger),
     env,
@@ -351,7 +354,7 @@ export async function importResults(
   const failed: string[] = [];
   for (const file of files) {
     logFile(file, false, logger);
-    const outcome = await sendFile(file, { io, logger });
+    const outcome = await sendFile(file, { io, logger }, wantsSummary(values));
     sent.push(outcome.sent);
     if (outcome.failures.length === 0) continue;
     const reasons = outcome.failures.join(', ');

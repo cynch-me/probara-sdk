@@ -41,17 +41,20 @@ interface Server {
   failReports?: number[];
   /** Keys the server matches to no case. */
   unmatched?: string[];
+  /** The cases of the run, by key: a page each. Without them, they cannot be read. */
+  cases?: Record<string, string>;
 }
 
 async function run(
   results: TestResultInput[],
-  outcome: RunOutcome,
+  outcome: RunOutcome | undefined,
   server: Server = {},
   options: ReporterOptions = {},
 ) {
   const reports: ReportRequest[] = [];
   const policies: Record<string, unknown>[] = [];
   const lines: string[] = [];
+  const reads: string[] = [];
   let sent = 0;
   const { quarantined = [], pageSize = 100 } = server;
   const answer = (status: number, body: unknown) =>
@@ -67,6 +70,18 @@ async function run(
     logger: { debug: log('debug'), info: log('info'), warn: log('warn'), error: log('error') },
     fetch: (url, init) => {
       if (server.offline === true) return Promise.reject(new TypeError('fetch failed'));
+      const { pathname, searchParams } = new URL(url);
+      if (pathname.endsWith('/case-keys')) {
+        reads.push(pathname);
+        const cases = Object.entries(server.cases ?? {});
+        if (cases.length === 0) return answer(403, {});
+        const page = Number(searchParams.get('cursor') ?? 0);
+        const [automationKey, caseDisplayId] = cases[page] ?? [];
+        return answer(200, {
+          items: [{ caseDisplayId, automationKey, parameters: [] }],
+          nextCursor: page + 1 < cases.length ? String(page + 1) : null,
+        });
+      }
       const body = JSON.parse(init?.body as string) as Record<string, unknown>;
       if ((url as string).endsWith('/stability/ci-policy')) {
         policies.push(body);
@@ -111,6 +126,8 @@ async function run(
   const summary = await reporter.complete(outcome);
   return {
     quarantine: summary.quarantine,
+    failedTests: summary.failedTests,
+    reads,
     reports,
     policies,
     lines,
@@ -445,8 +462,113 @@ describe('quarantine', () => {
   });
 });
 
+describe('the failed tests of the summary', () => {
+  const key = (title: string) => `cart.test.ts > Cart > ${title}`;
+  const link = (id: string) => `https://app.probara.test/projects/SHOP?case=${id}`;
+  const other = failed('ships');
+  const linked = failed('refunds', { caseDisplayId: 'SHOP-9' });
+
+  it('has the case of each one Probara recorded, and its link', async () => {
+    const { failedTests, quarantine, reads } = await run(
+      [one, other, linked, failed('adds', { status: 'passed' })],
+      { failures: [one, other, linked] },
+      {
+        quarantined: [test('pays')],
+        cases: { [key('adds')]: 'SHOP-3', [key('ships')]: 'SHOP-4', [key('last')]: 'SHOP-5' },
+      },
+      { linkFailedTests: true },
+    );
+    const ships = {
+      title: 'Cart > ships',
+      automationKey: key('ships'),
+      caseDisplayId: 'SHOP-4',
+      url: link('SHOP-4'),
+      error: 'ships failed',
+    };
+    expect(failedTests).toEqual([
+      {
+        title: 'Cart > pays',
+        automationKey: key('pays'),
+        caseDisplayId: 'SHOP-1',
+        url: link('SHOP-1'),
+        error: 'pays failed',
+        quarantined: true,
+      },
+      { ...ships, quarantined: false },
+      expect.objectContaining({
+        title: 'Cart > refunds',
+        caseDisplayId: 'SHOP-9',
+        url: link('SHOP-9'),
+        quarantined: false,
+      }),
+    ]);
+    expect(quarantine?.blocking).toEqual([
+      ships,
+      expect.objectContaining({ caseDisplayId: 'SHOP-9', url: link('SHOP-9') }),
+    ]);
+    // It stops at the page that has the last one missing.
+    expect(reads).toHaveLength(2);
+  });
+
+  it('asks for the cases only when told to, and only when one is missing', async () => {
+    const cases = { [key('ships')]: 'SHOP-4' };
+    const untold = await run([other], undefined, { cases });
+    expect(untold.reads).toEqual([]);
+    expect(untold.failedTests).toEqual([
+      {
+        title: 'Cart > ships',
+        automationKey: key('ships'),
+        error: 'ships failed',
+        quarantined: false,
+      },
+    ]);
+    const none = await run([linked], undefined, { cases }, { linkFailedTests: true });
+    expect(none.reads).toEqual([]);
+    expect(none.failedTests).toMatchObject([{ caseDisplayId: 'SHOP-9' }]);
+  });
+
+  it('goes by how each test ended', async () => {
+    const first = failed('pays', { attempt: 1 });
+    const second = failed('pays', { attempt: 2, status: 'passed' });
+    expect((await run([first, second], undefined)).failedTests).toEqual([]);
+    expect((await run([second, first], undefined)).failedTests).toHaveLength(1);
+    const repeats = [
+      failed('pays', { attempt: 1, repeat: 'new_test', status: 'passed' }),
+      failed('pays', { attempt: 2, repeat: 'new_test' }),
+    ];
+    const [, flaky] = repeats;
+    if (flaky === undefined) throw new Error('unreachable');
+    const passing = await run(repeats, { failures: [], flakyNewTests: [flaky] });
+    expect(passing.failedTests).toEqual([]);
+    const strict = await run(repeats.toReversed(), { failures: [flaky] });
+    expect(strict.failedTests).toHaveLength(1);
+  });
+
+  it('leaves out what Probara did not record, and does without a case it cannot read', async () => {
+    const server = { unmatched: [key('pays')] };
+    const { failedTests, lines } = await run([one, other], undefined, server, {
+      linkFailedTests: true,
+    });
+    expect(failedTests).toEqual([
+      {
+        title: 'Cart > ships',
+        automationKey: key('ships'),
+        error: 'ships failed',
+        quarantined: false,
+      },
+    ]);
+    expect(lines.filter((line) => line.startsWith('warn') || line.startsWith('error'))).toEqual([
+      expect.stringContaining('was not recorded (case_not_found)'),
+    ]);
+  });
+});
+
 describe('previewQuarantine', () => {
-  const preview = async (quarantine: ReporterOptions['quarantine'], status = 200) => {
+  const preview = async (
+    quarantine: ReporterOptions['quarantine'],
+    status = 200,
+    extra: Partial<QuarantinedTest> = {},
+  ) => {
     const urls: string[] = [];
     const lines: string[] = [];
     const log = (message: string) => {
@@ -464,7 +586,7 @@ describe('previewQuarantine', () => {
           urls.push(url as string);
           const page = {
             quarantineEnabled: true,
-            quarantined: [test('pays')],
+            quarantined: [test('pays', extra)],
             repeatNewTests: {
               enabled: false,
               failOnFlaky: false,
@@ -490,6 +612,16 @@ describe('previewQuarantine', () => {
       status: 'dry_run',
       wouldExcuse: true,
       exitCode: 3,
+    });
+  });
+
+  it('has the case of a failure the policy knows, although it is not excused', async () => {
+    const { summary } = await preview(undefined, 200, { parameters: { browser: 'webkit' } });
+    expect(summary).toMatchObject({
+      status: 'blocked',
+      blocking: [
+        { caseDisplayId: 'SHOP-1', url: 'https://app.probara.test/projects/SHOP?case=SHOP-1' },
+      ],
     });
   });
 

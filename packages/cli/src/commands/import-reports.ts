@@ -44,6 +44,7 @@ import {
   reportingFailures,
   resultsFileOption,
   runtimeOf,
+  wantsSummary,
   warnIgnoredSource,
   writeSummary,
   type Tests,
@@ -201,7 +202,7 @@ export async function sendReports(
   reports: readonly TestReport[],
   { results }: GatheredReports,
   outcome: RunOutcome | undefined,
-  { options, setup }: { options: ProbaraOptions; setup: Setup },
+  { options, setup, values }: { options: ProbaraOptions; setup: Setup; values: Values },
   { io, logger }: Pick<CommandContext, 'io' | 'logger'>,
 ) {
   if (setup.kind === 'disabled') {
@@ -214,6 +215,7 @@ export async function sendReports(
   const framework = frameworkOf(reports);
   const reporter = createReporter({
     ...options,
+    linkFailedTests: wantsSummary(values),
     ...runtimeOf(io, logger),
     ...(framework === undefined ? {} : { upload: { framework } }),
   });
@@ -372,7 +374,13 @@ export function importReports(format: ReportFormat) {
       );
     }
 
-    const summary = await sendReports(reports, gathered, outcome, { options, setup }, context);
+    const summary = await sendReports(
+      reports,
+      gathered,
+      outcome,
+      { options, setup, values },
+      context,
+    );
     const problems = reportingFailures(summary);
     let exitCode: number = EXIT_OK;
     // The author of a fork can do nothing about it: the log says why, and the tests decide.

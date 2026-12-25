@@ -153,8 +153,12 @@ export interface PolicyTest {
   parameters?: Readonly<Record<string, string>> | undefined;
 }
 
-/** Finds the quarantined test `test` is, if any. */
-export type QuarantineMatcher = (test: PolicyTest) => QuarantinedTest | undefined;
+export interface QuarantineMatcher {
+  /** Finds the quarantined test `test` is, if any. */
+  (test: PolicyTest): QuarantinedTest | undefined;
+  /** The case of an automation key the policy names, whatever parameters it quarantines. */
+  caseOf(automationKey: string): string | undefined;
+}
 
 /**
  * Matches tests against the quarantined ones: by case when the test names one, else by automation
@@ -171,7 +175,7 @@ export function quarantineMatcher(quarantined: readonly QuarantinedTest[]): Quar
     add(byCase, test.caseDisplayId.toUpperCase(), test);
     if (test.automationKey !== null) add(byKey, test.automationKey, test);
   }
-  return ({ caseDisplayId, automationKey, parameters = {} }) => {
+  const match = ({ caseDisplayId, automationKey, parameters = {} }: PolicyTest) => {
     const candidates =
       caseDisplayId === undefined
         ? byKey.get(automationKey ?? '')
@@ -182,4 +186,7 @@ export function quarantineMatcher(quarantined: readonly QuarantinedTest[]): Quar
         Object.entries(test.parameters).every(([name, value]) => parameters[name] === value),
     );
   };
+  return Object.assign(match, {
+    caseOf: (automationKey: string) => byKey.get(automationKey)?.[0]?.caseDisplayId,
+  });
 }

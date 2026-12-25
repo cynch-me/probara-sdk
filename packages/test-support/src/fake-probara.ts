@@ -962,6 +962,16 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
           if (!warnings.includes(warning)) warnings.push(warning);
         }
       }
+      if (key !== '' && !run.cases.some((item) => item.automationKey === key)) {
+        const listedCase = [...quarantined, ...listed].find((test) => test.automationKey === key);
+        run.cases.push({
+          caseDisplayId:
+            entry.caseDisplayId ??
+            listedCase?.caseDisplayId ??
+            `${projectId}-${String(100 + caseCount)}`,
+          automationKey: key,
+        });
+      }
       resultCount += 1;
       const resultUlid = ulidOf('RS', resultCount);
       stepCounts.set(resultUlid, countSteps(entry.steps));

@@ -39,7 +39,9 @@ export interface RunOutcome {
 export interface QuarantineFailure {
   title: string;
   automationKey?: string;
+  /** The case of the test, when it is known, and its page in Probara. */
   caseDisplayId?: string;
+  url?: string;
   /** The message of the error the test failed with. */
   error?: string;
 }
@@ -92,10 +94,11 @@ export function identityOf(entry: ReportResultEntry): string {
 /** One failure, as the entries it was reported with (one per linked case). */
 export interface JudgedFailure {
   title: string;
-  /** Each entry with the quarantined test it matched, if any. */
+  /** Each entry with the quarantined test it matched, if any, and its case when it is known. */
   entries: readonly {
     entry: ReportResultEntry;
     test: QuarantinedTest | undefined;
+    caseDisplayId: string | undefined;
     url: string | undefined;
   }[];
 }
@@ -110,11 +113,14 @@ export interface Judgement {
 }
 
 function labelOf(failure: JudgedFailure): QuarantineFailure {
-  const { automationKey, caseDisplayId, error } = failure.entries[0]?.entry ?? {};
+  const [first] = failure.entries;
+  const { automationKey, error } = first?.entry ?? {};
+  const caseDisplayId = first?.caseDisplayId;
   return {
     title: failure.title,
     ...(automationKey === undefined ? {} : { automationKey }),
     ...(caseDisplayId === undefined ? {} : { caseDisplayId }),
+    ...(first?.url === undefined ? {} : { url: first.url }),
     ...(error?.message === undefined ? {} : { error: error.message }),
   };
 }

@@ -90,11 +90,15 @@ export function createQuarantineDecider({
           useQuarantine && projectId !== undefined ? await quarantinedIn(projectId) : undefined;
         policy.enabled ||= matcher !== undefined;
         const test = matcher?.(entry);
+        const caseDisplayId =
+          test?.caseDisplayId ??
+          entry.caseDisplayId ??
+          (entry.automationKey === undefined ? undefined : matcher?.caseOf(entry.automationKey));
         const url =
-          test === undefined || projectId === undefined
+          caseDisplayId === undefined || projectId === undefined
             ? undefined
-            : caseUrlOf(config, projectId, test.caseDisplayId);
-        entries.push({ entry, test, url });
+            : caseUrlOf(config, projectId, caseDisplayId);
+        entries.push({ entry, test, caseDisplayId, url });
       }
       return { title: titleOf(input), entries };
     };

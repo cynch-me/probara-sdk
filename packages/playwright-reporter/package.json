@@ -9,6 +9,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./capture": {
+      "types": "./dist/snap-capture.d.ts",
+      "default": "./dist/snap-capture.js"
+    },
     "./test-context": {
       "types": "./dist/test-context.d.ts",
       "default": "./dist/test-context.js"

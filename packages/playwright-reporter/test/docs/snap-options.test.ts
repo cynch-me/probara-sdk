@@ -15,7 +15,9 @@ function documented(marker: string): string[] {
 
 describe('docs/snap.md options tables', () => {
   it('have one row per option of probaraSnap', () => {
-    const names = optionsOf(PACKAGE_DIR, 'ProbaraSnapOptions', 'snap.ts').map(({ name }) => name);
+    const names = optionsOf(PACKAGE_DIR, 'ProbaraSnapOptions', 'snap-capture.ts').map(
+      ({ name }) => name,
+    );
     expect(documented('snap-options-table')).toEqual(names.sort());
   });
 

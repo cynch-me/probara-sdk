@@ -1,4 +1,4 @@
-import type { Page, TestInfo } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { snapCapturesOf } from '@probara/core';
 import { describe, expect, it } from 'vitest';
 import { fakePage, png, type Attachment } from '../test/support/snap-fakes.js';
@@ -6,7 +6,7 @@ import { createSnapHelpers, type ProbaraSnapOptions } from './snap.js';
 
 function setup() {
   let info = { attachments: [] as Attachment[] };
-  const { probaraSnap } = createSnapHelpers(() => info as unknown as TestInfo);
+  const { probaraSnap } = createSnapHelpers(() => info);
   return {
     snap: (page: Page, name: string, options?: ProbaraSnapOptions) =>
       probaraSnap(page, name, options),

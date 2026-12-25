@@ -197,6 +197,20 @@ describe('quarantine', () => {
     expect(unexplained.quarantine).toMatchObject({ status: 'blocked', exitCode: 2 });
   });
 
+  it('keeps the exit code, and says why, when the adapter cannot change it', async () => {
+    const outcome = { failures: [one], exitCodeFixed: 'only the wrapper can change it' };
+    const server = { quarantined: [test('pays')] };
+    const { quarantine, reports, lines } = await run([one], outcome, server);
+    expect(quarantine).toMatchObject({ status: 'blocked', wouldExcuse: true, exitCode: 1 });
+    expect(reports.at(-1)?.upload).toMatchObject({ originalExitCode: 1, exitCode: 1 });
+    expect(lines.at(-1)).toBe('warn: The exit code stays 1: only the wrapper can change it');
+
+    const other = failed('ships');
+    const both = await run([one, other], { ...outcome, failures: [one, other] }, server);
+    expect(both.quarantine).toMatchObject({ status: 'blocked' });
+    expect(both.quarantine?.reason).toBeUndefined();
+  });
+
   it('says nothing of a run that passed', async () => {
     const { quarantine, policies } = await run([failed('pays', { status: 'passed' })], {
       failures: [],

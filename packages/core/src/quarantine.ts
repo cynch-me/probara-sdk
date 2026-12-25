@@ -28,6 +28,11 @@ export interface RunOutcome {
   otherFailures?: readonly string[] | undefined;
   /** The exit code without quarantine, when the adapter knows it. Defaults to 1. */
   originalExitCode?: number | undefined;
+  /**
+   * Why the adapter cannot change the exit code of its tool here, and what would: a run that
+   * quarantine would excuse then stays `blocked`, with `wouldExcuse` and this reason.
+   */
+  exitCodeFixed?: string | undefined;
 }
 
 /** A failure of a {@link QuarantineSummary}. */
@@ -59,7 +64,7 @@ export interface QuarantineSummary {
    * - `unavailable`: Probara could not say which tests are quarantined.
    */
   status: 'excused' | 'blocked' | 'dry_run' | 'off' | 'unavailable';
-  /** With `dry_run`: whether the exit code would have been 0. */
+  /** With `dry_run`, or when the adapter cannot change the exit code: it would have been 0. */
   wouldExcuse?: boolean;
   quarantined: QuarantinedFailure[];
   blocking: QuarantineFailure[];

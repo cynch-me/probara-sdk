@@ -129,20 +129,15 @@ describe('toResultInput', () => {
     expect(toResultInput(FILE, attempt(), withFile).identity.parameters).toBeUndefined();
   });
 
-  it('sends the attempt number of a retried attempt as context, never in the key', () => {
-    const retried = toResultInput(FILE, attempt({ outcome: 'fail', attempt: 2 }), withFile);
-    expect(retried.identity.parameters).toEqual({ attempt: '2' });
+  it('sends which attempt it is, never as a parameter nor in the key', () => {
+    const retried = toResultInput(FILE, attempt({ outcome: 'fail', attempt: 2 }), {
+      ...withFile,
+      browser: 'electron',
+      browserAsParameter: true,
+    });
+    expect(retried).toMatchObject({ attempt: 2, file: 'cypress/e2e/cart.cy.js' });
+    expect(retried.identity.parameters).toEqual({ browser: 'electron' });
     expect(keyOf(retried)).toBe('cypress/e2e/cart.cy.js > Cart adds an item');
-    // A first attempt has nothing to retry: it gets no parameter.
-    expect(toResultInput(FILE, attempt(), withFile).identity.parameters).toBeUndefined();
-    // With the browser, both are sent.
-    expect(
-      toResultInput(FILE, attempt({ attempt: 3 }), {
-        ...withFile,
-        browser: 'electron',
-        browserAsParameter: true,
-      }).identity.parameters,
-    ).toEqual({ browser: 'electron', attempt: '3' });
   });
 
   it('lets a parameter of probara.parameters() win over the browser, and keeps it as data', () => {

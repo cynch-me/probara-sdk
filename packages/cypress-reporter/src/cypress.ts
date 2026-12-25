@@ -113,6 +113,8 @@ export interface CypressSpecStats {
   failures?: number | undefined;
   passes?: number | undefined;
   pending?: number | undefined;
+  /** The tests a failing hook kept from running. */
+  skipped?: number | undefined;
 }
 
 /** What `after:screenshot` hands the plugin: the file Cypress just wrote. */
@@ -132,6 +134,15 @@ export interface CypressSpecResults {
   stats?: CypressSpecStats | undefined;
   /** The spec's video, only with `video: true`. */
   video?: string | null | undefined;
+}
+
+/** What `after:run` hands the plugin: the totals of the run, or why Cypress could not run it. */
+export interface CypressRunResults {
+  /** `failed` when Cypress could not run at all. */
+  status?: string | undefined;
+  message?: string | undefined;
+  totalDuration?: number | undefined;
+  totalFailed?: number | undefined;
 }
 
 /** The part of the plugin config the reporter and `probaraNodeEvents` read. */
@@ -167,9 +178,6 @@ export interface CypressPluginEvents {
     event: 'after:spec',
     handler: (spec: { relative: string }, results: CypressSpecResults) => CypressPluginHandler,
   ): void;
-  (
-    event: 'after:run',
-    handler: (results: { totalDuration?: number }) => CypressPluginHandler,
-  ): void;
+  (event: 'after:run', handler: (results: CypressRunResults) => CypressPluginHandler): void;
   (event: 'task', tasks: Record<string, (...args: never[]) => unknown>): void;
 }

@@ -97,6 +97,10 @@ export interface ProbaraCypressOptions extends ProbaraOptions, RuntimeOptions {
 }
 
 /** What the reporter and the plugin need once Cypress began the run: core's setup, and their own. */
+/** Cypress has no hook that repeats a test that passed. */
+const REPEATS_UNSUPPORTED =
+  'repeatNewTests: Cypress has no way to repeat a test that passed: new tests run once';
+
 export interface Setup extends AdapterSetup {
   keyIncludesFile: boolean;
   captureOutput: boolean;
@@ -120,9 +124,13 @@ export interface Setup extends AdapterSetup {
  * The core options of a run: the reporter options, with `rootDir` defaulting to `rootDir` (the
  * directory Cypress reports spec files relative to: `projectRoot`, else the working directory), the
  * reporter's client name, and a logger on stdout ({@link LOG_STREAM}). An option it does not know
- * is left out with a warning.
+ * is left out with a warning. `cypressVersion` goes with the upload, when the config says it.
  */
-export function resolveSetup(options: ProbaraCypressOptions, rootDir: string): Setup {
+export function resolveSetup(
+  options: ProbaraCypressOptions,
+  rootDir: string,
+  cypressVersion?: string,
+): Setup {
   const {
     keyIncludesFile: keyOption,
     captureOutput: captureOption,
@@ -184,10 +192,14 @@ export function resolveSetup(options: ProbaraCypressOptions, rootDir: string): S
     { snap: snapOption, snapBuildName: buildNameOption, snapNonce: nonceOption },
     env,
   );
+  if (options.repeatNewTests === true || env.PROBARA_REPEAT_NEW_TESTS === '1') {
+    warnings.push(REPEATS_UNSUPPORTED);
+  }
   const setup = resolveAdapterSetup(core, {
     rootDir,
     clientName: CLIENT_NAME,
     logStream: LOG_STREAM,
+    upload: { framework: cypressVersion === undefined ? 'cypress' : `cypress ${cypressVersion}` },
     adapterProblems: [
       keyIncludesFile.problem,
       captureOutput.problem,

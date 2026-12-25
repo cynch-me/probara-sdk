@@ -102,21 +102,17 @@ export function toResultInput(
     context.browserAsParameter && typeof context.browser === 'string'
       ? { browser: context.browser }
       : {};
-  // The attempt number shows which retry Probara holds; a first attempt says it with nothing.
-  const attempt =
-    typeof test.attempt === 'number' && test.attempt > 1 ? { attempt: String(test.attempt) } : {};
-  // The browser and the attempt are the reporter's own values: context, shown on the result and never a
-  // parameter of a new case. A value the test set with probara.parameters() wins over the same name, and it
-  // stays data.
+  // The browser is the reporter's own value: context, shown on the result and never a parameter of a new
+  // case. One the test set with probara.parameters() wins over it, and it stays data.
   const { parameters: own, ...fieldsWithoutParameters } = fields;
-  const framework = Object.fromEntries(
-    Object.entries({ ...browser, ...attempt }).filter(([name]) => own?.[name] === undefined),
-  );
+  const framework = own?.browser === undefined ? browser : {};
   return {
     identity:
       Object.keys(framework).length === 0 ? identity : { ...identity, parameters: framework },
     status: statusOf(test.outcome),
     suitePath,
+    file: relativeFile(path, context.rootDir),
+    ...(typeof test.attempt === 'number' ? { attempt: test.attempt } : {}),
     ...fieldsWithoutParameters,
     ...(own === undefined ? {} : { parameters: own }),
     ...(typeof test.durationMs === 'number' ? { durationMs: test.durationMs } : {}),

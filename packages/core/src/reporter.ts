@@ -828,9 +828,18 @@ function activeReporter(
       otherFailures,
       originalExitCode: code,
     });
-    return unreadable === undefined
-      ? decision
-      : { ...decision, status: 'unavailable', reason: unreadable };
+    if (unreadable !== undefined) {
+      return { ...decision, status: 'unavailable', reason: unreadable };
+    }
+    return decision.status === 'excused' && outcome.exitCodeFixed !== undefined
+      ? {
+          ...decision,
+          status: 'blocked',
+          wouldExcuse: true,
+          reason: outcome.exitCodeFixed,
+          exitCode: decision.originalExitCode,
+        }
+      : decision;
   }
 
   /** Why an excused run must keep its exit code after all: a failure nobody can see in Probara. */

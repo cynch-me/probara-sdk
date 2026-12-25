@@ -134,6 +134,14 @@ export type {
   RunOutcome,
 } from './quarantine.js';
 export {
+  readRunVerdicts,
+  RUN_COMMAND_VARIABLE,
+  RUN_VERDICT_VARIABLE,
+  verdictFileOf,
+  writeRunVerdict,
+  type RunVerdict,
+} from './run-verdict.js';
+export {
   createNewTestRepeater,
   loadRepeatPlan,
   type NewTestRepeater,

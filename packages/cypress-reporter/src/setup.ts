@@ -19,6 +19,7 @@ import type {
   CypressBeforeRun,
   CypressPluginConfig,
   CypressPluginEvents,
+  CypressRunResults,
   CypressScreenshotDetails,
   CypressSpecResults,
 } from './cypress.js';
@@ -50,6 +51,7 @@ export type {
   CypressPluginConfig,
   CypressPluginEvents,
   CypressPluginHandler,
+  CypressRunResults,
   CypressScreenshotDetails,
   CypressSpecResults,
   CypressSpecStats,
@@ -118,7 +120,7 @@ export function probaraNodeEvents(
     // (`reporter-options.ts`): a multi-reporter's wrapper is unwrapped by both, or the plugin would
     // own a run it resolved no settings for while the reporter sent everything into it.
     const given = probaraOptionsOf(config.reporterOptions ?? {}) as ProbaraCypressOptions;
-    const setup = resolveSetup(given, config.projectRoot);
+    const setup = resolveSetup(given, config.projectRoot, config.version);
     const { logger } = setup.core;
     for (const warning of setup.warnings) logger?.warn(warning);
     openRun(setup, config.isInteractive === true);
@@ -172,20 +174,20 @@ export function probaraNodeEvents(
       'after:spec',
       async (given_: { relative: string }, results: CypressSpecResults | undefined) => {
         await testContextSettled();
-        endSpec(given_.relative, videoOf(results), results?.stats?.failures ?? 0);
+        endSpec(given_.relative, videoOf(results), results?.stats);
       },
     );
 
     // Awaited by Cypress before it ends the run: everything the reporter handed over is sent, and
     // the run this created is closed, whatever the exit code of the tests was. A plugin that owns
     // no run (`openRun` opens none when the run takes no result) has nothing to send here.
-    on('after:run', async () => {
+    on('after:run', async (results?: CypressRunResults) => {
       // The support file asked about the selection in no spec of the run: every test ran and is
       // reported, and this says what would have made the selection work.
       if (chosen !== undefined && !asked) logger?.warn(SELECTION_NO_SUPPORT);
       // The run hands its own lines over before this answers: Cypress ends the plugin process (and
       // the pipe its output goes through) the moment it does.
-      await completeRun();
+      await completeRun(results);
       closeRun();
     });
 

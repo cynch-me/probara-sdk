@@ -35,17 +35,15 @@ function resultOf(test: ReportedTest, ctx: TranslationContext): TestResultInput 
 }
 
 describe('toResultInput, for an execution of a retried or repeated test', () => {
-  it('names the attempt from the second one on, and the repeat from the second repeat on', () => {
-    expect(resultOf(reported({ retry: 1 }), context).identity.parameters).toEqual({ attempt: '2' });
-    expect(resultOf(reported({ repeat: 1, retry: 1 }), context).identity.parameters).toEqual({
-      repeat: '2',
-      attempt: '2',
-    });
-    expect(resultOf(reported({ repeat: 2 }), context).identity.parameters).toEqual({ repeat: '3' });
+  it('sends which attempt it is, never as a parameter: every attempt is the same test', () => {
+    const input = resultOf(reported({ repeat: 1, retry: 1, attempt: 4 }), context);
+    expect(input).toMatchObject({ attempt: 4, file: FILE });
+    expect(input).not.toHaveProperty('repeat');
+    expect(input.identity).not.toHaveProperty('parameters');
   });
 
-  it('sends no attempt parameter for the first execution, which is the test as it always was', () => {
-    expect(resultOf(reported(), context).identity).not.toHaveProperty('parameters');
+  it('says that the execution is one of the repeats of a new test', () => {
+    expect(resultOf(reported({ attempt: 2, newTest: true }), context).repeat).toBe('new_test');
   });
 });
 

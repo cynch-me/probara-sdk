@@ -5,7 +5,7 @@
  */
 import { startFakeProbara, type FakeProbara } from '@probara/test-support/fake-probara';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ATTEMPTS_RUN, ATTEMPT_PARAMETERS, entriesOf } from './support/expected.js';
+import { ATTEMPTS_RUN, ATTEMPT_NUMBERS, entriesOf } from './support/expected.js';
 import { buildReporter } from './support/reporter-build.js';
 import {
   createWorkspace,
@@ -49,17 +49,11 @@ describe.each(VITEST_VERSIONS)('$name with the reporter, on the attempts fixture
     expect(entriesOf(fake.reports())).toEqual(ATTEMPTS_RUN);
   });
 
-  it('tells the executions apart by their parameters, and keeps them out of the key', () => {
-    for (const [label, parameters] of Object.entries(ATTEMPT_PARAMETERS)) {
-      expect(resultsOf(label).map((result) => result.parameters ?? {})).toEqual(parameters);
-    }
-  });
-
-  it('lists the attempt and repeat of each execution as context: shown on it, never a parameter of a new case', () => {
-    for (const [label, executions] of Object.entries(ATTEMPT_PARAMETERS)) {
-      expect(
-        resultsOf(label).map((result) => [...(result.contextParameters ?? [])].sort()),
-      ).toEqual(executions.map((parameters) => Object.keys(parameters).sort()));
+  it('numbers the executions of a test, and keeps the number out of its key and its parameters', () => {
+    for (const [label, attempts] of Object.entries(ATTEMPT_NUMBERS)) {
+      const results = resultsOf(label);
+      expect(results.map((result) => result.attempt)).toEqual(attempts);
+      expect(results.every((result) => result.parameters === undefined)).toBe(true);
     }
   });
 

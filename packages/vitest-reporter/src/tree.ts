@@ -263,7 +263,7 @@ export function factsOf(
     const owned = attachScreenshots
       ? screenshotsByExecution(executions, screenshotsOf(test))
       : new Map<Execution, string[]>();
-    for (const execution of executions) {
+    for (const [index, execution] of executions.entries()) {
       const screenshots = owned.get(execution);
       tests.push({
         file,
@@ -275,6 +275,9 @@ export function factsOf(
         retries,
         ...(annotations.length === 0 ? {} : { annotations }),
         project,
+        taskId: test.id,
+        attempt: index + 1,
+        newTest: test.meta().probara?.newTest === true,
         ...(filesDir === undefined ? {} : { filesDir }),
         ...execution,
         ...(screenshots === undefined ? {} : { screenshots }),

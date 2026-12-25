@@ -29,21 +29,18 @@ test('opens the menu', { repeats: 2 }, () => {});
   {
     "automationKey": "tests/dashboard.test.ts > loads the dashboard",
     "status": "passed",
-    "parameters": { "attempt": "2" },
-    "contextParameters": ["attempt"]
+    "attempt": 2
   },
   { "automationKey": "tests/dashboard.test.ts > opens the menu", "status": "passed" },
   {
     "automationKey": "tests/dashboard.test.ts > opens the menu",
     "status": "passed",
-    "parameters": { "repeat": "2" },
-    "contextParameters": ["repeat"]
+    "attempt": 2
   },
   {
     "automationKey": "tests/dashboard.test.ts > opens the menu",
     "status": "passed",
-    "parameters": { "repeat": "3" },
-    "contextParameters": ["repeat"]
+    "attempt": 3
   }
 ]
 ```
@@ -59,20 +56,17 @@ $ npx vitest run
 - **What Probara shows.** The run case keeps the outcome of the last execution (`passed` here),
   and every execution stays in its history: a flaky test is a case whose history mixes failures
   and passes on the same run. The count of the log says it: more results than tests.
-- **Parameters tell executions apart.** `attempt` is `2`, `3`... from the second attempt on, and
-  `repeat` is `2`, `3`... from the second execution of `repeats` on. Each repeat retries on its
-  own, so its attempts start again at 1: the second attempt of the second repeat has
-  `{ "repeat": "2", "attempt": "2" }`. They win over `probara.parameters()` of the same name, and
-  are never part of the key: every execution goes to the same case. They are context values: shown on
-  the result, never a parameter of a new case.
+- **`attempt` tells executions apart.** It counts the executions of the test from 1, retries and
+  repeats alike. It is never a parameter nor part of the key: every execution goes to the same
+  case.
 - **Each attempt starts empty.** `probara.*` calls, steps, [files](attachments.md) and
   [console output](output.md) belong to the attempt that made them, so a retry does not inherit
   what the first attempt recorded.
 - **Errors per attempt.** A failed attempt's notes hold its own errors only, not those of the
   attempts before it.
-- **No flaky flag.** The reporter does not mark attempts as flaky: the attempts themselves are the
-  evidence. Vitest's JUnit output, and so `probara import junit`, has one result per test, however
-  many attempts it took.
+- **Probara finds the unstable tests.** The reporter does not mark attempts as flaky: Probara
+  compares the attempts of a test, and its results on the same commit. Vitest's JUnit output, and so
+  `probara import junit`, has one result per test, however many attempts it took.
 
 ## Repeats
 

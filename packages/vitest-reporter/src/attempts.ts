@@ -82,6 +82,8 @@ export interface ProbaraTaskMeta {
    * blob carries it, so `--merge-reports` reads the copies where the shard wrote them.
    */
   filesDir?: string;
+  /** The test ran more than once because the project does not know it (`repeatNewTests`). */
+  newTest?: boolean;
 }
 
 declare module 'vitest' {

@@ -147,7 +147,7 @@ describe.each(BROWSER_VERSIONS)('browser mode on $name', (vitest) => {
       (result) => result.automationKey === keyOf(SHARED, 'retries the check until it passes'),
     );
     expect(retried.map((result) => result.status)).toEqual(['failed', 'passed']);
-    expect(retried[1]?.parameters).toMatchObject({ attempt: '2' });
+    expect(retried.map((result) => result.attempt)).toEqual([1, 2]);
   });
 
   it('sends the body and the file of the shared test, with the same bytes as the Node run', () => {

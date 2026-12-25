@@ -14,11 +14,19 @@ import * as vitest from 'vitest';
 import type { SerializedConfig } from 'vitest';
 import { enterCurrentTest, installCurrentTest, leaveCurrentTest } from './current-test.js';
 import type { RunningTest } from './current-test-slot.js';
+import {
+  createNewTestRunner,
+  newTestSettingsOf,
+  type NewTestRunner,
+  type RepeatableTask,
+} from './new-tests.js';
+import { NEW_TESTS_KEY } from './new-tests-key.js';
 import { CUSTOM_RUNNER_KEY } from './runner-key.js';
 
 /** The hooks of a runner that the extension wraps: Vitest's own are optional on its interface. */
 interface RunnerHooks {
   onBeforeRunTask?(test: RunningTest): unknown;
+  onBeforeTryTask?(test: RunningTest, attempt: { retry: number; repeats: number }): unknown;
   onAfterRunTask?(test: RunningTest): unknown;
 }
 
@@ -64,6 +72,28 @@ function bookkeeping(step: () => void): void {
   }
 }
 
+/** What repeats the new tests of the run, while the reporter provides it (`repeatNewTests`). */
+function newTestRunner(): NewTestRunner | undefined {
+  try {
+    const settings = newTestSettingsOf(vitest.inject(NEW_TESTS_KEY));
+    return settings === undefined ? undefined : createNewTestRunner(settings);
+  } catch {
+    return undefined;
+  }
+}
+
+const newTests = newTestRunner();
+
+/** Runs one step of the repeats of new tests: a failure costs the repeats of that test, never the test. */
+function repeating(step: (runner: NewTestRunner) => void): void {
+  if (newTests === undefined) return;
+  try {
+    step(newTests);
+  } catch {
+    // The test runs as it was written.
+  }
+}
+
 /** The runner Vitest runs each test file with: the user's own class, or the default one, wrapped. */
 export default class ProbaraTestRunner extends Base {
   /** Enters the test for the helpers, then runs the base runner's hook as it is. */
@@ -72,10 +102,27 @@ export default class ProbaraTestRunner extends Base {
       enterCurrentTest(test);
     });
     await super.onBeforeRunTask?.(test);
+    repeating((runner) => {
+      runner.beforeTest(test as RepeatableTask);
+    });
+  }
+
+  /** Vitest calls it before each attempt: the repeats of a new test start clean. */
+  override async onBeforeTryTask(
+    test: RunningTest,
+    attempt: { retry: number; repeats: number },
+  ): Promise<void> {
+    repeating((runner) => {
+      runner.beforeAttempt(test as RepeatableTask, attempt.repeats, attempt.retry);
+    });
+    await super.onBeforeTryTask?.(test, attempt);
   }
 
   /** Runs the base runner's hook as it is, then leaves the test, also when that hook throws. */
   override async onAfterRunTask(test: RunningTest): Promise<void> {
+    repeating((runner) => {
+      runner.afterTest(test as RepeatableTask);
+    });
     try {
       await super.onAfterRunTask?.(test);
     } finally {

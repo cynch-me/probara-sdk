@@ -46,6 +46,12 @@ export interface ReportedTest {
   durationMs?: number | undefined;
   /** Epoch milliseconds. */
   startedAt?: number | undefined;
+  /** Vitest's id of the test, the same for every execution of it. */
+  taskId?: string | undefined;
+  /** This execution among those of the test, from 1. */
+  attempt?: number | undefined;
+  /** The test ran more than once because the project does not know it. */
+  newTest?: boolean | undefined;
   /** Zero-based repeat of this execution (`repeats`); 0 when no attempt was recorded. */
   repeat: number;
   /** Zero-based retry within its repeat; 0 when no attempt was recorded. */
@@ -135,17 +141,6 @@ function errorsOf(errors: readonly ReportedError[]): { message?: string; stack?:
     ...(message === undefined ? {} : { message }),
     ...(stack === undefined ? {} : { stack }),
   }));
-}
-
-/**
- * The context that tells the executions of one test apart: `attempt` from the second attempt on,
- * and `repeat` from the second repeat on. Never part of the key.
- */
-function attemptParametersOf(test: ReportedTest): Record<string, string> {
-  return {
-    ...(test.retry > 0 ? { attempt: String(test.retry + 1) } : {}),
-    ...(test.repeat > 0 ? { repeat: String(test.repeat + 1) } : {}),
-  };
 }
 
 /** A content type of text: a body of such a type is text. */
@@ -286,24 +281,19 @@ export function toResultInput(
       warn: context.warn,
     },
   );
-  // The project, the attempt and the repeat are the reporter's own values: context, shown on the result and
-  // never a parameter of a new case. A project the test set with probara.parameters() wins over the run's
-  // project, and it stays data; the attempt and the repeat win over the same names the test set (V-D46).
-  const { parameters: own, ...metadataFields } = metadata;
-  const attempts = attemptParametersOf(test);
-  const framework = {
-    ...(own?.project === undefined ? projectParameterOf(test.project, context) : {}),
-    ...attempts,
-  };
-  const data = Object.fromEntries(
-    Object.entries(own ?? {}).filter(([name]) => !Object.hasOwn(attempts, name)),
-  );
+  // The project is the reporter's own value: context, shown on the result and never a parameter of a new
+  // case. A project the test set with probara.parameters() wins over it, and it stays data (V-D46).
+  const { parameters: own = {}, ...metadataFields } = metadata;
+  const framework = own.project === undefined ? projectParameterOf(test.project, context) : {};
   return {
     identity:
       Object.keys(framework).length === 0 ? identity : { ...identity, parameters: framework },
     status: statusOf(test.state),
     ...metadataFields,
-    ...(Object.keys(data).length === 0 ? {} : { parameters: data }),
+    ...(Object.keys(own).length === 0 ? {} : { parameters: own }),
+    file: test.file,
+    ...(test.attempt === undefined ? {} : { attempt: test.attempt }),
+    ...(test.newTest === true ? { repeat: 'new_test' as const } : {}),
     ...(details.steps.length === 0 ? {} : { steps: details.steps }),
     ...(test.durationMs === undefined ? {} : { durationMs: test.durationMs }),
     ...(test.startedAt === undefined ? {} : { startedAt: new Date(test.startedAt) }),
@@ -323,6 +313,7 @@ export function failureToResultInput(
   return {
     identity: Object.keys(project).length === 0 ? identity : { ...identity, parameters: project },
     status: 'failed',
+    file: failure.file,
     ...metadataResultFields(emptyMetadata(), {
       caseIds: linkedCaseIds([], ids),
       issueUrlTemplate: context.issueUrlTemplate,

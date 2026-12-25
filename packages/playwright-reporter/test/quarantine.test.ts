@@ -569,6 +569,26 @@ describe('quarantine and repeats in playwright test', () => {
       );
 
       it(
+        'does not repeat a test that calls probara.noRepeat(), and says how without the import',
+        async () => {
+          const content =
+            "import { probara } from '@probara/playwright-reporter';\n" +
+            "test('is new', () => { probara.noRepeat(); });\n";
+          const result = await measure(content, { config: 'workers: 4' });
+          expect(result.exitCode, result.stderr).toBe(0);
+          expect(times()).toEqual({ passes: 1, 'is new': 1 });
+          expect(result.stderr).not.toContain('probara_no_repeat');
+          await fake.close();
+          fake = await startFakeProbara({ token: TOKEN });
+          const plain = await measure(content, { head: TEST });
+          expect(plain.exitCode, plain.stderr).toBe(0);
+          expect(times()).toEqual({ passes: 1, 'is new': 2 });
+          expect(plain.stderr.match(/probara_no_repeat/g)).toHaveLength(1);
+        },
+        TIMEOUT,
+      );
+
+      it(
         'does not wait in a shard for a first attempt of another shard',
         async () => {
           const content = "test('is fast', () => {});\n";

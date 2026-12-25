@@ -15,6 +15,12 @@ export interface RunOutcome {
    */
   failures: readonly TestResultInput[];
   /**
+   * The new tests that failed in one attempt and passed in another, repeated because the project
+   * asks for it: like `failures`, but they do not block. Leave them in `failures` when the project
+   * wants a flaky new test to fail the run (`NewTestRepeater.failOnFlaky`).
+   */
+  flakyNewTests?: readonly TestResultInput[] | undefined;
+  /**
    * Everything else that failed or may have: a hook, the setup, the configuration, a file that
    * could not be collected, an unhandled error, a coverage threshold, an interruption, tests a bail
    * left out. One line each, as a person reads it. Any of them blocks.
@@ -45,7 +51,8 @@ export interface QuarantinedFailure extends QuarantineFailure {
 /** What quarantine decided about the exit code of a run that failed. */
 export interface QuarantineSummary {
   /**
-   * - `excused`: only quarantined tests failed, and Probara recorded them. The exit code is 0.
+   * - `excused`: only quarantined tests (and new tests that passed when repeated) failed, and
+   *   Probara recorded them. The exit code is 0.
    * - `blocked`: something else failed too, or a quarantined failure was not recorded.
    * - `dry_run`: nothing was changed; `wouldExcuse` says what quarantine would have done.
    * - `off`: the project, or this run, does not use quarantine.
@@ -56,6 +63,8 @@ export interface QuarantineSummary {
   wouldExcuse?: boolean;
   quarantined: QuarantinedFailure[];
   blocking: QuarantineFailure[];
+  /** The new tests that failed in one attempt and passed in another: they do not block. */
+  flakyNewTests: QuarantineFailure[];
   otherFailures: string[];
   originalExitCode: number;
   exitCode: number;
@@ -86,8 +95,9 @@ export interface JudgedFailure {
 
 /** What {@link judge} needs to know. */
 export interface Judgement {
-  mode: Exclude<QuarantineMode, 'off'>;
+  mode: QuarantineMode;
   failures: readonly JudgedFailure[];
+  flakyNewTests: readonly JudgedFailure[];
   otherFailures: readonly string[];
   originalExitCode: number;
 }
@@ -108,6 +118,7 @@ function labelOf(failure: JudgedFailure): QuarantineFailure {
 export function judge({
   mode,
   failures,
+  flakyNewTests,
   otherFailures,
   originalExitCode,
 }: Judgement): QuarantineSummary {
@@ -130,10 +141,22 @@ export function judge({
       url: first.url,
     });
   }
-  const excused = quarantined.length > 0 && blocking.length === 0 && otherFailures.length === 0;
-  const details = { quarantined, blocking, otherFailures: [...otherFailures], originalExitCode };
+  const excused =
+    quarantined.length + flakyNewTests.length > 0 &&
+    blocking.length === 0 &&
+    otherFailures.length === 0;
+  const details = {
+    quarantined,
+    blocking,
+    flakyNewTests: flakyNewTests.map(labelOf),
+    otherFailures: [...otherFailures],
+    originalExitCode,
+  };
   if (mode === 'dry-run') {
     return { status: 'dry_run', wouldExcuse: excused, ...details, exitCode: originalExitCode };
+  }
+  if (mode === 'off' && !excused) {
+    return { status: 'off', ...details, exitCode: originalExitCode };
   }
   return excused
     ? { status: 'excused', ...details, exitCode: 0 }
@@ -158,7 +181,8 @@ function nameOf({ title, caseDisplayId }: QuarantineFailure): string {
 
 /** The lines a run prints about its quarantine, empty when there is nothing to say. */
 export function quarantineLines(summary: QuarantineSummary): string[] {
-  const { status, quarantined, blocking, otherFailures, originalExitCode, reason } = summary;
+  const { status, quarantined, blocking, flakyNewTests, otherFailures } = summary;
+  const { originalExitCode, reason } = summary;
   if (status === 'off') return [];
   if (status === 'unavailable') {
     return [
@@ -166,11 +190,13 @@ export function quarantineLines(summary: QuarantineSummary): string[] {
     ];
   }
   const dry = status === 'dry_run';
-  if (quarantined.length === 0 && !dry) return [];
+  if (quarantined.length + flakyNewTests.length === 0 && !dry) return [];
   const blocked = blocking.length + otherFailures.length;
   const lines = [
     ...(quarantined.length === 0
-      ? ['No failure is quarantined in Probara']
+      ? dry
+        ? ['No failure is quarantined in Probara']
+        : []
       : [
           `${plural(quarantined.length, 'failure is', 'failures are')} quarantined in Probara:`,
           ...listed(
@@ -178,6 +204,12 @@ export function quarantineLines(summary: QuarantineSummary): string[] {
             (test) =>
               `${nameOf(test)}: ${test.status}, quarantined ${test.source === 'override' ? 'by hand' : 'automatically'}, ${test.url}`,
           ),
+        ]),
+    ...(flakyNewTests.length === 0
+      ? []
+      : [
+          `${plural(flakyNewTests.length, 'new test', 'new tests')} failed and then passed when repeated:`,
+          ...listed(flakyNewTests, nameOf),
         ]),
     ...(blocked === 0
       ? []
@@ -191,7 +223,9 @@ export function quarantineLines(summary: QuarantineSummary): string[] {
       `Quarantine dry run: the exit code stays ${originalExitCode}${summary.wouldExcuse === true ? ' and would be 0' : ''}`,
     );
   } else if (status === 'excused') {
-    lines.push(`Exit code 0 instead of ${originalExitCode}: only quarantined tests failed`);
+    lines.push(
+      `Exit code 0 instead of ${originalExitCode}: ${quarantined.length === 0 ? 'every new test passed when repeated' : 'only quarantined tests failed'}`,
+    );
   } else {
     lines.push(
       `The exit code stays ${originalExitCode}${reason === undefined ? '' : `: ${reason}`}`,

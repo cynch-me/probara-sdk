@@ -138,8 +138,8 @@ export {
   loadRepeatPlan,
   type NewTestRepeater,
   type RepeatableTest,
-  type RepeatPlan,
 } from './new-tests.js';
+export { createRepeatRules, type RepeatPlan, type RepeatRules } from './repeat-rules.js';
 export type { StoredUpload, UploadOptions } from './upload.js';
 export { closeRun, type CloseRunOptions, type CloseRunSummary } from './close-run.js';
 export {

@@ -6,22 +6,10 @@
  */
 import { resolveConfig, type ProbaraOptions } from './config.js';
 import { redact } from './logger.js';
+import { createRepeatRules, type RepeatPlan, type RepeatRules } from './repeat-rules.js';
 import { fanOutByCase, toReportEntry, type TestResultInput } from './result.js';
 import { loggerOf, messageOf, secretsOf, type RuntimeOptions } from './runtime.js';
 import { policyClientOf, readKnownTests, readStabilityPolicy } from './stability-policy.js';
-
-/** How to repeat the new tests of a run. Plain JSON: it travels to the workers of a framework. */
-export interface RepeatPlan {
-  /** The automation keys the project knows. */
-  knownKeys: string[];
-  /** Whether a new test that both passed and failed fails the run; otherwise one pass is enough. */
-  failOnFlaky: boolean;
-  /** How many times to repeat a test whose first attempt took less than `underMs`. */
-  steps: { underMs: number; repeats: number }[];
-  /** Nothing repeats when more than `faultyMinTests` and `faultyPercent` % of the tests are new. */
-  faultyMinTests: number;
-  faultyPercent: number;
-}
 
 /** What identifies a test: the fields of its result that do not depend on how it ended. */
 export type RepeatableTest = Pick<
@@ -77,28 +65,19 @@ export async function loadRepeatPlan(
   }
 }
 
-/** Reads a {@link RepeatPlan}. */
-export interface NewTestRepeater {
-  readonly failOnFlaky: boolean;
+/** Reads a {@link RepeatPlan} for tests as results identify them. */
+export interface NewTestRepeater extends RepeatRules {
   /** Whether the project does not know `test`: it links to no case, and its key is of none. */
   isNew(test: RepeatableTest): boolean;
-  /** How many more times to run a new test whose first attempt took `durationMs`. */
-  repeatsAfter(durationMs: number): number;
-  /** The most a test may be repeated, for a framework that must be told before the first attempt. */
-  readonly maxRepeats: number;
-  /** Whether so many tests look new that the list is not to be trusted: nothing repeats then. */
-  tooManyNew(newTests: number, tests: number): boolean;
 }
 
 export function createNewTestRepeater(
   plan: RepeatPlan,
   context: { rootDir?: string } = {},
 ): NewTestRepeater {
-  const keys = new Set(plan.knownKeys);
-  const steps = [...plan.steps].sort((left, right) => left.underMs - right.underMs);
+  const rules = createRepeatRules(plan);
   return {
-    failOnFlaky: plan.failOnFlaky,
-    maxRepeats: Math.max(0, ...steps.map((step) => step.repeats)),
+    ...rules,
     isNew(test) {
       try {
         // A linked case is one the project has: only a test without any can be new.
@@ -107,15 +86,12 @@ export function createNewTestRepeater(
           return (
             entry.caseDisplayId === undefined &&
             entry.automationKey !== undefined &&
-            !keys.has(entry.automationKey)
+            !rules.knows(entry.automationKey)
           );
         });
       } catch {
         return false;
       }
     },
-    repeatsAfter: (durationMs) => steps.find((step) => durationMs < step.underMs)?.repeats ?? 0,
-    tooManyNew: (newTests, tests) =>
-      newTests > plan.faultyMinTests && newTests * 100 > plan.faultyPercent * tests,
   };
 }

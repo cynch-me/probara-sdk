@@ -139,6 +139,7 @@ describe('quarantine', () => {
         },
       ],
       blocking: [],
+      flakyNewTests: [],
       otherFailures: [],
       originalExitCode: 1,
       exitCode: 0,
@@ -338,6 +339,34 @@ describe('quarantine', () => {
       'info:   - Cart > pays (SHOP-1): broken, quarantined by hand, https://app.probara.test/projects/SHOP?case=SHOP-1',
     );
     expect(lines.at(-1)).toBe('info: Quarantine dry run: the exit code stays 1 and would be 0');
+  });
+
+  it('excuses a new test that passed when repeated, with quarantine or without it', async () => {
+    const fresh = failed('ships', { attempt: 1, repeat: 'new_test' });
+    const passed = failed('ships', { attempt: 2, repeat: 'new_test', status: 'passed' });
+    for (const options of [{}, { quarantine: false }]) {
+      const { quarantine, policies, lines } = await run(
+        [fresh, passed],
+        { failures: [], flakyNewTests: [fresh], originalExitCode: 1 },
+        {},
+        options,
+      );
+      expect(quarantine).toMatchObject({
+        status: 'excused',
+        flakyNewTests: [{ title: 'Cart > ships' }],
+        exitCode: 0,
+      });
+      expect(policies.length).toBeLessThanOrEqual(1);
+      expect(lines.at(-1)).toBe(
+        'info: Exit code 0 instead of 1: every new test passed when repeated',
+      );
+    }
+    const other = await run(
+      [fresh, passed, one],
+      { failures: [one], flakyNewTests: [fresh] },
+      { enabled: false },
+    );
+    expect(other.quarantine).toMatchObject({ status: 'off', exitCode: 1 });
   });
 
   it('refuses a value it does not know', async () => {

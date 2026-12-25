@@ -733,7 +733,8 @@ function activeReporter(
   const policyClient = policyClientOf(config, options, logger);
   /** The quarantined tests of each project, read once: when its first failure is sent. */
   const matchers = new Map<string, Promise<QuarantineMatcher | undefined>>();
-  /** The failures Probara recorded as quarantined, by identity. */
+  /** The failures Probara recorded, and those of them recorded as quarantined, by identity. */
+  const recordedFailures = new Set<string>();
   const recordedQuarantined = new Set<string>();
   const clean = (text: string) => redact(text, [config.apiToken]);
   const summary = emptySummary('empty');
@@ -785,53 +786,51 @@ function activeReporter(
    */
   async function decide(outcome: RunOutcome | undefined): Promise<QuarantineSummary | undefined> {
     if (outcome === undefined) return undefined;
-    const { failures, otherFailures = [], originalExitCode } = outcome;
-    if (failures.length === 0 && otherFailures.length === 0 && !((originalExitCode ?? 0) > 0)) {
-      return undefined;
-    }
+    const { failures, flakyNewTests = [], otherFailures = [], originalExitCode } = outcome;
+    const failed = failures.length + flakyNewTests.length + otherFailures.length > 0;
+    if (!failed && !((originalExitCode ?? 0) > 0)) return undefined;
     const code = originalExitCode === undefined || originalExitCode === 0 ? 1 : originalExitCode;
-    const undecided = (status: 'off' | 'unavailable', reason?: string): QuarantineSummary => ({
-      status,
-      quarantined: [],
-      blocking: failures.map((input) => ({ title: titleOf(input) })),
-      otherFailures: [...otherFailures],
-      originalExitCode: code,
-      exitCode: code,
-      ...(reason === undefined ? {} : { reason }),
-    });
-    if (config.quarantine === 'off') return undecided('off');
-    try {
-      const judged: JudgedFailure[] = [];
-      let enabled = false;
-      for (const input of failures) {
-        const entries = [];
-        for (const { conversion } of convert(input) ?? []) {
-          const { entry } = conversion;
-          const projectId = projectOfCase(entry.caseDisplayId, config);
-          const matcher = projectId === undefined ? undefined : await quarantinedIn(projectId);
-          enabled ||= matcher !== undefined;
-          const test = matcher?.(entry);
-          entries.push({
-            entry,
-            test,
-            url:
-              test === undefined || projectId === undefined
-                ? undefined
-                : caseUrlOf(config, projectId, test.caseDisplayId),
-          });
-        }
-        judged.push({ title: titleOf(input), entries });
+    let mode = config.quarantine;
+    let unreadable: string | undefined;
+    const policy = { enabled: false };
+    /** The entries of `input` with the quarantined test of each. */
+    const judged = async (input: TestResultInput, useQuarantine: boolean) => {
+      const entries: JudgedFailure['entries'][number][] = [];
+      for (const { conversion } of convert(input) ?? []) {
+        const { entry } = conversion;
+        const projectId = projectOfCase(entry.caseDisplayId, config);
+        const matcher =
+          useQuarantine && projectId !== undefined ? await quarantinedIn(projectId) : undefined;
+        policy.enabled ||= matcher !== undefined;
+        const test = matcher?.(entry);
+        const url =
+          test === undefined || projectId === undefined
+            ? undefined
+            : caseUrlOf(config, projectId, test.caseDisplayId);
+        entries.push({ entry, test, url });
       }
-      if (failures.length > 0 && !enabled) return undecided('off');
-      return judge({
-        mode: config.quarantine,
-        failures: judged,
-        otherFailures,
-        originalExitCode: code,
-      });
+      return { title: titleOf(input), entries };
+    };
+    const judgedAll = (useQuarantine: boolean) =>
+      Promise.all(failures.map((input) => judged(input, useQuarantine)));
+    let judgedFailures: JudgedFailure[];
+    try {
+      judgedFailures = await judgedAll(mode !== 'off');
+      if (failures.length > 0 && !policy.enabled) mode = 'off';
     } catch (error) {
-      return undecided('unavailable', clean(messageOf(error)));
+      unreadable = clean(messageOf(error));
+      judgedFailures = await judgedAll(false);
     }
+    const decision = judge({
+      mode,
+      failures: judgedFailures,
+      flakyNewTests: await Promise.all(flakyNewTests.map((input) => judged(input, false))),
+      otherFailures,
+      originalExitCode: code,
+    });
+    return unreadable === undefined
+      ? decision
+      : { ...decision, status: 'unavailable', reason: unreadable };
   }
 
   /** Why an excused run must keep its exit code after all: a failure nobody can see in Probara. */
@@ -839,13 +838,17 @@ function activeReporter(
     if (ordered.length === 0 || ordered.some((session) => session.failed)) {
       return 'the results did not reach Probara';
     }
-    for (const input of outcome.failures) {
-      const entries = (convert(input) ?? []).map(({ conversion }) => conversion.entry);
-      if (entries.some((entry) => !recordedQuarantined.has(identityOf(entry)))) {
-        return `Probara did not record the failure of ${describeInput(input)}`;
-      }
-    }
-    return undefined;
+    const missing = (inputs: readonly TestResultInput[], recorded: ReadonlySet<string>) =>
+      inputs.find((input) => {
+        const entries = (convert(input) ?? []).map(({ conversion }) => conversion.entry);
+        return entries.length === 0 || entries.some((entry) => !recorded.has(identityOf(entry)));
+      });
+    const input =
+      missing(outcome.failures, recordedQuarantined) ??
+      missing(outcome.flakyNewTests ?? [], recordedFailures);
+    return input === undefined
+      ? undefined
+      : `Probara did not record the failure of ${describeInput(input)}`;
   }
 
   function newSession(
@@ -942,8 +945,9 @@ function activeReporter(
         summary.unmatched.push({ reason: outcome.reason, ...pending.label });
         session.summary.unmatched += 1;
       }
-      if (outcome?.outcome === 'recorded' && pending.entry.quarantined === true) {
-        recordedQuarantined.add(identityOf(pending.entry));
+      if (outcome?.outcome === 'recorded' && isFailure(pending.entry.status)) {
+        recordedFailures.add(identityOf(pending.entry));
+        if (pending.entry.quarantined === true) recordedQuarantined.add(identityOf(pending.entry));
       }
       if (pending.attachments.length === 0) return;
       if (outcome?.outcome === 'recorded') {

@@ -46,8 +46,9 @@ Without those options, most tools write only the final attempt: a flaky test is 
 
 - **Duration**: the testcase `time`, in seconds, times 1000 and rounded. A testcase without a
   numeric `time` (Playwright's skipped tests) has no duration.
-- **When it ran**: the `timestamp` of its `<testsuite>`, sent as the execution time of every result
-  of that suite. A suite without a timestamp (Surefire) sends none.
+- **When it ran**: the `timestamp` of the testcase (GoogleTest), else of its `<testsuite>`, else of the
+  root. A test without any (Surefire) sends none. `probara validate junit` warns about a time in the
+  future and about one over an hour, 24 hours or 30 days old.
 - **Time zones**: a timestamp with `Z` or an offset (`2026-09-29T14:05:00-05:00`) is exact. One
   without an offset is read as the local time of the machine that runs the import, except for
   Jest: jest-junit writes UTC without an offset, so the CLI adds the `Z`. If the tests ran in

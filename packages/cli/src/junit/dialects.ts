@@ -145,6 +145,20 @@ export function detectDialect(document: JUnitDocument): JUnitDialect {
   return 'generic';
 }
 
+/** When a test ran: its own timestamp, else that of its suite, else that of the report. */
+export function startedAtOf(
+  mapping: DialectMapping,
+  testcase: JUnitTestCase,
+  suite: JUnitSuite,
+  document: JUnitDocument,
+): string | undefined {
+  const timestamp =
+    nonBlank(testcase.timestamp) ??
+    nonBlank(suite.timestamp) ??
+    nonBlank(document.attributes.timestamp);
+  return timestamp === undefined ? undefined : mapping.startedAt({ ...suite, timestamp });
+}
+
 function nonBlank(text: string | undefined): string | undefined {
   const trimmed = text?.trim();
   return trimmed === undefined || trimmed === '' ? undefined : trimmed;

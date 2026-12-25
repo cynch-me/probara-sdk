@@ -32,6 +32,8 @@ export interface JUnitTestCase {
   file?: string;
   /** The `status` attribute: GoogleTest writes `notrun` for a disabled test. */
   status?: string;
+  /** When the test started: GoogleTest writes it on every test. */
+  timestamp?: string;
   /** Seconds, when the `time` attribute is a number. */
   time?: number;
   properties: JUnitProperty[];

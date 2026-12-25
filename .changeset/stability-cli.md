@@ -8,7 +8,9 @@ missing, empty or cut report, a failure outside the tests, a signal, or Probara 
 exit code of the command. The imports apply the same rules with `--fail-on-failed-tests`.
 
 New commands: `probara import bazel` (build event files, JSON or binary), `probara import xcresult`
-(Xcode result bundles, or the JSON of `xcresulttool`) and `probara validate junit`. New flags:
+(Xcode result bundles, or the JSON of `xcresulttool`), `probara validate junit` and
+`probara validate bazel`, which also warn about a timestamp in the future or over an hour, 24 hours or
+30 days old. A JUnit test is dated by its own `timestamp`, else by that of its suite or of the report. New flags:
 `--quarantine`, `--variant`, `--codeowners`, `--machine`, `--repository`, `--commit-author`,
 `--pull-request-number`, `--pull-request-url`, `--workflow`, `--job`, `--job-url`, `--ci-run-id`, `--allow-empty`,
 `--summary-file` and, for the imports, `--test-exit-code`: the exit code of the test command, so that a

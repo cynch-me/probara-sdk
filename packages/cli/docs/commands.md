@@ -13,6 +13,7 @@
 | [`probara import bazel`](#probara-import-bazel)                             | Import the tests of a Bazel build                                 |
 | [`probara import xcresult`](#probara-import-xcresult)                       | Import the tests of Xcode result bundles                          |
 | [`probara validate junit`](#probara-validate-junit)                         | Check JUnit files before importing them                           |
+| [`probara validate bazel`](#probara-validate-bazel)                         | Check Bazel build event files before importing them               |
 | [`probara run create`](#probara-run-create)                                 | Create a run up front, for shards that share it                   |
 | [`probara run close`](#probara-run-close)                                   | Close a shared run once every shard reported into it              |
 | [`probara sync gherkin`](#probara-sync-gherkin)                             | Sync the scenarios of `.feature` files to Probara                 |
@@ -64,6 +65,7 @@ Commands:
   import results <paths...>            Send results files: the results a reporter or an import could
                                        not send
   validate junit <paths...>            Check JUnit files before importing them
+  validate bazel <paths...>            Check Bazel build event files before importing them
   run create                           Create a run for sharded CI and print its ULID
   run close                            Close a run once every shard reported into it
   sync gherkin <globs...>              Sync the Gherkin scenarios of .feature files with the synced
@@ -128,6 +130,7 @@ Usage: probara validate <command> [options]
 
 Commands:
   junit <paths...>  Check JUnit files before importing them
+  bazel <paths...>  Check Bazel build event files before importing them
 
 Run "probara validate <command> --help" for its options.
 ```
@@ -1614,19 +1617,22 @@ imported, and warns about what makes its results worse: tests without a name, a 
 a file, tests that share a name, and counts that do not add up. Nothing is sent, and no token is
 needed.
 
+A timestamp in the future, or over an hour, 24 hours or 30 days old, is a warning too: Probara
+compares the runs of a test by when it ran.
+
 Options:
   --json      Print a JSON summary on stdout
   -h, --help  Show this help
 
 Exit codes:
   0  Every file can be imported; the warnings say what would make its results better.
-  2  A file is not a JUnit report, or cannot be read; or a usage error (unknown option, no file
-     matched).
+  2  A file is not a report of the format, or cannot be read; or a usage error (unknown option, no
+     file matched).
 ```
 
 ### Examples
 
-<!-- output: import -->
+<!-- output: validate -->
 
 ```text
 $ probara validate junit junit.xml
@@ -1638,6 +1644,39 @@ A file that cannot be imported makes the command exit 2:
 
 ```bash
 probara validate junit broken.xml # exit 2
+```
+
+## `probara validate bazel`
+
+<!-- help: validate bazel -->
+
+```text
+Usage: probara validate bazel [options] <paths...>
+
+Check Bazel build event files before importing them.
+
+Each path is a build event file, or a glob: JSON (--build_event_json_file) or binary
+(--build_event_binary_file). Prints how many tests each file gives, with the test.xml files it
+names, and warns about what the import would do without: a target without a test.xml, a target from
+the cache, a cut file, a failure outside the tests. Nothing is sent, and no token is needed.
+
+A timestamp in the future, or over an hour, 24 hours or 30 days old, is a warning too: Probara
+compares the runs of a test by when it ran.
+
+Options:
+  --json      Print a JSON summary on stdout
+  -h, --help  Show this help
+
+Exit codes:
+  0  Every file can be imported; the warnings say what would make its results better.
+  2  A file is not a report of the format, or cannot be read; or a usage error (unknown option, no
+     file matched).
+```
+
+### Examples
+
+```bash
+probara validate bazel bep.json
 ```
 
 ## `probara run create`

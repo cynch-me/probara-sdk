@@ -1,5 +1,6 @@
 /** What a JUnit report lacks to be of use in Probara: problems it can be imported with. */
-import { detectDialect, DIALECT_MAPPINGS, type JUnitDialect } from './dialects.js';
+import { timeOf, timestampWarnings } from '../timestamps.js';
+import { detectDialect, DIALECT_MAPPINGS, startedAtOf, type JUnitDialect } from './dialects.js';
 import { missingFromReport } from './outside.js';
 import { parseJUnit } from './parse.js';
 
@@ -26,7 +27,7 @@ function plural(count: number): string {
  *
  * @throws JUnitParseError when it cannot be imported at all.
  */
-export function validateJUnit(xml: string, filePath: string): JUnitValidation {
+export function validateJUnit(xml: string, filePath: string, now: Date): JUnitValidation {
   const document = parseJUnit(xml, filePath);
   const dialect = detectDialect(document);
   const mapping = DIALECT_MAPPINGS[dialect];
@@ -35,6 +36,7 @@ export function validateJUnit(xml: string, filePath: string): JUnitValidation {
   let tests = 0;
   let nameless = 0;
   let undated = 0;
+  const times: number[] = [];
   let untimed = 0;
   let fileless = 0;
   for (const suite of document.suites) {
@@ -45,7 +47,9 @@ export function validateJUnit(xml: string, filePath: string): JUnitValidation {
         nameless += 1;
         continue;
       }
-      if (mapping.startedAt(suite) === undefined) undated += 1;
+      const time = timeOf(startedAtOf(mapping, testcase, suite, document));
+      if (time === undefined) undated += 1;
+      else times.push(time);
       if (testcase.time === undefined) untimed += 1;
       const identity = mapping.identity({ ...testcase, name }, suite, document);
       const file = identity.file ?? testcase.file ?? suite.attributes.file;
@@ -71,10 +75,9 @@ export function validateJUnit(xml: string, filePath: string): JUnitValidation {
     );
   }
   if (undated > 0) {
-    warnings.push(
-      `${plural(undated)} in a suite without a timestamp: the time of the import is used`,
-    );
+    warnings.push(`${plural(undated)} without a timestamp: the time of the import is used`);
   }
+  warnings.push(...timestampWarnings(times, now, plural));
   if (untimed > 0) warnings.push(`${plural(untimed)} without a time: no duration is reported`);
   if (fileless > 0) {
     warnings.push(

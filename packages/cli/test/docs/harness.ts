@@ -322,7 +322,12 @@ function seedNamedRuns(
  */
 export async function runProbara(
   args: readonly string[],
-  { env, cwd, fake }: { env: Record<string, string | undefined>; cwd: string; fake: FakeProbara },
+  {
+    env,
+    cwd,
+    fake,
+    now = NOW,
+  }: { env: Record<string, string | undefined>; cwd: string; fake: FakeProbara; now?: Date },
 ): Promise<ProbaraRun> {
   seedNamedRuns(args, env, fake);
   let stdout = '';
@@ -365,7 +370,7 @@ export async function runProbara(
       },
       fetch: redirect,
       sleep: () => Promise.resolve(),
-      now: () => NOW,
+      now: () => now,
     },
   );
   await browser?.close();

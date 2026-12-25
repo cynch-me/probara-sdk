@@ -79,6 +79,7 @@ describe('output blocks of the docs', () => {
         env: { ...env, ...Object.fromEntries(assignments) },
         cwd: workspace,
         fake,
+        ...(scenario?.now === undefined ? {} : { now: scenario.now }),
       });
       const shownOutput = result[scenario?.stream ?? 'combined'];
 

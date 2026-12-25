@@ -49,6 +49,9 @@ const ENABLED_VARIABLE = [
 const QUARANTINE_GATE =
   'With --fail-on-failed-tests, a test quarantined in Probara does not fail the command: the exit code is 0 when every failure is quarantined, nothing else failed and Probara recorded them. --test-exit-code does the same with the exit code of the test command, so a crash its report does not show still fails the job.';
 
+const TIMESTAMP_LIMITS =
+  'A timestamp in the future, or over an hour, 24 hours or 30 days old, is a warning too: Probara compares the runs of a test by when it ran.';
+
 export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
   run: {
     usage: 'probara run [options] -- <command...>',
@@ -127,6 +130,16 @@ export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
     summary: 'Check JUnit files before importing them',
     details: [
       'Each path is a file, a directory (every *.xml beneath it) or a glob. Prints whether each file can be imported, and warns about what makes its results worse: tests without a name, a time, a timestamp or a file, tests that share a name, and counts that do not add up. Nothing is sent, and no token is needed.',
+      TIMESTAMP_LIMITS,
+    ],
+    environment: [],
+  },
+  'validate bazel': {
+    usage: 'probara validate bazel [options] <paths...>',
+    summary: 'Check Bazel build event files before importing them',
+    details: [
+      'Each path is a build event file, or a glob: JSON (--build_event_json_file) or binary (--build_event_binary_file). Prints how many tests each file gives, with the test.xml files it names, and warns about what the import would do without: a target without a test.xml, a target from the cache, a cut file, a failure outside the tests. Nothing is sent, and no token is needed.',
+      TIMESTAMP_LIMITS,
     ],
     environment: [],
   },

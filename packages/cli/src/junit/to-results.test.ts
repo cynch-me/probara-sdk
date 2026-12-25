@@ -326,6 +326,15 @@ describe('junitToResults', () => {
     expect(startedAt('2026-10-05T06:35:31.123')).toBe('2026-10-05T06:35:31.123Z');
   });
 
+  it('says when a test ran by its own timestamp, else by that of its suite, else of the report', () => {
+    const xml = `<testsuites timestamp="2026-10-05T01:00:00Z">
+<testsuite name="a" timestamp="2026-10-05T02:00:00Z"><testcase name="own" timestamp="2026-10-05T03:00:00Z"/><testcase name="suite"/></testsuite>
+<testsuite name="b"><testcase name="report"/></testsuite></testsuites>`;
+    expect(
+      junitToResults(xml, { filePath: 'report.xml' }).results.map(({ startedAt }) => startedAt),
+    ).toEqual(['2026-10-05T03:00:00Z', '2026-10-05T02:00:00Z', '2026-10-05T01:00:00Z']);
+  });
+
   it('returns no results for an empty report', () => {
     expect(junitToResults('<testsuites/>', { filePath: 'empty.xml' })).toEqual({
       dialect: 'generic',

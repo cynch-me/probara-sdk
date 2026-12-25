@@ -39,7 +39,7 @@ error was left out.
   error still exits 2.
 - With `--fail-on-failed-tests`: no test failed, or only quarantined ones did ([quarantine](quarantine.md)).
 - `--allow-empty` when no report file matched.
-- `validate junit`: every file can be imported, with or without warnings.
+- `validate junit` and `validate bazel`: every file can be imported, with or without warnings.
 - `import results` when no file matched: nothing was left unsent.
 - `run close` on a run that is already closed or aborted.
 - `snap finalize`: the build is finalized, or already was.
@@ -122,7 +122,7 @@ a run: the log says so and links the project's runs.
 - `import results` with a directory, or a file that cannot be read, is not JSON, is not a results
   file of version 1, or holds settings core refuses. Every file is checked before anything is
   sent. No file matching is not an error for `import results` (exit 0).
-- `validate junit` with a file that cannot be imported, or when no file matched.
+- `validate junit` and `validate bazel` with a file that cannot be imported, or when no file matched.
 - `import bazel` with a file that is not a build event file; `import xcresult` with a bundle anywhere but
   on macOS, or a bundle `xcresulttool` cannot read.
 - `run create` with `PROBARA_RUN_ULID` already set; `run close` without a run.

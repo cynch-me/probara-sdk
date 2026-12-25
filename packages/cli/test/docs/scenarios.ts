@@ -10,6 +10,8 @@ export interface Scenario {
   setup?: (fake: FakeProbara) => void;
   /** What the block shows. Defaults to both streams in the order they were written. */
   stream?: 'combined' | 'stdout' | 'stderr';
+  /** When the command runs. Defaults to the fixed clock of the harness. */
+  now?: Date;
 }
 
 /**
@@ -27,6 +29,8 @@ export const SCENARIOS: Readonly<Record<string, Scenario>> = {
   quarantine: {},
   /** A plain import into a new run. */
   import: {},
+  /** A check of a report right after the tests that wrote it. */
+  validate: { now: new Date('2026-09-29T19:00:00Z') },
   /** An import whose report is retried after a 429. */
   'rate-limited': {
     setup: (fake) => {

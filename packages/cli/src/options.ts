@@ -22,6 +22,7 @@ export type CommandName =
   | 'import bazel'
   | 'import xcresult'
   | 'validate junit'
+  | 'validate bazel'
   | 'run'
   | 'run create'
   | 'run close'
@@ -204,6 +205,7 @@ const ALL_COMMANDS: readonly CommandName[] = [
   ...CONNECTED_COMMANDS,
   'sourcemaps inject',
   'validate junit',
+  'validate bazel',
 ];
 /** The commands that take a title, a description and a folder for a Vis. */
 const VIS_WRITES: readonly CommandName[] = ['vis create', 'vis update', 'vis record'];

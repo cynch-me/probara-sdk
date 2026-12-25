@@ -423,14 +423,14 @@ export const EXIT_CODES: readonly ExitCode[] = [
   },
   {
     code: EXIT_OK,
-    commands: ['validate junit'],
+    commands: ['validate junit', 'validate bazel'],
     meaning: 'Every file can be imported; the warnings say what would make its results better.',
   },
   {
     code: EXIT_USAGE,
-    commands: ['validate junit'],
+    commands: ['validate junit', 'validate bazel'],
     meaning:
-      'A file is not a JUnit report, or cannot be read; or a usage error (unknown option, no file matched).',
+      'A file is not a report of the format, or cannot be read; or a usage error (unknown option, no file matched).',
   },
   {
     code: EXIT_OK,

@@ -18,6 +18,7 @@ import {
 import {
   DIALECT_MAPPINGS,
   detectDialect,
+  startedAtOf,
   type DialectMapping,
   type JUnitDialect,
 } from './dialects.js';
@@ -203,7 +204,7 @@ function convertTestCase(
 
   const label = [...(parts.file === undefined ? [] : [parts.file]), ...titlePath].join(' > ');
   const attachments = attachmentsOf(testcase, label, context);
-  const startedAt = context.mapping.startedAt(suite);
+  const startedAt = startedAtOf(context.mapping, testcase, suite, context.document);
   const file = [testcase.file, suite.attributes.file].find((path) => path?.trim());
   const identity: TestResultInput['identity'] = {
     ...(parts.file === undefined ? {} : { file: parts.file }),

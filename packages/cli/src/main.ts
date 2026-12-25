@@ -3,7 +3,7 @@ import { importReports } from './commands/import-reports.js';
 import { importResults } from './commands/import-results.js';
 import { closeRunCommand, createRunCommand } from './commands/run.js';
 import { runTestsCommand } from './commands/run-tests.js';
-import { validateJunit } from './commands/validate-junit.js';
+import { validateReports } from './commands/validate.js';
 import { finalizeSnapCommand, uploadSnapCommand, waitSnapCommand } from './commands/snap.js';
 import { injectSourceMapsCommand, uploadSourceMapsCommand } from './commands/sourcemaps.js';
 import { monitorsRunCommand } from './commands/monitors-run.js';
@@ -68,6 +68,7 @@ const COMMANDS: readonly CommandName[] = [
   'import xcresult',
   'import results',
   'validate junit',
+  'validate bazel',
   'run create',
   'run close',
   'sync gherkin',
@@ -93,7 +94,7 @@ const COMMANDS: readonly CommandName[] = [
 ];
 const GROUPS: Readonly<Record<string, readonly CommandName[]>> = {
   import: ['import junit', 'import cucumber', 'import bazel', 'import xcresult', 'import results'],
-  validate: ['validate junit'],
+  validate: ['validate junit', 'validate bazel'],
   run: ['run', 'run create', 'run close'],
   sync: ['sync gherkin'],
   snap: ['snap upload', 'snap finalize', 'snap wait'],
@@ -142,7 +143,8 @@ const HANDLERS: Readonly<Record<CommandName, CommandHandler>> = {
   'import cucumber': importReports('cucumber'),
   'import bazel': importReports('bazel'),
   'import xcresult': importReports('xcresult'),
-  'validate junit': validateJunit,
+  'validate junit': validateReports('junit'),
+  'validate bazel': validateReports('bazel'),
   run: runTestsCommand,
   'run create': createRunCommand,
   'run close': closeRunCommand,

@@ -36,6 +36,7 @@ describe('help blocks of the docs', () => {
         'import xcresult',
         'validate',
         'validate junit',
+        'validate bazel',
         'monitors',
         'monitors run',
         'run',

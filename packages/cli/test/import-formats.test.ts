@@ -1,4 +1,4 @@
-/** `import bazel`, `import xcresult` and `validate junit` through the command line. */
+/** `import bazel`, `import xcresult`, `validate junit` and `validate bazel` through the command line. */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -202,8 +202,9 @@ it('imports a result bundle through xcresulttool, and the JSON it wrote', async 
 });
 
 describe('probara validate junit', () => {
+  const now = () => new Date('2026-07-01T10:30:00Z');
   const validate = (args: string[]) =>
-    runCli(['validate', 'junit', ...args], { cwd: dir, env: {} });
+    runCli(['validate', 'junit', ...args], { cwd: dir, env: {}, now });
 
   it('warns about what makes the results worse, and exits 0', async () => {
     writeFileSync(
@@ -217,7 +218,7 @@ describe('probara validate junit', () => {
     for (const warning of [
       '1 testcase without a name',
       'several testcases have the same name, so their results mix in one case: "Cart > pays"',
-      '3 testcases in a suite without a timestamp',
+      '3 testcases without a timestamp',
       '2 testcases without a time',
       '3 testcases without a file',
     ]) {
@@ -234,6 +235,36 @@ describe('probara validate junit', () => {
     expect((await validate(['a.xml'])).stdout).toBe('a.xml: valid (generic, 1 test)\n');
   });
 
+  it.each([
+    ['2026-07-01T10:31:00Z', 'in the future: check the clock and the time zone'],
+    ['2026-07-01T09:29:00Z', 'over an hour old'],
+    ['2026-06-30T10:29:00Z', 'over 24 hours old'],
+    ['2026-05-31T10:29:00Z', 'over 30 days old'],
+  ])('warns about a test, a suite or a file of %s, and exits 0', async (time, warning) => {
+    const attribute = `timestamp="${time}"`;
+    const recent = 'timestamp="2026-07-01T10:00:00Z"';
+    const report = (root: string, suite: string, test: string) =>
+      `<testsuites ${root}><testsuite name="s" ${suite}><testcase name="pays" time="1" file="a.rb" ${test}/></testsuite></testsuites>`;
+    writeFileSync(join(dir, 'file.xml'), report(attribute, '', ''));
+    writeFileSync(join(dir, 'suite.xml'), report(recent, attribute, ''));
+    writeFileSync(join(dir, 'test.xml'), report(recent, recent, attribute));
+    const run = await validate(['.', '--json']);
+    expect(run.exitCode).toBe(0);
+    const { files } = JSON.parse(run.stdout) as { files: { path: string; warnings: string[] }[] };
+    expect(files.map(({ path }) => path)).toEqual(['file.xml', 'suite.xml', 'test.xml']);
+    for (const { warnings } of files) {
+      expect(warnings).toEqual([expect.stringContaining(`1 testcase with a timestamp ${warning}`)]);
+    }
+  });
+
+  it('takes a timestamp that is no date for a missing one', async () => {
+    writeFileSync(
+      join(dir, 'a.xml'),
+      '<testsuite name="s" timestamp="soon"><testcase name="pays" time="1" file="a.rb"/></testsuite>',
+    );
+    expect((await validate(['a.xml'])).stdout).toContain('1 testcase without a timestamp');
+  });
+
   it('exits 2 for a file that cannot be imported', async () => {
     writeFileSync(join(dir, 'a.xml'), '<testsuite/>');
     writeFileSync(join(dir, 'b.xml'), '<testsuite>');
@@ -247,6 +278,76 @@ describe('probara validate junit', () => {
       ],
     });
     expect((await validate(['none.xml'])).exitCode).toBe(2);
+    expect((await validate([])).exitCode).toBe(2);
+  });
+});
+
+describe('probara validate bazel', () => {
+  const now = () => new Date('2026-07-01T10:30:00Z');
+  const validate = (args: string[]) =>
+    runCli(['validate', 'bazel', ...args], { cwd: dir, env: {}, now });
+  const attempt = (label: string, xml: string | undefined, extra: object = {}) => {
+    const name = `${label.replace(/\W/g, '')}.xml`;
+    if (xml !== undefined) writeFileSync(join(dir, name), xml);
+    return {
+      id: { testResult: { label, run: 1, shard: 1, attempt: 1 } },
+      testResult: {
+        status: 'PASSED',
+        testAttemptStart: '2026-07-01T10:00:00Z',
+        testActionOutput:
+          xml === undefined ? [] : [{ name: 'test.xml', uri: pathToFileURL(join(dir, name)).href }],
+        ...extra,
+      },
+    };
+  };
+  const finished = {
+    id: { buildFinished: {} },
+    finished: { exitCode: { name: 'SUCCESS', code: 0 } },
+  };
+  const write = (name: string, events: object[]) => {
+    writeFileSync(join(dir, name), events.map((event) => JSON.stringify(event)).join('\n'));
+  };
+  const XML = '<testsuite><testcase classname="Cart" name="pays"/></testsuite>';
+
+  it('counts the tests of a build, and sends nothing', async () => {
+    write('bep.json', [attempt('//shop:cart_test', XML), finished]);
+    const run = await validate(['bep.json']);
+    expect(run.stdout).toBe('bep.json: valid (bazel, 1 test)\n');
+    expect(run.exitCode).toBe(0);
+    expect(fake.requests).toHaveLength(0);
+  });
+
+  it('warns about what makes the results of a build worse, and exits 0', async () => {
+    write('bep.json', [
+      attempt('//shop:cart_test', XML, { testAttemptStart: '2026-06-29T10:00:00Z' }),
+      attempt('//shop:clock_test', XML, { testAttemptStart: '2026-07-02T10:00:00Z' }),
+      attempt('//shop:no_xml', undefined),
+      attempt('//shop:cached_test', XML, { cachedLocally: true }),
+    ]);
+    const run = await validate(['bep.json', '--json']);
+    expect(run.exitCode).toBe(0);
+    const [file] = (JSON.parse(run.stdout) as { files: { warnings: string[] }[] }).files;
+    expect(file).toMatchObject({ path: 'bep.json', valid: true, format: 'bazel', tests: 3 });
+    for (const warning of [
+      '//shop:no_xml: it wrote no test.xml',
+      'the build events stop before the end of the build',
+      '1 test with a timestamp in the future',
+      '1 test with a timestamp over 24 hours old',
+      'from the cache',
+    ]) {
+      expect(file?.warnings).toContainEqual(expect.stringContaining(warning));
+    }
+  });
+
+  it('exits 2 for a file that holds no build events', async () => {
+    writeFileSync(join(dir, 'other.json'), '{"tests":[]}');
+    write('bep.json', [attempt('//shop:cart_test', XML), finished]);
+    const run = await validate(['*.json']);
+    expect(run.exitCode).toBe(2);
+    expect(run.stdout).toContain('other.json: invalid: is not a build event file');
+    expect(run.stdout).toContain('bep.json: valid (bazel, 1 test)');
+    expect((await validate(['none.json'])).exitCode).toBe(2);
+    expect((await validate(['.'])).exitCode).toBe(2);
     expect((await validate([])).exitCode).toBe(2);
   });
 });

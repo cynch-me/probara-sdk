@@ -12,7 +12,13 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildReporter } from './support/reporter-build.js';
-import { CORE_DIR, installOf, PACKAGE_DIR, runNode } from './support/workspace.js';
+import {
+  CORE_DIR,
+  installOf,
+  installReporterDependency,
+  PACKAGE_DIR,
+  runNode,
+} from './support/workspace.js';
 
 const require = createRequire(import.meta.url);
 const TSC = require.resolve('typescript/bin/tsc');
@@ -37,6 +43,7 @@ beforeAll(async () => {
   await cp(join(PACKAGE_DIR, 'package.json'), join(reporterDir, 'package.json'));
   await cp(join(PACKAGE_DIR, 'dist'), join(reporterDir, 'dist'), { recursive: true });
   await symlink(CORE_DIR, join(dir, 'node_modules', '@probara', 'core'));
+  await installReporterDependency(reporterDir);
   // The peer: a consumer that loads the reporter has Vitest installed.
   await symlink(installOf('vitest'), join(dir, 'node_modules', 'vitest'));
 }, TSC_TIMEOUT);

@@ -804,6 +804,9 @@ importers:
       '@probara/core':
         specifier: workspace:*
         version: link:../core
+      '@vitest/pretty-format':
+        specifier: ^5.0.2
+        version: 5.0.2
     devDependencies:
       '@probara/test-support':
         specifier: workspace:*

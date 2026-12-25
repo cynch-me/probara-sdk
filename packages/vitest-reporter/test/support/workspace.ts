@@ -180,6 +180,15 @@ export function vitestBinOf(vitest: VitestVersion): string {
   return join(vitest.dir, 'vitest.mjs');
 }
 
+/** The reporter's own npm dependency, nested in it: the project may hold another one of its name. */
+export async function installReporterDependency(reporterDir: string): Promise<void> {
+  await mkdir(join(reporterDir, 'node_modules', '@vitest'), { recursive: true });
+  await symlink(
+    installOf('@vitest/pretty-format'),
+    join(reporterDir, 'node_modules', '@vitest', 'pretty-format'),
+  );
+}
+
 /**
  * The `node_modules` of a project in `dir`, as a user's install lays it out: a copy of the built
  * reporter (by its package name), `@probara/core`, and `vitest` as the major's install.
@@ -191,6 +200,7 @@ export async function installPackages(dir: string, vitest: VitestVersion): Promi
   await cp(join(PACKAGE_DIR, 'package.json'), join(reporterDir, 'package.json'));
   await cp(join(PACKAGE_DIR, 'dist'), join(reporterDir, 'dist'), { recursive: true });
   await symlink(CORE_DIR, join(dir, 'node_modules', '@probara', 'core'));
+  await installReporterDependency(reporterDir);
   await symlink(vitest.dir, join(dir, 'node_modules', 'vitest'));
 }
 

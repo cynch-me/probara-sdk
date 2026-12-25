@@ -12,4 +12,11 @@ export {
   type ProbaraStepOptions,
   type ProbaraValues,
 } from './probara.js';
-export { probaraSnap, type ProbaraSnapOptions } from './snap-node.js';
+export {
+  probaraAriaSnapshot,
+  probaraSnap,
+  probaraTextSnapshot,
+  type ProbaraAriaSnapshotOptions,
+  type ProbaraSnapOptions,
+  type ProbaraTextSnapshotOptions,
+} from './snap-node.js';

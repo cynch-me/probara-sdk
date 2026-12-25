@@ -202,6 +202,60 @@ describe.each(BROWSER_VERSIONS)('probaraSnap in browser mode on $name', (vitest)
   });
 });
 
+describe.each(BROWSER_VERSIONS)('the options of probaraSnap on $name', (vitest) => {
+  let fake: FakeProbara;
+  let workspace: Workspace;
+
+  beforeAll(async () => {
+    await buildReporter();
+    fake = await startFakeProbara({ token: TOKEN });
+    workspace = await createWorkspace(vitest, 'snap', { browser: true });
+  }, TIMEOUT);
+
+  afterAll(async () => {
+    await fake.close();
+    await workspace.remove();
+  });
+
+  it(
+    'capture an element, a part of the page and each viewport at its real size, and leave the page as it was',
+    async () => {
+      const config = configOf(vitest).replace('browser', 'options');
+      const run = await workspace.vitest(['run', '--config', config], snapEnv(fake));
+      requireChromium(run);
+      const output = run.stdout + run.stderr;
+
+      expect(run.exitCode, output).toBe(0);
+      const sizes = new Map(
+        fake
+          .requestsTo('snapUploadFile')
+          .map(({ body }) => body as { sha256: string; width?: number; height?: number })
+          .map(({ sha256, width, height }) => [sha256, [width, height]]),
+      );
+      const taken = screenshotsOf(fake).map(({ name, viewport, sha256 }) => [
+        name,
+        viewport?.width,
+        sizes.get(sha256)?.[0],
+      ]);
+      expect(taken).toEqual([
+        ['captures what its options say 1', 414, 414],
+        ['button', 414, 100],
+        ['padded', 414, 110],
+        ['clip', 414, 50],
+        ['sizes', 300, 300],
+        ['sizes', 390, 390],
+        ['large', 1600, 1600],
+        ['aria', 414, 414],
+        ['repeated', 414, 414],
+      ]);
+      expect(output).toContain(
+        'Probara Snap does not take 2 ARIA snapshots and 1 text snapshot yet: left out',
+      );
+    },
+    TIMEOUT,
+  );
+});
+
 describe('shards that write a blob, merged by one run', () => {
   const vitest = BROWSER_VERSIONS.at(-1) as VitestVersion;
   let fake: FakeProbara;

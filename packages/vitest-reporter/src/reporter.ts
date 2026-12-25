@@ -30,7 +30,13 @@ import { ConsoleKeeper } from './console-output.js';
 import { probaraLogger, type LogSink } from './logger.js';
 import { resolveSetup, type ProbaraVitestOptions, type Setup } from './options.js';
 import { attachFile, type AttachContext } from './browser-attach.js';
-import { ATTACH_COMMAND, type BrowserAttachRequest } from './browser-commands.js';
+import {
+  ATTACH_COMMAND,
+  SNAP_COMMAND,
+  type BrowserAttachRequest,
+  type BrowserSnapRequest,
+} from './browser-commands.js';
+import { snapPageCommand, type SnapCommandContext } from './browser-page-command.js';
 import {
   addBrowserCommands,
   registerProject,
@@ -349,6 +355,8 @@ export default class ProbaraVitestReporter implements Reporter {
           const vite = await loadVite(context.project.config.root);
           return attachFile(this.filesDir, context, request, this.browserFileRules(vite));
         },
+        [SNAP_COMMAND]: (context: SnapCommandContext, request: BrowserSnapRequest) =>
+          snapPageCommand(context, request),
       },
     };
     this.browserCommands = options.browserCommands ?? {};

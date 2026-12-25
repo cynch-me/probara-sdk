@@ -698,8 +698,18 @@ function isStabilityKnownTestsPage(value: unknown): value is StabilityKnownTests
 
 function isQuarantinedTest(value: unknown): boolean {
   if (!isKnownTest(value)) return false;
-  const { parameters } = value as Record<string, unknown>;
-  return typeof parameters === 'object' && !Array.isArray(parameters);
+  const { parameters, parameterNames, exceptParameters } = value as Record<string, unknown>;
+  // Without them a combination nobody quarantined could be excused.
+  if (!Array.isArray(parameterNames) || !parameterNames.every((name) => typeof name === 'string')) {
+    return false;
+  }
+  return parameters === null
+    ? Array.isArray(exceptParameters) && exceptParameters.every(isObject)
+    : isObject(parameters);
+}
+
+function isObject(value: unknown): boolean {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function isRepeatPolicy(value: unknown): boolean {

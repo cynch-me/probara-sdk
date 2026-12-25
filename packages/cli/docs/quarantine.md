@@ -77,8 +77,10 @@ Otherwise the exit code is the original one: the command's for `probara run` and
 sent). `probara run` never fails a command that passed: when Probara is out of reach, it warns and
 exits with the command's code.
 
-A test matches by its automation key or its linked case, and by its parameters when Probara
-quarantined one combination of them.
+A test matches by its automation key or its linked case. When Probara quarantined one combination of its
+parameters, only that combination matches, and never a narrower or a wider one: a test quarantined for
+`browser: chrome` still fails the job for `browser: chrome, locale: en`. A combination you set to never
+quarantine always fails it. Parameters the case does not declare do not count.
 
 ## What is never excused
 

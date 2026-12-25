@@ -376,6 +376,22 @@ describe('the stability routes of the fake Probara', () => {
     source: 'automatic' as const,
   });
 
+  it('names the parameters of a quarantined test, and the combinations left out of every one', async () => {
+    fake.setStability('PRB', {
+      quarantined: [
+        { ...quarantined('a'), parameters: { browser: 'chrome' } },
+        { ...quarantined('b'), exceptParameters: [{ locale: 'en' }] },
+        quarantined('c'),
+      ],
+    });
+    const { body } = await post('/api/v1/projects/PRB/stability/ci-policy', {});
+    const [a, b, c] = (body as { quarantined: object[] }).quarantined;
+    expect(a).toMatchObject({ parameterNames: ['browser'], parameters: { browser: 'chrome' } });
+    expect(a).not.toHaveProperty('exceptParameters');
+    expect(b).toMatchObject({ parameterNames: ['locale'], exceptParameters: [{ locale: 'en' }] });
+    expect(c).toMatchObject({ parameterNames: [], parameters: null, exceptParameters: [] });
+  });
+
   it('answers the policy of a project and its known tests, a page at a time', async () => {
     fake.setStability('PRB', {
       quarantined: [quarantined('a'), quarantined('b')],
@@ -414,8 +430,11 @@ describe('the stability routes of the fake Probara', () => {
       const answer = await post('/api/v1/projects/PRB/stability/ci-policy', body);
       return answer.body.quarantined;
     };
-    expect(await keys({ repository: 'acme/shop' })).toEqual([quarantined('a'), quarantined('b')]);
-    expect(await keys({ repository: 'acme/web' })).toEqual([quarantined('b')]);
+    expect(await keys({ repository: 'acme/shop' })).toMatchObject([
+      quarantined('a'),
+      quarantined('b'),
+    ]);
+    expect(await keys({ repository: 'acme/web' })).toMatchObject([quarantined('b')]);
   });
 
   it('lists the cases of the results a run recorded', async () => {

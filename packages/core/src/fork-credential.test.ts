@@ -28,7 +28,9 @@ const quarantinedTest = {
   caseDisplayId: 'SHOP-1',
   automationKey: 'Cart > pays',
   title: 'pays',
+  parameterNames: [],
   parameters: null,
+  exceptParameters: [],
   status: 'flaky',
   source: 'automatic',
 };

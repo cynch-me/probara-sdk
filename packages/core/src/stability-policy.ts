@@ -160,10 +160,34 @@ export interface QuarantineMatcher {
   caseOf(automationKey: string): string | undefined;
 }
 
+type Combination = Readonly<Record<string, string>>;
+
+/** What tells `parameters` apart from the other combinations of `test`. */
+function combinationOf({ parameterNames }: QuarantinedTest, parameters: Combination): Combination {
+  return Object.fromEntries(
+    Object.entries(parameters).filter(([name]) => parameterNames.includes(name)),
+  );
+}
+
+function isSameCombination(one: Combination, other: Combination): boolean {
+  const names = Object.keys(one);
+  return (
+    names.length === Object.keys(other).length &&
+    names.every((name) => Object.hasOwn(other, name) && one[name] === other[name])
+  );
+}
+
+/** Whether somebody said that this combination of `test` is never quarantined. */
+function isExcepted(test: QuarantinedTest, parameters: Combination): boolean {
+  if (test.parameters !== null) return false;
+  const combination = combinationOf(test, parameters);
+  return (test.exceptParameters ?? []).some((except) => isSameCombination(except, combination));
+}
+
 /**
  * Matches tests against the quarantined ones: by case when the test names one, else by automation
- * key, like Probara matches a result. A quarantined combination of parameters matches a test with
- * at least those values: a reporter adds context of its own (a browser, a project).
+ * key, like Probara matches a result. Of the parameters of the test, those the policy names count, and
+ * they are the quarantined combination exactly: a part of it, or a wider one, is another test.
  */
 export function quarantineMatcher(quarantined: readonly QuarantinedTest[]): QuarantineMatcher {
   const byCase = new Map<string, QuarantinedTest[]>();
@@ -180,10 +204,12 @@ export function quarantineMatcher(quarantined: readonly QuarantinedTest[]): Quar
       caseDisplayId === undefined
         ? byKey.get(automationKey ?? '')
         : byCase.get(caseDisplayId.trim().toUpperCase());
+    // An exception wins over what another entry of the same case says.
+    if (candidates?.some((test) => isExcepted(test, parameters)) === true) return undefined;
     return candidates?.find(
       (test) =>
         test.parameters === null ||
-        Object.entries(test.parameters).every(([name, value]) => parameters[name] === value),
+        isSameCombination(test.parameters, combinationOf(test, parameters)),
     );
   };
   return Object.assign(match, {

@@ -270,17 +270,38 @@ export interface FakeProbara {
   close(): Promise<void>;
 }
 
+type PolicyQuarantinedTest = StabilityPolicyPage['quarantined'][number];
+
+export type FakeQuarantinedTest = Omit<PolicyQuarantinedTest, 'parameterNames'> & {
+  parameterNames?: string[];
+  repository?: string;
+};
+
 /** The stability of the tests of a project, as {@link FakeProbara.setStability} takes it. */
 export interface FakeStability {
   quarantineEnabled?: boolean;
-  /** With a `repository`, a test is quarantined for the results of that repository alone. */
-  quarantined?: readonly (StabilityPolicyPage['quarantined'][number] & { repository?: string })[];
+  /**
+   * With a `repository`, a test is quarantined for the results of that repository alone. The names of
+   * the parameters are those its combinations have, unless given.
+   */
+  quarantined?: readonly FakeQuarantinedTest[];
   repeatNewTests?: Partial<StabilityPolicyPage['repeatNewTests']>;
   knownTests?: readonly StabilityKnownTest[];
   pageSize?: number;
 }
 
 /** How the server repeats new tests once a project turns it on. */
+/** What Probara says of the combinations of a test, exceptions only when every other one is in. */
+function withCombinations(test: Omit<FakeQuarantinedTest, 'repository'>): PolicyQuarantinedTest {
+  const { parameterNames, exceptParameters = [], ...rest } = test;
+  const combinations = test.parameters === null ? exceptParameters : [test.parameters];
+  return {
+    ...rest,
+    parameterNames: parameterNames ?? [...new Set(combinations.flatMap(Object.keys))],
+    ...(test.parameters === null ? { exceptParameters } : {}),
+  };
+}
+
 const REPEAT_DEFAULTS: StabilityPolicyPage['repeatNewTests'] = {
   enabled: false,
   failOnFlaky: false,
@@ -875,7 +896,7 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
     const quarantined = (project?.quarantined ?? []).flatMap(({ repository, ...test }) =>
       (!unknownRun || test.source === 'override') &&
       (repository === undefined || repository === body.repository)
-        ? [test]
+        ? [withCombinations(test)]
         : [],
     );
     const { page, nextCursor } = pageOf(projectId, quarantined, body.cursor);

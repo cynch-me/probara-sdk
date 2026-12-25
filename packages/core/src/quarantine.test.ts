@@ -22,7 +22,9 @@ const test = (title: string, extra: Partial<QuarantinedTest> = {}): QuarantinedT
   caseDisplayId: 'SHOP-1',
   automationKey: `cart.test.ts > Cart > ${title}`,
   title,
+  parameterNames: [],
   parameters: null,
+  exceptParameters: [],
   status: 'flaky',
   source: 'automatic',
   ...extra,
@@ -332,9 +334,99 @@ describe('quarantine', () => {
           },
           parameters: { locale },
         });
-      const spanish = [test('pays', { parameters: { locale: 'es' } })];
+      const spanish = [test('pays', { parameterNames: ['locale'], parameters: { locale: 'es' } })];
       expect(await statusOf(withLocale('es'), spanish)).toBe('excused');
       expect(await statusOf(withLocale('en'), spanish)).toBe('blocked');
+    });
+
+    it.each<[string, Partial<QuarantinedTest>, Record<string, string> | undefined, string]>([
+      ['no parameters, against {}', { parameters: {} }, undefined, 'excused'],
+      [
+        'no parameters, against a combination',
+        { parameters: { browser: 'chrome' } },
+        undefined,
+        'blocked',
+      ],
+      ['a combination, against {}', { parameters: {} }, { browser: 'chrome' }, 'blocked'],
+      [
+        'a wider combination, against a part of it',
+        { parameters: { browser: 'chrome' } },
+        { browser: 'chrome', locale: 'en' },
+        'blocked',
+      ],
+      [
+        'a part, against a wider combination',
+        { parameters: { browser: 'chrome', locale: 'en' } },
+        { browser: 'chrome' },
+        'blocked',
+      ],
+      [
+        'the same combination',
+        { parameters: { locale: 'en', browser: 'chrome' } },
+        { browser: 'chrome', locale: 'en' },
+        'excused',
+      ],
+      [
+        'the same combination, and a parameter that is not declared',
+        { parameters: { browser: 'chrome' } },
+        { browser: 'chrome', shard: '3' },
+        'excused',
+      ],
+      [
+        'any combination, against every one',
+        { parameters: null },
+        { browser: 'chrome' },
+        'excused',
+      ],
+      [
+        'an exception of every one',
+        { parameters: null, exceptParameters: [{ browser: 'safari', locale: 'en' }] },
+        { browser: 'safari', locale: 'en', shard: '3' },
+        'blocked',
+      ],
+      [
+        'not quite the exception',
+        { parameters: null, exceptParameters: [{ browser: 'safari', locale: 'en' }] },
+        { browser: 'safari', locale: 'es' },
+        'excused',
+      ],
+      [
+        'no parameters, when {} is the exception',
+        { parameters: null, exceptParameters: [{}] },
+        undefined,
+        'blocked',
+      ],
+      [
+        'a parameter with the name of a property of every object',
+        { parameterNames: ['constructor'], parameters: {} },
+        undefined,
+        'excused',
+      ],
+    ])('takes parameters exactly: %s', async (_name, item, parameters, status) => {
+      const result = failed('pays', parameters === undefined ? {} : { parameters });
+      expect(
+        await statusOf(result, [test('pays', { parameterNames: ['browser', 'locale'], ...item })]),
+      ).toBe(status);
+    });
+
+    it('blocks what one entry excepts, whatever another one of the case says', async () => {
+      const result = failed('pays', { parameters: { browser: 'safari' } });
+      const of = (extra: Partial<QuarantinedTest>) =>
+        test('pays', { parameterNames: ['browser'], ...extra });
+      const excepts = of({ exceptParameters: [{ browser: 'safari' }] });
+      expect(await statusOf(result, [excepts, of({ parameters: { browser: 'safari' } })])).toBe(
+        'blocked',
+      );
+      expect(await statusOf(result, [of({ parameters: { browser: 'safari' } }), excepts])).toBe(
+        'blocked',
+      );
+    });
+
+    it('excuses nothing with a policy that does not say what tells combinations apart', async () => {
+      for (const missing of ['parameterNames', 'exceptParameters']) {
+        const item = { ...test('pays'), [missing]: undefined };
+        expect(await statusOf(failed('pays'), [item])).toBe('unavailable');
+      }
     });
 
     it('needs every case of a test linked to several', async () => {

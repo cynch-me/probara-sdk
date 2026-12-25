@@ -43,6 +43,8 @@ export interface RunnerTest {
   final?: boolean;
   forceState?: 'passed' | undefined;
   _retries?: number;
+  /** Cypress sets it once an `afterEach` failed an attempt that another one follows. */
+  _retriedFromAfterEachHook?: boolean;
   _cypressTestStatusInfo?: CypressTestStatus | undefined;
 }
 
@@ -99,6 +101,7 @@ export function installNewTests(
               // A test that shares its page with the others is a step of them, not a test to repeat.
               alone: () => cypress.config?.('testIsolation') !== false,
               linked: () => linked.has(keyOf(test)),
+              afterEachError: () => afterEachErrorOf(context.cy()?.state?.('runnable')),
             });
           }
         },
@@ -139,6 +142,18 @@ interface RepeatTerms {
   rules: RepeatRules;
   alone: () => boolean;
   linked: () => boolean;
+  /** What the `afterEach` that is ending failed with. */
+  afterEachError: () => RunnerTest['err'];
+}
+
+/** The error of `runnable` when it is an `afterEach`. */
+function afterEachErrorOf(runnable: unknown): RunnerTest['err'] {
+  const { type, title, err } = (runnable ?? {}) as {
+    type?: unknown;
+    title?: unknown;
+    err?: RunnerTest['err'];
+  };
+  return type === 'hook' && String(title).startsWith('"after each"') ? err : undefined;
 }
 
 /** Makes `test`, and each attempt cloned from it, answer Cypress by the rules of the project. */
@@ -157,7 +172,7 @@ function repeat(test: RunnerTest, terms: RepeatTerms): void {
 /** What a repeated test answers now; `undefined` when Cypress decides. */
 function statusOf(
   test: RunnerTest,
-  { rules, alone, linked }: RepeatTerms,
+  { rules, alone, linked, afterEachError }: RepeatTerms,
 ): CypressTestStatus | undefined {
   // The hooks ask in the middle of an attempt too.
   if (test.state !== 'passed' && test.state !== 'failed') return undefined;
@@ -180,6 +195,11 @@ function statusOf(
     return status;
   }
 
+  const hookError = test.state === 'failed' ? afterEachError() : undefined;
+  if (hookError !== undefined && passed && !rules.failOnFlaky) {
+    return keepPassed(test, done, [...previous.map(attemptOf), failedWith(hookError)], hookError);
+  }
+
   const outerStatus =
     passed && !(rules.failOnFlaky && attempts.some((attempt) => !attempt.passed))
       ? 'passed'
@@ -192,9 +212,40 @@ function statusOf(
   return { shouldAttemptsContinue: false, attempts: done, outerStatus, probara: { attempts } };
 }
 
+/**
+ * An `afterEach` that fails in the last attempt fails its suite in Cypress. With an earlier attempt
+ * that passed it fails this attempt only, as in the other frameworks: Cypress lets the hook go when
+ * it believes that the next attempt is queued already, and the test is given its end back after that.
+ */
+function keepPassed(
+  test: RunnerTest,
+  done: number,
+  attempts: RepeatedAttempt[],
+  error: NonNullable<RunnerTest['err']>,
+): CypressTestStatus {
+  test._retriedFromAfterEachHook = true;
+  const ended: CypressTestStatus = {
+    shouldAttemptsContinue: false,
+    attempts: done,
+    outerStatus: 'passed',
+    probara: { attempts },
+  };
+  void Promise.resolve().then(() => {
+    test.final = true;
+    test.state = 'passed';
+    test.err = error;
+    test._cypressTestStatusInfo = ended;
+  });
+  return { ...ended, shouldAttemptsContinue: true };
+}
+
 /** How an attempt ended. One Cypress was told had passed still holds the error it failed with. */
 function attemptOf({ state, err }: RunnerTest): RepeatedAttempt {
   if (state === 'passed' && err === undefined) return { passed: true };
+  return failedWith(err);
+}
+
+function failedWith(err: RunnerTest['err']): RepeatedAttempt {
   return {
     passed: false,
     message: err?.message ?? 'The attempt failed',

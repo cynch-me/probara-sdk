@@ -61,6 +61,8 @@ flaky new test fails the job. Cypress counts it the same way, so its exit code f
 
 - Nothing is repeated when Probara cannot be reached, or when too many tests look new at once (over 30
   tests and over 30% of the specs run so far, by default): that is a renamed folder, not new tests.
+- A `beforeEach` or `afterEach` that fails counts against its attempt only, when another one passed. A
+  `before` or `after` that fails always fails the job.
 - Without the support file nothing is repeated, and one warning says so.
 - These run as Cypress runs them, with its own `retries`: a test linked by a case id, a test with
   `testIsolation: false`, and two tests of one spec with the same name. `cypress open` repeats nothing.

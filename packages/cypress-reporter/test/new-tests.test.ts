@@ -73,6 +73,30 @@ describe('after each', () => {
   it('breaks once', () => {});
 });
 `,
+  'cypress/e2e/after-each-last.cy.js': `let after = 0;
+describe('after each', () => {
+  afterEach(() => {
+    after += 1;
+    if (after === 3) throw new Error('the third time');
+  });
+  it('breaks last', () => {});
+  it('still runs after it', () => {});
+});
+`,
+  'cypress/e2e/after-each-always.cy.js': `describe('after each', () => {
+  afterEach(() => {
+    throw new Error('every time');
+  });
+  it('always breaks', () => {});
+});
+`,
+  'cypress/e2e/after-all.cy.js': `describe('after all', () => {
+  after(() => {
+    throw new Error('the suite does not close');
+  });
+  it('adds', () => {});
+});
+`,
   'cypress/e2e/broken.cy.js': "it('never works', () => { throw new Error('no'); });\n",
 };
 
@@ -107,12 +131,12 @@ beforeEach(async () => {
   return () => fake.close();
 });
 
-async function run(spec: string, env: Record<string, string> = {}) {
-  const command = [process.execPath, CYPRESS_BIN, 'run', '--spec', `cypress/e2e/${spec}.cy.js`];
-  const result = await ws.probara(['run', '--', ...command], {
-    ...probaraEnv(fake.baseUrl),
-    ...env,
-  });
+async function run(spec: string, env: Record<string, string> = {}, { wrapped = true } = {}) {
+  const args = ['--spec', `cypress/e2e/${spec}.cy.js`];
+  const environment = { ...probaraEnv(fake.baseUrl), ...env };
+  const result = wrapped
+    ? await ws.probara(['run', '--', process.execPath, CYPRESS_BIN, 'run', ...args], environment)
+    : await ws.cypress(args, environment);
   const attempts: Record<string, string[]> = {};
   for (const { automationKey, caseDisplayId, status, attempt, repeat } of fake
     .reports()
@@ -158,6 +182,47 @@ describe('the new tests of a cypress run', () => {
         ],
         'after each breaks once': ['passed 1 new_test', 'failed 2 new_test', 'passed 3 new_test'],
       });
+    },
+    TIMEOUT,
+  );
+
+  it.each([true, false])(
+    'pass when only the after each of the last repeat fails (probara run: %s)',
+    async (wrapped) => {
+      const { exitCode, output, attempts } = await run('after-each-last', {}, { wrapped });
+      expect(exitCode, output).toBe(0);
+      expect(attempts).toEqual({
+        'after each breaks last': ['passed 1 new_test', 'passed 2 new_test', 'failed 3 new_test'],
+        'after each still runs after it': [
+          'passed 1 new_test',
+          'passed 2 new_test',
+          'passed 3 new_test',
+        ],
+      });
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'fail when the after each of the last repeat fails and a flaky one fails the job',
+    async () => {
+      stability({ failOnFlaky: true });
+      const { exitCode, output } = await run('after-each-last');
+      expect(exitCode, output).toBeGreaterThan(0);
+    },
+    TIMEOUT,
+  );
+
+  it.each([
+    ['after-each-always', true],
+    ['after-each-always', false],
+    ['after-all', true],
+    ['after-all', false],
+  ])(
+    'fail the run when a hook fails for good: %s (probara run: %s)',
+    async (spec, wrapped) => {
+      const { exitCode, output } = await run(spec, {}, { wrapped });
+      expect(exitCode, output).toBeGreaterThan(0);
     },
     TIMEOUT,
   );

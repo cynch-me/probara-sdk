@@ -62,6 +62,8 @@ export interface ChainOptions {
 export interface CypressChain {
   task(name: string, payload: unknown, options?: ChainOptions): CypressChain;
   then<R>(callback: (subject: unknown) => R, options?: ChainOptions): CypressChain;
+  /** What Cypress holds of the run, such as the `runnable` that is running. */
+  state?(key: string): unknown;
   /** The document of the page under test: what `cy.probaraSnap` holds still. */
   document?(options?: ChainOptions): CypressChain;
   /** Cypress's own screenshot, which `cy.probaraSnap` takes its capture with. */

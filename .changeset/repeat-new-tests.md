@@ -1,9 +1,9 @@
 ---
-'@probara/@probara/core': minor
-'@probara/@probara/playwright-reporter': minor
-'@probara/@probara/jest-reporter': minor
-'@probara/@probara/vitest-reporter': minor
-'@probara/@probara/cucumber-reporter': minor
+'@probara/core': minor
+'@probara/playwright-reporter': minor
+'@probara/jest-reporter': minor
+'@probara/vitest-reporter': minor
+'@probara/cucumber-reporter': minor
 ---
 
 The tests a project does not know yet can run several times, so a flaky one shows before it is merged. The

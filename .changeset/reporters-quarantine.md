@@ -1,9 +1,9 @@
 ---
-'@probara/@probara/playwright-reporter': minor
-'@probara/@probara/jest-reporter': minor
-'@probara/@probara/vitest-reporter': minor
-'@probara/@probara/cucumber-reporter': minor
-'@probara/@probara/cypress-reporter': minor
+'@probara/playwright-reporter': minor
+'@probara/jest-reporter': minor
+'@probara/vitest-reporter': minor
+'@probara/cucumber-reporter': minor
+'@probara/cypress-reporter': minor
 ---
 
 A failure of a test quarantined in Probara no longer fails the job. When nothing but quarantined tests

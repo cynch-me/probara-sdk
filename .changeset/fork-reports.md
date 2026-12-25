@@ -1,11 +1,11 @@
 ---
-'@probara/@probara/core': minor
-'@probara/@probara/cli': minor
-'@probara/@probara/playwright-reporter': minor
-'@probara/@probara/jest-reporter': minor
-'@probara/@probara/vitest-reporter': minor
-'@probara/@probara/cypress-reporter': minor
-'@probara/@probara/cucumber-reporter': minor
+'@probara/core': minor
+'@probara/cli': minor
+'@probara/playwright-reporter': minor
+'@probara/jest-reporter': minor
+'@probara/vitest-reporter': minor
+'@probara/cypress-reporter': minor
+'@probara/cucumber-reporter': minor
 ---
 
 A pull request from a fork can report its results in GitHub Actions, where it gets no API token. The

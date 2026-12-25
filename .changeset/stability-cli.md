@@ -1,5 +1,5 @@
 ---
-'@probara/@probara/cli': minor
+'@probara/cli': minor
 ---
 
 `probara run -- <command>` runs a test command and exits 0 when it failed only because of tests

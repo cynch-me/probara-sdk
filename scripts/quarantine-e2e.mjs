@@ -1,0 +1,466 @@
+#!/usr/bin/env node
+/**
+ * Runs each test tool for real, with the packed packages, and compares the exit code of its command with
+ * the one quarantine promises. Build first (`pnpm build`).
+ *
+ *   node scripts/quarantine-e2e.mjs [--tool jest,pytest] [--scenario only-quarantined] [--keep] [--verbose]
+ *
+ * Without PROBARA_BASE_URL it starts the fake Probara of `packages/test-support`. Against a real one,
+ * set PROBARA_BASE_URL, PROBARA_API_TOKEN and PROBARA_PROJECT, then:
+ *
+ *   1. `--seed` reports each project once, without quarantine, and prints the automation keys.
+ *   2. Turn quarantine on in the project and quarantine by hand every "pays by card" it printed.
+ *   3. Run it without `--seed`.
+ *
+ * QUARANTINE_E2E_DIR is the folder of the projects (a temporary one by default).
+ */
+import { spawn } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const PACKAGES = join(ROOT, 'packages');
+const IS_WINDOWS = process.platform === 'win32';
+/** Nothing listens on the discard port: Probara out of reach. */
+const OFFLINE = 'http://127.0.0.1:9';
+const QUARANTINED = 'pays by card';
+
+const { values: flags } = parseArgs({
+  options: {
+    tool: { type: 'string' },
+    scenario: { type: 'string' },
+    seed: { type: 'boolean', default: false },
+    keep: { type: 'boolean', default: false },
+    verbose: { type: 'boolean', default: false },
+  },
+});
+
+/** What fails besides the quarantined test (`quarantined`), and whether Probara answers. */
+const SCENARIOS = {
+  'only-quarantined': { fails: ['quarantined'], excused: true },
+  'another-failure': { fails: ['quarantined', 'other'] },
+  'not-quarantined': { fails: ['other'] },
+  'probara-offline': { fails: ['quarantined'], env: { PROBARA_BASE_URL: OFFLINE } },
+  'outside-a-test': { fails: ['quarantined', 'outside'] },
+  'quarantine-off': { fails: ['quarantined'], env: { PROBARA_QUARANTINE: '0' } },
+  'all-pass': { fails: [], excused: true },
+  // With the fake Probara only: a real one asks GitHub about the job.
+  'from-a-fork': {
+    fails: ['quarantined'],
+    excused: true,
+    fakeOnly: true,
+    env: {
+      PROBARA_API_TOKEN: '',
+      GITHUB_ACTIONS: 'true',
+      GITHUB_EVENT_NAME: 'pull_request',
+      GITHUB_REPOSITORY: 'acme/shop',
+      GITHUB_TOKEN: 'ghs_e2e_job_token',
+    },
+  },
+};
+
+/** `expect` of a test that fails when the environment says so. */
+const failing = (name, value = '1') => `process.env.E2E_FAILS?.includes('${name}') ? 0 : ${value}`;
+
+/** The two tests of a tool with `describe`, `test` and `expect`, and a hook that fails on request. */
+const cart = (importLine, { describe, hook }) => `${importLine}
+${describe}('Cart', () => {
+  test('adds an item', () => {
+    expect(1).toBe(1);
+  });
+  test('${QUARANTINED}', () => {
+    expect(${failing('quarantined')}).toBe(1);
+  });
+  test('ships abroad', () => {
+    expect(${failing('other')}).toBe(1);
+  });
+});
+${describe}('Stock', () => {
+  ${hook}(() => {
+    if (process.env.E2E_FAILS?.includes('outside')) throw new Error('the stock service is down');
+  });
+  test('counts', () => {
+    expect(1).toBe(1);
+  });
+});
+`;
+
+/**
+ * Each tool: its reporter, the key of the quarantined test, what is linked from the reporter's own
+ * dependencies, its project and its command.
+ */
+const TOOLS = {
+  playwright: {
+    reporter: 'playwright-reporter',
+    key: 'cart.spec.mjs > Cart > pays by card',
+    links: ['@playwright/test'],
+    files: {
+      'playwright.config.mjs':
+        "export default { testDir: 'tests', workers: 1, reporter: [['list'], ['@probara/playwright-reporter']] };\n",
+      'tests/cart.spec.mjs': cart("import { expect, test } from '@playwright/test';", {
+        describe: 'test.describe',
+        hook: 'test.beforeAll',
+      }),
+    },
+    command: ['playwright', 'test'],
+    bin: '@playwright/test/cli.js',
+  },
+  jest: {
+    reporter: 'jest-reporter',
+    key: 'tests/cart.test.js > Cart pays by card',
+    links: ['jest'],
+    files: {
+      'jest.config.cjs': "module.exports = { reporters: ['default', '@probara/jest-reporter'] };\n",
+      'tests/cart.test.js': cart('', { describe: 'describe', hook: 'afterAll' }),
+    },
+    command: ['jest'],
+    bin: 'jest/bin/jest.js',
+  },
+  vitest: {
+    reporter: 'vitest-reporter',
+    key: 'tests/cart.test.js > Cart > pays by card',
+    links: ['vitest'],
+    files: {
+      'vitest.config.mjs':
+        "export default { test: { reporters: ['default', '@probara/vitest-reporter'] } };\n",
+      'tests/cart.test.js': cart("import { afterAll, describe, expect, test } from 'vitest';", {
+        describe: 'describe',
+        hook: 'afterAll',
+      }),
+    },
+    command: ['vitest', 'run'],
+    bin: 'vitest/vitest.mjs',
+  },
+  cypress: {
+    reporter: 'cypress-reporter',
+    key: 'cypress/e2e/cart.cy.js > Cart pays by card',
+    links: ['cypress'],
+    files: {
+      'cypress.config.cjs': `const { defineConfig } = require('cypress');
+const { probaraNodeEvents } = require('@probara/cypress-reporter/setup');
+module.exports = defineConfig({
+  video: false,
+  screenshotOnRunFailure: false,
+  expose: { fails: process.env.E2E_FAILS ?? '' },
+  e2e: {
+    supportFile: false,
+    reporter: '@probara/cypress-reporter',
+    setupNodeEvents(on, config) {
+      return probaraNodeEvents(on, config);
+    },
+  },
+});
+`,
+      'cypress/e2e/cart.cy.js': `const fails = (name) => Cypress.expose('fails').includes(name);
+describe('Cart', () => {
+  it('adds an item', () => {
+    expect(1).to.equal(1);
+  });
+  it('${QUARANTINED}', () => {
+    expect(fails('quarantined')).to.equal(false);
+  });
+  it('ships abroad', () => {
+    expect(fails('other')).to.equal(false);
+  });
+});
+describe('Stock', () => {
+  before(() => {
+    if (fails('outside')) throw new Error('the stock service is down');
+  });
+  it('counts', () => {
+    expect(1).to.equal(1);
+  });
+});
+`,
+    },
+    // Cypress lets no plugin change its exit code: the CLI does.
+    command: ['probara', 'run', '--', 'cypress', 'run'],
+    wrapped: 'cypress/bin/cypress',
+    wrappedArgs: ['run'],
+    probara: ['run'],
+  },
+  cucumber: {
+    reporter: 'cucumber-reporter',
+    key: 'features/cart.feature > Cart > pays by card',
+    links: ['@cucumber/cucumber'],
+    files: {
+      'cucumber.mjs': "export default { format: ['@probara/cucumber-reporter'] };\n",
+      'features/cart.feature': `Feature: Cart
+  Scenario: adds an item
+    Given "nothing" works
+  Scenario: ${QUARANTINED}
+    Given "quarantined" works
+  Scenario: ships abroad
+    Given "other" works
+`,
+      'features/support/steps.mjs': `import { AfterAll, Given } from '@cucumber/cucumber';
+const fails = (name) => (process.env.E2E_FAILS ?? '').includes(name);
+Given('{string} works', (name) => {
+  if (fails(name)) throw new Error(\`\${name} does not work\`);
+});
+AfterAll(() => {
+  if (fails('outside')) throw new Error('the stock service is down');
+});
+`,
+    },
+    command: ['cucumber-js'],
+    bin: '@cucumber/cucumber/bin/cucumber.js',
+  },
+  pytest: {
+    key: 'test_cart > test_pays_by_card',
+    files: {
+      'test_cart.py': `import os
+import pytest
+
+fails = os.environ.get("E2E_FAILS", "").split(",")
+
+def test_adds_an_item():
+    assert True
+
+def test_pays_by_card():
+    assert "quarantined" not in fails
+
+def test_ships_abroad():
+    assert "other" not in fails
+
+@pytest.fixture(scope="module")
+def stock():
+    if "outside" in fails:
+        raise RuntimeError("the stock service is down")
+
+def test_counts(stock):
+    assert True
+`,
+    },
+    command: ['probara', 'run', '--junit', 'reports/junit.xml', '--', 'pytest'],
+    python: ['-m', 'pytest', '-q', '--junitxml=reports/junit.xml'],
+    probara: ['run', '--junit', 'reports/junit.xml'],
+  },
+};
+/** The same reports, imported in a step of their own: a failure of the gate exits 3. */
+TOOLS['pytest-import'] = {
+  ...TOOLS.pytest,
+  command: [
+    'pytest',
+    '||',
+    'true;',
+    'probara',
+    'import',
+    'junit',
+    'reports/junit.xml',
+    '--fail-on-failed-tests',
+  ],
+  probara: undefined,
+  imports: ['import', 'junit', 'reports/junit.xml', '--fail-on-failed-tests'],
+};
+
+function chosen(all, flag, name) {
+  if (flag === undefined) return Object.keys(all);
+  const names = flag.split(',');
+  const unknown = names.find((one) => !Object.hasOwn(all, one));
+  if (unknown !== undefined) {
+    console.error(`Unknown ${name} "${unknown}". Use one of: ${Object.keys(all).join(', ')}`);
+    process.exit(2);
+  }
+  return names;
+}
+
+function run(command, args, { cwd, env = process.env, shell = false } = {}) {
+  return new Promise((done, fail) => {
+    const child = spawn(command, args, { cwd, env, shell });
+    let output = '';
+    child.stdout.on('data', (chunk) => (output += chunk));
+    child.stderr.on('data', (chunk) => (output += chunk));
+    child.on('error', fail);
+    child.on('close', (code, signal) => done({ code: code ?? signal, output }));
+  });
+}
+
+const manifestOf = (dir) => JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+
+function link(from, to) {
+  mkdirSync(dirname(to), { recursive: true });
+  if (!existsSync(to)) symlinkSync(realpathSync(from), to, 'junction');
+}
+
+const packed = new Map();
+/** What npm would install of a package of this repository: its tarball, extracted. */
+async function pack(name, dir) {
+  if (packed.has(name)) return packed.get(name);
+  const into = join(dir, name);
+  mkdirSync(into, { recursive: true });
+  const { code, output } = await run('pnpm', ['pack', '--pack-destination', `"${into}"`], {
+    cwd: join(PACKAGES, name),
+    shell: true,
+  });
+  const tarball = readdirSync(into).find((file) => file.endsWith('.tgz'));
+  if (code !== 0 || tarball === undefined) throw new Error(`pnpm pack ${name}:\n${output}`);
+  const extracted = await run('tar', ['-xzf', tarball], { cwd: into });
+  if (extracted.code !== 0) throw new Error(`tar ${tarball}:\n${extracted.output}`);
+  packed.set(name, join(into, 'package'));
+  return packed.get(name);
+}
+
+/** Installs a package of this repository and what it depends on into a project. */
+async function install(name, project, tarballs) {
+  const target = join(project, 'node_modules', '@probara', name);
+  if (existsSync(target)) return;
+  cpSync(await pack(name, tarballs), target, { recursive: true });
+  for (const dependency of Object.keys(manifestOf(target).dependencies ?? {})) {
+    if (dependency.startsWith('@probara/')) {
+      await install(dependency.slice('@probara/'.length), project, tarballs);
+    } else {
+      link(
+        join(PACKAGES, name, 'node_modules', dependency),
+        join(project, 'node_modules', dependency),
+      );
+    }
+  }
+}
+
+/** The fake Probara, straight from its TypeScript. */
+async function startFake() {
+  registerHooks({
+    resolve(specifier, context, next) {
+      const isSource =
+        specifier.startsWith('.') && context.parentURL?.includes('/test-support/src/');
+      return next(isSource ? specifier.replace(/\.js$/, '.ts') : specifier, context);
+    },
+  });
+  const source = join(PACKAGES, 'test-support', 'src', 'fake-probara.ts');
+  const { startFakeProbara } = await import(pathToFileURL(source).href);
+  return startFakeProbara({ token: 'prb_e2e_token' });
+}
+
+/** Only what a CI job would have: no variable of this machine's own CI or Probara leaks in. */
+function environment(extra) {
+  const own = Object.entries(process.env).filter(
+    ([name]) => !/^(?:PROBARA_|GITHUB_|CI$|GITLAB_|E2E_|NODE_OPTIONS$|VITEST)/.test(name),
+  );
+  return { ...Object.fromEntries(own), NO_COLOR: '1', ...extra };
+}
+
+const cli = (project) => join(project, 'node_modules', '@probara', 'cli', 'dist', 'cli.js');
+
+async function runTool(tool, project, env) {
+  const node = process.execPath;
+  const python = IS_WINDOWS ? 'python' : 'python3';
+  const options = { cwd: project, env };
+  if (tool.imports !== undefined) {
+    const tests = await run(python, tool.python, options);
+    const imported = await run(node, [cli(project), ...tool.imports], options);
+    return { code: imported.code, output: tests.output + imported.output };
+  }
+  if (tool.python !== undefined) {
+    return run(node, [cli(project), ...tool.probara, '--', python, ...tool.python], options);
+  }
+  if (tool.wrapped !== undefined) {
+    const bin = join(project, 'node_modules', tool.wrapped);
+    return run(
+      node,
+      [cli(project), ...tool.probara, '--', node, bin, ...tool.wrappedArgs],
+      options,
+    );
+  }
+  return run(node, [join(project, 'node_modules', tool.bin), ...tool.command.slice(1)], options);
+}
+
+const isReal = process.env.PROBARA_BASE_URL !== undefined;
+if (isReal && !(process.env.PROBARA_API_TOKEN && process.env.PROBARA_PROJECT)) {
+  console.error('PROBARA_BASE_URL needs PROBARA_API_TOKEN and PROBARA_PROJECT too');
+  process.exit(2);
+}
+if (!isReal && flags.seed) {
+  console.error('--seed is for a real Probara: set PROBARA_BASE_URL');
+  process.exit(2);
+}
+const toolNames = chosen(TOOLS, flags.tool, 'tool');
+const scenarioNames = flags.seed
+  ? ['quarantine-off']
+  : chosen(SCENARIOS, flags.scenario, 'scenario').filter(
+      (name) => !isReal || SCENARIOS[name].fakeOnly !== true,
+    );
+const parent = resolve(process.env.QUARANTINE_E2E_DIR ?? tmpdir());
+mkdirSync(parent, { recursive: true });
+const root = realpathSync(mkdtempSync(join(parent, 'probara-quarantine-')));
+const fake = isReal ? undefined : await startFake();
+const code = process.env.PROBARA_PROJECT ?? 'SHOP';
+const credentials = {
+  PROBARA_BASE_URL: process.env.PROBARA_BASE_URL ?? fake.baseUrl,
+  PROBARA_API_TOKEN: process.env.PROBARA_API_TOKEN ?? 'prb_e2e_token',
+  PROBARA_PROJECT: code,
+};
+fake?.acceptForks(code);
+
+let workflowRun = 4241;
+const failures = [];
+try {
+  for (const toolName of toolNames) {
+    const tool = TOOLS[toolName];
+    const project = join(root, toolName);
+    for (const [path, content] of Object.entries(tool.files)) {
+      mkdirSync(dirname(join(project, path)), { recursive: true });
+      writeFileSync(join(project, path), content);
+    }
+    writeFileSync(join(project, 'package.json'), '{ "private": true }\n');
+    if (tool.reporter !== undefined) await install(tool.reporter, project, join(root, 'packed'));
+    if (tool.bin === undefined) await install('cli', project, join(root, 'packed'));
+    for (const name of tool.links ?? []) {
+      link(
+        join(PACKAGES, tool.reporter, 'node_modules', name),
+        join(project, 'node_modules', name),
+      );
+    }
+    fake?.setStability(code, {
+      quarantined: [
+        {
+          caseDisplayId: `${code}-41`,
+          automationKey: tool.key,
+          title: QUARANTINED,
+          parameters: null,
+          status: 'flaky',
+          source: 'automatic',
+        },
+      ],
+    });
+    if (flags.seed) console.log(`${toolName}: quarantine "${tool.key}"`);
+    for (const name of scenarioNames) {
+      const scenario = SCENARIOS[name];
+      const { code: exitCode, output } = await runTool(
+        tool,
+        project,
+        environment({
+          ...credentials,
+          PROBARA_RUN_NAME: `quarantine e2e: ${toolName}, ${name}`,
+          E2E_FAILS: scenario.fails.join(','),
+          // Each command is a workflow run of its own: a closed run takes no more reports.
+          ...(scenario.fakeOnly === true ? { GITHUB_RUN_ID: String((workflowRun += 1)) } : {}),
+          ...scenario.env,
+        }),
+      );
+      const isRight = scenario.excused === true ? exitCode === 0 : exitCode !== 0;
+      if (!flags.seed) {
+        const verdict = isRight ? 'ok  ' : 'FAIL';
+        const expected = scenario.excused === true ? '0' : 'not 0';
+        console.log(
+          `${verdict} ${toolName.padEnd(14)} ${name.padEnd(17)} exit ${String(exitCode).padEnd(3)} (expected ${expected})  ${tool.command.join(' ')}`,
+        );
+        if (!isRight) failures.push(`${toolName} ${name}`);
+      }
+      if (flags.verbose || (!isRight && !flags.seed)) console.log(output);
+    }
+  }
+} finally {
+  await fake?.close();
+  if (flags.keep) console.log(`Kept ${root}`);
+  else rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+if (failures.length > 0) {
+  console.error(`${failures.length} exit codes are not the promised ones: ${failures.join('; ')}`);
+  process.exitCode = 1;
+}

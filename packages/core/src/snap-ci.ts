@@ -284,6 +284,8 @@ export function isForkPullRequest(
   const read = envReader(env);
   if (read('GITHUB_EVENT_NAME') !== 'pull_request') return false;
   const payload = payloadOf(read('GITHUB_EVENT_PATH'), readFile);
+  // external: GitHub gives a null head repository once the fork was deleted.
+  if (valueAt(payload, 'pull_request', 'head', 'repo') === null) return true;
   const head = textAt(payload, 'pull_request', 'head', 'repo', 'full_name');
   return head !== undefined && head.toLowerCase() !== read('GITHUB_REPOSITORY')?.toLowerCase();
 }

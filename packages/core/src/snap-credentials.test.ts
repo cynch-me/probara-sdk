@@ -1,7 +1,9 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { createServer, type RequestListener } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import type { CreateSnapBuildRequest } from './api.js';
 import type { Logger } from './logger.js';
 import { finalizeSnapBuildByNonce } from './snap-finalize.js';
@@ -23,13 +25,13 @@ afterAll(() => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-function eventOf(headRepository: string): string {
-  const path = join(scratch, `${headRepository.replace('/', '-')}.json`);
+function eventOf(headRepository: string | null): string {
+  const path = join(scratch, `${(headRepository ?? 'deleted').replace('/', '-')}.json`);
   const payload = {
     repository: { default_branch: 'main' },
     pull_request: {
       number: 7,
-      head: { sha: HEAD, repo: { full_name: headRepository } },
+      head: { sha: HEAD, repo: headRepository === null ? null : { full_name: headRepository } },
       base: { ref: 'main' },
     },
   };
@@ -68,15 +70,15 @@ const PUSH = {
   GITHUB_BASE_REF: undefined,
 };
 
-function json(status: number, payload: unknown): Response {
+function json(status: number, payload: unknown, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(payload), {
     status,
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...headers },
   });
 }
 
-function refusal(status: number, code: string): Response {
-  return json(status, { error: { code, message: `${code} happened` } });
+function refusal(status: number, code: string, headers?: Record<string, string>): Response {
+  return json(status, { error: { code, message: `${code} happened` } }, headers);
 }
 
 interface Recorded {
@@ -90,8 +92,8 @@ interface Recorded {
 function setup(env: Readonly<Record<string, string | undefined>>) {
   const requests: Recorded[] = [];
   const lines: string[] = [];
-  const clock = { now: START, uploadMs: 0 };
-  const scripted: Record<'github' | 'exchange' | 'create', (Response | Error)[]> = {
+  const clock = { now: START, uploadMs: 0, ahead: 0 };
+  const scripted: Record<'github' | 'exchange' | 'create', (Response | Error | undefined)[]> = {
     github: [],
     exchange: [],
     create: [],
@@ -131,11 +133,15 @@ function setup(env: Readonly<Record<string, string | undefined>>) {
       const next = answered('exchange');
       if (next !== undefined) return next;
       issued += 1;
-      return json(201, {
-        token: `snap-token-S3CRET-${issued}`,
-        expiresAt: clock.now + 600_000,
-        projectCode: 'SHOP',
-      });
+      return json(
+        201,
+        {
+          token: `snap-token-S3CRET-${issued}`,
+          expiresAt: clock.now + 600_000,
+          projectCode: 'SHOP',
+        },
+        { date: new Date(clock.now).toUTCString() },
+      );
     }
     if (url.endsWith('/snap/settings')) return refusal(404, 'not_found');
     const digest = /\/files\/([0-9a-f]{64})$/.exec(url)?.[1];
@@ -170,7 +176,7 @@ function setup(env: Readonly<Record<string, string | undefined>>) {
     fetch: fetchImpl,
     sleep: () => Promise.resolve(),
     random: () => 0,
-    now: () => new Date(clock.now),
+    now: () => new Date(clock.now + clock.ahead),
     logger,
   };
   const upload = (options: Partial<UploadSnapOptions> = {}) =>
@@ -329,7 +335,6 @@ describe('the credentials of a Snap build', () => {
     [403, 'snap_pull_request_mismatch', 'PROBARA_SNAP_PULL_REQUEST'],
     [409, 'snap_project_ambiguous', 'PROBARA_PROJECT'],
     [422, 'snap_oidc_event_unsupported', 'pull_request_target'],
-    [429, 'too_many_requests', 'run the job again later'],
   ])(
     'says what to do about a %i %s, without another way in nor another try',
     async (status, code, hint) => {
@@ -365,7 +370,9 @@ describe('the credentials of a Snap build', () => {
     scripted.create.push(refusal(403, 'snap_ci_token_mismatch'));
     expect((await upload()).error).toMatchObject({
       code: 'snap_ci_token_mismatch',
-      message: expect.stringContaining('PROBARA_COMMIT') as string,
+      message: expect.stringMatching(
+        /PROBARA_COMMIT.*PROBARA_SNAP_MERGE_QUEUE_PULL_REQUESTS only in a merge_group run/,
+      ) as string,
     });
   });
 
@@ -389,6 +396,149 @@ describe('the credentials of a Snap build', () => {
       error: { code: 'github_unavailable', status: 503 },
     });
     expect(down.to(EXCHANGE)).toHaveLength(4);
+  });
+
+  it('waits as long as a 429 of the sign-in asks, and gives up past the 30 seconds a sign-in may take', async () => {
+    const waited: number[] = [];
+    const sleep = (ms: number) => {
+      waited.push(ms);
+      return Promise.resolve();
+    };
+    const recovered = setup(OIDC);
+    recovered.scripted.exchange.push(refusal(429, 'too_many_requests', { 'retry-after': '7' }));
+    expect((await recovered.upload({ sleep })).status).toBe('uploaded');
+    expect(waited).toEqual([7000]);
+
+    const busy = setup(OIDC);
+    busy.scripted.exchange.push(refusal(429, 'too_many_requests', { 'retry-after': '120' }));
+    const summary = await busy.upload({ sleep });
+    expect(summary).toMatchObject({ status: 'failed', error: { code: 'too_many_requests' } });
+    expect(summary.error?.message).toContain('run the job again later');
+    expect(busy.to(EXCHANGE)).toHaveLength(1);
+    expect(waited).toEqual([7000]);
+  });
+
+  it('spends at most 30 seconds on a sign-in nobody answers', async () => {
+    const { upload, clock, to } = setup(OIDC);
+    const timeouts = vi.spyOn(AbortSignal, 'timeout');
+    try {
+      const summary = await upload({
+        fetch: () => {
+          clock.now += Number(timeouts.mock.lastCall?.[0]);
+          return Promise.reject(new DOMException('timed out', 'TimeoutError'));
+        },
+        sleep: (ms) => {
+          clock.now += ms;
+          return Promise.resolve();
+        },
+      });
+      expect(summary.error?.message).toContain('Could not get the identity of the job');
+    } finally {
+      timeouts.mockRestore();
+    }
+    expect(clock.now - START).toBeGreaterThan(0);
+    expect(clock.now - START).toBeLessThanOrEqual(30_000);
+    expect(to(EXCHANGE)).toEqual([]);
+  });
+
+  it('never follows a redirect with the identity of the job, and says where it went', async () => {
+    const reached: (string | undefined)[] = [];
+    const listen = async (listener: RequestListener) => {
+      const server = createServer(listener);
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      return { server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+    };
+    const other = await listen((request, response) => {
+      reached.push(request.url);
+      response.end(JSON.stringify({ value: 'id-token-S3CRET' }));
+    });
+    const redirecting = await listen((request, response) => {
+      if (request.url?.startsWith('/identity') === true) {
+        response.end(JSON.stringify({ value: 'id-token-S3CRET' }));
+        return;
+      }
+      response.writeHead(307, { location: `${other.url}/taken?code=S3CRET` }).end();
+    });
+    try {
+      const { upload, lines } = setup({ ...OIDC, PROBARA_BASE_URL: redirecting.url });
+      const signIn = (path: string) =>
+        upload({
+          env: {
+            ...OIDC,
+            PROBARA_BASE_URL: redirecting.url,
+            ACTIONS_ID_TOKEN_REQUEST_URL: `${redirecting.url}${path}`,
+          },
+          fetch,
+        });
+      const probara = await signIn('/identity?job=1');
+      const github = await signIn('/moved?job=1');
+
+      expect(probara.error?.message).toBe(
+        `the Snap sign-in was redirected to ${other.url}, and a redirect is not followed with the identity of the job: set PROBARA_BASE_URL to the final address of Probara`,
+      );
+      expect(github.error?.message).toBe(
+        `the request for the identity of the job was redirected to ${other.url}, and a redirect is not followed with the identity of the job`,
+      );
+      expect(reached).toEqual([]);
+      expect(lines.join('\n')).not.toContain('S3CRET');
+    } finally {
+      other.server.close();
+      redirecting.server.close();
+    }
+  });
+
+  it('keeps a token that still works when its renewal fails, and tries again later', async () => {
+    const shots = Array.from({ length: 9 }, (_, index) => shot(index));
+    const recovered = setup(OIDC);
+    recovered.clock.uploadMs = 60_000;
+    recovered.scripted.exchange.push(undefined, refusal(403, 'snap_oidc_not_enabled'));
+    expect(await recovered.upload({ screenshots: shots })).toMatchObject({
+      status: 'uploaded',
+      files: 9,
+    });
+    expect(recovered.to(EXCHANGE)).toHaveLength(3);
+
+    const ended = setup(OIDC);
+    ended.clock.uploadMs = 100_000;
+    ended.scripted.exchange.push(
+      undefined,
+      ...Array.from({ length: 9 }, () => refusal(403, 'snap_oidc_not_enabled')),
+    );
+    expect(await ended.upload({ screenshots: shots })).toMatchObject({
+      status: 'failed',
+      files: 6,
+      error: { code: 'snap_oidc_not_enabled' },
+    });
+  });
+
+  it('counts the life of a token by the clock of Probara, not by the one of the runner', async () => {
+    const { upload, clock, to } = setup(OIDC);
+    clock.ahead = 570_000;
+    clock.uploadMs = 20_000;
+    const screenshots = Array.from({ length: 6 }, (_, index) => shot(index));
+    expect(await upload({ screenshots })).toMatchObject({ status: 'uploaded', files: 6 });
+    expect(to(EXCHANGE)).toHaveLength(1);
+  });
+
+  it('takes the pull request of a deleted fork for one of a fork', async () => {
+    const { upload, to } = setup({ ...PULL_REQUEST, GITHUB_EVENT_PATH: eventOf(null) });
+    await upload();
+    expect(to(EXCHANGE).map(({ url }) => url)).toEqual([`${EXCHANGE}/github-tokenless`]);
+  });
+
+  it('names the sign-in, not a token nobody set, when Probara refuses to read the builds', async () => {
+    const { seams } = setup(OIDC);
+    const summary = await waitForSnapBuild({
+      ...seams,
+      cwd: scratch,
+      fetch: (input, init) =>
+        (input instanceof Request ? input.url : input.toString()).includes('/snap/builds')
+          ? Promise.resolve(refusal(403, 'forbidden'))
+          : seams.fetch(input, init),
+    });
+    expect(summary).toMatchObject({ status: 'failed', error: { code: 'forbidden' } });
+    expect(summary.error?.message).toContain('the job signs in to Snap with its own identity');
+    expect(summary.error?.message).not.toContain('PROBARA_API_TOKEN');
   });
 
   it('says which permission the job lacks when GitHub gives no identity', async () => {

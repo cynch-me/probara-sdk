@@ -10,7 +10,13 @@ import type {
   SnapCiTokenResponse,
 } from './api.js';
 import { envReader, positiveInteger, type Env } from './ci.js';
-import { ProbaraApiError, ProbaraNetworkError, type ClientOptions } from './client.js';
+import {
+  isRetryableStatus,
+  ProbaraApiError,
+  ProbaraNetworkError,
+  retryAfterMs,
+  type ClientOptions,
+} from './client.js';
 import {
   TOKEN_MISSING,
   resolveConfig,
@@ -27,8 +33,15 @@ import { resolveSnapSource } from './snap-source.js';
 export type SnapLogin = 'github-oidc' | 'github-tokenless';
 
 const PLACEHOLDER = 'PLACEHOLDER';
+const SIGN_IN = 'the Snap sign-in';
 const MAX_RETRIES = 3;
 const BASE_DELAY_MS = 1000;
+/** What a sign-in takes at most, its two requests and all their attempts. */
+const SIGN_IN_MS = 30_000;
+/** What one attempt takes at most, so one nobody answers leaves time for another. */
+const ATTEMPT_MS = 10_000;
+/** The wait after a renewal that failed, while the token still works. */
+const RENEW_AGAIN_MS = 30_000;
 const LIFETIME_MS = 10 * 60_000;
 /** Longer than the timeout of one upload, so a token never ends while a file is on its way. */
 const RENEW_BEFORE_MS = 3 * 60_000;
@@ -60,7 +73,7 @@ const REFUSALS: Readonly<Record<string, string>> = {
   snap_commit_mismatch: BUILD_OF_THE_JOB,
   snap_branch_mismatch: BUILD_OF_THE_JOB,
   snap_pull_request_mismatch: BUILD_OF_THE_JOB,
-  snap_ci_token_mismatch: BUILD_OF_THE_JOB,
+  snap_ci_token_mismatch: `${BUILD_OF_THE_JOB}, and set PROBARA_SNAP_MERGE_QUEUE_PULL_REQUESTS only in a merge_group run`,
   too_many_requests: 'Probara got too many of these requests: run the job again later',
   github_unavailable: 'GitHub did not answer Probara: run the job again later',
 };
@@ -106,15 +119,18 @@ function withPermissionHint(resolution: ConfigResolution, env: Env): ConfigResol
   return { ...resolution, problems };
 }
 
+/** Whether an API token was set, which is always used first. */
+export function hasToken({ apiToken }: { apiToken?: unknown }, env: Env): boolean {
+  return isSet(apiToken) || envReader(env)('PROBARA_API_TOKEN') !== undefined;
+}
+
 /** The configuration of a Snap command: the API token when one is set, else the login of the CI job. */
 export function resolveSnapConnection(options: ProbaraOptions, env: Env): SnapConnection {
   const resolution = resolveConfig(options, env);
   if (resolution.ok || (resolution.disabled && resolution.cause === 'disabled')) {
     return { resolution };
   }
-  if (isSet(options.apiToken) || envReader(env)('PROBARA_API_TOKEN') !== undefined) {
-    return { resolution };
-  }
+  if (hasToken(options, env)) return { resolution };
   const login = snapCiLogin(env);
   if (login === undefined) return { resolution: withPermissionHint(resolution, env) };
   const signedIn = resolveConfig(
@@ -189,11 +205,34 @@ export function explainSnapRefusal(error: unknown): unknown {
   });
 }
 
+interface Answer {
+  status: number;
+  body: unknown;
+  /** When it was sent, by the clock of the runner. */
+  sentAt: number;
+  /** When it was answered, by the clock of the server. */
+  date: number | undefined;
+}
+
+function isRedirect({ type, status }: Response): boolean {
+  return type === 'opaqueredirect' || (status >= 300 && status < 400);
+}
+
+async function answerOf(response: Response, sentAt: number): Promise<Answer> {
+  const date = Date.parse(response.headers.get('date') ?? '');
+  return {
+    status: response.status,
+    body: await response.json().catch(() => undefined),
+    sentAt,
+    date: Number.isNaN(date) ? undefined : date,
+  };
+}
+
 class GitHubSignIn {
   readonly #login: SnapLogin;
   readonly #signIn: SignIn;
   readonly #env: Env;
-  #grant: { token: string; renewAt: number } | undefined;
+  #grant: { token: string; renewAt: number; endsAt: number } | undefined;
   #renewal: Promise<SnapCiTokenResponse> | undefined;
 
   constructor(login: SnapLogin, signIn: SignIn) {
@@ -202,10 +241,25 @@ class GitHubSignIn {
     this.#env = signIn.options.env ?? process.env;
   }
 
-  /** The token, a new one when it is about to end: the requests in flight share its exchange. */
+  /**
+   * The token, a new one when it is about to end: the requests in flight share its exchange. A renewal that fails
+   * ends nothing while the token still works.
+   */
   async token(): Promise<string> {
-    if (this.#grant !== undefined && this.#now() < this.#grant.renewAt) return this.#grant.token;
-    return (await this.exchange()).token;
+    const grant = this.#grant;
+    if (grant === undefined) return (await this.exchange()).token;
+    if (this.#now() < grant.renewAt) return grant.token;
+    try {
+      return (await this.exchange()).token;
+    } catch (error) {
+      const now = this.#now();
+      if (now >= grant.endsAt) throw error;
+      grant.renewAt = now + RENEW_AGAIN_MS;
+      this.#signIn.logger.debug(
+        `Could not renew the Snap sign-in, whose token still works: ${messageOf(error)}`,
+      );
+      return grant.token;
+    }
   }
 
   exchange(): Promise<SnapCiTokenResponse> {
@@ -220,24 +274,27 @@ class GitHubSignIn {
   }
 
   async #exchange(): Promise<SnapCiTokenResponse> {
+    const deadline = this.#now() + SIGN_IN_MS;
     const oidc = this.#login === 'github-oidc';
-    const body = oidc ? await this.#identity() : this.#runningJob();
+    const body = oidc ? await this.#identity(deadline) : this.#runningJob();
     const answer = await this.#request(
-      'the Snap sign-in',
+      SIGN_IN,
       `${this.#signIn.config.baseUrl}/api/v1/snap/ci-tokens/${this.#login}`,
       {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'application/json' },
         body: JSON.stringify(body),
       },
+      deadline,
     );
     if (answer.status !== 201 || !isTokenResponse(answer.body)) throw this.#refused(answer);
     const { token, expiresAt } = answer.body;
     this.#signIn.secrets.push(token);
-    const now = this.#now();
-    const said = expiresAt - now;
+    // The clock of the runner may be wrong: the life of the token is what the clock of Probara says.
+    const said = expiresAt - (answer.date ?? answer.sentAt);
     const lifetime = said > 0 && said <= LIFETIME_MS ? said : LIFETIME_MS;
-    this.#grant = { token, renewAt: now + lifetime - Math.min(RENEW_BEFORE_MS, lifetime / 2) };
+    const endsAt = answer.sentAt + lifetime;
+    this.#grant = { token, endsAt, renewAt: endsAt - Math.min(RENEW_BEFORE_MS, lifetime / 2) };
     return answer.body;
   }
 
@@ -259,14 +316,19 @@ class GitHubSignIn {
     return project === undefined ? {} : { project };
   }
 
-  async #identity(): Promise<CreateSnapGithubOidcTokenRequest> {
+  async #identity(deadline: number): Promise<CreateSnapGithubOidcTokenRequest> {
     const read = envReader(this.#env);
     const { config } = this.#signIn;
     const url = new URL(read('ACTIONS_ID_TOKEN_REQUEST_URL') ?? '');
     url.searchParams.set('audience', new URL(config.baseUrl).origin);
-    const { status, body } = await this.#request('the identity of the job', url.href, {
-      headers: { authorization: `Bearer ${read('ACTIONS_ID_TOKEN_REQUEST_TOKEN') ?? ''}` },
-    });
+    const { status, body } = await this.#request(
+      'the identity of the job',
+      url.href,
+      {
+        headers: { authorization: `Bearer ${read('ACTIONS_ID_TOKEN_REQUEST_TOKEN') ?? ''}` },
+      },
+      deadline,
+    );
     const token = (body as { value?: unknown } | undefined)?.value;
     if (status !== 200 || typeof token !== 'string') {
       throw new SnapProblem(
@@ -312,35 +374,62 @@ class GitHubSignIn {
     };
   }
 
-  /** One request, tried again up to 3 times when the network or the server fails; never on a 4xx. */
-  async #request(
-    what: string,
-    url: string,
-    init: RequestInit,
-  ): Promise<{ status: number; body: unknown }> {
+  /**
+   * One request, tried again up to 3 times as the client tries the others: when the network fails, or on an answer
+   * that asks for it, after its `Retry-After`. Never past `deadline`.
+   */
+  async #request(what: string, url: string, init: RequestInit, deadline: number): Promise<Answer> {
     const { options, logger, config } = this.#signIn;
-    const { timeoutMs, maxRetries } = config;
-    const attempts = Math.min(maxRetries, MAX_RETRIES) + 1;
+    const attempts = Math.min(config.maxRetries, MAX_RETRIES) + 1;
     for (let attempt = 1; ; attempt += 1) {
-      let outcome: string;
-      try {
-        const signal = AbortSignal.timeout(timeoutMs);
-        const response = await (options.fetch ?? fetch)(url, { ...init, signal });
-        const body: unknown = await response.json().catch(() => undefined);
-        if (response.status < 500 || attempt >= attempts) return { status: response.status, body };
-        outcome = `got ${response.status}`;
-      } catch (error) {
-        outcome = `failed: ${messageOf(error)}`;
-        if (attempt >= attempts) {
-          throw new ProbaraNetworkError(
-            `Could not get ${what} after ${attempts} attempts: the last one ${outcome}`,
-          );
-        }
+      const sentAt = this.#now();
+      const reply = await this.#attempt(url, init, Math.max(1, deadline - sentAt));
+      const response = 'failure' in reply ? undefined : reply;
+      if (response !== undefined) this.#refuseRedirect(what, url, response);
+      const again = response === undefined || isRetryableStatus(response);
+      const asked = response === undefined ? undefined : retryAfterMs(response, this.#now());
+      const delay = asked ?? BASE_DELAY_MS * 2 ** (attempt - 1);
+      const last = attempt >= attempts || this.#now() + delay >= deadline;
+      if (response !== undefined && (last || !again)) return answerOf(response, sentAt);
+      const outcome = 'failure' in reply ? `failed: ${reply.failure}` : `got ${reply.status}`;
+      if (last) {
+        throw new ProbaraNetworkError(
+          `Could not get ${what} after ${attempt} ${attempt === 1 ? 'attempt' : 'attempts'}: the last one ${outcome}`,
+        );
       }
-      const delay = BASE_DELAY_MS * 2 ** (attempt - 1);
       logger.debug(`Attempt ${attempt} of ${attempts} of ${what} ${outcome}; again in ${delay} ms`);
       await (options.sleep ?? defaultSleep)(delay);
     }
+  }
+
+  /** The answer with its whole body, or why there is none. It never follows a redirect: the request holds the identity. */
+  async #attempt(
+    url: string,
+    init: RequestInit,
+    leftMs: number,
+  ): Promise<Response | { failure: string }> {
+    const { options, config } = this.#signIn;
+    try {
+      const signal = AbortSignal.timeout(Math.min(config.timeoutMs, ATTEMPT_MS, leftMs));
+      const response = await (options.fetch ?? fetch)(url, { ...init, redirect: 'manual', signal });
+      if (isRedirect(response)) return response;
+      const { status, headers } = response;
+      return new Response(await response.text(), { status, headers });
+    } catch (error) {
+      return { failure: messageOf(error) };
+    }
+  }
+
+  #refuseRedirect(what: string, url: string, response: Response): void {
+    if (!isRedirect(response)) return;
+    const location = response.headers.get('location') ?? '';
+    const target = URL.canParse(location, url) ? new URL(location, url).origin : 'another address';
+    const rule = `was redirected to ${target}, and a redirect is not followed with the identity of the job`;
+    throw new SnapProblem(
+      what === SIGN_IN
+        ? `${what} ${rule}: set PROBARA_BASE_URL to the final address of Probara`
+        : `the request for ${what} ${rule}`,
+    );
   }
 }
 

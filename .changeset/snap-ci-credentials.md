@@ -13,3 +13,6 @@ A `PROBARA_API_TOKEN`, an app token or an upload key of the project, is always u
 
 A job without a token and with the `snap` option sends only its screenshots, and its log says that the test results
 were left out. `probara snap upload`, `skip`, `finalize` and `wait` sign in the same way.
+
+The sign-in never follows a redirect, tries again after the `Retry-After` of a 429, and takes at most 30 seconds. A
+renewal that fails does not end an upload while its token still works.

@@ -6,7 +6,7 @@ import { imageTypeOf, isZip } from './file-signature.js';
 import type { Logger } from './logger.js';
 import { messageOf } from './runtime.js';
 import type { SnapScreenshotInput } from './snap.js';
-import { isSnapDiff, type SnapSize, type SnapTool } from './snap-options.js';
+import { isSnapDiff, THRESHOLD_REMOVED, type SnapSize, type SnapTool } from './snap-options.js';
 import { snapPageUrl } from './snap-transport.js';
 
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
@@ -21,7 +21,6 @@ const MAX_ANNOTATION_DESCRIPTION_LENGTH = 2048;
 const MAX_TAGS = 50;
 const MAX_TAG_LENGTH = 128;
 const MAX_BASE_NAMES = 10;
-const MAX_BASE_NAME_LENGTH = 255;
 const MAX_DESCRIPTION_LENGTH = 2000;
 const MAX_LOCALE_LENGTH = 64;
 const MAX_VIEWPORT_SIDE = 20_000;
@@ -29,6 +28,17 @@ const MAX_DOCUMENT_SIDE = 1_000_000;
 const MAX_STORY_ID_LENGTH = 512;
 const MAX_STORY_TEXT_LENGTHS = { title: 512, name: 255, componentFile: 1024, mode: 128 } as const;
 const MAX_NAMES_SHOWN = 5;
+const MAX_NAME_LENGTH = 255;
+const MAX_BROWSER_LENGTH = 64;
+const MAX_AUTOMATION_KEY_LENGTH = 1024;
+const MAX_TEST_FILE_LENGTH = 1024;
+const MAX_TITLES = 50;
+const MAX_TITLE_LENGTH = 1024;
+const MAX_CASES = 20;
+const MAX_CASE_ID_LENGTH = 64;
+const CUT_MARK_LENGTH = 8;
+/** What one job sends at most: screenshots, and files. */
+export const MAX_SHARD_ITEMS = 5000;
 
 const TEXT_TYPES: Readonly<Record<string, string>> = {
   json: 'application/json',
@@ -57,6 +67,13 @@ export function textOf(value: unknown, max: number): string | undefined {
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim().slice(0, max).trim();
   return trimmed === '' ? undefined : trimmed;
+}
+
+/** `text` cut to `max` characters, ending in a digest of the whole: two long names stay two, the same in every run. */
+function shortened(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const digest = createHash('sha256').update(text).digest('hex').slice(0, CUT_MARK_LENGTH);
+  return `${text.slice(0, max - CUT_MARK_LENGTH - 1)}~${digest}`;
 }
 
 export function toolOf(tool: unknown): SnapTool | undefined {
@@ -112,17 +129,53 @@ function tagsOf(tags: unknown): string[] | undefined {
 
 /** The names to compare with, in order: one stays a text, as it was given. */
 function baseNameOf(given: unknown): SnapScreenshotEntry['baseName'] {
-  if (typeof given === 'string') return textOf(given, MAX_BASE_NAME_LENGTH);
+  const cut = (name: unknown) => {
+    const text = textOf(name, Number.POSITIVE_INFINITY);
+    return text === undefined ? undefined : shortened(text, MAX_NAME_LENGTH);
+  };
+  if (typeof given === 'string') return cut(given);
   if (!Array.isArray(given)) return undefined;
-  const names = (given as unknown[])
-    .map((name) => textOf(name, MAX_BASE_NAME_LENGTH))
-    .filter((name) => name !== undefined);
+  const names = (given as unknown[]).map(cut).filter((name) => name !== undefined);
   return names.length === 0 ? undefined : [...new Set(names)].slice(0, MAX_BASE_NAMES);
 }
 
-/** The test of a screenshot with only what the Snap API accepts of its location, retries, annotations and tags. */
-function testEntryOf(test: SnapScreenshotTest): SnapScreenshotTest {
-  const { line, column, retries, annotations, tags, ...rest } = test;
+/** What names a test, within the limits. A case ID that is too long is left out: cut, it would name another case. */
+function testNamesOf(test: SnapScreenshotTest): SnapScreenshotTest {
+  const { automationKey, file, titlePath, caseDisplayIds } = test;
+  return {
+    ...test,
+    ...(automationKey === undefined
+      ? {}
+      : { automationKey: shortened(automationKey, MAX_AUTOMATION_KEY_LENGTH) }),
+    ...(file === undefined ? {} : { file: file.slice(0, MAX_TEST_FILE_LENGTH) }),
+    ...(titlePath === undefined
+      ? {}
+      : {
+          titlePath: titlePath
+            .slice(0, MAX_TITLES)
+            .map((title) => title.slice(0, MAX_TITLE_LENGTH)),
+        }),
+    ...(caseDisplayIds === undefined
+      ? {}
+      : {
+          caseDisplayIds: caseDisplayIds
+            .filter((id) => id.length <= MAX_CASE_ID_LENGTH)
+            .slice(0, MAX_CASES),
+        }),
+  };
+}
+
+function isCut(given: SnapScreenshotTest, kept: SnapScreenshotTest): boolean {
+  const names = ({ automationKey, file, titlePath, caseDisplayIds }: SnapScreenshotTest) =>
+    JSON.stringify([automationKey, file, titlePath, caseDisplayIds]);
+  return names(given) !== names(kept);
+}
+
+/** The test of a screenshot with only what the Snap API accepts of it. */
+function testEntryOf(test: SnapScreenshotTest, name: string, limits: Limits): SnapScreenshotTest {
+  const named = testNamesOf(test);
+  if (isCut(test, named)) limits.add('cut what is too long in the test', name);
+  const { line, column, retries, annotations, tags, ...rest } = named;
   const kept = {
     line: integerOf(line, 1),
     column: integerOf(column, 1),
@@ -303,6 +356,10 @@ function contentTypeOf(
       limits.add('left out the text, which is not UTF-8', name);
       return undefined;
     }
+    if (bytes.includes(0)) {
+      limits.add('left out the text, which holds a NUL byte', name);
+      return undefined;
+    }
     const type = TEXT_TYPES[(extension ?? '').replace(/^\./, '').toLowerCase()];
     return kind === 'aria' ? 'application/yaml' : (type ?? 'text/plain');
   }
@@ -315,14 +372,16 @@ function contentTypeOf(
   return type;
 }
 
-/** The digest of a trace Probara takes, or `undefined`. */
-async function traceDigestOf(path: string): Promise<string | undefined> {
+const NO_TRACE = 'left out the trace, which is not a ZIP file of at most 50 MiB';
+
+/** The digest of a trace Probara takes, or why it is left out. */
+async function traceOf(path: string): Promise<{ sha256: string } | { problem: string }> {
   try {
-    if ((await stat(path)).size > MAX_FILE_BYTES) return undefined;
+    if ((await stat(path)).size > MAX_FILE_BYTES) return { problem: NO_TRACE };
     const bytes = await readFile(path);
-    return isZip(bytes) ? sha256Of(bytes) : undefined;
+    return isZip(bytes) ? { sha256: sha256Of(bytes) } : { problem: NO_TRACE };
   } catch {
-    return undefined;
+    return { problem: 'left out the trace, whose file could not be read' };
   }
 }
 
@@ -330,11 +389,11 @@ function changed(name: string): SnapProblem {
   return new SnapProblem(`the file of the screenshot "${name}" changed while it was sent`);
 }
 
-class Preparation implements PreparedSnaps {
+class Preparation {
   readonly entries: SnapScreenshotEntry[] = [];
   readonly files = new Map<string, SnapFile>();
   readonly limits = new Limits();
-  readonly #traces = new Map<string, Promise<string | undefined>>();
+  readonly #traces = new Map<string, ReturnType<typeof traceOf>>();
   readonly #uploader: SnapTool;
 
   constructor(uploader: SnapTool) {
@@ -342,7 +401,11 @@ class Preparation implements PreparedSnaps {
   }
 
   async add(input: SnapScreenshotInput): Promise<void> {
-    const { name, browser, colorMode, kind, parentName, repeat, test } = input;
+    const { browser, colorMode, kind, parentName, repeat, test } = input;
+    const name = shortened(input.name, MAX_NAME_LENGTH);
+    if ((input as { threshold?: unknown }).threshold !== undefined) {
+      throw new SnapProblem(`the screenshot "${name}": ${THRESHOLD_REMOVED}`);
+    }
     if (repeat !== undefined && integerOf(repeat, 0) === undefined) {
       throw new SnapProblem(`the repeat of the screenshot "${name}" must be a whole number from 0`);
     }
@@ -350,8 +413,12 @@ class Preparation implements PreparedSnaps {
       this.limits.add(`left out the screenshot, a repeat after the ${MAX_REPEAT}th`, name);
       return;
     }
-    const file = await this.#fileOf(input);
+    const file = await this.#fileOf({ ...input, name });
     if (file === undefined) return;
+    if (name !== input.name) this.limits.add(`cut the name to ${MAX_NAME_LENGTH} characters`, name);
+    if (browser !== undefined && browser.length > MAX_BROWSER_LENGTH) {
+      this.limits.add(`cut the browser to ${MAX_BROWSER_LENGTH} characters`, name);
+    }
     const viewport = sizeWithin(input.viewport, MAX_VIEWPORT_SIDE);
     if (input.viewport !== undefined && viewport === undefined) {
       this.limits.add(`left out the viewport, over ${MAX_VIEWPORT_SIDE} pixels on a side`, name);
@@ -360,21 +427,23 @@ class Preparation implements PreparedSnaps {
     const url = urlOf(input.url);
     const automationLibrary = toolOf(input.automationLibrary);
     const baseName = baseNameOf(input.baseName);
-    const details = detailsOf(input, this.limits);
-    const trace = await this.#traceOf(input);
+    const details = detailsOf({ ...input, name }, this.limits);
+    const trace = await this.#traceOf({ ...input, name });
     this.entries.push({
       name,
       ...(kind === undefined ? {} : { kind }),
-      ...(parentName === undefined || kind !== 'aria' ? {} : { parentName }),
+      ...(parentName === undefined || kind !== 'aria'
+        ? {}
+        : { parentName: shortened(parentName, MAX_NAME_LENGTH) }),
       ...(repeat === undefined ? {} : { repeat }),
       ...(baseName === undefined ? {} : { baseName }),
       sha256: file,
       ...(trace === undefined ? {} : { trace }),
-      ...(browser === undefined ? {} : { browser }),
+      ...(browser === undefined ? {} : { browser: shortened(browser, MAX_BROWSER_LENGTH) }),
       ...(viewport === undefined ? {} : { viewport }),
       ...(colorMode === undefined ? {} : { colorMode }),
       ...details,
-      ...(test === undefined ? {} : { test: testEntryOf(test) }),
+      ...(test === undefined ? {} : { test: testEntryOf(test, name, this.limits) }),
       ...(browserVersion === undefined ? {} : { browserVersion }),
       ...(url === undefined ? {} : { url }),
       sdk: toolOf(input.sdk) ?? this.#uploader,
@@ -414,13 +483,14 @@ class Preparation implements PreparedSnaps {
 
   async #traceOf({ name, trace }: SnapScreenshotInput): Promise<string | undefined> {
     if (trace === undefined) return undefined;
-    const known = this.#traces.get(trace) ?? traceDigestOf(trace);
+    const known = this.#traces.get(trace) ?? traceOf(trace);
     this.#traces.set(trace, known);
-    const sha256 = await known;
-    if (sha256 === undefined) {
-      this.limits.add('left out the trace, which is not a ZIP file of at most 50 MiB', name);
+    const found = await known;
+    if ('problem' in found) {
+      this.limits.add(found.problem, name);
       return undefined;
     }
+    const { sha256 } = found;
     this.files.set(sha256, {
       read: async () => {
         const content = await readFile(trace);
@@ -471,6 +541,47 @@ function checkIdentities(entries: readonly SnapScreenshotEntry[]): void {
   }
 }
 
+/** Leaves out the last ARIA snapshots past the limit of a job, the ones taken with an image first. */
+function withoutExtraAria(
+  entries: readonly SnapScreenshotEntry[],
+  limits: Limits,
+): SnapScreenshotEntry[] {
+  const extra = Math.max(0, entries.length - MAX_SHARD_ITEMS);
+  const aria = entries.filter(({ kind }) => kind === 'aria').reverse();
+  const dropped = new Set(
+    [
+      ...aria.filter(({ parentName }) => parentName !== undefined),
+      ...aria.filter(({ parentName }) => parentName === undefined),
+    ].slice(0, extra),
+  );
+  return entries.filter((entry) => {
+    if (!dropped.has(entry)) return true;
+    limits.add(
+      `left out the ARIA snapshot, past the ${MAX_SHARD_ITEMS} screenshots of a job`,
+      entry.name,
+    );
+    return false;
+  });
+}
+
+/** Leaves out the last traces past the limit of files of a job. */
+function withoutExtraTraces(
+  entries: readonly SnapScreenshotEntry[],
+  limits: Limits,
+): SnapScreenshotEntry[] {
+  const shots = new Set(entries.map(({ sha256 }) => sha256));
+  const traces = new Set(
+    entries.flatMap(({ trace }) => (trace === undefined || shots.has(trace) ? [] : [trace])),
+  );
+  const kept = new Set([...traces].slice(0, Math.max(0, MAX_SHARD_ITEMS - shots.size)));
+  return entries.map((entry) => {
+    const { trace, ...rest } = entry;
+    if (trace === undefined || kept.has(trace) || shots.has(trace)) return entry;
+    limits.add(`left out the trace, past the ${MAX_SHARD_ITEMS} files of a job`, entry.name);
+    return rest;
+  });
+}
+
 /**
  * The screenshots as the Snap API takes them, and their files. What goes past a limit is cut or left out with one
  * warning per limit; a file that is no image, or two screenshots with one identity, is a {@link SnapProblem}.
@@ -482,7 +593,12 @@ export async function prepareSnaps(
 ): Promise<PreparedSnaps> {
   const preparation = new Preparation(uploader);
   for (const input of screenshots) await preparation.add(input);
-  preparation.limits.report(logger);
-  checkIdentities(preparation.entries);
-  return preparation;
+  const { limits, files } = preparation;
+  const entries = withoutExtraTraces(withoutExtraAria(preparation.entries, limits), limits);
+  limits.report(logger);
+  checkIdentities(entries);
+  const named = new Set(
+    entries.flatMap(({ sha256, trace }) => (trace === undefined ? [sha256] : [sha256, trace])),
+  );
+  return { entries, files: new Map([...files].filter(([sha256]) => named.has(sha256))) };
 }

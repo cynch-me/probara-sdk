@@ -20,6 +20,7 @@ import {
 import { detectSnapCiSource } from './snap-ci.js';
 import {
   explainSnapRefusal,
+  hasToken,
   resolveSnapConnection,
   signInForCommit,
   snapSecretsOf,
@@ -155,7 +156,7 @@ export async function waitForSnapBuild(options: WaitSnapOptions = {}): Promise<S
     const error = explainSnapRefusal(thrown);
     const refused = error === thrown && error instanceof ProbaraApiError && error.status === 403;
     const message = redact(
-      `${messageOf(error)}${refused ? `: ${tokenHint(options)}` : ''}`,
+      `${messageOf(error)}${refused ? `: ${loginHint(options)}` : ''}`,
       secrets,
     );
     const logger = safeLogger(options.logger ?? createConsoleLogger({ debug: false }), secrets);
@@ -170,8 +171,13 @@ export async function waitForSnapBuild(options: WaitSnapOptions = {}): Promise<S
   }
 }
 
-function tokenHint({ projectId, env = process.env }: WaitSnapOptions): string {
+/** What the way in the job used must be allowed to do. */
+function loginHint(options: WaitSnapOptions): string {
+  const { projectId, env = process.env } = options;
   const project = projectId ?? envReader(env)('PROBARA_PROJECT') ?? 'the project';
+  if (!hasToken(options, env)) {
+    return `the job signs in to Snap with its own identity, which must be allowed to read the Snap builds of ${project}: check GitHub Actions OIDC in the Snap settings of the project`;
+  }
   return `PROBARA_API_TOKEN must be allowed to read the Snap builds of ${project}: an app token needs the Test reporting scope, any other token the access to the project`;
 }
 

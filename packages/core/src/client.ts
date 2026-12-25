@@ -583,14 +583,15 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function isRetryableStatus(response: Response): boolean {
+/** Whether Probara asks to try the request again. */
+export function isRetryableStatus(response: Response): boolean {
   if (RETRYABLE_STATUSES.has(response.status)) return true;
   // An in-flight duplicate of the same idempotency key.
   return response.status === 409 && response.headers.has('retry-after');
 }
 
 /** The `Retry-After` delay in ms (seconds or an HTTP date), capped; `undefined` when absent. */
-function retryAfterMs(response: Response, now: number): number | undefined {
+export function retryAfterMs(response: Response, now: number): number | undefined {
   const value = response.headers.get('retry-after')?.trim();
   if (value === undefined || value === '') return undefined;
   // Delta seconds, a decimal one (`1.5`) included, never reach `Date.parse`.

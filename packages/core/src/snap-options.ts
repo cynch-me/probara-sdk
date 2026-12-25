@@ -429,13 +429,24 @@ function checkImageFormat({ type, quality }: Record<string, unknown>): void {
   if (type !== 'jpeg') fail('quality is for the type jpeg alone');
 }
 
+export const THRESHOLD_REMOVED =
+  'threshold is no option any more: use diff, such as "tolerant" or { detectors }';
+
 /** Refuses a wrong value of the options every framework shares, before anything is captured. */
 export function checkSnapOptions(options: SnapDetails & SnapSettling & SnapImageFormat): void {
-  const { diff, tag, description, locale, baseName, stabilize, animations, timeout, css } =
-    options as Record<string, unknown>;
-  if ('threshold' in options) {
-    fail('threshold is no option any more: use diff, such as "tolerant" or { detectors }');
-  }
+  const {
+    threshold,
+    diff,
+    tag,
+    description,
+    locale,
+    baseName,
+    stabilize,
+    animations,
+    timeout,
+    css,
+  } = options as Record<string, unknown>;
+  if (threshold !== undefined) fail(THRESHOLD_REMOVED);
   if (diff !== undefined) checkDiff(diff);
   if (tag !== undefined && !isTextOrTexts(tag))
     fail('tag must be a non-blank text, or a list of them');

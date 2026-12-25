@@ -116,6 +116,13 @@ describe('checkSnapOptions', () => {
     }).not.toThrow();
   });
 
+  it('takes an option that was left undefined, a removed one too', () => {
+    const options: object = { threshold: undefined, diff: undefined };
+    expect(() => {
+      checkSnapOptions(options);
+    }).not.toThrow();
+  });
+
   it.each([
     [{ threshold: 0.2 }, 'threshold is no option any more: use diff'],
     [{ diff: 'loose' }, 'diff must be strict, sensitive, standard, tolerant or relaxed'],

@@ -28,7 +28,14 @@ import { snapCommitDetails, snapParentCommits } from './snap-git.js';
 import { snapProjectBranches } from './snap-project-settings.js';
 import { snapNonceOf } from './snap-settings.js';
 import { resolveSnapSource, type SnapSource, type SnapSourceOptions } from './snap-source.js';
-import { integerOf, prepareSnaps, SnapProblem, textOf, toolOf } from './snap-contract.js';
+import {
+  integerOf,
+  MAX_SHARD_ITEMS,
+  prepareSnaps,
+  SnapProblem,
+  textOf,
+  toolOf,
+} from './snap-contract.js';
 import type { SnapTool } from './snap-options.js';
 import type { SnapFacts } from './snap-transport.js';
 import { createIdempotencyKey, ProbaraApiError, type ProbaraClient } from './client.js';
@@ -172,7 +179,6 @@ export interface SnapSummary {
 }
 
 const DEFAULT_CONCURRENCY = 4;
-const MAX_SCREENSHOTS_PER_SHARD = 5000;
 const FULL_COMMIT = /^[0-9a-f]{40}$/;
 const FAILURE = 'Could not send the Snap screenshots';
 
@@ -461,9 +467,10 @@ async function upload(
   if (fork && chosen.mode === 'monitoring') {
     throw new SnapProblem('the pull request of a fork sends no monitoring build without a token');
   }
-  if (screenshots.length > MAX_SCREENSHOTS_PER_SHARD) {
+  const taken = screenshots.filter(({ kind }) => kind !== 'aria').length;
+  if (taken > MAX_SHARD_ITEMS) {
     throw new SnapProblem(
-      `a job sends at most ${MAX_SCREENSHOTS_PER_SHARD} screenshots: this one took ${screenshots.length}`,
+      `a job sends at most ${MAX_SHARD_ITEMS} screenshots: this one took ${taken}`,
     );
   }
   const { entries, files } = await prepareSnaps(

@@ -718,7 +718,10 @@ describe('uploadSnapScreenshots', () => {
       undefined,
     ]);
     expect(loud()).toContain(
-      'warn: Probara Snap left out the trace, which is not a ZIP file of at most 50 MiB: "about", "help"',
+      'warn: Probara Snap left out the trace, which is not a ZIP file of at most 50 MiB: "about"',
+    );
+    expect(loud()).toContain(
+      'warn: Probara Snap left out the trace, whose file could not be read: "help"',
     );
   });
 
@@ -740,6 +743,7 @@ describe('uploadSnapScreenshots', () => {
       { name: 'about', body: png(3), story: { id: 'about', title: 't'.repeat(600) } },
       { name: 'late', body: png(5), repeat: 1001 },
       { name: 'binary', kind: 'text', body: new Uint8Array([0xff, 0xfe, 0x41]) },
+      { name: 'nul', kind: 'text', body: new Uint8Array([0x41, 0, 0x42]) },
       { name: 'pays (failed)', kind: 'failure', path: join(scratch, 'missing.png') },
       { name: 'plain image', body: png(6), parentName: 'home' },
     ]);
@@ -778,8 +782,114 @@ describe('uploadSnapScreenshots', () => {
       'warn: Probara Snap cut the texts and the tags of the story: "about"',
       'warn: Probara Snap left out the screenshot, a repeat after the 1000th: "late"',
       'warn: Probara Snap left out the text, which is not UTF-8: "binary"',
+      'warn: Probara Snap left out the text, which holds a NUL byte: "nul"',
       'warn: Probara Snap left out the screenshot of a failure, whose file could not be read: "pays (failed)"',
     ]);
+  });
+
+  it('cuts the names that are too long, and keeps each screenshot apart from the others', async () => {
+    const { upload, to, loud } = setup();
+    const long = 'n'.repeat(300);
+    const test = {
+      automationKey: 'k'.repeat(2000),
+      file: 'f'.repeat(1100),
+      titlePath: Array.from({ length: 60 }, () => 't'.repeat(1100)),
+      caseDisplayIds: ['SHOP-1', 'S'.repeat(65)],
+    };
+
+    const summary = await upload([
+      { ...home, name: `${long}1`, browser: 'b'.repeat(100), test },
+      { ...cart, name: `${long}2`, browser: 'b'.repeat(100), test },
+      {
+        name: `${long}1`,
+        kind: 'aria',
+        parentName: `${long}1`,
+        body: new TextEncoder().encode('- main'),
+        browser: 'b'.repeat(100),
+        test,
+      },
+    ]);
+
+    expect(summary).toMatchObject({ status: 'uploaded', screenshots: 3 });
+    const [first, second, aria] = (to('finalize')[0]?.body as FinalizeSnapShardRequest).screenshots;
+    expect([first?.name.length, second?.name.length]).toEqual([255, 255]);
+    expect(first?.name).not.toBe(second?.name);
+    expect(aria).toMatchObject({ name: first?.name, parentName: first?.name, test: first?.test });
+    expect(first?.browser).toHaveLength(64);
+    expect(first?.test?.automationKey).toHaveLength(1024);
+    expect(first?.test?.file).toHaveLength(1024);
+    expect(first?.test?.titlePath).toEqual(Array.from({ length: 50 }, () => 't'.repeat(1024)));
+    expect(first?.test?.caseDisplayIds).toEqual(['SHOP-1']);
+    expect(loud().filter((line) => line.startsWith('warn: '))).toEqual([
+      expect.stringContaining('cut the name to 255 characters'),
+      expect.stringContaining('cut the browser to 64 characters'),
+      expect.stringContaining('cut what is too long in the test'),
+    ]);
+  });
+
+  it('leaves out traces, then ARIA snapshots, past the 5000 files and screenshots of a shard', async () => {
+    const image = (index: number) => ({
+      name: `shot-${index}`,
+      body: new Uint8Array([...png(1), index >> 8, index & 255]),
+    });
+    const traces = [1, 2, 3].map((index) => {
+      const path = join(scratch, `many-${index}.zip`);
+      writeFileSync(path, new Uint8Array([0x50, 0x4b, 0x03, 0x04, index]));
+      return path;
+    });
+    const aria = (name: string) => ({
+      name,
+      kind: 'aria' as const,
+      parentName: name,
+      body: new TextEncoder().encode(`- text: ${name}`),
+    });
+    const shots = (count: number) =>
+      Array.from({ length: count }, (_, index) => {
+        const trace = traces[index];
+        return { ...image(index), ...(trace === undefined ? {} : { trace }) };
+      });
+    const held = shots(5001).map(({ body }) => sha256Of(body));
+
+    const some = setup({}, held);
+    expect(await some.upload([...shots(4998), aria('shot-0')])).toMatchObject({
+      status: 'uploaded',
+      screenshots: 4999,
+    });
+    expect((some.to('create')[0]?.body as CreateSnapBuildRequest).files).toHaveLength(5000);
+    const kept = (some.to('finalize')[0]?.body as FinalizeSnapShardRequest).screenshots;
+    expect(kept.filter(({ trace }) => trace !== undefined).map(({ name }) => name)).toEqual([
+      'shot-0',
+    ]);
+    expect(some.loud()).toContain(
+      'warn: Probara Snap left out the trace, past the 5000 files of a job: "shot-1", "shot-2"',
+    );
+
+    const all = setup({}, held);
+    expect(await all.upload([aria('shot-0'), ...shots(5000), aria('shot-1')])).toMatchObject({
+      status: 'uploaded',
+      screenshots: 5000,
+    });
+    const { files } = all.to('create')[0]?.body as CreateSnapBuildRequest;
+    expect(files).toHaveLength(5000);
+    expect(all.loud()).toContain(
+      'warn: Probara Snap left out the ARIA snapshot, past the 5000 screenshots of a job: "shot-0", "shot-1"',
+    );
+
+    const images = setup({}, held);
+    expect((await images.upload(shots(5001))).error?.message).toBe(
+      'a job sends at most 5000 screenshots: this one took 5001',
+    );
+    expect(images.requests).toEqual([]);
+  });
+
+  it('refuses the threshold of an untyped caller, which diff replaces, before any request', async () => {
+    const { upload, requests, loud } = setup();
+    const untyped: object = { threshold: 0.2 };
+    expect((await upload([{ ...home, ...untyped }])).status).toBe('failed');
+    expect(loud()).toEqual([
+      'error: Could not send the Snap screenshots: the screenshot "home": threshold is no option any more: use diff, such as "tolerant" or { detectors }',
+    ]);
+    expect(requests).toEqual([]);
   });
 
   it('leaves out a file over 50 MiB, and creates no build when nothing is left', async () => {

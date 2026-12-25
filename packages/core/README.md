@@ -1197,7 +1197,10 @@ An adapter's `probaraSnap` and its reporter share these. All but the readers (`s
 - `snapFactsOf(options, facts)` describes a screenshot, and the `SNAP_*` constants name its two attachments.
 
 `uploadSnapScreenshots` cuts or leaves out what is over a limit of Probara Snap, with a warning: a file over 50 MiB,
-an empty text, a `description` over 2,000 characters, more than 50 `tags` or one over 128.
+an empty text or one with a NUL byte, a name over 255 characters (its end becomes a digest, so two long names stay
+two), a `browser` over 64, a `description` over 2,000, more than 50 `tags` or one over 128. A job sends at most 5,000
+screenshots and 5,000 files: past that, the last ARIA snapshots and the last traces are left out, and more than
+5,000 images are an error.
 
 ### Credentials
 

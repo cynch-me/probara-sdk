@@ -62,15 +62,16 @@ for (const [name, ends] of Object.entries(plan)) {
   const end = ends.length > 1 ? ends.shift() : ends[0];
   if (end === 'silent') process.exit(0);
   if (end === 'crash') process.exit(1);
-  failed ||= end === 'fail' || end === 'dirty';
-  const inner = end === 'fail' ? '<failure message="no"/>' : end === 'skip' ? '<skipped/>' : '';
+  failed ||= end === 'fail' || end === 'dirty' || end === 'twins';
+  if (end === 'twins') cases += '<testcase classname="Cart" name="' + escape(name) + '" time="0.01"/>';
+  const inner = end === 'fail' || end === 'twins' ? '<failure message="no"/>' : end === 'skip' ? '<skipped/>' : '';
   cases += '<testcase classname="Cart" name="' + escape(name) + '" time="0.01">' + inner + '</testcase>';
 }
 fs.writeFileSync('plan.json', JSON.stringify(plan));
 fs.writeFileSync(report, '<testsuites><testsuite name="unit">' + cases + '</testsuite></testsuites>');
 process.exit(failed ? 1 : 0);`;
 
-type End = 'pass' | 'fail' | 'skip' | 'silent' | 'crash' | 'dirty';
+type End = 'pass' | 'fail' | 'skip' | 'silent' | 'crash' | 'dirty' | 'twins';
 
 const NODE = `"${process.execPath}"`;
 const REPEAT = `${NODE} tests.cjs {name} {report}`;
@@ -141,6 +142,25 @@ describe('probara run --repeat-command', () => {
       expect(result.exitCode, result.stderr).toBe(1);
       expect(result.stderr).not.toContain('failed and then passed');
     }
+  });
+
+  it.each<[string, Record<string, End[]>, string[]?]>([
+    ['one of its parameters', { 'pays[eur]': ['pass'], 'pays[usd]': ['fail'] }],
+    ['one of two tests with its name', { pays: ['twins'] }],
+    [
+      'one of its parameters, which --repeat-exclude names',
+      { 'pays[eur]': ['pass'], 'pays[usd]': ['fail'] },
+      ['--repeat-exclude', 'pays[usd]'],
+    ],
+    [
+      'one of its parameters, and --repeat-exclude names the other',
+      { 'pays[eur]': ['pass'], 'pays[usd]': ['fail'] },
+      ['--repeat-exclude', 'pays[eur]'],
+    ],
+  ])('fails when a new test always fails with %s', async (_name, tests, args = []) => {
+    const result = await run(tests, { args });
+    expect(result.exitCode, result.stderr).toBe(1);
+    expect(result.stderr).not.toContain('failed and then passed');
   });
 
   it('fails for a flaky new test when the project says so, also one that passed first', async () => {

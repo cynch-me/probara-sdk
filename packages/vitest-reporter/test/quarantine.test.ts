@@ -253,6 +253,31 @@ describe.each(VITEST_VERSIONS)('quarantine and repeats in $name', (vitest) => {
     TIMEOUT,
   );
 
+  it(
+    'exits 1 when a new test always fails in one project and passes in the other',
+    async () => {
+      fake.setStability('SHOP', {
+        repeatNewTests: REPEATS,
+        knownTests: [{ caseDisplayId: 'SHOP-1', automationKey: 'cart.test.js > passes' }],
+      });
+      const project = (name: string) =>
+        `{ extends: true, test: { name: '${name}', env: { PROJECT: '${name}' } } }`;
+      const result = await run(
+        {
+          'cart.test.js':
+            PASSES +
+            "test('is new', () => { if (process.env.PROJECT === 'b') throw new Error('no'); });\n",
+        },
+        { config: `projects: [${project('a')}, ${project('b')}]` },
+      );
+      expect(entries().filter((entry) => entry.endsWith('| new_test | passed'))).toHaveLength(4);
+      expect(entries().filter((entry) => entry.endsWith('| new_test | failed'))).toHaveLength(4);
+      expect(result.exitCode, result.stderr).toBe(1);
+      expect(result.stderr).not.toContain('failed and then passed');
+    },
+    TIMEOUT,
+  );
+
   describe('a new test passes only with an attempt known to have passed', () => {
     const only = async (body: string, config = '') => {
       fake.setStability('SHOP', {

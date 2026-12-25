@@ -62,6 +62,14 @@ module.exports = class extends Formatter { finished() { return new Promise((_, f
           first: scenario('is new', 'it passes the last time'),
         }).map(([name, text]) => [`always-${name}.feature`, `Feature: ${name}\n${text}`]),
       ),
+      'outline.feature': `Feature: Outline
+  Scenario Outline: is new
+    Given <step>
+    Examples:
+      | step |
+      | it passes |
+      | it fails |
+`,
       'new.feature': `Feature: New\n${scenario('is flaky', 'it fails the second time')}${scenario('is known', 'it passes')}`,
     });
   });
@@ -212,6 +220,32 @@ module.exports = class extends Formatter { finished() { return new Promise((_, f
     const result = await only(feature);
     expect(result.exitCode, result.stderr).toBe(0);
     expect(result.stderr).toContain('1 new test failed and then passed when repeated');
+  });
+
+  it('exits 1 when a new scenario always fails with one example and passes with another', async () => {
+    fake.setStability('SHOP', {
+      repeatNewTests: {
+        enabled: true,
+        failOnFlaky: false,
+        steps: [{ underMs: 10_000, repeats: 2 }],
+        faultyMinTests: 5,
+        faultyPercent: 30,
+      },
+      knownTests: [{ caseDisplayId: 'SHOP-1', automationKey: 'new.feature > New > is known' }],
+    });
+    const plugin = ['--plugin', '@probara/cucumber-reporter/plugin'];
+    const result = await run([...plugin, 'outline.feature']);
+    const statuses = fake
+      .reports()
+      .flatMap((report) => report.results)
+      .map(({ repeat, status }) => [repeat, status])
+      .sort();
+    expect(statuses).toEqual([
+      ...Array.from({ length: 3 }, () => ['new_test', 'failed']),
+      ...Array.from({ length: 3 }, () => ['new_test', 'passed']),
+    ]);
+    expect(result.exitCode, result.stderr).toBe(1);
+    expect(result.stderr).not.toContain('failed and then passed');
   });
 
   it('repeats a new scenario, which passes when one attempt passed', async () => {

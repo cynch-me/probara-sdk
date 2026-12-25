@@ -189,7 +189,10 @@ type ReadStabilityPolicy = paths['/api/v1/projects/{projectId}/stability/ci-poli
 /** The body of `POST /api/v1/projects/{projectId}/stability/ci-policy`: where the results belong. */
 export type StabilityPolicyRequest = NonNullable<
   ReadStabilityPolicy['requestBody']
->['content']['application/json'];
+>['content']['application/json'] & {
+  /** The repository the results come from, such as `acme/shop`. */
+  repository?: string | null;
+};
 
 /** One page of the stability policy of a project. */
 export type StabilityPolicyPage =

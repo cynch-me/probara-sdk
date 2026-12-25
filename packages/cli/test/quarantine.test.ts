@@ -104,6 +104,25 @@ describe('probara import junit --fail-on-failed-tests', () => {
     expect(dry.stderr).toContain('Quarantine dry run: the exit code stays 3 and would be 0');
   });
 
+  it('is not excused by the quarantine of another repository', async () => {
+    fake.setStability('PRB', {
+      quarantined: [
+        {
+          caseDisplayId: 'PRB-7',
+          automationKey: 'Cart > pays',
+          title: 'pays',
+          parameters: null,
+          status: 'flaky',
+          source: 'automatic',
+          repository: 'acme/shop',
+        },
+      ],
+    });
+    const from = (repository: string) => ({ PROBARA_REPOSITORY: repository });
+    expect((await importReport(ONLY_QUARANTINED, [], from('acme/shop'))).exitCode).toBe(0);
+    expect((await importReport(ONLY_QUARANTINED, [], from('acme/web'))).exitCode).toBe(3);
+  });
+
   it('fails when Probara cannot be reached', async () => {
     await fake.close();
     expect((await importReport(ONLY_QUARANTINED)).exitCode).toBe(1);

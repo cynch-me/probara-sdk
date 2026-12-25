@@ -273,7 +273,8 @@ export interface FakeProbara {
 /** The stability of the tests of a project, as {@link FakeProbara.setStability} takes it. */
 export interface FakeStability {
   quarantineEnabled?: boolean;
-  quarantined?: readonly StabilityPolicyPage['quarantined'][number][];
+  /** With a `repository`, a test is quarantined for the results of that repository alone. */
+  quarantined?: readonly (StabilityPolicyPage['quarantined'][number] & { repository?: string })[];
   repeatNewTests?: Partial<StabilityPolicyPage['repeatNewTests']>;
   knownTests?: readonly StabilityKnownTest[];
   pageSize?: number;
@@ -871,8 +872,11 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
     const project = stability.get(projectId);
     // The tests of a run the project does not have: only those quarantined by hand, as in Probara.
     const unknownRun = body.runUlid != null && !runs.has(body.runUlid);
-    const quarantined = (project?.quarantined ?? []).filter(
-      ({ source }) => !unknownRun || source === 'override',
+    const quarantined = (project?.quarantined ?? []).flatMap(({ repository, ...test }) =>
+      (!unknownRun || test.source === 'override') &&
+      (repository === undefined || repository === body.repository)
+        ? [test]
+        : [],
     );
     const { page, nextCursor } = pageOf(projectId, quarantined, body.cursor);
     const policy: StabilityPolicyPage = {

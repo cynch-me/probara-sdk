@@ -35,6 +35,8 @@ export interface QuarantineDecider {
 export interface QuarantineDeciderOptions {
   config: ResolvedConfig;
   policyClient: ProbaraClient;
+  /** The repository the upload of the results names; asked once, when a policy is read. */
+  readonly repository: () => Promise<string | null | undefined>;
   /** The entries a result is reported with, one per linked case; none when it cannot be. */
   readonly entriesOf: (input: TestResultInput) => readonly ReportResultEntry[];
   readonly titleOf: (input: TestResultInput) => string;
@@ -47,6 +49,7 @@ export interface QuarantineDeciderOptions {
 export function createQuarantineDecider({
   config,
   policyClient,
+  repository,
   entriesOf,
   titleOf,
   projectOf,
@@ -58,9 +61,11 @@ export function createQuarantineDecider({
   function quarantinedIn(projectId: string): Promise<QuarantineMatcher | undefined> {
     const known = matchers.get(projectId);
     if (known !== undefined) return known;
-    const reading = readStabilityPolicy(policyClient, projectId, config).then((policy) =>
-      policy.quarantineEnabled ? quarantineMatcher(policy.quarantined) : undefined,
-    );
+    const reading = repository()
+      .then((name) => readStabilityPolicy(policyClient, projectId, config, name))
+      .then((policy) =>
+        policy.quarantineEnabled ? quarantineMatcher(policy.quarantined) : undefined,
+      );
     // Whoever needs it handles the failure: a report goes without the mark, the decision warns.
     reading.catch(() => undefined);
     matchers.set(projectId, reading);

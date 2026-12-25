@@ -248,6 +248,20 @@ describe('quarantine', () => {
     expect(policies).toEqual([where, { ...where, cursor: '1' }, { ...where, cursor: '2' }]);
   });
 
+  it('names the repository the results come from, when it is known', async () => {
+    const outcome = { failures: [one] };
+    const repositoryOf = async (options: ReporterOptions) => {
+      const { policies, reports } = await run([one], outcome, {}, options);
+      expect(reports.at(-1)?.upload?.repository).toBe(policies[0]?.repository);
+      return policies.map(({ repository }) => repository);
+    };
+    const git = () => Promise.resolve({ repository: 'acme/shop' });
+    expect(await repositoryOf({ source: { repository: 'acme/web' }, git })).toEqual(['acme/web']);
+    expect(await repositoryOf({ git })).toEqual(['acme/shop']);
+    expect(await repositoryOf({ source: false, git })).toEqual([undefined]);
+    expect((await run([one], outcome)).policies).toEqual([{}]);
+  });
+
   describe('asks where the results belong', () => {
     const ENVIRONMENT = '01J8Z0000000000000000000E1';
     const CONFIGURATION = '01J8Z0000000000000000000C1';

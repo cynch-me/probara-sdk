@@ -680,6 +680,7 @@ export async function previewQuarantine(
   const decision = await createQuarantineDecider({
     config,
     policyClient: policyClientOf(config, options, logger),
+    repository: async () => (await uploadFactsOf(config, { git: options.git })).upload.repository,
     entriesOf,
     titleOf,
     projectOf: (entry) => projectOfCase(entry.caseDisplayId, config),
@@ -803,6 +804,7 @@ function activeReporter(
   const { quarantinedIn, decide } = createQuarantineDecider({
     config,
     policyClient: policyClientOf(config, options, logger),
+    repository: async () => (await facts).upload.repository,
     entriesOf: (input) => (convert(input) ?? []).map(({ conversion }) => conversion.entry),
     titleOf,
     projectOf: (entry) => projectOfCase(entry.caseDisplayId, config),

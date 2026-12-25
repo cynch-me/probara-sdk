@@ -26,6 +26,7 @@ async function load(
   options: ProbaraOptions = {},
 ) {
   const paths: string[] = [];
+  const bodies: unknown[] = [];
   const warnings: string[] = [];
   const pages = server.pages ?? [[known('a')], [known(null), known('b')]];
   const plan = await loadRepeatPlan({
@@ -37,10 +38,11 @@ async function load(
       warn: (message) => warnings.push(message),
       error: (message) => warnings.push(message),
     },
-    fetch: (url) => {
+    fetch: (url, init) => {
       const { pathname, searchParams } = new URL(url instanceof Request ? url.url : url);
       paths.push(pathname);
       if (pathname.endsWith('/ci-policy')) {
+        bodies.push(JSON.parse(init?.body as string));
         const policy: StabilityPolicyPage = {
           quarantineEnabled: false,
           quarantined: [],
@@ -64,7 +66,7 @@ async function load(
     },
     ...options,
   });
-  return { plan, paths, warnings };
+  return { plan, paths, bodies, warnings };
 }
 
 describe('loadRepeatPlan', () => {
@@ -80,12 +82,22 @@ describe('loadRepeatPlan', () => {
     });
   });
 
+  it('names the repository of the CI when it asks for the policy', async () => {
+    const { bodies } = await load({}, { source: { repository: 'acme/shop' } });
+    expect(bodies[0]).toMatchObject({ repository: 'acme/shop' });
+  });
+
   it('repeats nothing, without a word, when nobody asked for it', async () => {
     const off = await load({ repeats: { enabled: false } });
     expect(off).toMatchObject({ plan: undefined, warnings: [] });
     expect(off.paths).toHaveLength(1);
     for (const options of [{ repeatNewTests: false }, { createMissingCases: false }, { env: {} }]) {
-      expect(await load({}, options)).toEqual({ plan: undefined, warnings: [], paths: [] });
+      expect(await load({}, options)).toEqual({
+        plan: undefined,
+        warnings: [],
+        paths: [],
+        bodies: [],
+      });
     }
     expect((await load({ pages: [[]] })).plan).toBeUndefined();
   });

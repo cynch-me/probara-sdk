@@ -406,6 +406,18 @@ describe('the stability routes of the fake Probara', () => {
     expect(body).toMatchObject({ quarantineEnabled: true, quarantined: [] });
   });
 
+  it('quarantines a test of one repository for the results of that repository alone', async () => {
+    fake.setStability('PRB', {
+      quarantined: [{ ...quarantined('a'), repository: 'acme/shop' }, quarantined('b')],
+    });
+    const keys = async (body: object) => {
+      const answer = await post('/api/v1/projects/PRB/stability/ci-policy', body);
+      return answer.body.quarantined;
+    };
+    expect(await keys({ repository: 'acme/shop' })).toEqual([quarantined('a'), quarantined('b')]);
+    expect(await keys({ repository: 'acme/web' })).toEqual([quarantined('b')]);
+  });
+
   it('has quarantine off for a project nobody set up', async () => {
     const { body } = await post('/api/v1/projects/NEW/stability/ci-policy', {});
     expect(body).toMatchObject({ quarantineEnabled: false, quarantined: [], nextCursor: null });

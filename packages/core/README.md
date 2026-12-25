@@ -651,7 +651,9 @@ Give a result what the test printed in `output`: core sends the last 16,000 char
 or blocked result only, without the API token.
 
 The quarantined tests are those of the place the results go to: the environment and configurations of
-`run`, by name or by ULID, or those of the reused run (`run.ulid`, `run.ulids`).
+`run`, by name or by ULID, or those of the reused run (`run.ulid`, `run.ulids`). They are also those of
+the `repository` of the source, when it is known: an automatic quarantine in one repository hides no
+failure of another.
 
 An adapter that cannot change the exit code of its tool says so in `exitCodeFixed`; its users run the tool
 with `probara run`, which applies the decision.

@@ -98,18 +98,27 @@ function placeOf(
   };
 }
 
-type PolicyConfig = Pick<ResolvedConfig, 'projectId' | 'projects' | 'run' | 'fork' | 'upload'>;
+type PolicyConfig = Pick<
+  ResolvedConfig,
+  'projectId' | 'projects' | 'run' | 'fork' | 'upload' | 'source'
+>;
 
-/** The policy of `projectId` where the results of `config` belong. Rejects when it cannot be read. */
+/**
+ * The policy of `projectId` where the results of `config` belong: those of `repository`, else of
+ * the one its source names, so the quarantine of another repository excuses none of them. Rejects
+ * when it cannot be read.
+ */
 export async function readStabilityPolicy(
   client: ProbaraClient,
   projectId: string,
   config: PolicyConfig,
+  repository: string | null | undefined = config.source.repository,
 ): Promise<StabilityPolicy> {
   const { variant } = config.upload;
   const where: StabilityPolicyRequest = {
     ...placeOf(config, projectId),
     ...(variant === undefined ? {} : { variant }),
+    ...(repository === undefined || repository === null ? {} : { repository }),
   };
   const pages = await everyPage((cursor) =>
     client.readStabilityPolicy(projectId, {

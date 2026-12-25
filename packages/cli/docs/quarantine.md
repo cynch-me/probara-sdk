@@ -6,6 +6,9 @@ quarantine, which covers flaky tests only and shows as `quarantined automaticall
 
 The CLI reads that list when a test failed, and decides the exit code.
 
+With several repositories in one project, a test quarantined automatically in one of them still fails
+the job in the others. The repository comes from the CI or from git; `--repository` sets it.
+
 ## Two ways to use it
 
 **Wrap the test command** with [`probara run`](commands.md#probara-run). It runs the command, sends

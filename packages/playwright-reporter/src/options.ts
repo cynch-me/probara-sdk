@@ -55,16 +55,18 @@ function isPlaywrightOption(name: string): boolean {
 
 /**
  * Whether the user asked for `repeatNewTests`. Playwright needs `repeatEach` for it, which a project
- * may already use for something else: its copies are only touched when the option says so.
+ * may already use for something else (`not-asked`): its copies are only touched when the option or its
+ * variable says so. The config makes the copies for the option, so a variable that turns it off for a
+ * run wins here, and the copies are left out (`turned-off`).
  */
-export function repeatNewTestsRequested(options: ProbaraPlaywrightOptions): boolean {
-  const { value } = resolveBooleanSetting(
-    options.repeatNewTests,
-    'repeatNewTests',
-    'PROBARA_REPEAT_NEW_TESTS',
-    options.env ?? process.env,
-  );
-  return value === true;
+export function repeatNewTestsRequest(
+  options: ProbaraPlaywrightOptions,
+): 'asked' | 'turned-off' | 'not-asked' {
+  const env = options.env ?? process.env;
+  const resolved = (option: unknown) =>
+    resolveBooleanSetting(option, 'repeatNewTests', 'PROBARA_REPEAT_NEW_TESTS', env).value;
+  if (resolved(options.repeatNewTests) !== true) return 'not-asked';
+  return resolved(undefined) === false ? 'turned-off' : 'asked';
 }
 
 /**

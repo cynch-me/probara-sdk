@@ -301,6 +301,25 @@ describe('quarantine and repeats in playwright test', () => {
       TIMEOUT,
     );
 
+    it(
+      'leaves out every copy when the variable turns off the repeats the config asks for',
+      async () => {
+        const content = { 'cart.spec.js': PASSES + "test('is new', () => {});\n" };
+        const attempts = async (config: string) => {
+          fake.setStability('PRB', { repeatNewTests: REPEATS, knownTests: [known('passes')] });
+          const before = entries().length;
+          const env = { PROBARA_REPEAT_NEW_TESTS: '0' };
+          const result = await run(content, { config: `repeatEach: 3, ${config}`, env });
+          expect(result.exitCode, result.stderr).toBe(0);
+          return entries().length - before;
+        };
+        const asked = "reporter: [['@probara/playwright-reporter', { repeatNewTests: true }]]";
+        expect(await attempts(asked)).toBe(2);
+        expect(await attempts('')).toBe(6);
+      },
+      TIMEOUT,
+    );
+
     describe('by how long the first attempt took', () => {
       const MEASURED = "import { expect, test } from '@probara/playwright-reporter/repeats';\n";
       const STEPS = [

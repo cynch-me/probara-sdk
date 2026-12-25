@@ -128,9 +128,11 @@ unless the project says that a flaky new test fails the job.
 - A copy that starts before the first attempt ends waits for it, and keeps its worker meanwhile. Each copy
   has a worker process of its own, so `beforeAll` and `afterAll` run even for one that is left out.
 - Without `repeatEach`, or before Playwright 1.62, one warning says that nothing is repeated.
-- Do not set `repeatEach: 11` without `repeatNewTests`: every test would run 11 times.
+- Do not set `repeatEach: 11` without `repeatNewTests`, or with `repeatNewTests: false`: every test would
+  run 11 times.
 
-`PROBARA_REPEAT_NEW_TESTS=0` or `repeatNewTests: false` turns the repeats off for a run.
+`PROBARA_REPEAT_NEW_TESTS=0` turns the repeats off for a run: with `repeatNewTests: true` in the config, no
+copy of `repeatEach` runs.
 
 ## Matrix jobs: set the variant
 

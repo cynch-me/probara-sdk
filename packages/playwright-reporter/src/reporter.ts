@@ -27,7 +27,7 @@ import {
   type SnapScreenshotInput,
   type TestResultInput,
 } from '@probara/core';
-import { repeatNewTestsRequested, resolveSetup, type ProbaraPlaywrightOptions } from './options.js';
+import { repeatNewTestsRequest, resolveSetup, type ProbaraPlaywrightOptions } from './options.js';
 import { CASE_ANNOTATION } from './metadata.js';
 import { runOutcomeOf } from './outcome.js';
 import { LEFT_OUT_ANNOTATION, RepeatLimits } from './repeat-limits.js';
@@ -209,7 +209,11 @@ export default class ProbaraPlaywrightReporter implements Reporter {
     testRun: TestRun;
   }): Promise<void> {
     try {
-      if (!repeatNewTestsRequested(this.options)) return;
+      const request = repeatNewTestsRequest(this.options);
+      if (request === 'turned-off') {
+        for (const test of suite.allTests()) if (isCopy(test)) testRun.exclude(test);
+      }
+      if (request !== 'asked') return;
       this.copiesChosen = true;
       const setup = resolveSetup(this.options, config);
       const plan = await loadRepeatPlan(setup.core);
@@ -262,7 +266,7 @@ export default class ProbaraPlaywrightReporter implements Reporter {
       this.context = { projectCodes: setup.projectCodes, captureOutput: setup.captureOutput };
       this.logger = setup.core.logger;
       this.core = setup.core;
-      if (!this.copiesChosen && repeatNewTestsRequested(this.options)) {
+      if (!this.copiesChosen && repeatNewTestsRequest(this.options) === 'asked') {
         setup.core.logger?.warn(PREPROCESS_MISSING);
       }
       this.snapBuild = {

@@ -1079,7 +1079,22 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
     ) {
       return { status: 422, body: errorBody(422, CASES_REQUIRED) };
     }
+    const key = ciRunKeyOf(projectId, body.source);
+    const holder = key === undefined ? undefined : ciRuns.get(key);
+    if (holder !== undefined) {
+      return {
+        status: 409,
+        body: {
+          error: {
+            code: 'conflict',
+            message: `run ${holder.displayId} already holds this CI run`,
+            details: { runUlid: holder.ulid },
+          },
+        },
+      };
+    }
     const run = newRun(projectId, body.name, body.source, body);
+    if (key !== undefined) ciRuns.set(key, run);
     return { status: 201, body: runReply(run) };
   }
 

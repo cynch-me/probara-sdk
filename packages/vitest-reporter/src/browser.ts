@@ -5,7 +5,7 @@
  * is not nested under its parent. Without a reporter's slot in the browser, every helper does nothing.
  * A file of `probara.attach()` is copied by the `probaraAttach` command, which the browser setup installs (V10).
  */
-import { createSnapPage } from '@probara/core/browser';
+import { createSnapPage, parseSnapDefaults } from '@probara/core/browser';
 import {
   ATTACH_COMMAND,
   browserCommandOf,
@@ -14,7 +14,12 @@ import {
   type BrowserAttachRequest,
   type BrowserSnapRequest,
 } from './browser-commands.js';
-import { BROWSER_PAGE_KEY, createSnapHelpers, type SnapBrowserPage } from './browser-snap.js';
+import {
+  BROWSER_PAGE_KEY,
+  createSnapHelpers,
+  SNAP_DEFAULTS_SLOT,
+  type SnapBrowserPage,
+} from './browser-snap.js';
 import { currentTestSlot } from './current-test-slot.js';
 import { serializeSnapshot } from './serialize-snapshot.js';
 import {
@@ -197,6 +202,7 @@ const helpers = createSnapHelpers({
   unscale,
   grow,
   serialize: serializeSnapshot,
+  defaults: () => parseSnapDefaults(Reflect.get(globalThis, SNAP_DEFAULTS_SLOT)),
   warn: (message) => {
     console.warn(`[probara] ${message}`);
   },

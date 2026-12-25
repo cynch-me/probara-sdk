@@ -4,11 +4,14 @@ import {
   resolveAdapterSetup,
   resolveBooleanSetting,
   resolveSnapSettings,
+  snapSetupOf,
   snapUploadSettings,
+  splitSnapOptions,
   type AdapterSetup,
   type ProbaraOptions,
   type RuntimeOptions,
   type SnapAdapterOptions,
+  type SnapCaptureDefaults,
 } from '@probara/core';
 import { VERSION } from './version.js';
 
@@ -87,6 +90,8 @@ export interface Setup extends AdapterSetup {
   snapBuildNameOf?: SnapBuildNames['get'];
   /** The Snap options as core's upload takes them, the build name aside. */
   snapUpload: Omit<ReturnType<typeof snapUploadSettings>, 'buildName'>;
+  /** The capture options of every screenshot of the run. */
+  snapDefaults: SnapCaptureDefaults | undefined;
 }
 
 /** Options Playwright adds to every reporter's (`configDir`, `_mode`...): never core's. */
@@ -100,20 +105,9 @@ function isPlaywrightOption(name: string): boolean {
  * stderr (stdout belongs to Playwright's own reporters).
  */
 export function resolveSetup(options: ProbaraPlaywrightOptions, rootDir: string): Setup {
-  const {
-    captureOutput: captureOption,
-    snap: snapOption,
-    snapBuildName,
-    snapNonce,
-    snapBaseBranch,
-    snapPullRequest,
-    snapMode,
-    snapSubset,
-    snapSkipped,
-    snapReferenceBranch,
-    snapReferenceCommit,
-    ...rest
-  } = options;
+  const { snapBuildName } = options;
+  const { snap: snapOptions, rest: others } = splitSnapOptions(options);
+  const { captureOutput: captureOption, ...rest } = others;
   const own = Object.fromEntries(
     Object.entries(rest).filter(([name]) => !isPlaywrightOption(name)),
   ) as ProbaraOptions & RuntimeOptions;
@@ -128,16 +122,8 @@ export function resolveSetup(options: ProbaraPlaywrightOptions, rootDir: string)
   const wrongName = typeof snapBuildName === 'object' && byTest === undefined;
   const snap = resolveSnapSettings(
     {
-      snap: snapOption,
+      ...snapOptions,
       snapBuildName: typeof snapBuildName === 'object' ? undefined : snapBuildName,
-      snapNonce,
-      snapBaseBranch,
-      snapPullRequest,
-      snapMode,
-      snapSubset,
-      snapSkipped,
-      snapReferenceBranch,
-      snapReferenceCommit,
     },
     env,
   );
@@ -145,7 +131,7 @@ export function resolveSetup(options: ProbaraPlaywrightOptions, rootDir: string)
   const setup = resolveAdapterSetup(own, {
     rootDir,
     clientName: CLIENT_NAME,
-    snap: snap.snap,
+    ...snapSetupOf(snap),
     adapterProblems: [
       capture.problem,
       wrongName ? BUILD_NAME_PROBLEM : undefined,
@@ -164,5 +150,6 @@ export function resolveSetup(options: ProbaraPlaywrightOptions, rootDir: string)
         : [...new Set(byTest.values)],
     ...(byTest === undefined ? {} : { snapBuildNameOf: (test) => byTest.get(test) }),
     snapUpload,
+    snapDefaults: snap.defaults,
   };
 }

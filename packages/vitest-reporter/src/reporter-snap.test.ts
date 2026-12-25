@@ -3,7 +3,7 @@
  * the run, never as result attachments, against the fake Probara.
  */
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -457,6 +457,59 @@ describe('ProbaraVitestReporter with Snap screenshots', () => {
       expect.stringContaining('a sharded run needs a nonce its shards share'),
     ]);
     expect(snapRequests()).toEqual([]);
+  });
+
+  describe('with snapFailOnUploadFailure', () => {
+    const modules = () => [moduleOf('cart.test.ts', 'a', filesDir, [snapped(filesDir, 'cart', 1)])];
+    const options = { snapFailOnUploadFailure: true };
+    const refused = { PROBARA_API_TOKEN: 'prb_wrong' };
+    let exitCode: typeof process.exitCode;
+    beforeEach(() => {
+      exitCode = process.exitCode;
+      process.exitCode = undefined;
+    });
+    afterEach(() => {
+      process.exitCode = exitCode;
+    });
+
+    it('sets the exit code of a run whose screenshots were refused, and only with the option', async () => {
+      await run(modules(), { env: refused });
+      await run(modules(), { options });
+      expect(process.exitCode).toBeUndefined();
+      await run(modules(), { env: refused, options });
+      expect(process.exitCode).toBe(1);
+      expect(lines.at(-1)).toContain('The run fails because its Snap screenshots were not sent');
+    });
+
+    it('fails a run that takes part in Snap without a token, never one that watches or is turned off', async () => {
+      const env = { PROBARA_API_TOKEN: '', PROBARA_SNAP: 'true' };
+      await run(modules(), { env, options, config: { watch: true } });
+      await run(modules(), { env: { ...env, PROBARA_ENABLED: 'false' }, options });
+      expect(process.exitCode).toBeUndefined();
+      await run(modules(), { env, options });
+      expect(process.exitCode).toBe(1);
+    });
+  });
+
+  it('saves the screenshots in the output folder instead of sending them, without a token', async () => {
+    const folder = join(scratch, 'saved');
+    await run([moduleOf('cart.test.ts', 'a', filesDir, [snapped(filesDir, 'cart', 1)])], {
+      env: { PROBARA_API_TOKEN: '' },
+      options: { snapOutput: folder },
+    });
+    expect(readdirSync(folder)).toEqual([
+      'build.probara.json',
+      expect.stringMatching(/^cart-.*\.png$/),
+      expect.stringMatching(/^cart-.*\.png\.probara\.json$/),
+    ]);
+    expect(fake.requests).toEqual([]);
+  });
+
+  it('sends the build of a run that took no screenshot with snap and snapAllowEmpty', async () => {
+    await run([], { options: { snapAllowEmpty: true } });
+    expect(fake.snapBuilds()).toEqual([]);
+    await run([], { options: { snap: true, snapAllowEmpty: true } });
+    expect(fake.snapBuilds()).toMatchObject([{ jobStatus: 'progress', screenshots: [] }]);
   });
 
   it('sends no build from a watch session, and keeps the screenshots out of its results', async () => {

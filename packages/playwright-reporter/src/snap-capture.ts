@@ -10,6 +10,8 @@ import {
   checkSnapOptions,
   duplicateSnapName,
   hiddenSnapElement,
+  parseSnapDefaults,
+  saveSnapCaptures,
   SNAP_CONTENT_TYPE,
   SNAP_IMAGE_CONTENT_TYPE,
   SNAP_MASK_COLOR,
@@ -17,12 +19,15 @@ import {
   SNAP_NAME,
   SNAP_TEXT_CONTENT_TYPE,
   settleSnapPage,
+  snapCapturesOf,
+  snapDefaultsOf,
   snapFactsOf,
   snapPaddedArea,
   snapPaddingOf,
   snapPageScript,
   snapPageUrl,
   snapViewportsOf,
+  withSnapDefaults,
   type SnapArea,
   type SnapCommonOptions,
   type SnapDescription,
@@ -35,9 +40,11 @@ import {
   type SnapSettling,
   type SnapSize,
 } from '@probara/core';
+import { VERSION } from './version.js';
 
 /** How long a page has to settle when `timeout` is unset. */
 const SETTLE_MS = 10_000;
+const SDK = { name: '@probara/playwright-reporter', version: VERSION };
 
 /** What a screenshot is taken of. */
 export type SnapTarget = Page | Frame | Locator;
@@ -62,6 +69,15 @@ export interface SnapHiding {
   remove?: readonly (string | Locator)[] | undefined;
 }
 
+/** Where a capture goes when no reporter takes it. */
+export interface SnapSaving {
+  /**
+   * Save the capture in this folder, with what is said of it, instead of handing it to the reporter: `probara snap upload`
+   * sends the folder. Works in a script, without Playwright Test, where it defaults to `PROBARA_SNAP_OUTPUT`.
+   */
+  output?: string | undefined;
+}
+
 export interface SnapHooks {
   /** Called before each capture, once the viewport is set and before the page is held still. */
   before?: ((tools: SnapHookTools) => unknown) | undefined;
@@ -71,7 +87,13 @@ export interface SnapHooks {
 
 /** Options of {@link probaraSnap}. */
 export interface ProbaraSnapOptions
-  extends SnapCommonOptions, SnapImageFormat, SnapElementOptions, SnapHiding, SnapHooks {
+  extends
+    SnapCommonOptions,
+    SnapImageFormat,
+    SnapElementOptions,
+    SnapHiding,
+    SnapHooks,
+    SnapSaving {
   /** Elements painted over with a box, besides `data-probara-snap="blackout"` and `data-probara-snap-mask`. */
   mask?: readonly (string | Locator)[] | undefined;
   /** The part of the page to capture, in CSS pixels. */
@@ -86,7 +108,13 @@ export interface ProbaraSnapOptions
 
 /** Options of {@link probaraAriaSnapshot}. */
 export interface ProbaraAriaSnapshotOptions
-  extends Omit<SnapDetails, 'diff'>, SnapSettling, SnapElementOptions, SnapHiding, SnapHooks {}
+  extends
+    Omit<SnapDetails, 'diff'>,
+    SnapSettling,
+    SnapElementOptions,
+    SnapHiding,
+    SnapHooks,
+    SnapSaving {}
 
 type Element = Locator | ElementHandle;
 
@@ -435,7 +463,7 @@ function checkTarget(target: SnapTarget, options: ProbaraSnapOptions): void {
     fail('clip needs a page, not an element');
 }
 
-/** `probaraSnap` and `probaraAriaSnapshot`, bound to `running()`: the running attempt. */
+/** `probaraSnap` and `probaraAriaSnapshot`, bound to `running()`: the running attempt. It throws outside of a test. */
 export function createSnapHelpers(running: () => SnapAttempt): {
   probaraSnap: (target: SnapTarget, name: string, options?: ProbaraSnapOptions) => Promise<void>;
   probaraAriaSnapshot: (
@@ -446,23 +474,35 @@ export function createSnapHelpers(running: () => SnapAttempt): {
 } {
   const attempts = new WeakMap<SnapAttempt, Taken>();
 
-  function current(): SnapAttempt {
-    try {
-      return running();
-    } catch {
-      throw new Error(
-        'probaraSnap() only works while a test runs (in a test, a hook or a fixture)',
-      );
-    }
+  /** The folder a capture is saved in, or the running attempt that takes it. */
+  function destinationOf({ output }: SnapSaving): { folder: string } | { info: SnapAttempt } {
+    if (output !== undefined) return { folder: output };
+    const info = attempt(running);
+    if (info !== undefined) return { info };
+    const folder = textOf(process.env['PROBARA_SNAP_OUTPUT']?.trim());
+    if (folder !== undefined) return { folder };
+    throw new Error(
+      'probaraSnap() only works while a test runs (in a test, a hook or a fixture), or with a folder to save in: output, or PROBARA_SNAP_OUTPUT',
+    );
   }
 
   async function take(
     target: SnapTarget,
     name: string,
-    options: ProbaraSnapOptions,
-    wanted: { image: boolean; aria: boolean },
+    given: ProbaraSnapOptions,
+    kind: 'image' | 'aria',
   ): Promise<void> {
-    const info = current();
+    const destination = destinationOf(given);
+    const options = !('story' in given)
+      ? withSnapDefaults(
+          given,
+          snapDefaultsOf(parseSnapDefaults(process.env['PROBARA_SNAP_DEFAULTS']), kind),
+        )
+      : given;
+    const wanted = {
+      image: kind === 'image',
+      aria: kind === 'aria' || options.ariaSnapshot === true,
+    };
     checkSnapName(name);
     checkSnapOptions(options);
     checkTarget(target, options);
@@ -473,8 +513,9 @@ export function createSnapHelpers(running: () => SnapAttempt): {
     if (options.viewports !== undefined && original === null) {
       fail('viewports needs a page with a viewport: this one follows its window (viewport: null)');
     }
-    const taken = attempts.get(info) ?? { names: new Set<string>(), captures: 0 };
-    attempts.set(info, taken);
+    const nothing = { names: new Set<string>(), captures: 0 };
+    const taken = 'info' in destination ? (attempts.get(destination.info) ?? nothing) : nothing;
+    if ('info' in destination) attempts.set(destination.info, taken);
     if (taken.names.has(name)) throw duplicateSnapName(name);
     taken.names.add(name);
 
@@ -512,14 +553,19 @@ export function createSnapHelpers(running: () => SnapAttempt): {
       }
     }
     taken.captures += 1;
+    if ('folder' in destination) {
+      const captures = snapCapturesOf(attachments, {});
+      for (const capture of captures) delete capture.test;
+      await saveSnapCaptures(destination.folder, captures, SDK);
+      return;
+    }
     // `push` adds no step to Playwright's reports, and keeps each pair together.
-    info.attachments.push(...attachments);
+    destination.info.attachments.push(...attachments);
   }
 
   return {
-    probaraSnap: (target, name, options = {}) =>
-      take(target, name, options, { image: true, aria: options.ariaSnapshot === true }),
+    probaraSnap: (target, name, options = {}) => take(target, name, options, 'image'),
     probaraAriaSnapshot: (target, name, options = {}) =>
-      take(target, name, { ...options, disableHover: false }, { image: false, aria: true }),
+      take(target, name, { ...options, disableHover: false }, 'aria'),
   };
 }

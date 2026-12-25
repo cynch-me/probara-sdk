@@ -17,11 +17,14 @@ import {
   SNAP_MASK_SELECTORS,
   SNAP_NAME,
   SNAP_TEXT_CONTENT_TYPE,
+  snapDefaultsOf,
   snapFactsOf,
   snapPaddingOf,
   snapViewportsOf,
+  withSnapDefaults,
   type ProbaraSnapOptions as PageSnapOptions,
   type SnapArea,
+  type SnapCaptureDefaults,
   type SnapDescription,
   type SnapDetails,
   type SnapHookTools,
@@ -34,6 +37,9 @@ import type { CurrentTest, RunningTest, TestSuite } from './current-test-slot.js
 
 /** The slot of the browser's `page` on `globalThis`, set by the browser setup file of the Vitest major. */
 export const BROWSER_PAGE_KEY = Symbol.for('@probara/vitest-reporter/browser-page/v1');
+
+/** The slot of the capture defaults on `globalThis`, as the reporter provided them: set by the browser setup file. */
+export const SNAP_DEFAULTS_SLOT = Symbol.for('@probara/vitest-reporter/snap-defaults/v1');
 
 /** How long the page has to settle when `timeout` is unset. */
 const SETTLE_MS = 10_000;
@@ -123,6 +129,8 @@ export interface SnapRuntime {
   /** The text of a value that is no string. */
   serialize(content: unknown): string;
   warn(message: string): void;
+  /** The capture defaults of the run. */
+  defaults(): SnapCaptureDefaults | undefined;
 }
 
 export interface SnapHelpers {
@@ -323,9 +331,17 @@ export function createSnapHelpers(runtime: SnapRuntime): SnapHelpers {
 
   async function take(
     given: string | undefined,
-    options: ProbaraSnapOptions,
-    wanted: { image: boolean; aria: boolean },
+    asked: ProbaraSnapOptions,
+    kind: 'image' | 'aria',
   ): Promise<void> {
+    // A story brings the defaults of its own package.
+    const options = !('story' in asked)
+      ? withSnapDefaults(asked, snapDefaultsOf(runtime.defaults(), kind))
+      : asked;
+    const wanted = {
+      image: kind === 'image',
+      aria: kind === 'aria' || options.ariaSnapshot === true,
+    };
     if (given !== undefined) checkSnapName(given);
     checkCapture(options);
     const sizes =
@@ -368,9 +384,8 @@ export function createSnapHelpers(runtime: SnapRuntime): SnapHelpers {
   }
 
   return {
-    probaraSnap: (name, options = {}) =>
-      take(name, options, { image: true, aria: options.ariaSnapshot === true }),
-    probaraAriaSnapshot: (name, options = {}) => take(name, options, { image: false, aria: true }),
+    probaraSnap: (name, options = {}) => take(name, options, 'image'),
+    probaraAriaSnapshot: (name, options = {}) => take(name, options, 'aria'),
     probaraTextSnapshot: async (content, options = {}) => {
       const { name: given, extension = 'txt', serialize, ...details } = options;
       if (given !== undefined) checkSnapName(given);

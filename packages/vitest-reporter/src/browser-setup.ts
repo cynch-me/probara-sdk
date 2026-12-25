@@ -9,14 +9,14 @@
 import { afterEach, beforeEach, inject } from 'vitest';
 import { beginAttempt, endAttempt } from './attempts.js';
 import { BROWSER_COMMANDS_KEY } from './browser-commands.js';
-import { BROWSER_PAGE_KEY } from './browser-snap.js';
+import { BROWSER_PAGE_KEY, SNAP_DEFAULTS_SLOT } from './browser-snap.js';
 import {
   CURRENT_TEST_SLOT,
   type CurrentTest,
   type CurrentTestSlot,
   type RunningTest,
 } from './current-test-slot.js';
-import { FILES_KEY } from './files-key.js';
+import { FILES_KEY, SNAP_DEFAULTS_KEY } from './files-key.js';
 import { filesDirOf, installFilesDir } from './files-slot.js';
 import { annotationCountOf, recording } from './recording.js';
 
@@ -74,6 +74,7 @@ export function installBrowserSetup({ commands, page, currentTest }: BrowserSetu
   Reflect.set(globalThis, BROWSER_PAGE_KEY, page);
   recording(() => {
     installFilesDir(inject(FILES_KEY));
+    Reflect.set(globalThis, SNAP_DEFAULTS_SLOT, inject(SNAP_DEFAULTS_KEY));
   });
   beforeEach((context) => {
     recording(() => {

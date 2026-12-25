@@ -52,6 +52,7 @@ function snapShardOf(config: {
     : { index: shard.current - 1, total: shard.total };
 }
 
+const SNAP_DEFAULTS_ENV = 'PROBARA_SNAP_DEFAULTS';
 const SNAP_SDK = { name: '@probara/playwright-reporter', version: VERSION };
 
 function messageOf(error: unknown): string {
@@ -70,7 +71,7 @@ function titleOf(test: TestCase): string {
 /**
  * Sends every test result of a Playwright run to Probara. Register it in `playwright.config`:
  * `reporter: [['list'], ['@probara/playwright-reporter']]`. It never throws into Playwright and
- * never changes Playwright's exit code: reporting failures are logged on stderr.
+ * changes Playwright's exit code only with `snapFailOnUploadFailure`: reporting failures are logged on stderr.
  */
 export default class ProbaraPlaywrightReporter implements Reporter {
   private readonly options: ProbaraPlaywrightOptions;
@@ -92,6 +93,7 @@ export default class ProbaraPlaywrightReporter implements Reporter {
   private snap = false;
   /** The job has no API token and signs in to Snap alone. */
   private snapOnly = false;
+  private snapFailure: Setup['snapFailure'] = () => undefined;
   /** The Playwright of the run, as the automation library of each screenshot. */
   private automationLibrary: SnapScreenshotInput['automationLibrary'];
   /** `config.shard` as Probara Snap counts it: the index from 0. */
@@ -103,6 +105,7 @@ export default class ProbaraPlaywrightReporter implements Reporter {
   >();
   /** The screenshots of the failures, of every attempt. */
   private readonly snapFailures: { buildName?: string; captures: SnapScreenshotInput[] }[] = [];
+  private takeDefaultsBack: () => void = () => undefined;
   /** The run of the test context being opened: results wait for it, in the order they ended. */
   private opening: Promise<void> | undefined;
   private readonly waiting: [TestCase, TestResult][] = [];
@@ -135,6 +138,8 @@ export default class ProbaraPlaywrightReporter implements Reporter {
       this.textRendering = textRenderingWarning(config.projects);
       this.snap = setup.snap;
       this.snapOnly = setup.snapOnly;
+      this.snapFailure = setup.snapFailure;
+      this.handDefaults(setup);
       this.shard = snapShardOf(config);
       this.automationLibrary =
         typeof config.version === 'string' && config.version !== ''
@@ -186,16 +191,21 @@ export default class ProbaraPlaywrightReporter implements Reporter {
     }
   }
 
-  async onEnd(result?: FullResult): Promise<void> {
+  async onEnd(result?: FullResult): Promise<{ status: 'failed' } | undefined> {
     try {
       await this.opening;
       this.closeTestContext();
+      this.takeDefaultsBack();
       this.logResults();
       const summary = await this.probara?.complete();
-      await this.uploadSnaps(summary?.run?.ulid, result);
+      const [failure] = await this.uploadSnaps(summary?.run?.ulid, result);
+      if (failure === undefined) return undefined;
+      this.logError(failure);
+      return { status: 'failed' };
     } catch (error) {
       // `complete()` never rejects; this only guards the reporter's own code.
       this.logError(`Could not finish reporting: ${messageOf(error)}`);
+      return undefined;
     }
   }
 
@@ -229,6 +239,17 @@ export default class ProbaraPlaywrightReporter implements Reporter {
         this.opening = undefined;
         for (const [test, result] of this.waiting.splice(0)) this.reportAttempt(test, result);
       });
+  }
+
+  /** The workers Playwright forks next inherit the capture defaults in their variable. */
+  private handDefaults({ snapDefaults }: Setup): void {
+    if (snapDefaults === undefined) return;
+    const before = process.env[SNAP_DEFAULTS_ENV];
+    process.env[SNAP_DEFAULTS_ENV] = JSON.stringify(snapDefaults);
+    this.takeDefaultsBack = () => {
+      if (before === undefined) Reflect.deleteProperty(process.env, SNAP_DEFAULTS_ENV);
+      else process.env[SNAP_DEFAULTS_ENV] = before;
+    };
   }
 
   /** The workers are done: the file of the test context goes. */
@@ -268,14 +289,15 @@ export default class ProbaraPlaywrightReporter implements Reporter {
    * Sends the screenshots as one shard of each Snap build; core logs the build or the failure. With
    * the `snap` option, a shard of a sharded run is sent without screenshots too: its build waits
    * for every shard, and so are a job that joins a build by a nonce that was set and a subset.
-   * Without it, a run that took none sends and logs nothing. A skipped run always sends its build.
+   * Without it, a run that took none sends and logs nothing. A skipped run always sends its build, and one that
+   * saves its screenshots always writes its list. Answers why the run must fail, if it must.
    */
   private async uploadSnaps(
     runUlid: string | undefined,
     result: FullResult | undefined,
-  ): Promise<void> {
+  ): Promise<string[]> {
     const { core } = this;
-    if (core === undefined) return;
+    if (core === undefined) return [];
     const builds = new Map<string | undefined, SnapScreenshotInput[]>(
       (this.snapBuildNames.length === 0 ? [undefined] : this.snapBuildNames).map((name) => [
         name,
@@ -302,14 +324,19 @@ export default class ProbaraPlaywrightReporter implements Reporter {
     const subset = takesPart
       ? resolveSnapSubset(this.snapBuild.subset, testSelectionOf(process.argv), this.logger)
       : undefined;
-    const alone = skipped || (this.snap && (joins || subset === true));
+    const { output, allowEmpty } = this.snapBuild;
+    const alone =
+      skipped ||
+      output !== undefined ||
+      (this.snap && (joins || subset === true || allowEmpty === true));
+    const reasons = [this.snapFailure(undefined)];
     if (this.snaps.size > 0 && !skipped) {
       if (sharded && !this.snap) this.logger?.warn(SNAP_OPTION_MISSING);
       if (this.textRendering !== undefined) this.logger?.warn(this.textRendering);
     }
     for (const [buildName, screenshots] of builds) {
       if (screenshots.length === 0 && !alone) continue;
-      await uploadSnapScreenshots({
+      const summary = await uploadSnapScreenshots({
         ...core,
         ...this.snapBuild,
         subset,
@@ -328,7 +355,9 @@ export default class ProbaraPlaywrightReporter implements Reporter {
         ...(this.shard === undefined ? {} : { shard: this.shard }),
         ...(runUlid === undefined ? {} : { runUlid }),
       });
+      reasons.push(this.snapFailure(summary));
     }
+    return reasons.filter((reason) => reason !== undefined);
   }
 
   /** One error line on stderr, without the token, even before the logger is known. */

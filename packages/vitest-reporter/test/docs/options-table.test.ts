@@ -24,6 +24,7 @@ const OWN_SETTINGS = [
   'runCasesOnly',
   'snap',
   'snapUpload',
+  'snapDefaults',
 ];
 const ULID = '01J9Z3K4M5N6P7Q8R9S0T1V2W3';
 const CREDENTIALS = { PROBARA_API_TOKEN: 'prb_docs_token', PROBARA_PROJECT: 'SHOP' };
@@ -125,6 +126,11 @@ const SAMPLES: Readonly<
   PROBARA_SNAP_SKIPPED: { env: 'true', option: true },
   PROBARA_SNAP_REFERENCE_BRANCH: { env: 'release', option: 'release' },
   PROBARA_SNAP_REFERENCE_COMMIT: { env: 'b'.repeat(40), option: 'b'.repeat(40) },
+  PROBARA_SNAP_DIFF: { env: 'tolerant', option: 'tolerant' },
+  PROBARA_SNAP_DEFAULTS: { env: '{"hide":[".clock"]}', option: { hide: ['.clock'] } },
+  PROBARA_SNAP_ALLOW_EMPTY: { env: 'true', option: true },
+  PROBARA_SNAP_OUTPUT: { env: '.probara-snap', option: '.probara-snap' },
+  PROBARA_SNAP_FAIL_ON_UPLOAD_FAILURE: { env: 'true', option: true },
   PROBARA_STATUS_MAPPING: { env: 'failed=blocked', option: { failed: 'blocked' } },
   PROBARA_STATUS_FILTER: { env: 'skipped', option: ['skipped'] },
   PROBARA_RESULTS_FILE: { env: 'probara-results.json', option: 'probara-results.json' },

@@ -20,9 +20,10 @@ const helpers = createSnapHelpers(() => test.info());
  * test): `await probaraSnap(page, 'checkout')`. Before the capture it holds the page still (`stabilize`): it waits for
  * the fonts, the images and the busy elements, stops the animations and hides the caret and the scrollbars; then it
  * applies the masking (`mask`, `hide`, `remove` and the `data-probara-snap` attributes). The page is given back as it
- * was. The reporter uploads the screenshots at the end of the run.
+ * was. The reporter uploads the screenshots at the end of the run. In a script, without Playwright Test, they
+ * are saved in a folder (`output`, or `PROBARA_SNAP_OUTPUT`) that `probara snap upload` sends.
  *
- * @throws on a name already used in the test, an invalid name or option, a call outside a test, a page that does not
+ * @throws on a name already used in the test, an invalid name or option, a call outside a test without a folder, a page that does not
  *   settle, and when Playwright cannot take the screenshot.
  */
 export const { probaraSnap } = helpers;

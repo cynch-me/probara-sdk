@@ -1,6 +1,9 @@
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { snapCapturesOf } from '@probara/core';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { fakePage, png, type Attachment } from '../test/support/snap-fakes.js';
 import { createSnapHelpers, type ProbaraSnapOptions } from './snap.js';
 
@@ -22,6 +25,10 @@ function setup() {
     },
   };
 }
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe('probaraSnap', () => {
   it('holds the page still, takes a PNG and gives the page back', async () => {
@@ -210,6 +217,47 @@ describe('probaraSnap', () => {
     ).rejects.toThrow('viewports needs a page with a viewport');
     expect(calls).toEqual([]);
     expect(attachments()).toEqual([]);
+  });
+
+  it('takes the capture defaults of the run, under its own options', async () => {
+    vi.stubEnv('PROBARA_SNAP_DEFAULTS', '{"hide":[".clock"],"fullPage":true,"scale":"css"}');
+    const { page, of } = fakePage();
+
+    await setup().snap(page, 'home', { fullPage: false });
+
+    expect(of('hold')[0]?.argument).toMatchObject({ hide: ['.clock'], fullPage: false });
+    expect(of('screenshot')[0]?.argument).toMatchObject({ scale: 'css', fullPage: false });
+  });
+
+  it('saves the screenshot and what is said of it in the folder of a script, without a test', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'probara-snap-script-'));
+    onTestFinished(() => {
+      rmSync(folder, { recursive: true, force: true });
+    });
+    const { probaraSnap } = createSnapHelpers(() => {
+      throw new Error('no test');
+    });
+
+    await probaraSnap(fakePage().page, 'home', { output: join(folder, 'option') });
+    vi.stubEnv('PROBARA_SNAP_OUTPUT', join(folder, 'variable'));
+    await probaraSnap(fakePage().page, 'home', { tag: 'smoke' });
+    await probaraSnap(fakePage().page, 'home', { tag: 'again' });
+
+    for (const saved of ['option', 'variable']) {
+      expect(readdirSync(join(folder, saved))).toEqual([
+        expect.stringMatching(/^home-[0-9a-f]{12}\.png$/),
+        expect.stringMatching(/^home-[0-9a-f]{12}\.png\.probara\.json$/),
+      ]);
+    }
+    const [image = '', sidecar = ''] = readdirSync(join(folder, 'variable'));
+    expect(readFileSync(join(folder, 'variable', image))).toEqual(png(7));
+    expect(JSON.parse(readFileSync(join(folder, 'variable', sidecar), 'utf8'))).toMatchObject({
+      name: 'home',
+      browser: 'webkit',
+      viewport: { width: 1280, height: 720 },
+      tags: ['again'],
+      sdk: { name: '@probara/playwright-reporter' },
+    });
   });
 
   it('throws outside a test', async () => {

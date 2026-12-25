@@ -1,4 +1,7 @@
 /** Probara Snap in the reporter: the screenshots of `probaraSnap` go out as one shard at the end. */
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { FullConfig } from '@playwright/test/reporter';
 import type { Logger } from '@probara/core';
 import {
@@ -521,6 +524,70 @@ describe('ProbaraPlaywrightReporter with Snap screenshots', () => {
     expect(lines.filter((line) => line.includes('Snap'))).toEqual([]);
   });
 
+  describe('with snapFailOnUploadFailure', () => {
+    const fails = { snapFailOnUploadFailure: true };
+    async function ended(reporter: ProbaraPlaywrightReporter) {
+      reporter.onTestEnd(fakeTest(), fakeResult({ attachments: await snapped(['home', 1]) }));
+      return reporter.onEnd();
+    }
+
+    it('fails the run whose screenshots were refused, and only with the option', async () => {
+      const env = { PROBARA_API_TOKEN: 'prb_wrong' };
+      expect(await ended(reporterOf(env, {}, fails))).toEqual({ status: 'failed' });
+      expect(lines.at(-1)).toMatch(
+        /^error: The run fails because its Snap screenshots were not sent/,
+      );
+      expect(await ended(reporterOf(env))).toBeUndefined();
+      expect(await ended(reporterOf({}, {}, fails))).toBeUndefined();
+    });
+
+    it('fails a run that takes part in Snap without a token or with a wrong option, unless reporting is off', async () => {
+      const without = { PROBARA_API_TOKEN: '', PROBARA_SNAP_FAIL_ON_UPLOAD_FAILURE: 'true' };
+      expect(await ended(reporterOf(without, {}, { snap: true }))).toEqual({ status: 'failed' });
+      expect(await ended(reporterOf(without))).toBeUndefined();
+      expect(await ended(reporterOf({ PROBARA_SNAP_MODE: 'x' }, {}, fails))).toEqual({
+        status: 'failed',
+      });
+      const off = { ...without, PROBARA_ENABLED: 'false' };
+      expect(await ended(reporterOf(off, {}, { snap: true }))).toBeUndefined();
+      expect(fake.requestsTo('snapCreateBuild')).toEqual([]);
+    });
+  });
+
+  it('saves the screenshots of each build in the output folder, without a token or a request', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'probara-playwright-output-'));
+    try {
+      const names = { values: ['web', 'mobile'], get: () => 'web' };
+      const env = { PROBARA_API_TOKEN: '', PROBARA_SNAP_OUTPUT: folder };
+      const reporter = reporterOf(env, {}, { snapBuildName: names });
+      reporter.onTestEnd(fakeTest(), fakeResult({ attachments: await snapped(['home', 1]) }));
+      await reporter.onEnd();
+      expect(readdirSync(folder)).toEqual([
+        'build-mobile.probara.json',
+        'build-web.probara.json',
+        expect.stringMatching(/^home-.*\.png$/),
+        expect.stringMatching(/^home-.*\.png\.probara\.json$/),
+      ]);
+      expect(fake.requests).toEqual([]);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it('sends the build of a run that took no screenshot with snap and snapAllowEmpty', async () => {
+    await reporterOf({}, {}, { snapAllowEmpty: true }).onEnd();
+    expect(fake.snapBuilds()).toEqual([]);
+    await reporterOf({}, {}, { snap: true, snapAllowEmpty: true }).onEnd();
+    expect(fake.snapBuilds()).toMatchObject([{ jobStatus: 'progress', screenshots: [] }]);
+  });
+
+  it('compares the run as snapDiff says', async () => {
+    const reporter = reporterOf({ PROBARA_SNAP_DIFF: 'relaxed' });
+    reporter.onTestEnd(fakeTest(), fakeResult({ attachments: await snapped(['home', 1]) }));
+    await reporter.onEnd();
+    expect(fake.snapBuilds()[0]?.screenshots).toMatchObject([{ diff: 'relaxed' }]);
+  });
+
   it('sends the screenshots of a repeated test once per repeat', async () => {
     const reporter = reporterOf();
     for (const repeatEachIndex of [0, 1, 2]) {
@@ -609,6 +676,25 @@ describe('ProbaraPlaywrightReporter with Snap screenshots', () => {
 
     expect(lines).toEqual([
       'error: Probara reporting is off: snapBuildName must be a string, or { values, get } with at least one build name in values',
+    ]);
+  });
+
+  it('hands its workers the capture defaults, until the run ends', async () => {
+    const reporter = reporterOf({}, {}, { snapDefaults: { hide: ['.clock'] } });
+    expect(process.env['PROBARA_SNAP_DEFAULTS']).toBe('{"hide":[".clock"]}');
+
+    await reporter.onEnd();
+
+    expect(process.env['PROBARA_SNAP_DEFAULTS']).toBeUndefined();
+  });
+
+  it('turns reporting off on capture defaults it cannot use', async () => {
+    const reporter = reporterOf({}, {}, { snapDefaults: { quality: 200 } });
+    reporter.onTestEnd(fakeTest(), fakeResult());
+    await reporter.onEnd();
+
+    expect(lines).toEqual([
+      'error: Probara reporting is off: snapDefaults: quality must be a whole number from 0 to 100',
     ]);
   });
 

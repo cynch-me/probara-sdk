@@ -368,6 +368,7 @@ export default class ProbaraVitestReporter implements Reporter {
       canImportTypeScript: Boolean(process.features.typescript),
       filesDir: this.filesDir,
       browserSetup: browserSetupOf(vitest.version),
+      snapDefaults: this.setup?.snapDefaults,
       // The folder is read when the command runs: a watch restart re-creates the reporter, with its own folder (V-D66).
       browserCommands: {
         [ATTACH_COMMAND]: async (context: AttachContext, request: BrowserAttachRequest) => {
@@ -775,7 +776,8 @@ export default class ProbaraVitestReporter implements Reporter {
    * Sends the screenshots as one shard of a Snap build; core logs the build or the failure. With the `snap` option, a
    * shard of a sharded run is sent without screenshots too: its build waits for every shard, and so is a job that joins
    * a build by a nonce that was set, and a subset. Without it, a run that took none sends and logs nothing. A skipped
-   * run always sends its build. A shard that writes a blob sends nothing: the merge run holds its screenshots.
+   * run always sends its build, and one that saves its screenshots always writes its list. With `snapFailOnUploadFailure`,
+   * a failure sets the exit code of the process. A shard that writes a blob sends nothing: the merge run holds its screenshots.
    */
   private async uploadSnaps(
     summary: ReportSummary | undefined,
@@ -784,23 +786,26 @@ export default class ProbaraVitestReporter implements Reporter {
     const setup = this.setup;
     const screenshots = [...this.snaps.values()].flat();
     this.snaps.clear();
-    if (setup === undefined || this.sharded || !this.sendsSnaps()) return;
     // A watch session reports every re-run: a build belongs to a commit of one whole run.
-    if (this.watch) return;
+    if (setup === undefined || this.sharded || this.watch) return;
+    this.failRun(setup.snapFailure(undefined));
+    if (!this.sendsSnaps()) return;
     const shard = this.snapShard;
     const split = shard !== undefined && shard.total > 1;
     const skipped = setup.snapUpload.skipped === true;
-    if (screenshots.length === 0 && !setup.snap && !skipped) return;
+    const saves = setup.snapUpload.output !== undefined;
+    if (screenshots.length === 0 && !setup.snap && !skipped && !saves) return;
     const picked =
       this.selection === undefined ? this.selectionOfRun() : { varying: 'runCasesOnly' };
     const subset = skipped
       ? undefined
       : resolveSnapSubset(setup.snapUpload.subset, picked, this.logger);
     const joins = split || (shard === undefined && setup.snapUpload.nonce !== undefined);
-    if (screenshots.length === 0 && !joins && subset !== true && !skipped) return;
+    const empty = joins || subset === true || setup.snapUpload.allowEmpty === true;
+    if (screenshots.length === 0 && !empty && !skipped && !saves) return;
     if (split && !setup.snap && !skipped) this.logger?.warn(SNAP_OPTION_MISSING);
     const runUlid = summary?.run?.ulid;
-    await uploadSnapScreenshots({
+    const sent = await uploadSnapScreenshots({
       ...setup.core,
       sdk: { name: '@probara/vitest-reporter', version: VERSION },
       screenshots,
@@ -810,6 +815,14 @@ export default class ProbaraVitestReporter implements Reporter {
       ...(shard === undefined ? {} : { shard }),
       ...(runUlid === undefined ? {} : { runUlid }),
     });
+    this.failRun(setup.snapFailure(sent));
+  }
+
+  /** Fails the process, whose tests keep their results: Vitest gives a reporter no other way. */
+  private failRun(failure: string | undefined): void {
+    if (failure === undefined) return;
+    this.logError(failure);
+    process.exitCode = 1;
   }
 
   private testReportOf(reason: TestRunEndReason | undefined): SnapTestReport | undefined {

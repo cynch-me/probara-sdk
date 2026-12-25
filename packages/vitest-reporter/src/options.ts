@@ -3,13 +3,16 @@ import {
   resolveAdapterSetup,
   resolveBooleanSetting,
   resolveSnapSettings,
+  snapSetupOf,
   snapUploadSettings,
+  splitSnapOptions,
   resolveUrlTemplateSetting,
   splitCoreOptions,
   type AdapterSetup,
   type ProbaraOptions,
   type RuntimeOptions,
   type SnapAdapterOptions,
+  type SnapCaptureDefaults,
 } from '@probara/core';
 import { probaraLogger, type LogSink } from './logger.js';
 import { VERSION } from './version.js';
@@ -100,6 +103,8 @@ export interface Setup extends AdapterSetup {
   snap: boolean;
   /** The other Snap options that were set, as core's upload takes them. */
   snapUpload: ReturnType<typeof snapUploadSettings>;
+  /** The capture options of every screenshot of the run. */
+  snapDefaults: SnapCaptureDefaults | undefined;
   /** Options the reporter does not know, one line each: reporting stays on. */
   warnings: string[];
 }
@@ -119,24 +124,15 @@ export interface SetupContext {
  * turns reporting off with an error, which core logs.
  */
 export function resolveSetup(options: ProbaraVitestOptions, context: SetupContext): Setup {
+  const { snap: snapOptions, rest: others } = splitSnapOptions(options);
   const {
     keyIncludesFile: keyOption,
     captureOutput: captureOption,
     attachScreenshots: screenshotsOption,
     issueUrlTemplate: templateOption,
     runCasesOnly: selectionOption,
-    snap: snapOption,
-    snapBuildName: buildNameOption,
-    snapNonce: nonceOption,
-    snapBaseBranch,
-    snapPullRequest,
-    snapMode,
-    snapSubset,
-    snapSkipped,
-    snapReferenceBranch,
-    snapReferenceCommit,
     ...rest
-  } = options;
+  } = others;
   const { core, warnings } = splitCoreOptions(rest, '@probara/vitest-reporter');
   const env = core.env ?? process.env;
   const debug = resolveBooleanSetting(core.debug, 'debug', 'PROBARA_DEBUG', env).value ?? false;
@@ -170,27 +166,13 @@ export function resolveSetup(options: ProbaraVitestOptions, context: SetupContex
     'PROBARA_ISSUE_URL_TEMPLATE',
     env,
   );
-  const snap = resolveSnapSettings(
-    {
-      snap: snapOption,
-      snapBuildName: buildNameOption,
-      snapNonce: nonceOption,
-      snapBaseBranch,
-      snapPullRequest,
-      snapMode,
-      snapSubset,
-      snapSkipped,
-      snapReferenceBranch,
-      snapReferenceCommit,
-    },
-    env,
-  );
+  const snap = resolveSnapSettings(snapOptions, env);
   const setup = resolveAdapterSetup(
     { ...core, logger: core.logger ?? probaraLogger(context.sink, debug) },
     {
       rootDir: context.rootDir,
       clientName: CLIENT_NAME,
-      snap: snap.snap,
+      ...snapSetupOf(snap),
       adapterProblems: [
         keyIncludesFile.problem,
         captureOutput.problem,
@@ -210,6 +192,7 @@ export function resolveSetup(options: ProbaraVitestOptions, context: SetupContex
     runCasesOnly: runCasesOnly.value ?? false,
     snap: snap.snap,
     snapUpload: snapUploadSettings(snap),
+    snapDefaults: snap.defaults,
     warnings,
   };
 }

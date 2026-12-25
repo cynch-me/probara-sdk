@@ -3,6 +3,7 @@ import {
   SNAP_IMAGE_CONTENT_TYPE,
   SNAP_NAME,
   SNAP_TEXT_CONTENT_TYPE,
+  type SnapCaptureDefaults,
   type SnapDescription,
   type SnapPage,
 } from '@probara/core';
@@ -15,7 +16,10 @@ const ROOT = { tag: 'html' };
 const BUTTON = { tag: 'button' };
 const HIDDEN = { tag: 'i' };
 
-function harness({ url = 'about:blank' } = {}) {
+function harness({
+  url = 'about:blank',
+  defaults,
+}: { url?: string; defaults?: SnapCaptureDefaults } = {}) {
   const suite = { name: 'cart', suite: { name: 'cart.test.ts', filepath: '/work/cart.test.ts' } };
   const test: RunningTest = { name: 'renders', suite, meta: {}, result: { retryCount: 0 } };
   const attached: { name: string; body: string | Uint8Array; contentType: string }[] = [];
@@ -84,6 +88,7 @@ function harness({ url = 'about:blank' } = {}) {
     },
     serialize: (content) => JSON.stringify(content),
     warn: (message) => warnings.push(message),
+    defaults: () => defaults,
   });
   return {
     ...helpers,
@@ -128,6 +133,27 @@ describe('probaraSnap in a browser', () => {
       },
     ]);
     expect([...(attached[1]?.body as Uint8Array)].slice(1, 4)).toEqual([0x50, 0x4e, 0x47]);
+  });
+
+  it('takes the capture defaults of the run, under its own options, and not for a story', async () => {
+    const defaults = { hide: ['.clock'], css: 'a {}', maskColor: 'black', type: 'jpeg' } as const;
+    const { probaraSnap, probaraAriaSnapshot, of, formats } = harness({ defaults });
+
+    await probaraSnap('cart', { css: 'b {}' });
+    await probaraAriaSnapshot('tree');
+    await probaraSnap('story', { story: { id: 'button--primary' } } as object);
+
+    expect(of('hold')).toMatchObject([
+      { hide: ['.clock'], css: 'b {}' },
+      { hide: ['.clock'], css: 'a {}' },
+      { viewports: false },
+    ]);
+    expect(of('hold')[2]).not.toHaveProperty('hide');
+    expect(of('cover').map((given) => (given as unknown[])[1])).toEqual(['black', '#FF00FF']);
+    expect(formats.map((format) => (format as { type?: string }).type)).toEqual([
+      'jpeg',
+      undefined,
+    ]);
   });
 
   it('refuses an element that is hidden, by its selector, and gives the page back', async () => {

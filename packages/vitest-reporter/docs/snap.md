@@ -131,6 +131,24 @@ Set `test.browser.viewport` in the Vitest config, so every run takes its screens
 
 An `element` that is missing, hidden or without a size fails the test: an image of it would show nothing.
 
+### For every screenshot of the run
+
+`snapDefaults` (`PROBARA_SNAP_DEFAULTS`, as JSON) gives options to every capture, and an option of a capture
+wins over its default:
+
+```ts
+reporters: [
+  'default',
+  [
+    '@probara/vitest-reporter',
+    { snapDefaults: { hide: ['.chat-widget'], css: '.clock { visibility: hidden }' } },
+  ],
+],
+```
+
+It takes `ariaSnapshot`, `fullPage`, `disableHover`, `type`, `quality`, `mask`, `maskColor`, `hide`, `remove`, `css`, `animations`, `viewports`, `stabilize` and `timeout`. The elements are CSS selectors. A story takes its own from the
+`probara` parameters of [Storybook](https://github.com/cynch-me/probara-sdk/blob/main/packages/storybook/docs/stories.md).
+
 To treat an element the same in every test, mark it in the page:
 
 | Attribute                         | In every capture, the element                                                   |
@@ -196,8 +214,8 @@ snapshots, or by your `serialize`. The other options are `tag`, `description` an
 
 ## How screenshots are compared
 
-`diff` says how different two images must be to count as a change. Without it, the one of the Snap settings of
-the project is used.
+`diff` says how different two images must be to count as a change. Without it, the one of
+`snapDiff` (`PROBARA_SNAP_DIFF`) is used for the whole run, else the one of the Snap settings of the project.
 
 - A preset, from the one that sees the most to the one that sees the least: `strict`, `sensitive`, `standard`,
   `tolerant`, `relaxed`.
@@ -268,6 +286,7 @@ Each value has an override. The option wins over its variable, and the variable 
 | Skipped          | `snapSkipped`         | `PROBARA_SNAP_SKIPPED`          |
 | Reference branch | `snapReferenceBranch` | `PROBARA_SNAP_REFERENCE_BRANCH` |
 | Reference commit | `snapReferenceCommit` | `PROBARA_SNAP_REFERENCE_COMMIT` |
+| Comparison       | `snapDiff`            | `PROBARA_SNAP_DIFF`             |
 
 The commit must be the full 40-character SHA. `false` as the pull request is none, so
 `PROBARA_SNAP_PULL_REQUEST` takes the variable of a CI that says `false` outside of one.
@@ -278,8 +297,8 @@ mobile suite, say), give each `vitest run` its own `snapBuildName` (`PROBARA_SNA
 ## The baseline
 
 Probara compares a build with a baseline build of an earlier commit, which it picks from the git
-history. The reporter sends the merge base of the commit and its base branch, then its ancestors, at
-most 300. The base branch is `snapBaseBranch` (`PROBARA_SNAP_BASE_BRANCH`), else the one the pull
+history. The reporter sends the merge base of the commit and its base branch, then as many of its
+ancestors as Probara takes. The base branch is `snapBaseBranch` (`PROBARA_SNAP_BASE_BRANCH`), else the one the pull
 request targets, else the one of the Snap settings of the project, else the default branch of the
 repository. So a branch without a pull request is
 compared with the default branch, never with its own earlier builds; on the default branch the list
@@ -287,7 +306,8 @@ starts at the commit itself. In a job that checked out the test merge of a pull 
 the commit of the base branch that was merged.
 
 The history is read from the checkout, and more of it is fetched from `origin` when the clone is
-shallow, so the CI checkout needs no `fetch-depth: 0`. When git is missing or the history cannot be
+shallow, so the CI checkout needs no `fetch-depth: 0`. That fetch stops at 1,000 commits: with a baseline
+older than that, check the whole history out. When git is missing or the history cannot be
 read, the build is still sent, and one warning says why: Probara then only takes an approved build of
 the same commit and branch as its baseline.
 
@@ -327,6 +347,20 @@ PROBARA_SNAP_SKIPPED=true npx vitest run
 
 A job that runs no test at all does it with
 [`probara snap skip`](https://github.com/cynch-me/probara-sdk/blob/main/packages/cli/docs/commands.md#probara-snap-skip).
+
+## A run without screenshots
+
+A run that takes no screenshot sends no build, even with `snap` on, unless it is one of several jobs. When a whole run
+without screenshots has to be seen, as after somebody deleted the last visual test, add `snapAllowEmpty: true`
+(`PROBARA_SNAP_ALLOW_EMPTY=true`) to `snap: true`. The build then says that every screenshot of its baseline was
+removed: on a pull request it waits for a review, and on the default branch it is the next baseline.
+
+## Send the screenshots later
+
+With `snapOutput: '.probara-snap'` (`PROBARA_SNAP_OUTPUT`) the run sends no build: it saves the screenshots in that
+folder, with everything the reporter knows of them. It needs no token for that. Send them with
+`npx @probara/cli snap upload .probara-snap`, from another job or from a pipeline that restores the folder from its
+cache: [Turborepo and Nx](https://github.com/cynch-me/probara-sdk/blob/main/packages/cli/docs/ci/cached-pipelines.md).
 
 ## Watch a live site
 
@@ -396,3 +430,8 @@ Like every reporting problem, a failed upload is logged and never changes Vitest
 plan includes a number of Snap screenshots per month; once it is used up, Probara refuses the
 screenshots of the job and one line says so, starting with
 `[probara] Could not send the Snap screenshots:`. The test results are recorded all the same.
+
+To fail the run when its screenshots were not sent, set `snapFailOnUploadFailure: true`
+(`PROBARA_SNAP_FAIL_ON_UPLOAD_FAILURE=true`). Every test keeps its own result, `npx vitest run` exits 1, and
+the log says why, starting with `The run fails because its Snap screenshots were not sent`. `PROBARA_ENABLED=false` never
+fails a run.

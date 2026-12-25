@@ -740,6 +740,11 @@ export default class ProbaraVitestReporter implements Reporter {
     }
   }
 
+  /** Reporting is on, or the job signs in to Snap alone. */
+  private sendsSnaps(): boolean {
+    return this.probara?.enabled === true || this.setup?.snapOnly === true;
+  }
+
   /**
    * Keeps the Snap screenshots of this execution as those of its test, and answers its result without them: a retry
    * takes them again, so the last execution replaces the ones before. Nothing is kept while reporting is off.
@@ -762,7 +767,7 @@ export default class ProbaraVitestReporter implements Reporter {
     });
     const key = JSON.stringify([test.project, testOf(test)]);
     this.snaps.delete(key);
-    if (screenshots.length > 0 && this.probara?.enabled === true) this.snaps.set(key, screenshots);
+    if (screenshots.length > 0 && this.sendsSnaps()) this.snaps.set(key, screenshots);
     return input;
   }
 
@@ -779,7 +784,7 @@ export default class ProbaraVitestReporter implements Reporter {
     const setup = this.setup;
     const screenshots = [...this.snaps.values()].flat();
     this.snaps.clear();
-    if (setup === undefined || this.sharded || this.probara?.enabled !== true) return;
+    if (setup === undefined || this.sharded || !this.sendsSnaps()) return;
     // A watch session reports every re-run: a build belongs to a commit of one whole run.
     if (this.watch) return;
     const shard = this.snapShard;

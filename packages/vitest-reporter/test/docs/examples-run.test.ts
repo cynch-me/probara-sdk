@@ -29,7 +29,7 @@ import {
 } from './examples.js';
 import { PACKAGE_DIR, userDocs } from './markdown.js';
 import { createDocsWorkspace, docsEnv, DOCS_TEST_TIMEOUT_MS, isWatchCommand } from './runner.js';
-import { SCENARIOS, startDocsFake, type Scenario } from './scenarios.js';
+import { SCENARIOS, scenarioEnv, startDocsFake, type Scenario } from './scenarios.js';
 
 const TIMEOUT = DOCS_TEST_TIMEOUT_MS;
 /** The pages that compare the reporter with other tools: only they may show their code. */
@@ -55,6 +55,16 @@ function shownBy(project: DocProject): string[] {
   return (page?.outputs ?? [])
     .filter((example) => example.project === project.id && example.stream === 'stderr')
     .flatMap((example) => example.commands.flatMap((command) => command.expected));
+}
+
+/** The job a project needs to send all it takes: a build of Probara Snap belongs to a commit. */
+function jobOf(project: DocProject): string {
+  const page = all.find((candidate) => candidate.projects.includes(project));
+  const example = page?.outputs.find(
+    (candidate) =>
+      candidate.project === project.id && scenarioOf(candidate.scenario).checkout === true,
+  );
+  return example?.scenario ?? '';
 }
 
 function scenarioOf(id: string): Scenario {
@@ -83,7 +93,7 @@ async function execute(project: DocProject | undefined, id: string): Promise<Exe
       scenario.setup?.(fake);
       const run = await workspace.run(
         { kind: 'vitest', args: ['run', '--no-file-parallelism'], assignments: [] },
-        docsEnv(fake, scenario.env, project),
+        docsEnv(fake, scenarioEnv(scenario, workspace.dir), project),
       );
       return {
         run,
@@ -160,7 +170,7 @@ describe('the examples of the docs', () => {
   it.concurrent.each(projects.map((project) => [project.id, project] as const))(
     '%s runs in vitest and reports',
     async (_id, project) => {
-      const { run, reports, context } = await executionOf(project, '');
+      const { run, reports, context } = await executionOf(project, jobOf(project));
       const output = `${run.stdout}\n${run.stderr}`;
 
       expect(run.exitCode, output).toBe(project.exit);
@@ -187,7 +197,7 @@ describe('the examples of the docs', () => {
         const workspace = await createDocsWorkspace(project);
         try {
           scenario.setup?.(fake);
-          const env = docsEnv(fake, scenario.env, project);
+          const env = docsEnv(fake, scenarioEnv(scenario, workspace.dir), project);
           for (const { command, expected } of example.commands) {
             const parsed = await commandOf(command, env);
             expect(['vitest', 'probara'], command).toContain(parsed.kind);

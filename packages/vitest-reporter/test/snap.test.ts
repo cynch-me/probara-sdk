@@ -41,7 +41,9 @@ interface Screenshot {
   browser?: string;
   viewport?: { width: number; height: number };
   colorMode?: string;
-  threshold?: number;
+  diff?: unknown;
+  kind?: string;
+  parentName?: string;
   test: {
     automationKey: string;
     caseDisplayIds?: string[];
@@ -108,7 +110,7 @@ describe.each(BROWSER_VERSIONS)('probaraSnap in browser mode on $name', (vitest)
         colorMode: 'light',
       });
     }
-    expect(screenshots.find(({ name }) => name === 'page-whole')?.threshold).toBe(0.1);
+    expect(screenshots.find(({ name }) => name === 'page-whole')?.diff).toBe('sensitive');
     for (const screenshot of screenshots) {
       expect(screenshot).toMatchObject({
         url: expect.stringMatching(/^http:\/\/(localhost|127\.0\.0\.1):\d+\//) as string,
@@ -232,7 +234,9 @@ describe.each(BROWSER_VERSIONS)('the options of probaraSnap on $name', (vitest) 
           .map(({ body }) => body as { sha256: string; width?: number; height?: number })
           .map(({ sha256, width, height }) => [sha256, [width, height]]),
       );
-      const taken = screenshotsOf(fake).map(({ name, viewport, sha256 }) => [
+      const all = screenshotsOf(fake);
+      const images = all.filter(({ kind }) => kind === undefined || kind === 'image');
+      const taken = images.map(({ name, viewport, sha256 }) => [
         name,
         viewport?.width,
         sizes.get(sha256)?.[0],
@@ -255,9 +259,12 @@ describe.each(BROWSER_VERSIONS)('the options of probaraSnap on $name', (vitest) 
       const shaOf = (name: string) =>
         screenshotsOf(fake).find((screenshot) => screenshot.name === name)?.sha256;
       expect(shaOf('wide red')).not.toBe(shaOf('wide blue'));
-      expect(output).toContain(
-        'Probara Snap does not take 2 ARIA snapshots and 1 text snapshot yet: left out',
-      );
+      const others = all.filter((each) => !images.includes(each));
+      expect(others.map(({ kind, parentName }) => [kind, parentName]).sort()).toEqual([
+        ['aria', undefined],
+        ['aria', 'aria'],
+        ['text', undefined],
+      ]);
     },
     TIMEOUT,
   );

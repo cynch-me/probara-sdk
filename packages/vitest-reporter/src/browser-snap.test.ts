@@ -20,11 +20,14 @@ function harness({ url = 'about:blank' } = {}) {
   const attached: { name: string; body: string | Uint8Array; contentType: string }[] = [];
   const warnings: string[] = [];
   const calls: [string, unknown?][] = [];
+  const formats: unknown[] = [];
   let size = { width: 414, height: 896 };
   let current: CurrentTest | undefined = { test, exact: false };
   let page: SnapBrowserPage | undefined = {
     screenshot: (options) => {
       calls.push(['screenshot', options.element]);
+      const { type, quality } = options;
+      formats.push({ type, quality });
       return Promise.resolve(PNG);
     },
     viewport: (width, height) => {
@@ -89,6 +92,7 @@ function harness({ url = 'about:blank' } = {}) {
         .map(({ body }) => JSON.parse(body as string) as SnapDescription),
     warnings,
     calls,
+    formats,
     of: (name: string) => calls.filter(([method]) => method === name).map(([, value]) => value),
     outside: () => {
       current = undefined;
@@ -100,10 +104,10 @@ function harness({ url = 'about:blank' } = {}) {
 }
 
 describe('probaraSnap in a browser', () => {
-  it('hands the reporter a description and its PNG, with the viewport, the color mode and the threshold', async () => {
+  it('hands the reporter a description and its PNG, with the viewport, the color mode and the comparison', async () => {
     const { probaraSnap, attached, descriptions } = harness();
 
-    await probaraSnap('cart', { threshold: 0.2 });
+    await probaraSnap('cart', { diff: 'sensitive' });
 
     expect(attached.map(({ name, contentType }) => [name, contentType])).toEqual([
       [SNAP_NAME, SNAP_CONTENT_TYPE],
@@ -117,7 +121,7 @@ describe('probaraSnap in a browser', () => {
         document: { width: 414, height: 1400 },
         colorMode: 'dark',
         mediaType: 'screen',
-        threshold: 0.2,
+        diff: 'sensitive',
       },
     ]);
     expect([...(attached[1]?.body as Uint8Array)].slice(1, 4)).toEqual([0x50, 0x4e, 0x47]);
@@ -246,9 +250,10 @@ describe('probaraSnap in a browser', () => {
 
     expect(descriptions()).toMatchObject([
       { name: 'cart', captureIndex: 0 },
-      { name: 'cart', kind: 'aria', captureIndex: 0 },
+      { name: 'cart', kind: 'aria', captureIndex: 0, parentName: 'cart' },
       { name: 'tree', kind: 'aria', captureIndex: 1, tags: ['a11y'] },
     ]);
+    expect(descriptions()[2]).not.toHaveProperty('parentName');
     expect(attached.at(-1)).toMatchObject({
       contentType: SNAP_TEXT_CONTENT_TYPE,
       body: '- button "Pay"',
@@ -270,12 +275,21 @@ describe('probaraSnap in a browser', () => {
     expect(attached).toHaveLength(6);
   });
 
+  it('asks the provider for a JPEG, and for its own format without a type', async () => {
+    const { probaraSnap, formats } = harness();
+
+    await probaraSnap('cart', { type: 'jpeg', quality: 80 });
+    await probaraSnap('home');
+
+    expect(formats).toEqual([{ type: 'jpeg', quality: 80 }, {}]);
+  });
+
   it('refuses a blank name and a wrong option before it captures', async () => {
     const { probaraSnap, calls } = harness();
 
     await expect(probaraSnap(' ')).rejects.toThrow('the name must be a non-blank string');
-    await expect(probaraSnap('cart', { threshold: 2 })).rejects.toThrow(
-      'threshold must be a number from 0 to 1',
+    await expect(probaraSnap('cart', { quality: 80 })).rejects.toThrow(
+      'quality is for the type jpeg alone',
     );
     expect(calls).toEqual([]);
   });

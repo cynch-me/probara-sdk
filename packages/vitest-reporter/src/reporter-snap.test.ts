@@ -6,7 +6,11 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startFakeProbara, type FakeProbara } from '@probara/test-support/fake-probara';
+import {
+  githubOidcEnv,
+  startFakeProbara,
+  type FakeProbara,
+} from '@probara/test-support/fake-probara';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import ProbaraVitestReporter from './reporter.js';
 import type { ProbaraVitestOptions } from './options.js';
@@ -197,6 +201,24 @@ describe('ProbaraVitestReporter with Snap screenshots', () => {
     expect(sent[0]?.automationKey).toBe('tests/cart.test.ts > renders the cart');
     expect(snapLines()).toEqual([
       expect.stringContaining('Sent 3 screenshots to the Snap build #1 (3 new files)'),
+    ]);
+  });
+
+  it('sends only the screenshots of a GitHub Actions job without a token that takes part in Snap', async () => {
+    await fake.close();
+    fake = await startFakeProbara({ token: TOKEN, snapCi: { project: 'PRB', oidc: true } });
+    await run([moduleOf('cart.test.ts', 'renders', filesDir, [snapped(filesDir, 'cart', 1)])], {
+      env: { PROBARA_API_TOKEN: '', ...githubOidcEnv(fake.githubOidcUrl) },
+      options: { snap: true },
+    });
+
+    expect(fake.snapBuilds()[0]?.screenshots).toMatchObject([{ name: 'cart' }]);
+    expect(fake.runs()).toEqual([]);
+    expect(fake.reports()).toEqual([]);
+    expect(lines.filter((line) => /API token|error/i.test(line))).toEqual([
+      expect.stringContaining(
+        'The API token is not set: this job sends only its Snap screenshots, not its test results',
+      ),
     ]);
   });
 

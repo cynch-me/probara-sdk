@@ -190,6 +190,7 @@ export function resolveSetup(options: ProbaraVitestOptions, context: SetupContex
     {
       rootDir: context.rootDir,
       clientName: CLIENT_NAME,
+      snap: snap.snap,
       adapterProblems: [
         keyIncludesFile.problem,
         captureOutput.problem,

@@ -24,6 +24,7 @@ import {
   type SnapDescription,
   type SnapDetails,
   type SnapHookTools,
+  type SnapImageFormat,
   type SnapPage,
   type SnapPageContext,
   type SnapPageFacts,
@@ -37,9 +38,9 @@ export const BROWSER_PAGE_KEY = Symbol.for('@probara/vitest-reporter/browser-pag
 const SETTLE_MS = 10_000;
 const MAX_NAME = 255;
 
-/** The part of Vitest's `page` a capture uses: with `save: false` it answers the PNG in base64. */
+/** The part of Vitest's `page` a capture uses: with `save: false` it answers the image in base64. */
 export interface SnapBrowserPage {
-  screenshot(options: { save: false; element?: unknown }): Promise<unknown>;
+  screenshot(options: SnapImageFormat & { save: false; element?: unknown }): Promise<unknown>;
   viewport(width: number, height: number): Promise<unknown>;
 }
 
@@ -47,7 +48,7 @@ export interface SnapBrowserPage {
 export type SnapElementTarget = string | object;
 
 /** Options of {@link SnapHelpers.probaraSnap}. */
-export interface ProbaraSnapOptions extends PageSnapOptions {
+export interface ProbaraSnapOptions extends PageSnapOptions, SnapImageFormat {
   /** The element to capture instead of the page: a CSS selector, an element or a locator. */
   element?: SnapElementTarget | undefined;
   /** The part of the page to capture, in CSS pixels. */
@@ -231,7 +232,7 @@ export function createSnapHelpers(runtime: SnapRuntime): SnapHelpers {
     held: SnapPage,
     options: ProbaraSnapOptions,
   ): Promise<Uint8Array> {
-    const { padding, clip, fullPage } = options;
+    const { padding, clip, fullPage, type, quality } = options;
     held.cover(
       [...SNAP_MASK_SELECTORS, ...(options.mask ?? [])],
       options.maskColor ?? SNAP_MASK_COLOR,
@@ -247,6 +248,8 @@ export function createSnapHelpers(runtime: SnapRuntime): SnapHelpers {
     const base64 = await page.screenshot({
       save: false,
       ...(element === undefined ? {} : { element }),
+      ...(type === undefined ? {} : { type }),
+      ...(quality === undefined ? {} : { quality }),
     });
     if (typeof base64 !== 'string' || base64 === '') {
       throw new Error('probaraSnap(): the browser provider answered no screenshot');
@@ -343,9 +346,12 @@ export function createSnapHelpers(runtime: SnapRuntime): SnapHelpers {
         };
         if (image !== undefined) await attach(description, SNAP_IMAGE_CONTENT_TYPE, image);
         if (aria !== undefined) {
-          delete description.threshold;
           delete description.diff;
-          await attach({ ...description, kind: 'aria' }, SNAP_TEXT_CONTENT_TYPE, aria);
+          await attach(
+            { ...description, kind: 'aria', ...(image === undefined ? {} : { parentName: name }) },
+            SNAP_TEXT_CONTENT_TYPE,
+            aria,
+          );
         }
       }
     } finally {

@@ -71,7 +71,8 @@ of its story.
 ## Coming from `parameters.chromatic`
 
 The `modes`, `viewports`, `disable` and `disableSnapshot` of `parameters.chromatic` are read too, and the same setting under
-`probara` wins.
+`probara` wins. Brackets in the name of a mode become parentheses (`dark [beta]` is `dark (beta)`), and what is no mode or no
+width is left out.
 
 ## Modes
 
@@ -145,6 +146,9 @@ export const Home = {};
 
 `fitToContent: { zoom: 1 }` keeps the padding and captures the content at its own size.
 
+What a story shows outside of that element is in the picture too: a dialog or a menu in a portal, or content with an absolute
+position. A story that shows nothing at all fails, once `timeout` has passed.
+
 ## In the middle of a play function
 
 A story is captured at the end of its play function. `probaraSnap` takes one more on the way:
@@ -172,7 +176,7 @@ one element. In a story with modes, it is taken in each mode. In Storybook itsel
 
 `element` takes the first match inside the story. When the story holds none, it takes the first one in
 the rest of the page, so the menu or the dialog a story opens in a portal is found, and never what
-Storybook itself keeps there. An element that is missing, hidden or without a size fails the story.
+Storybook itself keeps there. An element that is missing or shows nothing fails the story once `timeout` has passed.
 `mask`, `hide` and `remove` apply to the whole page.
 
 `isProbaraSnap()` says whether a story renders for a capture, to leave out what differs every time,

@@ -104,7 +104,8 @@ the ones of the build, each with its variable:
 - A story that is retried is sent once, as its last visit captured it.
 - With `--watch`, nothing is captured.
 - An upload that fails is logged, and does not change the exit code of the run unless `snapFailOnUploadFailure` is on: the
-  stories keep their results, and the run exits 1.
+  stories keep their results, and the run exits 1. It fails on a missing token or project and on a wrong Snap option too, never
+  when no story was captured, unless `snap` is `true`.
 - It sends screenshots alone, not the results of the stories.
 
 ## What differs from the Vitest plugin

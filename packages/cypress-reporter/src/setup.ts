@@ -33,6 +33,7 @@ import {
   closeRun,
   completeRun,
   endSpec,
+  leaveFailure,
   openRun,
   runFailure,
   setBrowser,
@@ -188,7 +189,8 @@ export function probaraNodeEvents(
       // The run hands its own lines over before this answers: Cypress ends the plugin process (and
       // the pipe its output goes through) the moment it does.
       await completeRun(results);
-      const failure = interactive ? undefined : (runFailure() ?? setup.snapFailure(undefined));
+      const failure = runFailure();
+      if (failure !== undefined && (await leaveFailure(failure, config.version))) return;
       closeRun();
       // Cypress fails the run of a plugin that rejects, which only `snapFailOnUploadFailure` asks for.
       if (failure !== undefined) throw new Error(failure);

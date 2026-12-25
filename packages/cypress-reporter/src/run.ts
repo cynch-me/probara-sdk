@@ -39,6 +39,7 @@ import {
   SELECTION_FILE,
   copyFile,
   copyInto,
+  listensForExit,
   readResults,
   readScreenshots,
   readSelections,
@@ -49,6 +50,7 @@ import {
   startSession,
   stateFile,
   writeBytes,
+  writeFailure,
   writeJson,
   type ScreenshotRecord,
   type SessionLine,
@@ -355,11 +357,19 @@ async function uploadSnaps(
   const skipped = snapUpload.skipped === true;
   if (run.interactive || !(run.reporter.enabled || run.setup.snapOnly)) return;
   const { output, allowEmpty } = snapUpload;
-  const empty = snap || skipped || allowEmpty === true || output !== undefined;
+  const saves = output !== undefined;
+  const refused = run.setup.snapFailure(
+    undefined,
+    screenshots.length > 0 || snap || skipped || saves,
+  );
+  if (refused !== undefined) {
+    run.failure = refused;
+    return;
+  }
+  const empty = snap || skipped || allowEmpty === true || saves;
   if (screenshots.length === 0 && !empty) return;
   const joins = snap || run.parallel || snapUpload.nonce !== undefined;
-  if (run.parallel && !snap && !skipped && output === undefined)
-    run.logger.warn(SNAP_OPTION_MISSING);
+  if (run.parallel && !snap && !skipped && !saves) run.logger.warn(SNAP_OPTION_MISSING);
   const picked = run.setup.runCasesOnly && run.selection !== undefined;
   const runUlid = summary?.run?.ulid;
   const sent = await uploadSnapScreenshots({
@@ -376,7 +386,7 @@ async function uploadSnaps(
     testReport,
     ...(runUlid === undefined ? {} : { runUlid }),
   });
-  run.failure = run.setup.snapFailure(sent);
+  run.failure = run.setup.snapFailure(sent, true);
 }
 
 /**
@@ -553,6 +563,19 @@ export function completeRun(results?: CypressRunResults): Promise<ReportSummary 
 /** Why the run must fail after {@link completeRun}, whatever its tests did. */
 export function runFailure(): string | undefined {
   return state?.failure;
+}
+
+/**
+ * Leaves the failure of the run to the reporter process, which sets the exit code of Cypress as it ends: a plugin
+ * that rejects would end Cypress before its final table. Answers `false` when that process does not listen.
+ */
+export async function leaveFailure(failure: string, version: string | undefined): Promise<boolean> {
+  const current = state;
+  if (current === undefined || !listensForExit(current.dir, version)) return false;
+  current.logger.error(failure);
+  await flushRunOutput();
+  closeRun();
+  return writeFailure(current.dir);
 }
 
 /** Names the run of an interactive session once: it stays open, and this is how to close it. */

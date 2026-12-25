@@ -482,12 +482,26 @@ describe('ProbaraVitestReporter with Snap screenshots', () => {
     });
 
     it('fails a run that takes part in Snap without a token, never one that watches or is turned off', async () => {
-      const env = { PROBARA_API_TOKEN: '', PROBARA_SNAP: 'true' };
+      const env = { PROBARA_API_TOKEN: '' };
       await run(modules(), { env, options, config: { watch: true } });
       await run(modules(), { env: { ...env, PROBARA_ENABLED: 'false' }, options });
       expect(process.exitCode).toBeUndefined();
       await run(modules(), { env, options });
       expect(process.exitCode).toBe(1);
+      expect(lines.at(-1)).toMatch(/The run fails because .*token/i);
+    });
+
+    it('fails on a wrong Snap option when the run takes part, never without a screenshot, with snap: false or on another option', async () => {
+      const wrong = { ...options, snapMode: 'x' as 'ci' };
+      await run([], { options: wrong });
+      await run([], { env: { PROBARA_API_TOKEN: '' }, options });
+      await run(modules(), { env: refused, options: { ...options, snap: false } });
+      await run(modules(), { options: { ...options, captureOutput: 'x' as unknown as boolean } });
+      expect(process.exitCode).toBeUndefined();
+      expect(fake.snapBuilds()).toHaveLength(1);
+      await run(modules(), { options: wrong });
+      expect(process.exitCode).toBe(1);
+      expect(lines.at(-1)).toContain('snapMode must be ci or monitoring');
     });
   });
 
@@ -497,7 +511,8 @@ describe('ProbaraVitestReporter with Snap screenshots', () => {
       env: { PROBARA_API_TOKEN: '' },
       options: { snapOutput: folder },
     });
-    expect(readdirSync(folder)).toEqual([
+    const [own = ''] = readdirSync(folder);
+    expect(readdirSync(join(folder, own))).toEqual([
       'build.probara.json',
       expect.stringMatching(/^cart-.*\.png$/),
       expect.stringMatching(/^cart-.*\.png\.probara\.json$/),

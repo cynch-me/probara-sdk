@@ -49,7 +49,7 @@ describe('the stories of a Storybook, run by its Vitest addon', () => {
   it('keeps the results of the stories: only the broken one fails', () => {
     expect(run.exitCode).toBe(1);
     expect(run.output).toContain('the play function failed');
-    expect(run.output).toMatch(/Tests\s+1 failed \| 15 passed/);
+    expect(run.output).toMatch(/Tests\s+1 failed \| 16 passed/);
   });
 
   it('fits a story to its content, with its padding and its zoom, however wide it is', () => {
@@ -90,6 +90,7 @@ describe('the stories of a Storybook, run by its Vitest addon', () => {
   it('looks for an element in the story, then outside of it, and refuses one nobody sees', () => {
     expect(size('element/button')).toEqual([108, 28]);
     expect(size('element/portal')).toEqual([60, 30]);
+    expect(size('portal')).toEqual([(200 + 60) * 2 + 16, (100 + 30) * 2 + 16]);
     expect(run.output).not.toContain('was refused with');
   });
 

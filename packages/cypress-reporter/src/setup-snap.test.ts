@@ -13,7 +13,13 @@ import {
 } from '@probara/test-support/fake-probara';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { resetRun } from './run.js';
-import { resultsFile, screenshotsFile, sessionDir, writeJson } from './session-files.js';
+import {
+  failOnExit,
+  resultsFile,
+  screenshotsFile,
+  sessionDir,
+  writeJson,
+} from './session-files.js';
 import { probaraNodeEvents } from './setup.js';
 import { VERSION } from './version.js';
 import { SNAP_CONTENT_TYPE, SNAP_IMAGE_CONTENT_TYPE, SNAP_NAME } from '@probara/core';
@@ -442,14 +448,49 @@ describe('the plugin of a run whose tests call cy.probaraSnap', () => {
       expect(existsSync(DIR)).toBe(false);
     });
 
-    it('rejects without a token when snap is on, and on an option that cannot be used', async () => {
-      await expect(run(withToken('', { ...options, snap: true }), taken())).rejects.toThrow(
-        failure,
-      );
+    it('rejects without a token, and on a Snap option that cannot be used', async () => {
+      await expect(run(withToken('', options), taken())).rejects.toThrow(failure);
       resetRun();
       await expect(run(plugin({ ...options, snapMode: 'x' }), taken())).rejects.toThrow(
         'snapMode must be ci or monitoring',
       );
+    });
+
+    it('never rejects without a screenshot, with snap: false or on an option of another feature', async () => {
+      await run(withToken('', options), []);
+      resetRun();
+      await run(plugin({ ...options, snapMode: 'x' }), []);
+      resetRun();
+      await run(withToken('prb_wrong', { ...options, snap: false }), taken());
+      resetRun();
+      await run(plugin({ ...options, captureOutput: 'x' }), taken());
+      expect(fake.snapBuilds()).toHaveLength(1);
+    });
+
+    it('leaves the exit code to the reporter where it listens for the exit, and keeps the summary of Cypress', async () => {
+      const failed = `${DIR}.failed`;
+      const events = withToken('prb_wrong', options);
+      events.config.version = '16.1.1';
+      const code = (given: number) => {
+        const exits: number[] = [];
+        const listeners: ((code: number) => void)[] = [];
+        failOnExit(DIR, {
+          on: (_event, listener) => listeners.push(listener),
+          exit: (exit) => exits.push(exit),
+        });
+        listeners[0]?.(given);
+        return exits;
+      };
+      probaraNodeEvents(events.on, events.config);
+      failOnExit(DIR, { on: () => undefined, exit: () => undefined });
+      await run(events, taken());
+      expect(lines.at(-1)).toContain(failure);
+      expect(existsSync(DIR)).toBe(false);
+      expect(code(0)).toEqual([1]);
+      expect(existsSync(failed)).toBe(false);
+      expect(code(0)).toEqual([]);
+      writeFileSync(failed, '');
+      expect(code(2)).toEqual([]);
     });
 
     it('never rejects in cypress open', async () => {
@@ -463,7 +504,8 @@ describe('the plugin of a run whose tests call cy.probaraSnap', () => {
     const events = plugin({ snapOutput: folder });
     reporterEnv(events).PROBARA_API_TOKEN = '';
     await run(events, [resultOf('Cart pays', 'passed', snapped('cart', 1))]);
-    expect(readdirSync(folder)).toEqual([
+    const [own = ''] = readdirSync(folder);
+    expect(readdirSync(join(folder, own))).toEqual([
       'build.probara.json',
       expect.stringMatching(/^cart-.*\.png$/),
       expect.stringMatching(/^cart-.*\.png\.probara\.json$/),

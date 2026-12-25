@@ -27,6 +27,7 @@ import {
   snapPageScript,
   snapPageUrl,
   snapViewportsOf,
+  waitForSnapLook,
   withSnapDefaults,
   type SnapArea,
   type SnapCommonOptions,
@@ -34,6 +35,8 @@ import {
   type SnapDetails,
   type SnapHookTools,
   type SnapImageFormat,
+  type SnapLook,
+  type SnapOrigin,
   type SnapPage,
   type SnapPageContext,
   type SnapPageFacts,
@@ -351,26 +354,41 @@ async function paddedClip(
   return visible ? { clip: inView, fullPage: false } : { clip: area, fullPage: true };
 }
 
-/** Waits for an element to show: a picture of one nobody sees would be empty. */
-async function waitUntilShown(element: Element, options: ProbaraSnapOptions): Promise<void> {
+/** How the element shows, once it does: a picture of one nobody sees would be empty. */
+async function lookOf(
+  snap: JSHandle<SnapPage>,
+  element: Element,
+  options: ProbaraSnapOptions,
+): Promise<{ look: SnapLook; handle: ElementHandle }> {
   const timeout = options.timeout ?? SETTLE_MS;
-  try {
-    if (isHandle(element)) await element.waitForElementState('visible', { timeout });
-    else await element.waitFor({ state: 'visible', timeout });
-  } catch (error) {
-    if (!isTimeout(error)) throw error;
-    const selector =
-      typeof options.element === 'string' ? options.element : String(element as unknown);
-    if (!isHandle(element) && (await element.count()) === 0) {
-      fail(`no element matches "${selector}"`);
+  const selector =
+    typeof options.element === 'string' ? options.element : String(element as unknown);
+  const { canvas } = options as SnapOrigin;
+  const deadline = Date.now() + timeout;
+  const found = await waitForSnapLook(async () => {
+    let handle: ElementHandle;
+    try {
+      handle = isHandle(element)
+        ? element
+        : await element.elementHandle({ timeout: Math.max(1, deadline - Date.now()) });
+    } catch (error) {
+      if (!isTimeout(error)) throw error;
+      if (!isHandle(element) && (await element.count()) > 0) return undefined;
+      return fail(`no element matches "${selector}"`);
     }
-    throw hiddenSnapElement(selector);
-  }
+    const look = await snap.evaluate(
+      (page, asked) => page.look(asked.element, asked.canvas) ?? null,
+      { element: handle, canvas },
+    );
+    return look === null ? undefined : { look, handle };
+  }, timeout);
+  if (found === undefined) throw hiddenSnapElement(selector);
+  return found;
 }
 
 async function shoot(
   page: Page,
-  scope: Page | Frame,
+  { scope, snap }: { scope: Page | Frame; snap: JSHandle<SnapPage> },
   element: Element | undefined,
   options: ProbaraSnapOptions,
 ): Promise<Buffer> {
@@ -392,7 +410,17 @@ async function shoot(
     const fullPage = options.fullPage === true;
     return page.screenshot({ ...common, fullPage, ...(clip === undefined ? {} : { clip }) });
   }
-  await waitUntilShown(element, options);
+  const { look, handle } = await lookOf(snap, element, options);
+  if (look === 'content') {
+    const { top, right, bottom, left } = snapPaddingOf(padding ?? 0);
+    const { canvas } = options as SnapOrigin;
+    const box = await snap.evaluateHandle((page, asked) => page.frame(asked) as object, {
+      element: handle,
+      canvas,
+      padding: [top, right, bottom, left],
+    });
+    return (box as unknown as ElementHandle).screenshot(common);
+  }
   if (padding === undefined) return element.screenshot(common);
   return page.screenshot({ ...common, ...(await paddedClip(page, element, padding)) });
 }
@@ -443,7 +471,7 @@ async function captureOnce(
     const element = elementOf(target, options);
     capture = {
       facts: await snap.evaluate((held) => held.facts()),
-      ...(wanted.image ? { image: await shoot(page, scope, element, options) } : {}),
+      ...(wanted.image ? { image: await shoot(page, { scope, snap }, element, options) } : {}),
       ...(wanted.aria ? { aria: await ariaOf(scope, element) } : {}),
     };
   } finally {

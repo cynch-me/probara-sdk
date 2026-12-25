@@ -149,24 +149,28 @@ function movedSettings({
   viewports,
 }: Record<string, unknown>): Record<string, unknown> {
   const widths = Array.isArray(viewports)
-    ? (viewports as unknown[]).filter((width) => typeof width === 'number')
+    ? (viewports as unknown[]).filter(
+        (width) => typeof width === 'number' && Number.isFinite(width) && Math.round(width) > 0,
+      )
     : [];
+  // Brackets hold the mode in the name of a screenshot, and what is no mode there is none here.
+  const moved = Object.entries(isRecord(modes) ? modes : {}).flatMap(([name, mode]) => {
+    if (!isRecord(mode) || name.trim() === '') return [];
+    const { disable: disabled, ...globals } = mode;
+    const own = name.replaceAll('[', '(').replaceAll(']', ')');
+    return [[own, disabled === true ? { ...globals, disabled } : globals] as const];
+  });
   return {
     ...(disable === true || disableSnapshot === true ? { disable: true } : {}),
     ...(widths.length === 0
       ? {}
-      : { viewports: widths.map((width) => ({ width, height: MOVED_HEIGHT })) }),
-    ...(isRecord(modes)
-      ? {
-          modes: Object.fromEntries(
-            Object.entries(modes).map(([name, mode]) => {
-              if (!isRecord(mode)) return [name, mode];
-              const { disable: disabled, ...globals } = mode;
-              return [name, disabled === true ? { ...globals, disabled } : globals];
-            }),
-          ),
-        }
-      : {}),
+      : {
+          viewports: (widths as number[]).map((width) => ({
+            width: Math.round(width),
+            height: MOVED_HEIGHT,
+          })),
+        }),
+    ...(moved.length === 0 ? {} : { modes: Object.fromEntries(moved) }),
   };
 }
 

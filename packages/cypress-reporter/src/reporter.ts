@@ -176,6 +176,7 @@ export class ProbaraCypressReporter implements SpecReporter {
       // Without a plugin nobody reads what this process writes, and Cypress kills it ~50 ms after
       // the last spec: it then reports the results itself, and holds the exit until they are sent.
       this.plugin = plugin;
+      if (plugin) session.failOnExit();
       // Without a plugin, this process is the one that reports: Cypress kills it ~50 ms after the
       // last spec, so it holds the exit until what it collected is sent.
       if (!plugin) holdTheExit(() => completeSpecs(session));

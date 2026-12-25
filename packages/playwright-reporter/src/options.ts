@@ -132,11 +132,8 @@ export function resolveSetup(options: ProbaraPlaywrightOptions, rootDir: string)
     rootDir,
     clientName: CLIENT_NAME,
     ...snapSetupOf(snap),
-    adapterProblems: [
-      capture.problem,
-      wrongName ? BUILD_NAME_PROBLEM : undefined,
-      ...snap.problems,
-    ].filter((problem) => problem !== undefined),
+    snapProblems: [...(wrongName ? [BUILD_NAME_PROBLEM] : []), ...snap.problems],
+    adapterProblems: capture.problem === undefined ? [] : [capture.problem],
   });
   return {
     ...setup,

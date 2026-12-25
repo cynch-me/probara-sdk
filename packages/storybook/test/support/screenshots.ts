@@ -38,6 +38,7 @@ export const EXPECTED = [
   'button--moved [night]',
   'button--phone [phone]',
   'button--phone [turned]',
+  'button--portal',
   'button--primary',
   'button--themes [dark]',
   'button--themes [light]',

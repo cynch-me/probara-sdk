@@ -179,7 +179,6 @@ export function resolveSetup(options: ProbaraVitestOptions, context: SetupContex
         attachScreenshots.problem,
         issueUrlTemplate.problem,
         runCasesOnly.problem,
-        ...snap.problems,
       ].filter((problem) => problem !== undefined),
     },
   );

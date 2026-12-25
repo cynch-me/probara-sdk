@@ -96,7 +96,7 @@ describe('the stories of a built Storybook, visited by its test runner', () => {
 
   it('keeps the results of the stories: only the broken one fails', () => {
     expect(run.exitCode).toBe(1);
-    expect(run.output).toContain('1 failed, 15 passed, 16 total');
+    expect(run.output).toContain('1 failed, 16 passed, 17 total');
   });
 
   it('fits a story to its content, or captures its whole page', () => {
@@ -110,6 +110,7 @@ describe('the stories of a built Storybook, visited by its test runner', () => {
   it('looks for an element in the story, then outside of it, and refuses one nobody sees', () => {
     expect(sizeOf(fake, 'element/button')).toEqual([108, 28]);
     expect(sizeOf(fake, 'element/portal')).toEqual([60, 30]);
+    expect(sizeOf(fake, 'portal')).toEqual([200 + 60 + 16 - 16, 100 + 30 + 16 - 16]);
     expect(run.output).not.toContain('was refused with');
   });
 

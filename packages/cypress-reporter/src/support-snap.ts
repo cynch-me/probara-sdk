@@ -19,13 +19,16 @@ import {
   snapFactsOf,
   snapPaddingOf,
   snapViewportsOf,
+  waitForSnapLook,
   withSnapDefaults,
   type ProbaraSnapOptions as PageSnapOptions,
   type SnapArea,
   type SnapDescription,
+  type SnapLook,
   type SnapPage,
   type SnapPageFacts,
 } from '@probara/core/browser';
+import { probaraOptionsOf } from './reporter-options.js';
 import type { CypressBrowser, SupportContext } from './support-api.js';
 
 /** The hooks of Cypress's own `cy.screenshot`. */
@@ -48,6 +51,17 @@ export const SNAP_FOLDER = 'probara-snap';
 /** The warning of a capture in a run without the plugin: nobody would send it. */
 export const SNAP_NO_PLUGIN =
   'cy.probaraSnap() takes no screenshot: the Cypress config registers no plugin of @probara/cypress-reporter (probaraNodeEvents)';
+
+/** The error of the same capture when the reporter options say that a missing one fails the run. */
+export const SNAP_PLUGIN_REQUIRED = `${SNAP_NO_PLUGIN}, and snapFailOnUploadFailure asks to fail`;
+
+/** Whether the reporter options, the only ones a browser sees without the plugin, ask to fail. */
+function mustSend(cypress: CypressBrowser | undefined): boolean {
+  if (cypress?.config?.('isInteractive') === true) return false;
+  const options = probaraOptionsOf(cypress?.config?.('reporterOptions'));
+  const { snapFailOnUploadFailure, snap, enabled } = (options ?? {}) as Record<string, unknown>;
+  return snapFailOnUploadFailure === true && snap !== false && enabled !== false;
+}
 
 /** How long the page has to settle when `timeout` is unset. */
 const SETTLE_MS = 10_000;
@@ -143,6 +157,7 @@ export function installSnapCommand(
     if (clip !== undefined && element) fail('clip needs a page, not an element');
     const sizes = viewports === undefined ? [undefined] : snapViewportsOf(viewports);
     if (known === undefined) {
+      if (mustSend(context.cypress())) throw new Error(SNAP_PLUGIN_REQUIRED);
       if (!warned) context.warn(SNAP_NO_PLUGIN);
       warned = true;
       return;
@@ -182,16 +197,18 @@ export function installSnapCommand(
     }
 
     if (viewports !== undefined) {
-      cy.window(QUIET).then((window) => {
+      cy.window(QUIET).then(QUIET, (window) => {
         original = context.snapPage(window).facts().viewport;
-      }, QUIET);
+      });
     }
     for (const size of sizes) {
       if (size !== undefined) cy.viewport(size.width, size.height, QUIET);
       let facts: SnapPageFacts | undefined;
       let scrollY = 0;
       let tall = false;
+      let look: SnapLook | undefined;
       cy.window(QUIET).then(
+        { log: false, timeout: (element ? 2 : 1) * timeout + SETTLE_MARGIN_MS },
         async (window) => {
           release();
           const page = context.snapPage(window);
@@ -217,14 +234,13 @@ export function installSnapCommand(
             timeout,
           );
           facts = page.facts();
+          if (!element) return;
+          look = await waitForSnapLook(() => page.look((subject as { 0: unknown })[0]), timeout);
+          if (look === undefined) throw hiddenSnapElement(subject);
         },
-        { log: false, timeout: timeout + SETTLE_MARGIN_MS },
       );
-      cy.then(() => {
+      cy.then(QUIET, () => {
         if (facts === undefined || held === undefined) return;
-        if (element && !held.shown((subject as { 0: unknown })[0])) {
-          throw hiddenSnapElement(subject);
-        }
         const { viewport } = facts;
         const opened = context.windowSize();
         if (opened !== undefined && viewport.width > opened.width) {
@@ -237,11 +253,14 @@ export function installSnapCommand(
         }
         const part = tall ? { x: 0, y: scrollY, ...viewport } : clip;
         const framed =
-          padding === undefined
+          padding === undefined && look !== 'content'
             ? subject
             : held.frame({
                 element: (subject as { 0: unknown })[0],
-                padding: [padding.top, padding.right, padding.bottom, padding.left],
+                padding:
+                  padding === undefined
+                    ? [0]
+                    : [padding.top, padding.right, padding.bottom, padding.left],
               });
         let path: string | undefined;
         (element ? cy.wrap(framed, QUIET) : cy)
@@ -261,16 +280,16 @@ export function installSnapCommand(
               onAfter?.(captured, props);
             },
           })
-          .then(() => {
+          .then(QUIET, () => {
             if (path === undefined) throw new Error('probaraSnap(): Cypress took no screenshot');
             send({ name, captureIndex, ...snapFactsOf(options, facts), ...factsOf(cypress) }, path);
-          }, QUIET);
-      }, QUIET);
+          });
+      });
     }
     if (viewports !== undefined) {
-      cy.then(() => {
+      cy.then(QUIET, () => {
         if (original !== undefined) cy.viewport(original.width, original.height, QUIET);
-      }, QUIET);
+      });
     }
   }
 

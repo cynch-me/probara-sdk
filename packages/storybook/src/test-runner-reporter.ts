@@ -156,10 +156,10 @@ export default class ProbaraTestRunnerReporter {
       rootDir,
       clientName: `probara-storybook/${VERSION}`,
       ...snapSetupOf(settings),
-      adapterProblems: settings.problems,
     });
     for (const warning of warnings) core.logger?.warn(warning);
-    const failure = snapFailure(undefined);
+    const takesPart = records.length > 0 || settings.snap || settings.skipped === true;
+    const failure = snapFailure(undefined, takesPart);
     if (failure !== undefined) this.lastError = new Error(failure);
     if (settings.problems.length > 0) throw new TypeError(settings.problems.join('; '));
     const { shard } = this.config;
@@ -174,7 +174,7 @@ export default class ProbaraTestRunnerReporter {
         ? {}
         : { shard: { index: shard.shardIndex - 1, total: shard.shardCount } }),
     });
-    const refused = snapFailure(summary);
+    const refused = snapFailure(summary, true);
     if (refused === undefined) return;
     core.logger?.error(refused);
     this.lastError = new Error(refused);

@@ -21,14 +21,18 @@ import {
   snapFactsOf,
   snapPaddingOf,
   snapViewportsOf,
+  waitForSnapLook,
   withSnapDefaults,
   type ProbaraSnapOptions as PageSnapOptions,
   type SnapArea,
+  type SnapCanvas,
   type SnapCaptureDefaults,
   type SnapDescription,
   type SnapDetails,
   type SnapHookTools,
   type SnapImageFormat,
+  type SnapLook,
+  type SnapOrigin,
   type SnapPage,
   type SnapPageContext,
   type SnapPageFacts,
@@ -236,27 +240,46 @@ export function createSnapHelpers(runtime: SnapRuntime): SnapHelpers {
     return hasElement(element) ? element.element() : element;
   }
 
+  /** The element to capture, once it can be seen. */
+  async function elementOf(
+    held: SnapPage,
+    { element: wanted, timeout = SETTLE_MS }: ProbaraSnapOptions,
+    canvas: SnapCanvas | undefined,
+  ): Promise<{ element: unknown; look: SnapLook } | undefined> {
+    if (wanted === undefined) return undefined;
+    let element: unknown;
+    let missing: Error | undefined;
+    const look = await waitForSnapLook(() => {
+      try {
+        element = targetOf(wanted);
+        missing = undefined;
+      } catch (error) {
+        missing = error instanceof Error ? error : new Error(String(error));
+        return undefined;
+      }
+      return held.look(element, canvas);
+    }, timeout);
+    if (missing !== undefined) throw missing;
+    if (look !== undefined) return { element, look };
+    throw hiddenSnapElement(typeof wanted === 'string' || 'selector' in wanted ? wanted : element);
+  }
+
   async function shoot(
     page: SnapBrowserPage,
     held: SnapPage,
     options: ProbaraSnapOptions,
   ): Promise<Uint8Array> {
     const { padding, clip, fullPage, type, quality } = options;
+    const { canvas } = options as SnapOrigin;
+    const found = await elementOf(held, options, canvas);
     held.cover(
       [...SNAP_MASK_SELECTORS, ...(options.mask ?? [])],
       options.maskColor ?? SNAP_MASK_COLOR,
     );
-    let element = targetOf(options.element);
-    if (options.element !== undefined && !held.shown(element)) {
-      throw hiddenSnapElement(
-        typeof options.element === 'string' || 'selector' in options.element
-          ? options.element
-          : element,
-      );
-    }
-    if (element !== undefined && padding !== undefined) {
-      const { top, right, bottom, left } = snapPaddingOf(padding);
-      element = held.frame({ element, padding: [top, right, bottom, left] });
+    let element = found?.element;
+    if (found !== undefined && (padding !== undefined || found.look === 'content')) {
+      const { top, right, bottom, left } = snapPaddingOf(padding ?? 0);
+      element = held.frame({ element, padding: [top, right, bottom, left], canvas });
     } else if (clip !== undefined) element = held.frame({ area: clip });
     else if (element === undefined && fullPage === true) {
       element = runtime.document()?.documentElement;

@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { ProbaraStoryParameters } from './parameters.js';
-import { capturesOf, manualCaptureOf, type StoryFacts } from './plan.js';
+import { capturesOf, manualCaptureOf, STORYBOOK_MARKUP, type StoryFacts } from './plan.js';
 
 const FIT = {
   element: '#storybook-root',
   css: '#storybook-root { padding: 16px; width: fit-content; height: fit-content; min-height: initial; zoom: 2; }',
+  canvas: { padding: [16, 16, 16, 16], ignore: STORYBOOK_MARKUP },
 };
 const VIEWPORTS = {
   options: {
@@ -128,6 +129,15 @@ describe('capturesOf', () => {
       [' [phone]', 'light', 390, undefined, 'strict'],
       [' [wide]', 'light', 1600, undefined, 'strict'],
     ]);
+    expect(
+      taken({
+        modes: { 'dark [beta]': { theme: 'dark' }, none: null, wrong: 7, ' ': { theme: 'blank' } },
+        viewports: [0, -1, Number.NaN, '320', null, 390.4],
+      }),
+    ).toEqual([[' [dark (beta)]', 'dark', undefined, [{ width: 390, height: 720 }], undefined]]);
+    expect(taken(null)).toHaveLength(1);
+    expect(taken({ modes: null, viewports: null, disable: 'no' })).toHaveLength(1);
+    expect(taken({ modes: { none: null } })).toHaveLength(1);
     expect(taken({ viewports: [320, 1200] })).toEqual([
       [
         '',

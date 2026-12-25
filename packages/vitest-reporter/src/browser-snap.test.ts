@@ -15,6 +15,7 @@ const PNG = btoa('\u0089PNG');
 const ROOT = { tag: 'html' };
 const BUTTON = { tag: 'button' };
 const HIDDEN = { tag: 'i' };
+const ABSOLUTE = { tag: 'b' };
 
 function harness({
   url = 'about:blank',
@@ -52,7 +53,8 @@ function harness({
       calls.push(['cover', [targets, color]]);
     },
     frame: (target) => ({ frame: target }),
-    shown: (element) => element !== HIDDEN,
+    look: (element) =>
+      element === HIDDEN ? undefined : element === ABSOLUTE ? 'content' : 'itself',
     facts: () => ({
       viewport: size,
       document: { width: 414, height: 1400 },
@@ -160,17 +162,45 @@ describe('probaraSnap in a browser', () => {
     const { probaraSnap, probaraAriaSnapshot, attached, calls } = harness();
     const reason = 'the element ".hidden" is hidden or has no size';
 
-    await expect(probaraSnap('selector', { element: '.hidden', padding: 4 })).rejects.toThrow(
-      reason,
-    );
     await expect(
-      probaraSnap('locator', { element: { selector: '.hidden', element: () => HIDDEN } }),
+      probaraSnap('selector', { element: '.hidden', padding: 4, timeout: 1 }),
+    ).rejects.toThrow(reason);
+    await expect(
+      probaraSnap('locator', {
+        element: { selector: '.hidden', element: () => HIDDEN },
+        timeout: 1,
+      }),
     ).rejects.toThrow(reason);
 
     expect(attached).toEqual([]);
     expect(calls.at(-1)).toEqual(['restore']);
     await probaraAriaSnapshot('tree', { element: '.hidden' });
     expect(attached).toHaveLength(2);
+  });
+
+  it('waits for the element to be there and to show, and frames one seen by its content alone', async () => {
+    const { probaraSnap, of } = harness();
+    const later: unknown[] = [undefined, HIDDEN, ABSOLUTE];
+    const canvas = { padding: 4, ignore: '.chrome' };
+    await probaraSnap('menu', {
+      element: {
+        element: () => {
+          if (later[0] === undefined && later.length === 3) {
+            later.shift();
+            throw new TypeError('not there yet');
+          }
+          return later.length > 1 ? later.shift() : later[0];
+        },
+      },
+      canvas,
+    } as object);
+
+    expect(of('screenshot')).toEqual([
+      { frame: { element: ABSOLUTE, padding: [0, 0, 0, 0], canvas } },
+    ]);
+    await expect(probaraSnap('missing', { element: '.gone', timeout: 1 })).rejects.toThrow(
+      'no element matches ".gone"',
+    );
   });
 
   it('describes the page of an http or https URL, and leaves out any other', async () => {
@@ -234,7 +264,7 @@ describe('probaraSnap in a browser', () => {
     ]);
     expect(of('grow')).toEqual(['height', 'both', 'both', 'both', 'both']);
     expect(of('shrink')).toHaveLength(5);
-    await expect(probaraSnap('missing', { element: '.none' })).rejects.toThrow(
+    await expect(probaraSnap('missing', { element: '.none', timeout: 1 })).rejects.toThrow(
       'no element matches ".none"',
     );
     await expect(probaraSnap('pad', { padding: 1 })).rejects.toThrow('padding needs an element');

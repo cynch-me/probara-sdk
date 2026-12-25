@@ -63,7 +63,9 @@ export interface ChainOptions {
 /** The part of the `cy` chain the helpers and `cy.probaraSnap` use. */
 export interface CypressChain {
   task(name: string, payload: unknown, options?: ChainOptions): CypressChain;
-  then<R>(callback: (subject: unknown) => R, options?: ChainOptions): CypressChain;
+  /** The options come first: Cypress ignores them after the callback. */
+  then<R>(options: ChainOptions, callback: (subject: unknown) => R): CypressChain;
+  then<R>(callback: (subject: unknown) => R): CypressChain;
   /** The window of the page under test: what `cy.probaraSnap` holds still. */
   window(options?: ChainOptions): CypressChain;
   /** Makes the elements to capture the subject again. */
@@ -612,12 +614,9 @@ export function createProbara(context: SupportContext, settings: SettingsSource)
         return;
       }
       try {
-        cy.then(
-          () => {
-            endStep(ended, 'passed');
-          },
-          { log: false },
-        );
+        cy.then({ log: false }, () => {
+          endStep(ended, 'passed');
+        });
       } catch {
         endStep(ended, 'passed');
       }

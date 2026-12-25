@@ -214,6 +214,10 @@ export function resolveSetup(options: ProbaraCypressOptions, rootDir: string): S
     clientName: CLIENT_NAME,
     logStream: LOG_STREAM,
     ...snapSetupOf(snap),
+    snapProblems: [
+      ...snap.problems,
+      ...(snapScreenshots.problem === undefined ? [] : [snapScreenshots.problem]),
+    ],
     adapterProblems: [
       keyIncludesFile.problem,
       captureOutput.problem,
@@ -222,8 +226,6 @@ export function resolveSetup(options: ProbaraCypressOptions, rootDir: string): S
       browserAsParameter.problem,
       issueUrlTemplate.problem,
       runCasesOnly.problem,
-      snapScreenshots.problem,
-      ...snap.problems,
     ].filter((problem) => problem !== undefined),
   });
   return {

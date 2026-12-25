@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { installSupport } from './support-api.js';
 import {
+  ABSOLUTE,
   FRAME,
   fakeBrowser,
   HIDDEN,
@@ -213,10 +214,37 @@ describe('cy.probaraSnap', () => {
     ).rejects.toThrow('clip needs a page, not an element');
   });
 
+  it('fails the test without the plugin when the options of the reporter say a missing screenshot fails the run', async () => {
+    const required = { snapFailOnUploadFailure: true };
+    const runs = [
+      [required, true],
+      [{ probaraCypressReporterReporterOptions: required }, true],
+      [{ ...required, snap: false }, false],
+      [{}, false],
+    ] as const;
+    for (const [reporterOptions, fails] of runs) {
+      const fake = browser(null, { config: { reporterOptions } });
+      const taken = snap(fake, 'cart');
+      if (fails) await expect(taken).rejects.toThrow('registers no plugin');
+      else await expect(taken).resolves.toBeUndefined();
+      expect(fake.screenshots).toEqual([]);
+    }
+    const open = { reporterOptions: required, isInteractive: true };
+    await expect(snap(browser(null, { config: open }), 'cart')).resolves.toBeUndefined();
+  });
+
+  it('frames an element seen by its content alone', async () => {
+    const fake = browser();
+
+    await snap(fake, 'menu', {}, ABSOLUTE);
+
+    expect(fake.screenshots.map(({ subject }) => subject)).toEqual([FRAME]);
+  });
+
   it('refuses an element that is hidden, by its selector', async () => {
     const fake = browser();
 
-    await expect(snap(fake, 'hidden', { padding: 4 }, HIDDEN)).rejects.toThrow(
+    await expect(snap(fake, 'hidden', { padding: 4, timeout: 1 }, HIDDEN)).rejects.toThrow(
       'the element ".hidden" is hidden or has no size',
     );
 

@@ -41,7 +41,7 @@ export function fakePage({
     conceal: () => undefined,
     cover: () => undefined,
     frame: () => undefined,
-    shown: () => true,
+    look: () => 'itself',
     facts: () => ({
       viewport: { width: 1, height: 1 },
       document: { width: 1280, height: 2000 },

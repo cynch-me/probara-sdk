@@ -9,7 +9,7 @@ import {
   startFakeProbara,
   type FakeProbara,
 } from '@probara/test-support/fake-probara';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeConfig, fakeResult, fakeTest } from '../test/support/playwright-fakes.js';
 import { png, snapped } from '../test/support/snap-fakes.js';
 import ProbaraPlaywrightReporter, { type ProbaraPlaywrightOptions } from './index.js';
@@ -544,13 +544,61 @@ describe('ProbaraPlaywrightReporter with Snap screenshots', () => {
     it('fails a run that takes part in Snap without a token or with a wrong option, unless reporting is off', async () => {
       const without = { PROBARA_API_TOKEN: '', PROBARA_SNAP_FAIL_ON_UPLOAD_FAILURE: 'true' };
       expect(await ended(reporterOf(without, {}, { snap: true }))).toEqual({ status: 'failed' });
-      expect(await ended(reporterOf(without))).toBeUndefined();
+      expect(await ended(reporterOf(without))).toEqual({ status: 'failed' });
+      expect(await ended(reporterOf({ PROBARA_PROJECT: '' }, {}, fails))).toEqual({
+        status: 'failed',
+      });
+      expect(lines.at(-1)).toMatch(/^error: The run fails because .*project/i);
       expect(await ended(reporterOf({ PROBARA_SNAP_MODE: 'x' }, {}, fails))).toEqual({
         status: 'failed',
       });
       const off = { ...without, PROBARA_ENABLED: 'false' };
       expect(await ended(reporterOf(off, {}, { snap: true }))).toBeUndefined();
       expect(fake.requestsTo('snapCreateBuild')).toEqual([]);
+    });
+
+    it('fails on the screenshots of a build that snapBuildName does not list', async () => {
+      const snapBuildName = { values: ['web'], get: () => 'mobile' };
+      expect(await ended(reporterOf({}, {}, { ...fails, snapBuildName }))).toEqual({
+        status: 'failed',
+      });
+      expect(lines.at(-1)).toContain('"mobile"');
+    });
+
+    it('never fails a run that took no screenshot, one with snap: false, or one with a wrong option of another feature', async () => {
+      const wrong = { PROBARA_SNAP_MODE: 'x' };
+      expect(await reporterOf(wrong, {}, fails).onEnd()).toBeUndefined();
+      expect(await reporterOf({ PROBARA_API_TOKEN: '' }, {}, fails).onEnd()).toBeUndefined();
+      expect(await reporterOf(wrong, {}, { ...fails, snap: true }).onEnd()).toEqual({
+        status: 'failed',
+      });
+      const refused = { PROBARA_API_TOKEN: 'prb_wrong' };
+      expect(await ended(reporterOf(refused, {}, { ...fails, snap: false }))).toBeUndefined();
+      const other = { ...fails, captureOutput: 'yes' as unknown as boolean };
+      expect(await ended(reporterOf({}, {}, other))).toBeUndefined();
+      expect(fake.snapBuilds()).toHaveLength(1);
+    });
+
+    it('sets the exit code itself under merge-reports, which does not take it from a reporter', async () => {
+      const { argv } = process;
+      const once = vi.spyOn(process, 'once').mockReturnValue(process);
+      const env = { PROBARA_API_TOKEN: 'prb_wrong' };
+      try {
+        await ended(reporterOf(env, {}, fails));
+        expect(once).not.toHaveBeenCalled();
+        process.argv = ['node', 'playwright', 'merge-reports', './blobs'];
+        await ended(reporterOf(env, {}, fails));
+        const [event, listener] = once.mock.calls[0] as [string, () => void];
+        expect(event).toBe('exit');
+        const { exitCode } = process;
+        process.exitCode = 0;
+        listener();
+        expect(process.exitCode).toBe(1);
+        process.exitCode = exitCode;
+      } finally {
+        process.argv = argv;
+        once.mockRestore();
+      }
     });
   });
 
@@ -562,11 +610,13 @@ describe('ProbaraPlaywrightReporter with Snap screenshots', () => {
       const reporter = reporterOf(env, {}, { snapBuildName: names });
       reporter.onTestEnd(fakeTest(), fakeResult({ attachments: await snapped(['home', 1]) }));
       await reporter.onEnd();
-      expect(readdirSync(folder)).toEqual([
-        'build-mobile.probara.json',
-        'build-web.probara.json',
-        expect.stringMatching(/^home-.*\.png$/),
-        expect.stringMatching(/^home-.*\.png\.probara\.json$/),
+      const saved = readdirSync(folder).map((name) => [
+        name.replace(/-[0-9a-f]{12}$/, ''),
+        readdirSync(join(folder, name)).length,
+      ]);
+      expect(saved).toEqual([
+        ['mobile', 1],
+        ['web', 3],
       ]);
       expect(fake.requests).toEqual([]);
     } finally {

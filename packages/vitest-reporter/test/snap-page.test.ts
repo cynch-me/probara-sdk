@@ -11,7 +11,7 @@ import {
   type SnapPage,
   type SnapPageContext,
 } from '@probara/core/browser';
-import { chromium, type Browser, type JSHandle, type Page } from 'playwright';
+import { chromium, type Browser, type ElementHandle, type JSHandle, type Page } from 'playwright';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 const TIMEOUT = 60_000;
@@ -444,19 +444,122 @@ describe('the page of a capture', () => {
     expect(await markup()).toBe(before);
   });
 
-  it('says whether an element can be seen: it has a size and is not hidden', async () => {
+  it('says how an element can be seen: as itself when it has a size and is not hidden', async () => {
     await page.setContent(`<style>i { display: block; width: 9px; height: 9px }</style>
       <i id="shown"></i><i id="clear" style="opacity: 0"></i>
       <i id="flat" style="height: 0"></i><i id="gone" style="display: none"></i>
       <div style="visibility: hidden"><i id="hidden"></i><i id="back" style="visibility: visible"></i></div>`);
     const snap = await snapPage();
 
-    const shown = await snap.evaluate(
-      (held, elements) => elements.map((each) => held.shown(each)),
+    const looks = await snap.evaluate(
+      (held, elements) => elements.map((each) => held.look(each) ?? null),
       await page.$$('i'),
     );
 
-    expect(shown).toEqual([true, true, false, false, false, true]);
+    expect(looks).toEqual(['itself', 'itself', null, null, null, 'itself']);
+  });
+
+  /** How the element `#it` is seen, and the part of the page a capture of it takes. */
+  async function seenOf(markup: string, canvas?: { padding: number; ignore: string }) {
+    await page.setContent(
+      `<style>body { margin: 0 } #it { margin: 20px 0 0 30px }</style>${markup}`,
+    );
+    const snap = await snapPage();
+    const element = await page.$('#it');
+    const look = await snap.evaluate(
+      (held, asked) => held.look(asked.element, asked.canvas) ?? null,
+      { element, canvas },
+    );
+    if (look === null) return { look };
+    const box = await snap.evaluateHandle(
+      (held, asked) => held.frame({ ...asked, padding: [0, 0, 0, 0] }) as object,
+      { element, canvas },
+    );
+    const { x, y, width, height } =
+      (await (box.asElement() as ElementHandle | null)?.boundingBox()) ?? {};
+    await restore(snap);
+    return { look, box: [x, y, width, height] };
+  }
+
+  const blue = 'background: blue; width: 50px; height: 40px;';
+
+  it.each([
+    [
+      'without a height, whose content overflows',
+      `<div id="it" style="height: 0"><div style="${blue}"></div></div>`,
+      [30, 20, 50, 40],
+    ],
+    [
+      'with display: contents',
+      `<div style="padding: 5px"><div id="it" style="display: contents"><p style="margin: 0; ${blue}"></p></div></div>`,
+      [5, 5, 50, 40],
+    ],
+    [
+      'that is a horizontal line of an SVG',
+      '<svg width="100" height="50" style="display: block"><line id="it" x1="10" y1="20" x2="60" y2="20" stroke="red" stroke-width="4"/></svg>',
+      [8, 18, 54, 4],
+    ],
+    [
+      'whose children are all absolute',
+      `<div id="it" style="position: relative; width: 0"><i style="position: absolute; ${blue}"></i><i style="position: absolute; left: 60px; top: 10px; ${blue}"></i></div>`,
+      [30, 20, 110, 50],
+    ],
+    [
+      'that is hidden and has a visible child',
+      `<div id="it" style="visibility: hidden; width: 200px"><div style="visibility: visible; ${blue}"></div></div>`,
+      [30, 20, 50, 40],
+    ],
+    [
+      'whose content is cut by a box that hides its overflow',
+      `<div id="it" style="height: 0"><div style="overflow: hidden; width: 20px; height: 10px"><div style="${blue}"></div></div></div>`,
+      [30, 20, 20, 10],
+    ],
+  ])('frames what is seen of an element %s', async (_case, markup, box) => {
+    expect(await seenOf(markup)).toEqual({ look: 'content', box });
+  });
+
+  it.each([
+    ['nothing', '<div id="it" style="height: 0"></div>'],
+    ['blank text', '<div id="it" style="display: contents"> </div>'],
+    ['a transparent box', '<div id="it" style="height: 0"><div style="height: 40px"></div></div>'],
+    [
+      'a box out of the page',
+      `<div id="it" style="width: 0"><i style="position: absolute; left: -900px; ${blue}"></i></div>`,
+    ],
+  ])('sees nothing of an element without a size that holds %s', async (_case, markup) => {
+    expect(await seenOf(markup)).toEqual({ look: null });
+  });
+
+  const canvas = { padding: 10, ignore: '.chrome' };
+
+  it.each([
+    [
+      'its content, as itself',
+      `<div id="it" style="padding: 10px; width: fit-content"><p style="margin: 0; ${blue}"></p></div><div class="chrome" style="${blue}"></div>`,
+      { look: 'itself', box: [30, 20, 70, 60] },
+    ],
+    [
+      'a portal alone',
+      `<div id="it" style="padding: 10px; width: 0"></div><div style="position: absolute; left: 100px; top: 90px; ${blue}"></div>`,
+      { look: 'content', box: [90, 80, 70, 60] },
+    ],
+    [
+      'an absolute element alone',
+      `<div id="it" style="padding: 10px; width: 0"><i style="position: absolute; left: 100px; top: 90px; ${blue}"></i></div>`,
+      { look: 'content', box: [90, 80, 70, 60] },
+    ],
+    [
+      'its content and a portal',
+      `<div id="it" style="padding: 10px; width: fit-content">Text</div><div style="position: absolute; left: 100px; top: 90px; ${blue}"></div>`,
+      { look: 'content', box: [30, 20, 130, 120] },
+    ],
+    [
+      'nothing',
+      '<div id="it" style="padding: 10px; width: 0"><div style="height: 9px"></div></div><div class="chrome">chrome</div>',
+      { look: null },
+    ],
+  ])('sees of the canvas of a story %s', async (_case, markup, seen) => {
+    expect(await seenOf(markup, canvas)).toEqual(seen);
   });
 
   it('says the size, the language, the color scheme and the media of the page', async () => {

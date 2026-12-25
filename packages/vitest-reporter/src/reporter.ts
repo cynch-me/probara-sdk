@@ -788,12 +788,17 @@ export default class ProbaraVitestReporter implements Reporter {
     this.snaps.clear();
     // A watch session reports every re-run: a build belongs to a commit of one whole run.
     if (setup === undefined || this.sharded || this.watch) return;
-    this.failRun(setup.snapFailure(undefined));
     if (!this.sendsSnaps()) return;
     const shard = this.snapShard;
     const split = shard !== undefined && shard.total > 1;
     const skipped = setup.snapUpload.skipped === true;
     const saves = setup.snapUpload.output !== undefined;
+    const takesPart = screenshots.length > 0 || setup.snap || skipped || saves;
+    const refused = setup.snapFailure(undefined, takesPart);
+    if (refused !== undefined) {
+      this.failRun(refused);
+      return;
+    }
     if (screenshots.length === 0 && !setup.snap && !skipped && !saves) return;
     const picked =
       this.selection === undefined ? this.selectionOfRun() : { varying: 'runCasesOnly' };
@@ -815,7 +820,7 @@ export default class ProbaraVitestReporter implements Reporter {
       ...(shard === undefined ? {} : { shard }),
       ...(runUlid === undefined ? {} : { runUlid }),
     });
-    this.failRun(setup.snapFailure(sent));
+    this.failRun(setup.snapFailure(sent, true));
   }
 
   /** Fails the process, whose tests keep their results: Vitest gives a reporter no other way. */

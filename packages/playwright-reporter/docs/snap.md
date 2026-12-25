@@ -120,7 +120,7 @@ use: {
 | `animations`   | `'disabled' \| 'allow'`                   | `disabled`             | `allow` leaves CSS animations and transitions running                                                                        |
 | `disableHover` | `boolean`                                 | `true`                 | Move the mouse off the page when it is over an element                                                                       |
 | `stabilize`    | `boolean` or an object of steps           | `true`                 | The [steps](#what-probarasnap-does-before-the-capture) that hold the page still                                              |
-| `timeout`      | `number`                                  | `10000`                | How long the page has to settle, in milliseconds                                                                             |
+| `timeout`      | `number`                                  | `10000`                | How long the page has to settle, and then the element to show, in milliseconds                                               |
 | `before`       | `({ stabilize }) => unknown`              | none                   | Called before each capture, once the viewport is set. `await stabilize()` waits for the page to settle                       |
 | `after`        | `() => unknown`                           | none                   | Called after each capture, with the page as it was                                                                           |
 | `ariaSnapshot` | `boolean`                                 | `false`                | Capture the [ARIA snapshot](#aria-snapshots) too                                                                             |
@@ -133,7 +133,9 @@ use: {
 | `baseName`     | `string \| string[]`                      | its own name           | The names of the screenshots to compare with, the first that has a baseline                                                  |
 | `output`       | `string`                                  | the reporter           | Save the capture in this folder instead of handing it to the reporter: see [a script without tests](#a-script-without-tests) |
 
-An `element` that is missing, hidden or without a size fails the test once `timeout` has passed: an image of it would show nothing.
+An `element` counts as seen when it has a size and is not hidden. One without a box of its own, such as a wrapper of absolute children, one with
+`display: contents` or a line of an SVG, is captured as far as its content shows. The call waits for it up to `timeout`, then fails the test with
+`the element "..." is hidden or has no size`, or `no element matches "..."`: an image of it would show nothing.
 
 The first argument may be a page, a frame or a locator:
 
@@ -393,6 +395,7 @@ With `snapOutput: '.probara-snap'` (`PROBARA_SNAP_OUTPUT`) the run sends no buil
 folder, with everything the reporter knows of them. It needs no token for that. Send them with
 `npx @probara/cli snap upload .probara-snap`, from another job or from a pipeline that restores the folder from its
 cache: [Turborepo and Nx](https://github.com/cynch-me/probara-sdk/blob/main/packages/cli/docs/ci/cached-pipelines.md).
+The reference and base branches you set are saved too; the pull request and the nonce are of the job that sends.
 
 ## A script without tests
 
@@ -487,3 +490,8 @@ To fail the run when its screenshots were not sent, set `snapFailOnUploadFailure
 (`PROBARA_SNAP_FAIL_ON_UPLOAD_FAILURE=true`). Every test keeps its own result, `npx playwright test` exits 1, and
 the log says why, starting with `The run fails because its Snap screenshots were not sent`. `PROBARA_ENABLED=false` never
 fails a run.
+
+It fails on whatever keeps the screenshots of the run from Probara: no token or project, a Snap option with a wrong value, a refused upload. A run
+that took no screenshot and does not set `snap: true`, one with `snap: false`, and a wrong option of another feature never fail for it.
+
+`npx playwright merge-reports` ignores the status a reporter gives, so there the reporter sets the exit code 1 itself.

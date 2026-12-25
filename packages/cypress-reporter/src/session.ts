@@ -25,6 +25,7 @@ import { LOG_STREAM, resolveSetup, type Setup } from './options.js';
 import { reporterOptionsOf } from './reporter-options.js';
 import {
   ensureSessionDir,
+  failOnExit,
   type LinesReader,
   readBrowser,
   openLines,
@@ -205,6 +206,13 @@ export const session = {
     return typeof marker?.readyAt === 'number' && marker.readyAt >= PROCESS_STARTED_AT;
   },
 
+  /** Makes this process end with a failure the plugin leaves. `cypress.run()` reads no exit code: its plugin rejects. */
+  failOnExit(): void {
+    if (listening || process.argv.some((argument) => argument.startsWith('--output-path'))) return;
+    listening = true;
+    failOnExit(dir, process);
+  },
+
   /** Closes the run: the directory of a run that is over goes with it. */
   close(): void {
     if (dir === '') return;
@@ -298,6 +306,7 @@ export const session = {
 };
 
 const specReporters = new Map<string, SpecReporter>();
+let listening = false;
 /** When this process started, to the millisecond (rounded down, so a marker of the same ms counts). */
 const PROCESS_STARTED_AT = Math.floor(Date.now() - process.uptime() * 1000) - 1;
 /** The warnings already handed over, once each: the same problem repeats in every test. */

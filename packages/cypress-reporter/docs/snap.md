@@ -101,8 +101,10 @@ describe('Cart', () => {
 });
 ```
 
-After a command that yields no element, such as `cy.visit()`, it captures the page. An element that is
-hidden or without a size fails the test: an image of it would show nothing.
+After a command that yields no element, such as `cy.visit()`, it captures the page. An element without a box of
+its own, such as a wrapper of absolute children, one with `display: contents` or a line of an SVG, is captured as far as its
+content shows. The command waits for an element that shows nothing up to `timeout`, then fails the test: an image of it
+would show nothing.
 
 ## Options
 
@@ -121,7 +123,7 @@ hidden or without a size fails the test: an image of it would show nothing.
 | `css`                | `string`                                  | none                            | CSS of the capture alone                                                                                                 |
 | `animations`         | `'disabled' \| 'allow'`                   | `disabled`                      | `allow` leaves CSS animations and transitions running                                                                    |
 | `stabilize`          | `boolean` or an object of steps           | `true`                          | The [steps](#what-cyprobarasnap-does-before-the-capture) that hold the page still                                        |
-| `timeout`            | `number`                                  | `10000`                         | How long the page has to settle, in milliseconds                                                                         |
+| `timeout`            | `number`                                  | `10000`                         | How long the page has to settle, and then the element to show, in milliseconds                                           |
 | `onBeforeScreenshot` | `(element) => void`                       | `Cypress.Screenshot.defaults()` | Called right before the picture, with the page held still                                                                |
 | `onAfterScreenshot`  | `(element, props) => void`                | `Cypress.Screenshot.defaults()` | Called right after the picture, with what Cypress says of the file                                                       |
 | `diff`               | `'tolerant'`, another preset or detectors | the project's                   | How different the images must be to count as a change: see [comparison](#how-screenshots-are-compared)                   |
@@ -328,6 +330,7 @@ With `snapOutput: '.probara-snap'` (`PROBARA_SNAP_OUTPUT`) the run sends no buil
 folder, with everything the reporter knows of them. It needs no token for that. Send them with
 `npx @probara/cli snap upload .probara-snap`, from another job or from a pipeline that restores the folder from its
 cache: [Turborepo and Nx](https://github.com/cynch-me/probara-sdk/blob/main/packages/cli/docs/ci/cached-pipelines.md).
+The reference and base branches you set are saved too; the pull request and the nonce are of the job that sends.
 
 ## Watch a live site
 
@@ -459,6 +462,14 @@ Without the plugin, the command takes nothing and the browser console says so on
 `cy.probaraSnap() takes no screenshot: the Cypress config registers no plugin of @probara/cypress-reporter (probaraNodeEvents)`.
 
 To fail the run when its screenshots were not sent, set `snapFailOnUploadFailure: true`
-(`PROBARA_SNAP_FAIL_ON_UPLOAD_FAILURE=true`). Every test keeps its own result, `npx cypress run` exits 1 or more, and
-the log says why, starting with `The run fails because its Snap screenshots were not sent`. `PROBARA_ENABLED=false` never
+(`PROBARA_SNAP_FAIL_ON_UPLOAD_FAILURE=true`). Every test keeps its own result, `npx cypress run` keeps its final table and exits 1,
+or the number of failed tests, and the log says why, starting with `The run fails because its Snap screenshots were not sent`. `PROBARA_ENABLED=false` never
 fails a run.
+
+It fails on whatever keeps the screenshots of the run from Probara: no token or project, a Snap option with a wrong value, a refused upload. A run
+that took no screenshot and does not set `snap: true`, one with `snap: false`, and a wrong option of another feature never fail for it.
+
+Before Cypress 16, and with its module API (`cypress.run()`), Cypress stops with that error instead, without its final table.
+
+Without the plugin, the command itself fails the test when `snapFailOnUploadFailure` is in the `reporterOptions`. The
+browser cannot read the variable `PROBARA_SNAP_FAIL_ON_UPLOAD_FAILURE` there: set the option, or register the plugin.

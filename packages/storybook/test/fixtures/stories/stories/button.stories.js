@@ -152,6 +152,26 @@ export const Element = {
   },
 };
 
+/** A story that renders nothing but a portal, as an open dialog does, in the white frame of the preview. */
+export const Portal = {
+  render: () => {
+    const dialog = box({ width: 60, height: 30, color: 'gold' });
+    dialog.className = 'dialog';
+    dialog.style.position = 'absolute';
+    dialog.style.left = '200px';
+    dialog.style.top = '100px';
+    globalThis.document.body.append(dialog);
+    return globalThis.document.createElement('div');
+  },
+  parameters: {
+    probara: {
+      after: () => {
+        for (const dialog of globalThis.document.querySelectorAll('.dialog')) dialog.remove();
+      },
+    },
+  },
+};
+
 export const Captured = {
   render: () => box({ width: isProbaraSnap() ? 130 : 70 }),
   parameters: { probara: { fitToContent: { padding: 0, zoom: 1 }, ariaSnapshot: true } },

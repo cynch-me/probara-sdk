@@ -27,6 +27,7 @@ import {
   appendFileSync,
   closeSync,
   copyFileSync,
+  existsSync,
   fstatSync,
   mkdirSync,
   openSync,
@@ -141,6 +142,7 @@ export function ensureSessionDir(dir: string): void {
  */
 export function startSession(dir: string): void {
   removeSession(dir);
+  rmSync(failureOf(dir), { force: true });
   try {
     ensureSessionDir(dir);
   } catch {
@@ -372,5 +374,41 @@ export function removeSession(dir: string): void {
   } catch {
     // A leftover directory is never worth an error: it is one folder in the system's temporary
     // directory.
+  }
+}
+
+/** What the reporter process leaves when it sets the exit code of a run that must fail. */
+const EXIT_FILE = 'exit.json';
+/** Next to the directory of the run, which is gone when Cypress ends. */
+const failureOf = (dir: string) => `${dir}.failed`;
+
+/** The part of a process {@link failOnExit} uses. */
+export interface ExitingProcess {
+  on(event: 'exit', listener: (code: number) => void): unknown;
+  exit(code: number): unknown;
+}
+
+/** Ends this process with 1 instead of 0 when the plugin left the failure of its run ({@link writeFailure}). */
+export function failOnExit(dir: string, exiting: ExitingProcess): void {
+  writeJson(dir, EXIT_FILE, {});
+  exiting.on('exit', (code) => {
+    if (!existsSync(failureOf(dir))) return;
+    rmSync(failureOf(dir), { force: true });
+    if (code === 0) exiting.exit(1);
+  });
+}
+
+/** Whether the reporter process of the run sets its exit code, in a Cypress where that was verified. */
+export function listensForExit(dir: string, version = ''): boolean {
+  return Number(version.split('.')[0]) >= 16 && existsSync(join(dir, EXIT_FILE));
+}
+
+/** Leaves the failure of a run for the reporter process. Answers whether it could. */
+export function writeFailure(dir: string): boolean {
+  try {
+    writeFileSync(failureOf(dir), '');
+    return true;
+  } catch {
+    return false;
   }
 }

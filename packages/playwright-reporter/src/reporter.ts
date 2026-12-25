@@ -201,6 +201,12 @@ export default class ProbaraPlaywrightReporter implements Reporter {
       const [failure] = await this.uploadSnaps(summary?.run?.ulid, result);
       if (failure === undefined) return undefined;
       this.logError(failure);
+      // external: `playwright merge-reports` ends with exit 0 whatever status a reporter answers.
+      if (process.argv.includes('merge-reports')) {
+        process.once('exit', () => {
+          process.exitCode ||= 1;
+        });
+      }
       return { status: 'failed' };
     } catch (error) {
       // `complete()` never rejects; this only guards the reporter's own code.
@@ -306,6 +312,7 @@ export default class ProbaraPlaywrightReporter implements Reporter {
     );
     // A run that takes no part in Snap makes no build of its failures.
     const failures = this.snap || this.snaps.size > 0 ? this.snapFailures : [];
+    const reasons: (string | undefined)[] = [];
     const unlisted = new Set<string>();
     for (const { buildName, captures } of [...this.snaps.values(), ...failures]) {
       const build = builds.get(buildName);
@@ -313,9 +320,9 @@ export default class ProbaraPlaywrightReporter implements Reporter {
       else build.push(...captures);
     }
     for (const name of unlisted) {
-      this.logError(
-        `Could not send the Snap screenshots of the build "${name}": the values of snapBuildName do not list it`,
-      );
+      const message = `Could not send the Snap screenshots of the build "${name}": the values of snapBuildName do not list it`;
+      this.logError(message);
+      reasons.push(this.snapFailure({ status: 'failed', error: { message } }, true));
     }
     const sharded = this.shard !== undefined && this.shard.total > 1;
     const joins = sharded || (this.shard === undefined && this.snapBuild.nonce !== undefined);
@@ -329,7 +336,8 @@ export default class ProbaraPlaywrightReporter implements Reporter {
       skipped ||
       output !== undefined ||
       (this.snap && (joins || subset === true || allowEmpty === true));
-    const reasons = [this.snapFailure(undefined)];
+    const refused = this.snapFailure(undefined, takesPart || skipped || output !== undefined);
+    if (refused !== undefined) return [refused];
     if (this.snaps.size > 0 && !skipped) {
       if (sharded && !this.snap) this.logger?.warn(SNAP_OPTION_MISSING);
       if (this.textRendering !== undefined) this.logger?.warn(this.textRendering);
@@ -339,6 +347,7 @@ export default class ProbaraPlaywrightReporter implements Reporter {
       const summary = await uploadSnapScreenshots({
         ...core,
         ...this.snapBuild,
+        outputBuildNames: [...builds.keys()],
         subset,
         ...(result === undefined
           ? {}
@@ -355,7 +364,7 @@ export default class ProbaraPlaywrightReporter implements Reporter {
         ...(this.shard === undefined ? {} : { shard: this.shard }),
         ...(runUlid === undefined ? {} : { runUlid }),
       });
-      reasons.push(this.snapFailure(summary));
+      reasons.push(this.snapFailure(summary, true));
     }
     return reasons.filter((reason) => reason !== undefined);
   }

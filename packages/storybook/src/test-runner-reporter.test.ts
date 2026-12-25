@@ -148,6 +148,11 @@ describe('the reporter of the test runner', () => {
       );
     }
     expect(await errorOf({ ...options, apiToken: '', enabled: false })).toBeUndefined();
+    const off = { ...options, apiToken: 'prb_wrong', snap: false };
+    expect(await errorOf(off)).toBeUndefined();
+    const none = reporterOf({}, { ...options, snapMode: 'x' as 'ci' });
+    await none.onRunComplete();
+    expect(none.getLastError()).toBeUndefined();
   });
 
   it('logs a wrong setting or a refused upload, and never throws into Jest', async () => {

@@ -151,6 +151,32 @@ test('refuses an element nobody sees, by its selector, and waits for one that sh
   expect(captures(info)).toHaveLength(1);
 });
 
+test('captures what is seen of an element without a box of its own, never blank', async ({
+  page,
+}, info) => {
+  await page.setContent(`<style>body { margin: 0; height: 2000px }</style>
+    <div id="flat" style="height: 0"><p style="margin: 0; width: 60px; height: 30px; background: rgb(0, 0, 255)"></p></div>
+    <div id="contents" style="display: contents"><p style="margin: 40px 0 0; width: 70px; height: 30px; background: rgb(0, 0, 255)"></p></div>
+    <svg width="100" height="20" style="display: block"><line x1="10" y1="10" x2="90" y2="10" stroke="rgb(0, 0, 255)" stroke-width="4"/></svg>
+    <div id="absolute" style="position: relative; width: 0"><i style="position: absolute; top: 900px; left: 20px; width: 50px; height: 40px; background: rgb(0, 0, 255)"></i></div>`);
+  await probaraSnap(page, 'flat', { element: '#flat' });
+  await probaraSnap(page.locator('#contents'), 'contents');
+  await probaraSnap(page, 'line', { element: 'line' });
+  await probaraSnap(page, 'absolute', { element: await page.$('#absolute'), padding: 5 });
+
+  const taken = captures(info);
+  expect(taken.map(({ size }) => size)).toEqual([
+    [60, 30],
+    [70, 30],
+    [84, 4],
+    [60, 50],
+  ]);
+  for (const { png, size } of taken) {
+    expect(await pixel(page, png, size[0] / 2, size[1] / 2)).toEqual([0, 0, 255]);
+  }
+  expect(await page.locator('[data-probara-snap-layer]').count()).toBe(0);
+});
+
 test('captures a part of the page, the whole page, and a frame', async ({ page }, info) => {
   await probaraSnap(page, 'clip', { clip: { x: 0, y: 0, width: 60, height: 20 } });
   await probaraSnap(page, 'whole', { fullPage: true });

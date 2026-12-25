@@ -96,12 +96,17 @@ export const FRAME = 'the frame around the element';
 /** An element nobody sees, as `cy.get('.hidden')` yields it. */
 export const HIDDEN = { 0: { nodeType: 1 }, length: 1, selector: '.hidden' };
 
+/** An element seen only by its content, such as absolute children. */
+export const ABSOLUTE = { 0: { nodeType: 1 }, length: 1, selector: '.absolute' };
+
 /** What a fake browser knows of its page, its Cypress and its browser. */
 export interface FakeBrowserFacts {
   href?: string;
   version?: string;
   browser?: unknown;
   retries?: unknown;
+  /** Other keys of the Cypress config. */
+  config?: Record<string, unknown>;
   /** What `Cypress.Screenshot.defaults()` set. */
   screenshot?: Record<string, unknown>;
 }
@@ -155,7 +160,8 @@ export function fakeBrowser({
       asked.push(['frame', target]);
       return FRAME;
     },
-    shown: (element) => element !== HIDDEN[0],
+    look: (element) =>
+      element === HIDDEN[0] ? undefined : element === ABSOLUTE[0] ? 'content' : 'itself',
     facts: () => ({
       viewport,
       document: { width: 800, height: 1600 },
@@ -177,7 +183,7 @@ export function fakeBrowser({
           ? 660
           : key === 'retries'
             ? facts.retries
-            : undefined,
+            : facts.config?.[key],
     ...(facts.version === undefined ? {} : { version: facts.version }),
     ...(facts.browser === undefined ? {} : { browser: facts.browser as CypressBrowser['browser'] }),
     Commands: {
@@ -214,7 +220,9 @@ export function fakeBrowser({
       });
       return chain;
     },
-    then(callback) {
+    then(...given: unknown[]) {
+      const callback = given.at(-1) as (subject: unknown) => unknown;
+      if (typeof callback !== 'function') throw new TypeError('the callback comes last');
       queued.push(() => {
         // What a callback queues runs before what the test queued after it.
         const later = queued.splice(0);

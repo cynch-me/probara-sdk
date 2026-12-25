@@ -1,6 +1,7 @@
 import {
   snapPaddingOf,
   type ProbaraSnapOptions,
+  type SnapCanvas,
   type SnapImageFormat,
   type SnapOrigin,
   type SnapSize,
@@ -79,7 +80,7 @@ export interface ManualRequest {
 }
 
 /** What Storybook itself has in the page of a story, such as the buttons it hides: never what a capture asks for. */
-export const STORYBOOK_MARKUP = ':is(.sb-wrapper, #storybook-docs)';
+export const STORYBOOK_MARKUP = ':is(.sb-wrapper, #storybook-docs, [id^="storybook-highlights"])';
 
 const FIT = { padding: 16, zoom: 2 } as const;
 
@@ -100,6 +101,11 @@ function fitCss(root: string, fit: ProbaraFitToContent): string {
   const shorthand = sides.length > 1 && vertical !== undefined ? [vertical, horizontal] : sides;
   const space = shorthand.map((side) => `${side}px`).join(' ');
   return `${root} { padding: ${space}; width: fit-content; height: fit-content; min-height: initial; zoom: ${zoom}; }`;
+}
+
+function canvasOf({ padding = FIT.padding }: ProbaraFitToContent): SnapCanvas {
+  const { top, right, bottom, left } = snapPaddingOf(padding);
+  return { padding: [top, right, bottom, left], ignore: STORYBOOK_MARKUP };
 }
 
 /** The settings of a story: the defaults, under its own parameters, which Storybook already merged. */
@@ -155,7 +161,7 @@ function snapOptionsOf(
   return {
     ...kept,
     ...(fitted
-      ? { element: root }
+      ? { element: root, canvas: canvasOf(isRecord(fitToContent) ? fitToContent : {}) }
       : element === undefined
         ? { fullPage: fullPage ?? true }
         : { element }),

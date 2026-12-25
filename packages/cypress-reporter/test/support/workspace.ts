@@ -53,9 +53,25 @@ function display(): Record<string, string> {
   };
 }
 
-/** Nothing of the real environment (CI variables, PROBARA_*, CYPRESS_*) leaks in, but its X display. */
+/** Where Windows keeps the Cypress app and its temporary files: Cypress does not start without them. */
+function windowsFolders(): Record<string, string> {
+  return Object.fromEntries(
+    ['APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'SystemRoot', 'TEMP'].flatMap((name) => {
+      const value = process.env[name];
+      return value === undefined ? [] : [[name, value]];
+    }),
+  );
+}
+
+/** Nothing of the real environment (CI variables, PROBARA_*, CYPRESS_*) leaks in, but the machine's. */
 function childEnv(env: Record<string, string>): Record<string, string> {
-  return { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', ...display(), ...env };
+  return {
+    PATH: process.env.PATH ?? '',
+    HOME: process.env.HOME ?? '',
+    ...display(),
+    ...windowsFolders(),
+    ...env,
+  };
 }
 
 /**

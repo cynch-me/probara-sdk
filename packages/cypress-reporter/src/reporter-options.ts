@@ -52,6 +52,8 @@ export function probaraOptionsOf(given: unknown): unknown {
 export function reporterOptionsOf(options: unknown): unknown {
   if (typeof options !== 'object' || options === null) return options;
   const { reporterOptions } = options as { reporterOptions?: unknown };
+  // What Cypress hands a reporter whose config sets none, such as one that only uses variables.
+  if (reporterOptions === null) return {};
   const inner = reporterOptions === undefined ? options : reporterOptions;
   return probaraOptionsOf(inner);
 }

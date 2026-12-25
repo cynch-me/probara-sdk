@@ -59,6 +59,11 @@ function neverRan(test: TestCase): boolean {
   );
 }
 
+/** Whether an attempt ended as the test expects; one that skipped itself did not pass. */
+function passed(test: TestCase): boolean {
+  return test.ok() && test.results.some(({ status }) => status === 'passed' || status === 'failed');
+}
+
 /** Up to three names, and how many more. */
 function named(tests: readonly TestCase[]): string {
   const shown = tests.slice(0, 3).map(labelOf).join(', ');
@@ -86,9 +91,8 @@ export function runOutcomeOf(facts: RunFacts): RunOutcome {
     );
   }
 
-  const passedOnce = new Set(
-    tests.filter((test) => test.ok() && !neverRan(test)).map((test) => repeated?.groupOf(test)),
-  );
+  const passedOnce = new Set(tests.filter(passed).map((test) => repeated?.groupOf(test)));
+  const seen = new Set<string>();
   const failures: TestResultInput[] = [];
   const flakyNewTests: TestResultInput[] = [];
   for (const test of tests) {
@@ -102,6 +106,11 @@ export function runOutcomeOf(facts: RunFacts): RunOutcome {
       continue;
     }
     const group = repeated?.groupOf(test);
+    // A new test that failed in several of its copies is one failure.
+    if (group !== undefined) {
+      if (seen.has(group)) continue;
+      seen.add(group);
+    }
     const flakyNew =
       group !== undefined && repeated?.failOnFlaky === false && passedOnce.has(group);
     (flakyNew ? flakyNewTests : failures).push(input);

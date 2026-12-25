@@ -104,6 +104,27 @@ describe('after each', () => {
   it('adds', () => {});
 });
 `,
+  'cypress/e2e/before-each-always.cy.js': `describe('before each', () => {
+  beforeEach(() => {
+    throw new Error('every time');
+  });
+  it('always breaks', () => {});
+});
+`,
+  'cypress/e2e/hangs.cy.js': "it('hangs', () => { cy.get('#nothing', { timeout: 300 }); });\n",
+  'cypress/e2e/skips.cy.js': `let runs = 0;
+it('fails and then skips', function () {
+  runs += 1;
+  if (runs > 1) this.skip();
+  throw new Error('no');
+});
+`,
+  'cypress/e2e/last.cy.js': `let runs = 0;
+it('fails the last time', () => {
+  runs += 1;
+  if (runs === 3) throw new Error('no');
+});
+`,
   'cypress/e2e/broken.cy.js': "it('never works', () => { throw new Error('no'); });\n",
 };
 
@@ -276,6 +297,32 @@ it('two', () => { cy.visit('${page('localhost')}'); });
         'passed 2 new_test',
         'failed 3 new_test',
       ]);
+    },
+    TIMEOUT,
+  );
+
+  it.each([
+    ['broken', {}],
+    ['broken', { CYPRESS_RETRIES: '1' }],
+    ['before-each-always', {}],
+    ['hangs', {}],
+    ['skips', {}],
+  ])(
+    'fail the run when no attempt is known to have passed: %s %j',
+    async (spec, env) => {
+      const { exitCode, output, attempts } = await run(spec, env);
+      expect(exitCode, output).toBeGreaterThan(0);
+      expect(output).not.toContain('failed and then passed');
+      expect(JSON.stringify(attempts)).not.toContain('passed');
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'pass when only the last attempt failed',
+    async () => {
+      const { exitCode, output } = await run('last');
+      expect(exitCode, output).toBe(0);
     },
     TIMEOUT,
   );

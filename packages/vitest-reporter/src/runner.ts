@@ -27,6 +27,7 @@ import { CUSTOM_RUNNER_KEY } from './runner-key.js';
 interface RunnerHooks {
   onBeforeRunTask?(test: RunningTest): unknown;
   onBeforeTryTask?(test: RunningTest, attempt: { retry: number; repeats: number }): unknown;
+  onTaskFinished?(test: RunningTest): unknown;
   onAfterRunTask?(test: RunningTest): unknown;
 }
 
@@ -116,6 +117,14 @@ export default class ProbaraTestRunner extends Base {
       runner.beforeAttempt(test as RepeatableTask, attempt.repeats, attempt.retry);
     });
     await super.onBeforeTryTask?.(test, attempt);
+  }
+
+  /** Vitest calls it once the body of an attempt ended. */
+  override async onTaskFinished(test: RunningTest): Promise<void> {
+    repeating((runner) => {
+      runner.afterBody(test as RepeatableTask);
+    });
+    await super.onTaskFinished?.(test);
   }
 
   /** Runs the base runner's hook as it is, then leaves the test, also when that hook throws. */

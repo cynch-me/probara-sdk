@@ -18,7 +18,7 @@ import {
 const TIMEOUT = 120_000;
 
 const IMPORTS =
-  "import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';\n";
+  "import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';\n";
 const PASSES = "test('passes', () => {});\n";
 const FLAKY = "test('is quarantined', () => { expect(1).toBe(2); });\n";
 const BROKEN = "test('is broken', () => { expect(1).toBe(2); });\n";
@@ -252,4 +252,65 @@ describe.each(VITEST_VERSIONS)('quarantine and repeats in $name', (vitest) => {
     },
     TIMEOUT,
   );
+
+  describe('a new test passes only with an attempt known to have passed', () => {
+    const only = async (body: string, config = '') => {
+      fake.setStability('SHOP', {
+        repeatNewTests: REPEATS,
+        knownTests: [{ caseDisplayId: 'SHOP-1', automationKey: 'cart.test.js > passes' }],
+      });
+      return run({ 'cart.test.js': 'let runs = 0;\n' + PASSES + body }, { config });
+    };
+
+    it.each<[string, string, number]>([
+      ['its body always throws', "test('is new', () => { throw new Error('no'); });\n", 4],
+      [
+        'a beforeEach always throws',
+        "describe('d', () => { beforeEach(() => { throw new Error('no'); }); test('is new', () => {}); });\n",
+        4,
+      ],
+      [
+        'an afterEach always throws',
+        "describe('d', () => { afterEach(() => { throw new Error('no'); }); test('is new', () => {}); });\n",
+        4,
+      ],
+      ['it always times out', "test('is new', () => new Promise(() => {}), 400);\n", 2],
+      [
+        'it only fails or skips itself',
+        "test('is new', ({ skip }) => { runs += 1; if (runs > 1) skip(); throw new Error('no'); });\n",
+        4,
+      ],
+    ])(
+      'exits 1 when %s, with and without retries',
+      async (_name, body, attempts) => {
+        const result = await only(body);
+        expect(result.exitCode, result.stderr).toBe(1);
+        expect(result.stderr).not.toContain('failed and then passed');
+        expect(entries().filter((entry) => entry.includes('| new_test |'))).toHaveLength(attempts);
+        expect(entries().filter((entry) => entry.endsWith('| new_test | passed'))).toEqual([]);
+
+        // A test that Vitest retries, and that skips itself then, is skipped to Vitest.
+        if (body.includes('skip()')) return;
+        const retried = await only(body, 'retry: 1');
+        expect(retried.exitCode, retried.stderr).toBe(1);
+        expect(retried.stderr).not.toContain('failed and then passed');
+      },
+      TIMEOUT,
+    );
+
+    it.each([
+      ['the last attempt', 'runs === 4'],
+      ['every attempt but the last', 'runs !== 4'],
+    ])(
+      'exits 0 when it failed in %s only',
+      async (_name, fails) => {
+        const result = await only(
+          `test('is new', () => { runs += 1; if (${fails}) throw new Error('no'); });\n`,
+        );
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.stderr).toContain('1 new test failed and then passed when repeated');
+      },
+      TIMEOUT,
+    );
+  });
 });

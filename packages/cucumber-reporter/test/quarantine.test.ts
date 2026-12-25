@@ -14,12 +14,21 @@ import {
 
 const FORMAT = ['--format', '@probara/cucumber-reporter'];
 
-const STEPS = `const { Given, BeforeAll, AfterAll } = require('@cucumber/cucumber');
+const STEPS = `const { Given, Before, After, BeforeAll, AfterAll } = require('@cucumber/cucumber');
 let runs = 0;
 Given('it passes', function () {});
 Given('it fails', function () { throw new Error('broken'); });
 Given('it is skipped', function () { return 'skipped'; });
 Given('it fails the second time', function () { runs += 1; if (runs === 2) throw new Error('flaky'); });
+let last = 0;
+Given('it fails the last time', function () { last += 1; if (last === 3) throw new Error('flaky'); });
+let first = 0;
+Given('it passes the last time', function () { first += 1; if (first !== 3) throw new Error('flaky'); });
+let skips = 0;
+Given('it fails and then skips', function () { skips += 1; if (skips > 1) return 'skipped'; throw new Error('no'); });
+Given('it hangs', { timeout: 200 }, function () { return new Promise(() => {}); });
+Before({ tags: '@before' }, function () { throw new Error('no'); });
+After({ tags: '@after' }, function () { throw new Error('no'); });
 if (process.env.HOOK === 'before') BeforeAll(function () { throw new Error('no database'); });
 if (process.env.HOOK === 'after') AfterAll(function () { throw new Error('no database'); });
 `;
@@ -42,6 +51,17 @@ module.exports = class extends Formatter { finished() { return new Promise((_, f
       'undefined.feature': `Feature: Other\n${scenario('is not written', 'nobody defined this')}`,
       'syntax.feature': 'Feature: Broken\n  Scenario: x\n    Given it passes\n    Nonsense\n',
       'linked.feature': `Feature: Linked\n  @probara:SHOP-1\n${scenario('has results', 'it passes')}  @probara:SHOP-9\n${scenario('has none', 'it passes')}  @probara_no_repeat\n${scenario('opts out', 'it passes')}`,
+      ...Object.fromEntries(
+        Object.entries({
+          throws: scenario('is new', 'it fails'),
+          before: `  @before\n${scenario('is new', 'it passes')}`,
+          after: `  @after\n${scenario('is new', 'it passes')}`,
+          hangs: scenario('is new', 'it hangs'),
+          skips: scenario('is new', 'it fails and then skips'),
+          last: scenario('is new', 'it fails the last time'),
+          first: scenario('is new', 'it passes the last time'),
+        }).map(([name, text]) => [`always-${name}.feature`, `Feature: ${name}\n${text}`]),
+      ),
       'new.feature': `Feature: New\n${scenario('is flaky', 'it fails the second time')}${scenario('is known', 'it passes')}`,
     });
   });
@@ -156,6 +176,42 @@ module.exports = class extends Formatter { finished() { return new Promise((_, f
       ['has none', 2, 'new_test'],
       ['opts out', 1, undefined],
     ]);
+  });
+
+  const only = (name: string, ...args: string[]) => {
+    fake.setStability('SHOP', {
+      repeatNewTests: { enabled: true, steps: [{ underMs: 10_000, repeats: 2 }] },
+      knownTests: [{ caseDisplayId: 'SHOP-1', automationKey: 'x' }],
+    });
+    const plugin = ['--plugin', '@probara/cucumber-reporter/plugin'];
+    return run([...plugin, ...args, `always-${name}.feature`]);
+  };
+
+  it.each([
+    ['its step always throws', 'throws'],
+    ['a Before hook always throws', 'before'],
+    ['an After hook always throws', 'after'],
+    ['it always times out', 'hangs'],
+    ['it only fails or skips itself', 'skips'],
+  ])('exits 1 when %s, with and without retries', async (_name, feature) => {
+    // A scenario that Cucumber retries, and that skips itself then, is skipped to Cucumber.
+    for (const retry of feature === 'skips' ? ['0'] : ['0', '1']) {
+      const result = await only(feature, '--retry', retry);
+      expect(result.exitCode, result.stderr).toBe(1);
+      expect(result.stderr).not.toContain('failed and then passed');
+    }
+    const results = fake.reports().flatMap((report) => report.results);
+    expect(results.length).toBeGreaterThanOrEqual(3);
+    expect(results.filter(({ status }) => status === 'passed')).toEqual([]);
+  });
+
+  it.each([
+    ['the last attempt', 'last'],
+    ['every attempt but the last', 'first'],
+  ])('exits 0 when it failed in %s only', async (_name, feature) => {
+    const result = await only(feature);
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(result.stderr).toContain('1 new test failed and then passed when repeated');
   });
 
   it('repeats a new scenario, which passes when one attempt passed', async () => {

@@ -31,13 +31,9 @@ function messageOf(error: unknown): string {
   return typeof message === 'string' ? (message.split('\n')[0] ?? '') : 'no message';
 }
 
-/** Whether an attempt of a repeated new test passed: one that recorded no error. */
+/** Whether an attempt of a repeated new test is known to have passed. */
 function passedOnce(test: TestCase): boolean {
-  return (
-    test
-      .meta()
-      .probara?.attempts?.some(({ errors }) => errors === undefined || errors.length === 0) === true
-  );
+  return test.meta().probara?.attempts?.some(({ passed }) => passed === true) === true;
 }
 
 /** Whether Vitest fails the run for slow imports, which it only says while the reporters run. */

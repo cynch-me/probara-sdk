@@ -31,6 +31,7 @@ export interface RunnerTest {
   titlePath(): string[];
   isPending?(): boolean;
   clone(): RunnerTest;
+  skip?: () => void;
   currentRetry(): number;
   calculateTestStatus?: () => CypressTestStatus;
   state?: string | undefined;
@@ -55,6 +56,8 @@ export interface RunnerSuite {
 
 export const REPEATS_UNSUPPORTED =
   'This version of Cypress gives no way to repeat a test: new tests run once';
+
+const SKIPPED_REPEAT = 'The test skipped itself when it was repeated';
 
 export interface NewTestRepeats {
   /** What the test that runs says of itself: it may not be new, or not want to be repeated. */
@@ -165,6 +168,11 @@ function repeat(test: RunnerTest, terms: RepeatTerms): void {
   const clone = test.clone.bind(test);
   test.clone = () => {
     const next = clone();
+    // Cypress takes a test whose last attempt skips itself for a skipped one, and forgets that an
+    // attempt before it failed: a repeat that skips itself is no pass.
+    next.skip = () => {
+      throw new Error(SKIPPED_REPEAT);
+    };
     repeat(next, terms);
     return next;
   };

@@ -25,13 +25,15 @@ export interface RepeatableTask extends Block {
   /** `test.fails`: Vitest flips its outcome once every repeat ended. */
   readonly fails?: boolean | undefined;
   repeats?: unknown;
-  result?: { state?: string } | undefined;
+  result?: { state?: string; pending?: boolean | undefined } | undefined;
   meta: { probara?: ProbaraTaskMeta } & Record<string, unknown>;
 }
 
 interface RepeatState {
   startedAt: number | undefined;
   repeats: number | undefined;
+  /** The repeat that runs, from 0. */
+  repeat: number;
   failed: boolean;
 }
 
@@ -40,6 +42,8 @@ export interface NewTestRunner {
   beforeTest(test: RepeatableTask): void;
   /** Before each attempt of a test; `repeat` and `retry` count from 0. */
   beforeAttempt(test: RepeatableTask, repeat: number, retry: number): void;
+  /** Once the body of an attempt ended, before its `afterEach` hooks. */
+  afterBody(test: RepeatableTask): void;
   /** After the last attempt of a test. */
   afterTest(test: RepeatableTask): void;
 }
@@ -84,6 +88,12 @@ function addCounts(countsFile: string, tests: number, newTests: number): [number
   return totals;
 }
 
+/** Notes how the attempt that ended did: one that skipped itself neither passed nor failed. */
+function settle(test: RepeatableTask, passed: boolean): void {
+  const attempt = test.meta.probara?.attempts?.at(-1);
+  if (attempt !== undefined && attempt.skipped !== true) attempt.passed = passed;
+}
+
 export function createNewTestRunner(settings: NewTestSettings): NewTestRunner {
   const rules: RepeatRules = createRepeatRules(settings.plan);
   const repeating = new WeakMap<RepeatableTask, RepeatState>();
@@ -118,7 +128,12 @@ export function createNewTestRunner(settings: NewTestSettings): NewTestRunner {
       if (test.file === undefined || !trusted(test.file)) return;
       if (test.repeats !== undefined || test.fails === true || rules.maxRepeats === 0) return;
       if (!isNew(test)) return;
-      const state: RepeatState = { startedAt: undefined, repeats: undefined, failed: false };
+      const state: RepeatState = {
+        startedAt: undefined,
+        repeats: undefined,
+        repeat: 0,
+        failed: false,
+      };
       repeating.set(test, state);
       // Vitest compares its count with this bound before every repeat.
       test.repeats = {
@@ -139,7 +154,11 @@ export function createNewTestRunner(settings: NewTestSettings): NewTestRunner {
     },
     beforeAttempt(test, repeat, retry) {
       const state = repeating.get(test);
-      if (state === undefined || retry > 0) return;
+      if (state === undefined) return;
+      state.repeat = repeat;
+      // Vitest retries a failure only, and takes its state back first.
+      if (repeat + retry > 0) settle(test, retry === 0 && test.result?.state === 'pass');
+      if (retry > 0) return;
       // Vitest read the bound already; what it reads of `repeats` later must be a plain option.
       test.repeats = undefined;
       state.startedAt ??= now();
@@ -148,8 +167,18 @@ export function createNewTestRunner(settings: NewTestSettings): NewTestRunner {
         test.result.state = 'run';
       }
     },
+    afterBody(test) {
+      const state = repeating.get(test);
+      if (state === undefined || state.repeat === 0 || test.result?.pending !== true) return;
+      // Vitest would skip the whole test, and a failure of an earlier attempt with it.
+      const attempt = test.meta.probara?.attempts?.at(-1);
+      if (attempt !== undefined) attempt.skipped = true;
+      test.result.pending = undefined;
+      test.result.state = 'pass';
+    },
     afterTest(test) {
       const state = repeating.get(test);
+      if (state !== undefined) settle(test, test.result?.state === 'pass');
       if (state?.failed === true && test.result?.state === 'pass') test.result.state = 'fail';
     },
   };

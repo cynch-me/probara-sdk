@@ -55,6 +55,10 @@ export interface RecordedAttempt {
   errorsFrom: number;
   /** Its errors, copied once the next attempt starts: Vitest has settled them by then. */
   errors?: AttemptError[];
+  /** Whether it passed, as Vitest settled it; only on a new test that repeats, and on no other. */
+  passed?: boolean;
+  /** A repeat of a new test that skipped itself, which would skip the test with its other attempts. */
+  skipped?: boolean;
   /** The lines of the `probara.*` helpers called in this attempt, in the order they were written. */
   lines?: ChannelLine[];
   /**
@@ -249,6 +253,15 @@ export function entriesBetween(
   );
 }
 
+/** How an attempt ended: as Vitest settled it when that is known, else by its errors. */
+function stateOf(
+  { passed, skipped }: RecordedAttempt,
+  errors: readonly AttemptError[],
+): 'passed' | 'failed' | 'skipped' {
+  if (skipped === true) return 'skipped';
+  return passed === false || errors.length > 0 ? 'failed' : 'passed';
+}
+
 export function executionsOf(
   recorded: readonly RecordedAttempt[] | undefined,
   ended: EndedTest,
@@ -312,7 +325,7 @@ export function executionsOf(
       return {
         repeat,
         retry,
-        state: errors.length > 0 ? 'failed' : 'passed',
+        state: stateOf(attempt, errors),
         errors,
         ...(durationMs === undefined ? {} : { durationMs }),
         startedAt,
@@ -323,7 +336,7 @@ export function executionsOf(
     }
     const errors = attempt.errors ?? ended.errors.slice(attempt.errorsFrom);
     const kept = ended.state === 'skipped' || ended.state === 'pending';
-    const state = kept ? ended.state : errors.length > 0 ? 'failed' : 'passed';
+    const state = kept ? ended.state : stateOf(attempt, errors);
     return {
       repeat,
       retry,

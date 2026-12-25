@@ -110,10 +110,14 @@ export function runOutcomeOf(facts: RunFacts): RunOutcome {
   );
   const failures: TestResultInput[] = [];
   const flakyNewTests: TestResultInput[] = [];
+  const named = new Set<string>();
   for (const { label, test, input } of failed) {
     if (input === undefined) {
       otherFailures.push(`Failed, and is not reported to Probara: ${label}`);
     } else {
+      // A new test that failed in several of its repeats is one failure.
+      if (repeated.has(test) && named.has(test)) continue;
+      named.add(test);
       const flakyNew = !failOnFlaky && repeated.has(test) && passed.has(test);
       (flakyNew ? flakyNewTests : failures).push(input);
     }

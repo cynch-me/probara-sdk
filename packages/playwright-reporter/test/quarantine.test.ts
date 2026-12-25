@@ -219,6 +219,62 @@ describe('quarantine and repeats in playwright test', () => {
       TIMEOUT,
     );
 
+    const only = async (body: string, config: string) => {
+      fake.setStability('PRB', { repeatNewTests: REPEATS, knownTests: [known('passes')] });
+      return run(
+        { 'cart.spec.js': PASSES + body },
+        { config: `repeatEach: 11, ${config}`, env: { PROBARA_REPEAT_NEW_TESTS: '1' } },
+      );
+    };
+
+    it.each<[string, string, string?]>([
+      ['its body always throws', "test('is new', () => { throw new Error('no'); });\n"],
+      [
+        'a beforeEach always throws',
+        "test.beforeEach(({}, info) => { if (info.title === 'is new') throw new Error('no'); });\ntest('is new', () => {});\n",
+      ],
+      [
+        'an afterEach always throws',
+        "test.afterEach(({}, info) => { if (info.title === 'is new') throw new Error('no'); });\ntest('is new', () => {});\n",
+      ],
+      ['it always times out', "test('is new', () => new Promise(() => {}));\n", 'timeout: 700,'],
+      [
+        'it only fails or skips itself',
+        "test('is new', ({}, info) => { test.skip(info.repeatEachIndex > 0); throw new Error('no'); });\n",
+      ],
+    ])(
+      'exits 1 when %s, with and without retries',
+      async (_name, body, config = '') => {
+        for (const retries of [0, 1]) {
+          const result = await only(body, `${config} retries: ${retries}`);
+          expect(result.exitCode, result.stderr).toBe(1);
+          expect(result.stderr).not.toContain('failed and then passed');
+        }
+        expect(
+          entries().filter(
+            ([key, , , status]) => key !== 'cart.spec.js > passes' && status === 'passed',
+          ),
+        ).toEqual([]);
+      },
+      TIMEOUT,
+    );
+
+    it.each([
+      ['the last attempt', 'info.repeatEachIndex === 2'],
+      ['every attempt but the last', 'info.repeatEachIndex < 2'],
+    ])(
+      'exits 0 when it failed in %s only',
+      async (_name, fails) => {
+        const result = await only(
+          `test('is new', ({}, info) => { if (${fails}) throw new Error('no'); });\n`,
+          '',
+        );
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.stderr).toContain('1 new test failed and then passed when repeated');
+      },
+      TIMEOUT,
+    );
+
     it(
       'takes a test linked to a case that never ran for a new one, and repeats none that opts out',
       async () => {

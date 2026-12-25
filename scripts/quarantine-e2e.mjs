@@ -16,10 +16,14 @@
  * with a name never used before fails its first attempt and passes later. The command must exit 0; with
  * `--fail-on-flaky` it must not. Against a real Probara, first turn on "repeat new tests" in the stability
  * settings of the project, with "fail on flaky" off, and on for a second run with `--fail-on-flaky`.
- * The fake one needs neither: it runs both. pytest is not there: `probara` reads its JUnit report when
- * the tests are over, so it cannot run one again.
+ * The fake one needs neither: it runs both.
  *
  *   node scripts/quarantine-e2e.mjs --new-tests [--fail-on-flaky] [--tool jest,cypress]
+ *
+ * `--new-tests-broken` does the same with a new test that fails in every attempt: no command may exit 0,
+ * whatever "fail on flaky" says.
+ *
+ *   node scripts/quarantine-e2e.mjs --new-tests-broken [--tool vitest,cypress]
  *
  * QUARANTINE_E2E_DIR is the folder of the projects (a temporary one by default).
  */
@@ -45,6 +49,7 @@ const { values: flags } = parseArgs({
     scenario: { type: 'string' },
     seed: { type: 'boolean', default: false },
     'new-tests': { type: 'boolean', default: false },
+    'new-tests-broken': { type: 'boolean', default: false },
     'fail-on-flaky': { type: 'boolean', default: false },
     keep: { type: 'boolean', default: false },
     verbose: { type: 'boolean', default: false },
@@ -277,6 +282,7 @@ const failsOnce = (marker) => `if (!existsSync(${JSON.stringify(marker)})) {
     writeFileSync(${JSON.stringify(marker)}, '');
     throw new Error('the first attempt fails');
   }`;
+const FAILS_ALWAYS = "throw new Error('every attempt fails');";
 const FS = "import { existsSync, writeFileSync } from 'node:fs';";
 
 /** What each tool that repeats needs on top of its project, and its file with the new test. */
@@ -286,11 +292,11 @@ const NEW_TESTS = {
       'playwright.config.mjs':
         "export default { testDir: 'tests', workers: 1, repeatEach: 11, reporter: [['list'], ['@probara/playwright-reporter', { repeatNewTests: true }]] };\n",
     },
-    fresh: (name, marker) => ({
+    fresh: (name, fails) => ({
       'tests/fresh.spec.mjs': `${FS}
 import { test } from '@playwright/test';
 test('${name}', () => {
-  ${failsOnce(marker)}
+  ${fails}
 });
 `,
     }),
@@ -300,20 +306,20 @@ test('${name}', () => {
       'jest.config.cjs':
         "module.exports = { reporters: ['default', '@probara/jest-reporter'], setupFilesAfterEnv: ['@probara/jest-reporter/setup'] };\n",
     },
-    fresh: (name, marker) => ({
+    fresh: (name, fails) => ({
       'tests/fresh.test.js': `const { existsSync, writeFileSync } = require('node:fs');
 test('${name}', () => {
-  ${failsOnce(marker)}
+  ${fails}
 });
 `,
     }),
   },
   vitest: {
-    fresh: (name, marker) => ({
+    fresh: (name, fails) => ({
       'tests/fresh.test.js': `${FS}
 import { test } from 'vitest';
 test('${name}', () => {
-  ${failsOnce(marker)}
+  ${fails}
 });
 `,
     }),
@@ -327,11 +333,11 @@ test('${name}', () => {
       'cypress/support.js': "require('@probara/cypress-reporter/support');\n",
     },
     // The spec runs in the browser, where a variable outlives the attempt.
-    fresh: (name) => ({
+    fresh: (name, _fails, isBroken) => ({
       'cypress/e2e/fresh.cy.js': `let attempts = 0;
 it('${name}', () => {
   attempts += 1;
-  if (attempts === 1) throw new Error('the first attempt fails');
+  if (${isBroken ? 'attempts > 0' : 'attempts === 1'}) throw new Error('the first attempt fails');
 });
 `,
     }),
@@ -341,7 +347,7 @@ it('${name}', () => {
       'cucumber.mjs':
         "export default { format: ['@probara/cucumber-reporter'], plugin: ['@probara/cucumber-reporter/plugin'] };\n",
     },
-    fresh: (name, marker) => ({
+    fresh: (name, fails) => ({
       'features/fresh.feature': `Feature: Fresh
   Scenario: ${name}
     Given the first attempt fails
@@ -349,7 +355,7 @@ it('${name}', () => {
       'features/support/fresh.mjs': `${FS}
 import { Given } from '@cucumber/cucumber';
 Given('the first attempt fails', () => {
-  ${failsOnce(marker)}
+  ${fails}
 });
 `,
     }),
@@ -444,7 +450,7 @@ function environment(extra) {
 
 const cli = (project) => join(project, 'node_modules', '@probara', 'cli', 'dist', 'cli.js');
 
-async function runTool(tool, project, env) {
+async function runTool(tool, project, env, repeats) {
   const node = process.execPath;
   const python = IS_WINDOWS ? 'python' : 'python3';
   const options = { cwd: project, env };
@@ -454,7 +460,8 @@ async function runTool(tool, project, env) {
     return { code: imported.code, output: tests.output + imported.output };
   }
   if (tool.python !== undefined) {
-    return run(node, [cli(project), ...tool.probara, '--', python, ...tool.python], options);
+    const args = [...tool.probara, ...(repeats?.(python) ?? []), '--', python, ...tool.python];
+    return run(node, [cli(project), ...args], options);
   }
   if (tool.wrapped !== undefined) {
     const bin = join(project, 'node_modules', tool.wrapped);
@@ -476,15 +483,21 @@ if (!isReal && flags.seed) {
   console.error('--seed is for a real Probara: set PROBARA_BASE_URL');
   process.exit(2);
 }
+const isBroken = flags['new-tests-broken'];
+const withNewTests = flags['new-tests'] || isBroken;
+if (flags['new-tests'] && isBroken) {
+  console.error('Give --new-tests or --new-tests-broken, not both');
+  process.exit(2);
+}
 if (flags['fail-on-flaky'] && !flags['new-tests']) {
   console.error('--fail-on-flaky goes with --new-tests');
   process.exit(2);
 }
-if (flags['new-tests'] && (flags.seed || flags.scenario !== undefined)) {
-  console.error('--new-tests takes neither --seed nor --scenario');
+if (withNewTests && (flags.seed || flags.scenario !== undefined)) {
+  console.error('--new-tests and --new-tests-broken take neither --seed nor --scenario');
   process.exit(2);
 }
-const toolNames = chosen(flags['new-tests'] ? NEW_TESTS : TOOLS, flags.tool, 'tool');
+const toolNames = chosen(withNewTests ? NEW_TESTS : TOOLS, flags.tool, 'tool');
 const scenarioNames = flags.seed
   ? ['quarantine-off']
   : chosen(SCENARIOS, flags.scenario, 'scenario').filter(
@@ -524,7 +537,7 @@ function report(toolName, name, isExcused, { code: exitCode, output }) {
 
 async function checkNewTests(toolName, project) {
   const tool = TOOLS[toolName];
-  const { files = {}, fresh } = NEW_TESTS[toolName];
+  const { files = {}, fresh, repeats } = NEW_TESTS[toolName];
   const start = (name, extra) =>
     runTool(
       tool,
@@ -534,6 +547,7 @@ async function checkNewTests(toolName, project) {
         PROBARA_RUN_NAME: `new tests e2e: ${toolName}, ${name}`,
         ...extra,
       }),
+      repeats,
     );
   const known = await start('known tests', { PROBARA_REPEAT_NEW_TESTS: '0' });
   if (known.code !== 0) {
@@ -551,9 +565,11 @@ async function checkNewTests(toolName, project) {
   for (const failOnFlaky of isReal ? [flags['fail-on-flaky']] : [false, true]) {
     fake?.setStability(code, { knownTests, repeatNewTests: { enabled: true, failOnFlaky } });
     const id = `${Date.now().toString(36)}${failOnFlaky ? 'f' : 'p'}`;
-    writeFiles(project, fresh(`${FRESH} ${id}`, join(project, `first-attempt-${id}`)));
-    const name = failOnFlaky ? 'new-test-strict' : 'new-test';
-    report(toolName, name, !failOnFlaky, await start(name));
+    const marker = join(project, `first-attempt-${id}`);
+    const fails = isBroken ? FAILS_ALWAYS : failsOnce(marker);
+    writeFiles(project, fresh(`${FRESH} ${id}`, fails, isBroken, marker));
+    const name = `new-test${isBroken ? '-broken' : ''}${failOnFlaky ? '-strict' : ''}`;
+    report(toolName, name, !failOnFlaky && !isBroken, await start(name));
   }
 }
 
@@ -571,7 +587,7 @@ try {
         join(project, 'node_modules', name),
       );
     }
-    if (flags['new-tests']) {
+    if (withNewTests) {
       await checkNewTests(toolName, project);
       continue;
     }

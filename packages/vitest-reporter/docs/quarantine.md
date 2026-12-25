@@ -77,7 +77,8 @@ or 2 times: the longer it takes, the fewer. One that takes over five minutes is 
 Nothing to add: the reporter sets it up in every Vitest project.
 
 Every attempt is a result in Probara, marked as a repeat. A new test passes when any attempt passed,
-unless the project says that a flaky new test fails the job.
+unless the project says that a flaky new test fails the job. An attempt that skips itself or does not end
+is no pass.
 
 - Nothing is repeated when Probara cannot be reached, or when too many tests look new at once (over 30
   tests and over 30% of the run, by default): that is a renamed folder, not new tests.

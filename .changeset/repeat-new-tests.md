@@ -14,6 +14,9 @@ reporter, Cucumber its plugin (`@probara/cucumber-reporter/plugin`), Cypress its
 `repeatNewTests: true` with `repeatEach: 11`. `repeatNewTests: false` (`PROBARA_REPEAT_NEW_TESTS=0`) turns
 it off for a run.
 
+A repeated test passes only with an attempt that is known to have passed: one that always throws, times out,
+fails in a hook or skips itself fails the run.
+
 A test linked by a case id is new until one of its cases has a result. A test that cannot run twice opts
 out: `probara.noRepeat()` in Jest, Vitest and Cypress, the annotation `probara_no_repeat` in Playwright,
 and the tag `@probara_no_repeat` in Cucumber.

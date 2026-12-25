@@ -5,9 +5,11 @@
  * the head branch of the pull request, never the temporary merge commit the CI checks out: that is
  * the commit the results are compared by.
  */
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { detectCiSource, envReader, type CiInfo, type ReadTextFile } from './ci.js';
 import { repositoryOf } from './git.js';
+import { MAX_UPLOAD_MACHINE_LENGTH } from './limits.js';
 import type { CiSource, RunSourceProvider } from './source.js';
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -452,6 +454,26 @@ const OTHER_PROVIDERS: readonly OtherProvider[] = [
 ];
 
 const FALSE = /^(?:false|0|no|off)$/i;
+/** What tells one execution of a job from every other of its CI run, matrix legs included. */
+const MACHINES: Readonly<Record<string, (read: Read) => string | undefined>> = {
+  // A self-hosted runner without a tracking id still has a name of its own.
+  github_actions: (read) => read('RUNNER_TRACKING_ID') ?? read('RUNNER_NAME'),
+  gitlab_ci: (read) => read('CI_JOB_ID'),
+  circleci: (read) => read('CIRCLE_WORKFLOW_JOB_ID'),
+  azure_pipelines: (read) => read('SYSTEM_JOBID'),
+  buildkite: (read) => read('BUILDKITE_JOB_ID'),
+  // One build runs its stages on several nodes under one tag.
+  jenkins: (read) =>
+    join([read('NODE_NAME'), read('BUILD_TAG')], (node, build) => `${node} ${build}`),
+  bitbucket_pipelines: (read) => read('BITBUCKET_STEP_UUID'),
+};
+
+/** `value` as it is, or its digest when the server would not take it whole. */
+function machineOf(value: string | undefined): string | undefined {
+  if (value === undefined || value.length <= MAX_UPLOAD_MACHINE_LENGTH) return value;
+  return `sha256:${createHash('sha256').update(value).digest('hex')}`;
+}
+
 const TRUE = /^(?:true|1|yes|on)$/i;
 
 /** The `PROBARA_*` variables that override a detected field. */
@@ -469,6 +491,7 @@ const OVERRIDES: readonly (readonly [keyof CiSource, string])[] = [
   ['ciJob', 'PROBARA_CI_JOB'],
   ['ciJobUrl', 'PROBARA_CI_JOB_URL'],
   ['shard', 'PROBARA_SHARD'],
+  ['machine', 'PROBARA_MACHINE'],
   ['buildUrl', 'PROBARA_BUILD_URL'],
 ];
 const NUMBERS: ReadonlySet<string> = new Set(['pullRequestNumber', 'ciRunAttempt']);
@@ -501,7 +524,11 @@ export function detectCiContext(
   };
   const added = details?.read(read, base, readFile) ?? {};
   const provider = details?.provider ?? other?.provider ?? (generic ? 'other' : undefined);
-  const values: Record<string, unknown> = { ...found, provider };
+  const values: Record<string, unknown> = {
+    ...found,
+    provider,
+    machine: machineOf(MACHINES[provider ?? '']?.(read)),
+  };
   for (const [field, value] of Object.entries(added))
     if (value !== undefined) values[field] = value;
   // Buildkite names the commit HEAD until its checkout resolves it: git knows it.

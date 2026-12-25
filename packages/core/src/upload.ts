@@ -87,7 +87,7 @@ export function uploadFactsOf(
   }
   const startedAt = (options.now?.() ?? new Date()).toISOString();
   const key = randomUUID();
-  const { ci, variant, pullRequestUrl, jobUrl, shard } = config.upload;
+  const { ci, variant, pullRequestUrl, jobUrl, shard, machine } = config.upload;
   const own = {
     key,
     ...textField(
@@ -122,6 +122,7 @@ export function uploadFactsOf(
         ...(ciJob === undefined ? {} : { job: ciJob }),
         ...(jobUrl === undefined ? {} : { jobUrl }),
         ...textField('shard', options.shard ?? shard, MAX_UPLOAD_LABEL_LENGTH),
+        ...(machine === undefined ? {} : { machine }),
         startedAt,
       },
     };

@@ -205,6 +205,8 @@ export const MAX_UPLOAD_CLIENT_LENGTH = 120;
 
 /** The test framework (`upload.framework`) and the shard (`upload.shard`): 1..80. */
 export const MAX_UPLOAD_LABEL_LENGTH = 80;
+/** The `machine` of an upload. */
+export const MAX_UPLOAD_MACHINE_LENGTH = 120;
 
 /** The variant of an upload (`upload.variant`: 1..255). */
 export const MAX_VARIANT_LENGTH = 255;

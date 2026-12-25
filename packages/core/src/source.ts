@@ -10,6 +10,7 @@ import {
   MAX_PULL_REQUEST_NUMBER,
   MAX_REPOSITORY_LENGTH,
   MAX_UPLOAD_LABEL_LENGTH,
+  MAX_UPLOAD_MACHINE_LENGTH,
   REPOSITORY_PATH_PATTERN,
   REPOSITORY_PATTERN,
 } from './limits.js';
@@ -76,6 +77,11 @@ export interface CiSource extends RunSource {
   ciJobUrl?: string;
   /** The part of the tests this job runs, such as `2/5`. */
   shard?: string;
+  /**
+   * The execution of the job on one machine, unlike in every other job of the CI run: the legs of a
+   * matrix share their workflow, job and attempt, and only this tells their results apart.
+   */
+  machine?: string;
 }
 
 const PROVIDERS: readonly string[] = RUN_SOURCE_PROVIDERS;
@@ -114,7 +120,10 @@ export function sanitizeRunSource(source: CiSource, warn: (message: string) => v
   const sanitized: CiSource = {};
 
   /** A one-line text field of 1..`max` characters, without control characters. */
-  const text = (field: 'branch' | 'commitAuthor' | 'workflow' | 'ciJob' | 'shard', max: number) => {
+  const text = (
+    field: 'branch' | 'commitAuthor' | 'workflow' | 'ciJob' | 'shard' | 'machine',
+    max: number,
+  ) => {
     const raw = source[field];
     if (raw === undefined) return;
     const value = removeControlCharacters(raw).trim();
@@ -208,6 +217,7 @@ export function sanitizeRunSource(source: CiSource, warn: (message: string) => v
   url('pullRequestUrl');
   url('ciJobUrl');
   text('shard', MAX_UPLOAD_LABEL_LENGTH);
+  text('machine', MAX_UPLOAD_MACHINE_LENGTH);
   if (source.ci !== undefined) sanitized.ci = source.ci;
 
   return sanitized;

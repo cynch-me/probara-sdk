@@ -218,6 +218,7 @@ export interface ResolvedUpload {
   readonly pullRequestUrl?: string;
   readonly jobUrl?: string;
   readonly shard?: string;
+  readonly machine?: string;
   readonly variant?: string;
 }
 
@@ -886,6 +887,7 @@ const SOURCE_FIELDS: readonly (readonly [keyof CiSource, 'string' | 'number' | '
   ['pullRequestUrl', 'string'],
   ['ciJobUrl', 'string'],
   ['shard', 'string'],
+  ['machine', 'string'],
   ['ci', 'boolean'],
 ];
 
@@ -913,7 +915,7 @@ function resolveSource(
 
 /** `source` as a run carries it, and what only the upload does. */
 function splitSource(source: CiSource): { source: RunSource; upload: ResolvedUpload } {
-  const { ci = false, pullRequestUrl, ciJobUrl, shard, ...run } = source;
+  const { ci = false, pullRequestUrl, ciJobUrl, shard, machine, ...run } = source;
   return {
     source: run,
     upload: {
@@ -921,6 +923,7 @@ function splitSource(source: CiSource): { source: RunSource; upload: ResolvedUpl
       ...(pullRequestUrl === undefined ? {} : { pullRequestUrl }),
       ...(ciJobUrl === undefined ? {} : { jobUrl: ciJobUrl }),
       ...(shard === undefined ? {} : { shard }),
+      ...(machine === undefined ? {} : { machine }),
     },
   };
 }

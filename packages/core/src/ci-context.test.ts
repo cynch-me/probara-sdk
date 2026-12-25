@@ -206,6 +206,7 @@ describe('detectCiContext', () => {
       ciRunAttempt: 1,
       ciJob: 'e2e',
       ciJobUrl: 'https://dev.azure.com/acme/Shop/_build/results?buildId=301&view=logs&j=ab-1',
+      machine: 'ab-1',
       buildUrl: 'https://dev.azure.com/acme/Shop/_build/results?buildId=301',
     });
   });
@@ -267,6 +268,7 @@ describe('detectCiContext', () => {
       pullRequestUrl: 'https://bitbucket.org/acme/shop/pull-requests/4',
       ciRunId: '{ab-1}',
       ciJobUrl: 'https://bitbucket.org/acme/shop/pipelines/results/15/steps/%7Bcd-2%7D',
+      machine: '{cd-2}',
       shard: '2/3',
       buildUrl: 'https://bitbucket.org/acme/shop/pipelines/results/15',
     });
@@ -301,6 +303,7 @@ describe('detectCiContext', () => {
       ciRunAttempt: 2,
       ciJob: 'E2E',
       ciJobUrl: 'https://buildkite.com/acme/shop/builds/4#job-1',
+      machine: 'job-1',
       shard: '1/2',
       buildUrl: 'https://buildkite.com/acme/shop/builds/4',
     });
@@ -470,6 +473,7 @@ describe('detectCiContext', () => {
         PROBARA_CI_JOB: 'e2e',
         PROBARA_CI_JOB_URL: 'https://ci.acme.test/77',
         PROBARA_SHARD: '1/2',
+        PROBARA_MACHINE: 'mac-mini-3',
         PROBARA_BUILD_URL: 'https://ci.acme.test/builds/77',
       }),
     ).toEqual({
@@ -487,7 +491,46 @@ describe('detectCiContext', () => {
       ciJob: 'e2e',
       ciJobUrl: 'https://ci.acme.test/77',
       shard: '1/2',
+      machine: 'mac-mini-3',
       buildUrl: 'https://ci.acme.test/builds/77',
     });
+  });
+
+  it.each<[string, Record<string, string>, string | undefined]>([
+    [
+      'GitHub Actions',
+      { GITHUB_ACTIONS: 'true', RUNNER_TRACKING_ID: 'github_ab-1', RUNNER_NAME: 'r' },
+      'github_ab-1',
+    ],
+    ['a runner without a tracking id', { GITHUB_ACTIONS: 'true', RUNNER_NAME: 'mac-3' }, 'mac-3'],
+    ['GitLab CI', { GITLAB_CI: 'true', CI_JOB_ID: '99' }, '99'],
+    ['CircleCI', { CIRCLECI: 'true', CIRCLE_WORKFLOW_JOB_ID: 'ab-2' }, 'ab-2'],
+    ['Azure Pipelines', { TF_BUILD: 'True', SYSTEM_JOBID: 'ab-3' }, 'ab-3'],
+    ['Buildkite', { BUILDKITE: 'true', BUILDKITE_JOB_ID: 'ab-4' }, 'ab-4'],
+    [
+      'Jenkins',
+      { JENKINS_URL: 'https://ci', NODE_NAME: 'linux-1', BUILD_TAG: 'jenkins-shop-8' },
+      'linux-1 jenkins-shop-8',
+    ],
+    [
+      'Jenkins without its node',
+      { JENKINS_URL: 'https://ci', BUILD_TAG: 'jenkins-shop-8' },
+      undefined,
+    ],
+    [
+      'Bitbucket Pipelines',
+      { BITBUCKET_BUILD_NUMBER: '7', BITBUCKET_STEP_UUID: '{ab-5}' },
+      '{ab-5}',
+    ],
+    ['another CI', { TRAVIS: 'true', RUNNER_NAME: 'x' }, undefined],
+  ])('names the machine of the job in %s', (_name, env, machine) => {
+    expect(sourceOf({ CI: 'true', ...env }).machine).toBe(machine);
+  });
+
+  it('sends the digest of a machine too long to send', () => {
+    const env = (tag: string) => ({ JENKINS_URL: 'https://ci', NODE_NAME: 'n', BUILD_TAG: tag });
+    const [one, two] = ['a', 'b'].map((end) => sourceOf(env('x'.repeat(200) + end)).machine);
+    expect(one).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(one).not.toBe(two);
   });
 });

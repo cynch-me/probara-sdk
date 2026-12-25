@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { QuarantinedTest, ReportRequest, StabilityPolicyPage } from './api.js';
-import { createReporter, type ReporterOptions } from './reporter.js';
+import { resolveConfig } from './config.js';
+import { createReporter, previewQuarantine, type ReporterOptions } from './reporter.js';
 import type { RunOutcome } from './quarantine.js';
 import type { TestResultInput } from './result.js';
 
@@ -388,5 +389,59 @@ describe('quarantine', () => {
     expect(lines).toEqual([
       "error: Probara reporting is off: quarantine must be true, false or 'dry-run'",
     ]);
+  });
+});
+
+describe('previewQuarantine', () => {
+  const preview = async (quarantine: ReporterOptions['quarantine'], status = 200) => {
+    const urls: string[] = [];
+    const lines: string[] = [];
+    const log = (message: string) => {
+      lines.push(message);
+    };
+    const resolution = resolveConfig(quarantine === undefined ? {} : { quarantine }, ENV);
+    if (!resolution.ok) throw new Error('the configuration is valid');
+    const summary = await previewQuarantine(
+      resolution.config,
+      { failures: [one], originalExitCode: 3 },
+      {
+        sleep: () => Promise.resolve(),
+        logger: { debug: () => undefined, info: log, warn: log, error: log },
+        fetch: (url) => {
+          urls.push(url as string);
+          const page = {
+            quarantineEnabled: true,
+            quarantined: [test('pays')],
+            repeatNewTests: {
+              enabled: false,
+              failOnFlaky: false,
+              steps: [],
+              faultyMinTests: 30,
+              faultyPercent: 30,
+            },
+            nextCursor: null,
+          };
+          return Promise.resolve(new Response(JSON.stringify(page), { status }));
+        },
+      },
+    );
+    return { summary, urls, lines };
+  };
+
+  it('reads the policy, says what quarantine would do, and sends nothing', async () => {
+    const { summary, urls, lines } = await preview(undefined);
+    expect(summary).toMatchObject({
+      status: 'dry_run',
+      wouldExcuse: true,
+      originalExitCode: 3,
+      exitCode: 3,
+    });
+    expect(urls).toEqual(['https://app.probara.test/api/v1/projects/SHOP/stability/ci-policy']);
+    expect(lines.at(-1)).toBe('Quarantine dry run: the exit code stays 3 and would be 0');
+  });
+
+  it('asks nothing when quarantine is off, and says when Probara refused', async () => {
+    expect(await preview(false)).toMatchObject({ summary: { status: 'off' }, urls: [] });
+    expect((await preview(undefined, 403)).summary?.status).toBe('unavailable');
   });
 });

@@ -41,12 +41,11 @@ import {
 } from './limits.js';
 import {
   identityOf,
-  judge,
   quarantineLines,
-  type JudgedFailure,
   type QuarantineSummary,
   type RunOutcome,
 } from './quarantine.js';
+import { createQuarantineDecider } from './quarantine-decision.js';
 import {
   entryTotals,
   fanOutByCase,
@@ -56,7 +55,6 @@ import {
   type TestResultInput,
 } from './result.js';
 import {
-  caseUrlOf,
   clientOf,
   isOptionsObject,
   loggerOf,
@@ -70,12 +68,7 @@ import {
   type RuntimeOptions,
 } from './runtime.js';
 import { headerOf, writeResultsFile, type ResultsFileHeader } from './results-file.js';
-import {
-  policyClientOf,
-  quarantineMatcher,
-  readStabilityPolicy,
-  type QuarantineMatcher,
-} from './stability-policy.js';
+import { policyClientOf } from './stability-policy.js';
 import { toSingleLine, truncate } from './text.js';
 import { uploadFactsOf, type UploadFacts, type UploadOptions } from './upload.js';
 
@@ -651,6 +644,49 @@ export function projectOfCase(
   return config.projects.some((project) => project.projectId === code) ? code : undefined;
 }
 
+/**
+ * What quarantine would do with `outcome`, without sending anything: the policy is read, and the
+ * decision is a dry run whatever the configuration says. For the dry run of a command; logged like
+ * the decision of a reporter. `undefined` for a run that did not fail.
+ */
+export async function previewQuarantine(
+  config: ResolvedConfig,
+  outcome: RunOutcome,
+  options: RuntimeOptions = {},
+): Promise<QuarantineSummary | undefined> {
+  const secrets = [config.apiToken];
+  const logger = safeLogger(
+    options.logger ?? createConsoleLogger({ debug: config.debug }),
+    secrets,
+  );
+  const entriesOf = (input: TestResultInput): ReportResultEntry[] => {
+    try {
+      const { status } = applyStatusRules(input.status, config);
+      return fanOutByCase({ ...input, status }).map(
+        (copy) => toReportEntry(copy, { rootDir: config.rootDir }).entry,
+      );
+    } catch {
+      return [];
+    }
+  };
+  const decision = await createQuarantineDecider({
+    config: { ...config, quarantine: config.quarantine === 'off' ? 'off' : 'dry-run' },
+    policyClient: policyClientOf(config, options, logger),
+    entriesOf,
+    titleOf,
+    projectOf: (entry) => projectOfCase(entry.caseDisplayId, config),
+    describeError: (error) => redact(messageOf(error), secrets),
+  }).decide(outcome);
+  if (decision !== undefined) logDecision(decision, logger);
+  return decision;
+}
+
+function logDecision(quarantine: QuarantineSummary, logger: Logger): void {
+  const level =
+    quarantine.status === 'unavailable' || quarantine.reason !== undefined ? 'warn' : 'info';
+  for (const line of quarantineLines(quarantine)) logger[level](line);
+}
+
 /** The reports of one project: its run, its buffer and what it did. */
 interface Session {
   readonly projectId: string;
@@ -730,13 +766,18 @@ function activeReporter(
   const ownersOf = readCodeowners(repositoryRoot, config.codeowners, (message) => {
     logger.warn(message);
   });
-  const policyClient = policyClientOf(config, options, logger);
-  /** The quarantined tests of each project, read once: when its first failure is sent. */
-  const matchers = new Map<string, Promise<QuarantineMatcher | undefined>>();
   /** The failures Probara recorded, and those of them recorded as quarantined, by identity. */
   const recordedFailures = new Set<string>();
   const recordedQuarantined = new Set<string>();
   const clean = (text: string) => redact(text, [config.apiToken]);
+  const { quarantinedIn, decide } = createQuarantineDecider({
+    config,
+    policyClient: policyClientOf(config, options, logger),
+    entriesOf: (input) => (convert(input) ?? []).map(({ conversion }) => conversion.entry),
+    titleOf,
+    projectOf: (entry) => projectOfCase(entry.caseDisplayId, config),
+    describeError: (error) => clean(messageOf(error)),
+  });
   const summary = emptySummary('empty');
   const warned = new Set<string>();
   /** Whether results may go to other projects: log lines and errors then name the project. */
@@ -754,22 +795,6 @@ function activeReporter(
   /** The results of every report that was not sent, in order: what a results file keeps. */
   const unsent: TestResultInput[] = [];
 
-  /**
-   * The quarantined tests of a project; `undefined` when the project does not use quarantine.
-   * Rejects, every time, when Probara could not say.
-   */
-  function quarantinedIn(projectId: string): Promise<QuarantineMatcher | undefined> {
-    const known = matchers.get(projectId);
-    if (known !== undefined) return known;
-    const reading = readStabilityPolicy(policyClient, projectId, config).then((policy) =>
-      policy.quarantineEnabled ? quarantineMatcher(policy.quarantined) : undefined,
-    );
-    // Whoever needs it handles the failure: a report goes without the mark, the decision warns.
-    reading.catch(() => undefined);
-    matchers.set(projectId, reading);
-    return reading;
-  }
-
   /** Marks the failures of `batch` that do not block because their test is quarantined. */
   async function markQuarantined(session: Session, batch: readonly Pending[]): Promise<void> {
     if (config.quarantine !== 'on') return;
@@ -778,68 +803,6 @@ function activeReporter(
     const matcher = await quarantinedIn(session.projectId).catch(() => undefined);
     if (matcher === undefined) return;
     for (const { entry } of failed) if (matcher(entry) !== undefined) entry.quarantined = true;
-  }
-
-  /**
-   * What quarantine decides about `outcome`, before the last reports are sent: an `excused` run
-   * still has to be recorded. `undefined` for a run that did not fail.
-   */
-  async function decide(outcome: RunOutcome | undefined): Promise<QuarantineSummary | undefined> {
-    if (outcome === undefined) return undefined;
-    const { failures, flakyNewTests = [], otherFailures = [], originalExitCode } = outcome;
-    const failed = failures.length + flakyNewTests.length + otherFailures.length > 0;
-    if (!failed && !((originalExitCode ?? 0) > 0)) return undefined;
-    const code = originalExitCode === undefined || originalExitCode === 0 ? 1 : originalExitCode;
-    let mode = config.quarantine;
-    let unreadable: string | undefined;
-    const policy = { enabled: false };
-    /** The entries of `input` with the quarantined test of each. */
-    const judged = async (input: TestResultInput, useQuarantine: boolean) => {
-      const entries: JudgedFailure['entries'][number][] = [];
-      for (const { conversion } of convert(input) ?? []) {
-        const { entry } = conversion;
-        const projectId = projectOfCase(entry.caseDisplayId, config);
-        const matcher =
-          useQuarantine && projectId !== undefined ? await quarantinedIn(projectId) : undefined;
-        policy.enabled ||= matcher !== undefined;
-        const test = matcher?.(entry);
-        const url =
-          test === undefined || projectId === undefined
-            ? undefined
-            : caseUrlOf(config, projectId, test.caseDisplayId);
-        entries.push({ entry, test, url });
-      }
-      return { title: titleOf(input), entries };
-    };
-    const judgedAll = (useQuarantine: boolean) =>
-      Promise.all(failures.map((input) => judged(input, useQuarantine)));
-    let judgedFailures: JudgedFailure[];
-    try {
-      judgedFailures = await judgedAll(mode !== 'off');
-      if (failures.length > 0 && !policy.enabled) mode = 'off';
-    } catch (error) {
-      unreadable = clean(messageOf(error));
-      judgedFailures = await judgedAll(false);
-    }
-    const decision = judge({
-      mode,
-      failures: judgedFailures,
-      flakyNewTests: await Promise.all(flakyNewTests.map((input) => judged(input, false))),
-      otherFailures,
-      originalExitCode: code,
-    });
-    if (unreadable !== undefined) {
-      return { ...decision, status: 'unavailable', reason: unreadable };
-    }
-    return decision.status === 'excused' && outcome.exitCodeFixed !== undefined
-      ? {
-          ...decision,
-          status: 'blocked',
-          wouldExcuse: true,
-          reason: outcome.exitCodeFixed,
-          exitCode: decision.originalExitCode,
-        }
-      : decision;
   }
 
   /** Why an excused run must keep its exit code after all: a failure nobody can see in Probara. */
@@ -1445,11 +1408,7 @@ function activeReporter(
   }
 
   function logQuarantine(): void {
-    const { quarantine } = summary;
-    if (quarantine === undefined) return;
-    const level =
-      quarantine.status === 'unavailable' || quarantine.reason !== undefined ? 'warn' : 'info';
-    for (const line of quarantineLines(quarantine)) logger[level](line);
+    if (summary.quarantine !== undefined) logDecision(summary.quarantine, logger);
   }
 
   async function finish(outcome: RunOutcome | undefined): Promise<ReportSummary> {

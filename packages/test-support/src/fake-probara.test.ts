@@ -366,6 +366,44 @@ describe('the fake Probara', () => {
   });
 });
 
+describe('the stability routes of the fake Probara', () => {
+  const quarantined = (name: string) => ({
+    caseDisplayId: 'PRB-1',
+    automationKey: name,
+    title: name,
+    parameters: null,
+    status: 'flaky' as const,
+    source: 'automatic' as const,
+  });
+
+  it('answers the policy of a project and its known tests, a page at a time', async () => {
+    fake.setStability('PRB', {
+      quarantined: [quarantined('a'), quarantined('b')],
+      knownTests: [{ caseDisplayId: 'PRB-1', automationKey: 'a' }],
+      pageSize: 1,
+    });
+    const path = '/api/v1/projects/PRB/stability/ci-policy';
+    const first = await post(path, {});
+    expect(first.body).toMatchObject({
+      quarantineEnabled: true,
+      quarantined: [{ automationKey: 'a' }],
+      nextCursor: expect.any(String) as string,
+    });
+    const second = await post(path, { cursor: first.body.nextCursor });
+    expect(second.body).toMatchObject({ quarantined: [{ automationKey: 'b' }], nextCursor: null });
+    const known = await fetch(`${fake.baseUrl}/api/v1/projects/PRB/stability/ci-known-tests`);
+    expect(await known.json()).toEqual({
+      items: [{ caseDisplayId: 'PRB-1', automationKey: 'a' }],
+      nextCursor: null,
+    });
+  });
+
+  it('has quarantine off for a project nobody set up', async () => {
+    const { body } = await post('/api/v1/projects/NEW/stability/ci-policy', {});
+    expect(body).toMatchObject({ quarantineEnabled: false, quarantined: [], nextCursor: null });
+  });
+});
+
 describe('the Snap routes of the fake Probara', () => {
   const COMMIT = 'a'.repeat(40);
   const PNG = Buffer.from(

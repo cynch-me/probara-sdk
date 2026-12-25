@@ -254,6 +254,7 @@ export {
 } from './result.js';
 export {
   createReporter,
+  previewQuarantine,
   projectOfCase,
   type ProjectReportSummary,
   type ProbaraReporter,

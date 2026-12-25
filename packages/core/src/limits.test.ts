@@ -166,6 +166,7 @@ describe('contract limits', () => {
     expect(limits.MAX_UPLOAD_CLIENT_LENGTH).toBe(at(upload, 'client').maxLength);
     expect(limits.MAX_UPLOAD_LABEL_LENGTH).toBe(at(upload, 'framework').maxLength);
     expect(limits.MAX_UPLOAD_LABEL_LENGTH).toBe(at(upload, 'shard').maxLength);
+    expect(limits.MAX_UPLOAD_MACHINE_LENGTH).toBe(at(upload, 'machine').maxLength);
     expect(limits.MAX_VARIANT_LENGTH).toBe(at(upload, 'variant').maxLength);
     expect(limits.MAX_ATTEMPT).toBe(at(entry, 'attempt').maximum);
     expect(limits.MAX_FILE_LENGTH).toBe(at(entry, 'file').maxLength);

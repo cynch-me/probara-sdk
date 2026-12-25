@@ -21,6 +21,7 @@ import {
   type AttachmentUpload,
   type ProbaraClient,
 } from './client.js';
+import { closeCiRun } from './close-run.js';
 import { parseCaseDisplayId } from './case-ids.js';
 import { readCodeowners } from './codeowners.js';
 import { resolve } from 'node:path';
@@ -50,6 +51,7 @@ import {
 } from './quarantine.js';
 import { createQuarantineDecider } from './quarantine-decision.js';
 import { isWrappedDryRun } from './run-verdict.js';
+import { groupsCiRun } from './source.js';
 import {
   entryTotals,
   fanOutByCase,
@@ -329,8 +331,8 @@ function errorOf(message: string, error: unknown): ReportError {
 }
 
 /**
- * The message of a failed report: for a 409 `ci_run_closed` (a job of a GitHub Actions workflow
- * run reported after its run was closed), why, and what to change in the workflow.
+ * The message of a failed report: for a 409 `ci_run_closed` (somebody closed or aborted the run the
+ * jobs of a GitHub Actions workflow run share), why, and what to do.
  */
 function reportFailureOf(error: unknown): string {
   const message = messageOf(error);
@@ -341,7 +343,7 @@ function reportFailureOf(error: unknown): string {
       ? (details as { runUlid?: unknown }).runUlid
       : undefined;
   const run = typeof runUlid === 'string' ? ` (${runUlid})` : '';
-  return `${message.replace(/\.$/, '')}. The run of this GitHub Actions run${run} was already closed: this job reported after the job that closes it. Close it only once every job reported (needs, if: always())`;
+  return `${message.replace(/\.$/, '')}. Someone closed or aborted the run of this GitHub Actions run${run} in Probara or by its ULID, so it takes no more results: run the workflow again to report into a new run`;
 }
 
 /** A run of async tasks, at most `concurrency` at a time, in the order they were added. */
@@ -726,6 +728,8 @@ interface Session {
   readonly closeRun: boolean;
   readonly createMissingCases: boolean;
   readonly suiteUlid: string | undefined;
+  /** The name of the run, when the jobs of a GitHub Actions workflow run share it. */
+  readonly ciRunName: string | undefined;
   run: ReportRequest['run'];
   buffer: Pending[];
   /** What the entries of `buffer` add up to toward the per-report totals. */
@@ -895,6 +899,7 @@ function activeReporter(
       projectId,
       ...settings,
       run: runInputOf(run),
+      ciRunName: 'name' in run && groupsCiRun(config.source) ? run.name : undefined,
       buffer: [],
       bufferTotals: noTotals(),
       reportsSent: 0,
@@ -1356,15 +1361,17 @@ function activeReporter(
     const current = session.summary.run;
     if (current === undefined) return;
     try {
-      const closed = await client.closeRun(current.ulid, {
-        idempotencyKey: createIdempotencyKey(),
-      });
+      const { projectId, ciRunName } = session;
+      const closed =
+        ciRunName === undefined
+          ? await client.closeRun(current.ulid, { idempotencyKey: createIdempotencyKey() })
+          : await closeCiRun(client, { projectId, name: ciRunName, source: config.source });
       current.state = closed.state;
     } catch (error) {
       if (
         error instanceof ProbaraApiError &&
         error.status === 409 &&
-        error.code === 'conflict' &&
+        (error.code === 'conflict' || error.code === 'ci_run_closed') &&
         !error.retryable
       ) {
         // Closed or aborted meanwhile: Probara stores an aborted run as closed too.

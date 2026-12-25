@@ -439,7 +439,7 @@ describe('createReporter', () => {
 
     expect(server.requests).toHaveLength(1);
     expect(summary).toMatchObject({ status: 'failed', recorded: 0, notSent: 3 });
-    const message = `Probara answered 409 ci_run_closed: The run of this CI run is closed. The run of this GitHub Actions run (${CREATED_RUN}) was already closed: this job reported after the job that closes it. Close it only once every job reported (needs, if: always())`;
+    const message = `Probara answered 409 ci_run_closed: The run of this CI run is closed. Someone closed or aborted the run of this GitHub Actions run (${CREATED_RUN}) in Probara or by its ULID, so it takes no more results: run the workflow again to report into a new run`;
     expect(summary.errors).toEqual([
       { message, code: 'ci_run_closed', status: 409, retryable: false },
     ]);

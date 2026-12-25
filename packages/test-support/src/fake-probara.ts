@@ -14,8 +14,9 @@
  * `stepIndex` names no step of its result, and answers `warnings` for the case fields it cannot
  * resolve. Like the server, it groups the reports that create a run and whose source names a
  * GitHub Actions run (`provider: github_actions`, `repository`, `ciRunId`, `ciRunAttempt` 1 when
- * left out) into one run per attempt, takes a report of no results that closes its run, and
- * refuses a report into a closed group with 409 `ci_run_closed`. It implements the Probara Snap
+ * left out) into one run per attempt, takes a report of no results that closes its run, opens a group
+ * again for a later report when a report closed it, and refuses one with 409 `ci_run_closed` when
+ * `POST /runs/<ulid>/close` did. It implements the Probara Snap
  * ingest too (build creation by nonce and shard, verified PNG uploads, shard and build finalize,
  * the 409 `missingFiles` of a file it does not hold and the screenshot allowance). It answers the
  * stability policy and the known tests each project was given (`stability`), a page at a time; a
@@ -529,6 +530,8 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
   const runs = new Map<string, FakeRun>();
   /** The run of each GitHub Actions run attempt, by project, repository, run id and attempt. */
   const ciRuns = new Map<string, FakeRun>();
+  /** The runs a report closed, not a person: a later report of their workflow run opens them again. */
+  const closedByReport = new Set<string>();
   /** Automation keys of existing cases, per project. */
   const cases = new Map<string, Set<string>>();
   let runCount = 0;
@@ -922,14 +925,15 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
     if ('ulid' in body.run) {
       const existing = runs.get(body.run.ulid);
       if (existing === undefined) return { status: 404 };
-      if (existing.state === 'closed') {
+      if (existing.state === 'closed' && !closedByReport.has(existing.ulid)) {
         return { status: 409, body: errorBody(409, 'The run is closed') };
       }
       run = existing;
     } else {
       const key = ciRunKeyOf(projectId, body.run.source);
       const grouped = key === undefined ? undefined : ciRuns.get(key);
-      if (grouped?.state === 'closed') {
+      const opensAgain = body.results.length > 0 || body.upload !== undefined;
+      if (grouped?.state === 'closed' && !(opensAgain && closedByReport.has(grouped.ulid))) {
         return {
           status: 409,
           body: {
@@ -944,6 +948,8 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
       run = grouped ?? newRun(projectId, body.run.name, body.run.source, body.run);
       if (key !== undefined) ciRuns.set(key, run);
     }
+    run.state = 'open';
+    closedByReport.delete(run.ulid);
     const warnings: string[] = [];
     const keys = cases.get(projectId) ?? new Set<string>();
     cases.set(projectId, keys);
@@ -1007,7 +1013,10 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
     }
     const assignWarning = assignFailed(run, body, response);
     if (assignWarning !== undefined) warnings.unshift(assignWarning);
-    if (body.options?.close === true) run.state = 'closed';
+    if (body.options?.close === true) {
+      run.state = 'closed';
+      if (ciRunKeyOf(projectId, run.source) !== undefined) closedByReport.add(run.ulid);
+    }
     response.run.state = run.state;
     if (warnings.length > 0) response.warnings = warnings.slice(0, MAX_WARNINGS);
     return { status: 201, body: response };

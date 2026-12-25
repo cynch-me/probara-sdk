@@ -247,7 +247,7 @@
 
 - `probara run close` without a run ULID, in GitHub Actions, closes the run the jobs of its
   workflow run reported into: run it in a final job with `needs` and `if: always()`
-  ([GitHub Actions](docs/ci/github-actions.md#parallel-jobs-one-run-closed-by-the-final-job)).
+  ([GitHub Actions](docs/ci/github-actions.md#parallel-jobs-one-run)).
   A run that is already closed (409 `ci_run_closed`) exits 0.
 - In GitHub Actions the run's source names the workflow run (`provider`, `repository`, `ciRunId`,
   `ciRunAttempt`) along with the commit author, pull request, workflow and job, so every job that

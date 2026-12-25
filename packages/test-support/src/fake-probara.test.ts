@@ -46,7 +46,7 @@ describe('the fake Probara', () => {
     expect(fake.runs()).toEqual([]);
   });
 
-  it('groups the reports of one GitHub Actions run attempt into one run, until a report closes it', async () => {
+  it('groups the reports of one GitHub Actions run attempt into one run, which only a person closes for good', async () => {
     const source = { provider: 'github_actions', repository: 'acme/shop', ciRunId: '9' };
     const shard = (key: string, attempt?: number) => ({
       run: {
@@ -73,7 +73,28 @@ describe('the fake Probara', () => {
     expect(close.status).toBe(201);
     expect(close.body.run).toMatchObject({ ulid: runOf(first), state: 'closed' });
 
-    const late = await post('/api/v1/projects/PRB/reports', shard('d'));
+    const again = await post('/api/v1/projects/PRB/reports', {
+      run: { name: 'CI #4', source },
+      results: [],
+      options: { close: true },
+    });
+    expect(again.status).toBe(409);
+
+    const next = await post('/api/v1/projects/PRB/reports', {
+      ...shard('d'),
+      options: { close: true },
+    });
+    expect(next.status).toBe(201);
+    expect(next.body.run).toMatchObject({ ulid: runOf(first), state: 'closed' });
+    // The next chunk of that job names the run by its ULID.
+    const byUlid = { ...shard('e'), run: { ulid: runOf(first) } };
+    const chunk = await post('/api/v1/projects/PRB/reports', byUlid);
+    expect(chunk.body.run).toMatchObject({ ulid: runOf(first), state: 'open' });
+    expect(fake.run(runOf(first))?.results).toHaveLength(4);
+
+    await post(`/api/v1/runs/${runOf(first)}/close`, {});
+    expect((await post('/api/v1/projects/PRB/reports', byUlid)).status).toBe(409);
+    const late = await post('/api/v1/projects/PRB/reports', shard('f'));
     expect(late.status).toBe(409);
     expect(late.body).toEqual({
       error: {

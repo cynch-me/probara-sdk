@@ -109,13 +109,11 @@ jobs:
 To report while the shards run instead, let every shard report into the workflow run's own run:
 see the next section.
 
-## Parallel jobs: one run, closed by the final job
+## Parallel jobs: one run
 
-In GitHub Actions the run's source names the workflow run: its repository, run id and attempt.
-Every job that reports without `run.ulid` goes into the same run, the first one to report creates it. A
-run is still closed at the end of the job by default, so the parallel jobs opt out with
-`PROBARA_CLOSE_RUN: false` (or `closeRun: false`), and a final job closes the run with `probara run close`, which needs
-no ULID there: `needs` makes it wait for every test job, and `if: always()` runs it when they fail.
+In GitHub Actions the run's source names the workflow run: its repository, run id and attempt. Every job
+that reports without `run.ulid` goes into the same run, with nothing to set up. The first one creates it, each
+one closes it when it ends, and a job that ends later opens it again.
 
 ```yaml
 jobs:
@@ -136,33 +134,39 @@ jobs:
         env:
           PROBARA_API_TOKEN: ${{ secrets.PROBARA_API_TOKEN }}
           PROBARA_PROJECT: SHOP
-          # A shard leaves the run open for the others.
-          PROBARA_CLOSE_RUN: false
-
-  probara:
-    needs: test
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-      - run: npx @probara/cli run close
-        env:
-          PROBARA_API_TOKEN: ${{ secrets.PROBARA_API_TOKEN }}
-          PROBARA_PROJECT: SHOP
 ```
 
-- **A job after the close** is refused (409 `ci_run_closed`): the reporter logs why, sends nothing more, and the tests keep their own exit code. Keep every reporting job in
-  `needs`.
+To close the run only once, after the last job, set `PROBARA_CLOSE_RUN: false` (or `closeRun: false`) in the test jobs and add
+a final job. `probara run close` needs no ULID there; `needs` makes it wait for every test job, and
+`if: always()` runs it when they fail:
+
+```yaml
+probara:
+  needs: test
+  if: always()
+  runs-on: ubuntu-latest
+  steps:
+    - uses: actions/setup-node@v5
+      with:
+        node-version: 22
+    - run: npx @probara/cli run close
+      env:
+        PROBARA_API_TOKEN: ${{ secrets.PROBARA_API_TOKEN }}
+        PROBARA_PROJECT: SHOP
+```
+
+- **A run somebody closed or aborted** in Probara, or with `probara run close --run-ulid`, takes no more
+  jobs (409 `ci_run_closed`): the reporter logs why, sends nothing more, and the tests keep their own exit code. Run the workflow again: it reports into a new run.
+- **Files of the results**: a project that takes no results in closed runs refuses the files a job is still
+  uploading when another one closes the run. Close it only once there.
 - **A re-run** of the workflow is another attempt: it reports into a run of its own.
-- **One job only** needs neither: its run is closed at the end, as anywhere else.
 
 ## A run launched from Probara
 
 When Probara starts the workflow for one of its runs, it passes the run's ULID as the workflow
 input `probara_run_id`. Expose it as `PROBARA_RUN_ULID`, and every job reports into that run
-instead of the run of the workflow run; the final job's `probara run close` closes it too:
+instead of the run of the workflow run. That run stays open when the jobs end: a final job with
+`probara run close` closes it:
 
 ```yaml
 on:

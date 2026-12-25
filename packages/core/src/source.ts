@@ -90,8 +90,8 @@ const PROVIDERS: readonly string[] = RUN_SOURCE_PROVIDERS;
 
 /**
  * Whether `source` names one GitHub Actions workflow run attempt (`provider: github_actions`, a
- * `repository` and a `ciRunId`): reports without `run.ulid` that carry it append to one run. Shards
- * leave it open (`closeRun: false`) and a final job closes it.
+ * `repository` and a `ciRunId`): reports without `run.ulid` that carry it append to one run. A job
+ * may close it: the report of a later one opens it again.
  */
 export function groupsCiRun(source: Readonly<RunSource>): boolean {
   return (

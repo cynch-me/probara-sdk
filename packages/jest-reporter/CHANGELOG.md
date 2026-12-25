@@ -43,7 +43,7 @@
 - In GitHub Actions the run's source names the workflow run (`provider`, `repository`, `ciRunId`,
   `ciRunAttempt`) along with the commit author, pull request, workflow and job, so every job of one
   workflow run that reports without `run.ulid` goes into one run
-  ([GitHub Actions](docs/ci/github-actions.md#parallel-jobs-one-run-closed-by-the-final-job)). The
+  ([GitHub Actions](docs/ci/github-actions.md#parallel-jobs-one-run)). The
   new `source` fields override them one by one.
 - A job that reports after the run of its workflow run was closed (409 `ci_run_closed`) stops
   sending and logs why.

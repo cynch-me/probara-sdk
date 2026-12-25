@@ -131,8 +131,9 @@ export interface ProbaraOptions {
   suiteUlid?: string | undefined;
   /**
    * `PROBARA_CLOSE_RUN`. Defaults to `true` for a new run, `false` for a reused one. Parallel
-   * GitHub Actions jobs that share the run of their workflow run set it to `false`, and a final job
-   * closes that run (`closeRun()`, `probara run close`).
+   * GitHub Actions jobs share the run of their workflow run: a job that ends after another closed it
+   * opens it again. With `false` in all of them, a final job closes it once (`closeRun()`,
+   * `probara run close`).
    */
   closeRun?: boolean | undefined;
   /**

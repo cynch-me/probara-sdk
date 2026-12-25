@@ -767,18 +767,21 @@ workflow run: `provider: 'github_actions'`, `repository`, `ciRunId` and `ciRunAt
 puts every report without `run.ulid` that carries that source into one run per repository, run id
 and attempt: parallel jobs (shards, a matrix) need no ULID to share one run.
 
-- **The jobs leave it open**: `closeRun` keeps its default (`true` for a new run), so a workflow
-  with one job closes its run as anywhere else. Parallel jobs set `closeRun: false` (or
-  `PROBARA_CLOSE_RUN=false`), so none closes the run while others still report.
-- **The final job closes it**: `closeRun()` without a run sends a report of no results with
-  `options.close: true`, whose `run` holds the run name and the source's `provider`, `repository`,
-  `ciRunId` and `ciRunAttempt`: it only closes the run of its workflow run (`probara run close`
-  does the same). Run that job with `needs` on every test job and `if: always()`.
-- **A job after the close** gets 409 `ci_run_closed` (`details.runUlid`): nothing of it is
-  recorded, no more reports are sent, and the summary error says the run was already closed.
+- **Nothing to set up**: `closeRun` keeps its default (`true` for a new run). Each job closes the run
+  when it ends, and the report of a job that ends later opens it again. With attachments, core closes it
+  with a report of no results too, never by its ULID.
+- **To close it only once**, set `closeRun: false` (or `PROBARA_CLOSE_RUN=false`) in the parallel jobs and
+  add a final job with `needs` on every test job and `if: always()`: `closeRun()` without a run (or
+  `probara run close`) sends a report of no results with `options.close: true`, whose `run` holds the
+  run name and the source's `provider`, `repository`, `ciRunId` and `ciRunAttempt`.
+- **A run somebody closed or aborted**, in Probara or by its ULID, answers 409 `ci_run_closed`
+  (`details.runUlid`): nothing of the job is recorded, no more reports are sent, and the summary error
+  says why.
 - **A run launched from Probara**: Probara passes the run's ULID to the workflow as the input
   `probara_run_id`. Expose it as `PROBARA_RUN_ULID` and every report goes into that run, like
-  `run.ulid`, without grouping, and leaves it open by default for the final job to close.
+  `run.ulid`, without grouping. It stays open by default: a final job closes it.
+
+With a final job:
 
 ```yaml
 jobs:

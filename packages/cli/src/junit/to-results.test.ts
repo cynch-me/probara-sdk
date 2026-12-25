@@ -339,6 +339,7 @@ describe('junitToResults', () => {
     expect(junitToResults('<testsuites/>', { filePath: 'empty.xml' })).toEqual({
       dialect: 'generic',
       isSwift: false,
+      sources: new Map(),
       results: [],
       finals: [],
       outsideFailures: [],

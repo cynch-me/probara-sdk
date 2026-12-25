@@ -8,7 +8,7 @@ import { EXIT_OK } from '../exit-codes.js';
 import type { GatheredReports, TestReport } from '../reports.js';
 
 /** From here on, shells say a command could not run or was ended by a signal. */
-const FIRST_RESERVED_CODE = 126;
+export const FIRST_RESERVED_CODE = 126;
 
 /**
  * The exit codes a tool ends with when tests failed: another one says something else went wrong. A
@@ -51,6 +51,13 @@ export function unexpectedCode(
   return undefined;
 }
 
+/** The exit code the tool of `reports` would give a failed test. */
+export function failedTestsCodeOf(reports: readonly TestReport[], given: unknown): number {
+  if (typeof given === 'number' && given !== EXIT_OK) return given;
+  const [report] = reports;
+  return FAILED_TESTS_CODES[report?.dialect ?? report?.format ?? '']?.[0] ?? 1;
+}
+
 /** The outcome of a test command, for quarantine to judge. */
 export interface CommandOutcome {
   outcome: RunOutcome;
@@ -65,7 +72,11 @@ export interface CommandOutcome {
 export function commandOutcome(
   { code, signal, failedTestsCode }: { code: number; signal?: string; failedTestsCode?: unknown },
   reports: readonly TestReport[],
-  { failures, otherFailures }: GatheredReports,
+  {
+    failures,
+    otherFailures,
+    flakyNewTests = [],
+  }: Pick<GatheredReports, 'failures' | 'otherFailures'> & Pick<RunOutcome, 'flakyNewTests'>,
   doubts: readonly string[],
 ): CommandOutcome {
   if (code === EXIT_OK) return { outcome: { failures: [], originalExitCode: code }, reasons: [] };
@@ -74,12 +85,17 @@ export function commandOutcome(
   const reasons = [
     ...(unexpected === undefined ? [] : [unexpected]),
     ...doubts,
-    ...(reports.length > 0 && failures.length + otherFailures.length === 0
+    ...(reports.length > 0 && failures.length + otherFailures.length + flakyNewTests.length === 0
       ? ['no test of the reports failed']
       : []),
   ];
   return {
-    outcome: { failures, otherFailures: [...reasons, ...otherFailures], originalExitCode: code },
+    outcome: {
+      failures,
+      flakyNewTests,
+      otherFailures: [...reasons, ...otherFailures],
+      originalExitCode: code,
+    },
     reasons,
   };
 }

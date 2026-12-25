@@ -367,6 +367,11 @@ Options:
                                    env: PROBARA_QUARANTINE
                                    default: on, when the project uses it
   --junit <path>                   JUnit file, directory or glob the command writes (repeatable)
+  --repeat-command <command>       Command that runs one test, to repeat the new tests of --junit:
+                                   {id}, {name}, {class} and {file} are the test, {report} the JUnit
+                                   file to write
+  --repeat-exclude <pattern>       Name of new tests --repeat-command never repeats; * stands for
+                                   any text (repeatable)
   --cucumber <path>                Cucumber JSON file, directory or glob the command writes
                                    (repeatable)
   --bazel <path>                   Build event file the command writes (--build_event_json_file or

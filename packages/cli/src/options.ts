@@ -749,6 +749,21 @@ export const OPTIONS: readonly OptionSpec[] = [
     commands: ['run'],
   },
   {
+    name: 'repeat-command',
+    type: 'string',
+    value: '<command>',
+    description:
+      'Command that runs one test, to repeat the new tests of --junit: {id}, {name}, {class} and {file} are the test, {report} the JUnit file to write',
+    commands: ['run'],
+  },
+  {
+    name: 'repeat-exclude',
+    type: 'repeatable',
+    value: '<pattern>',
+    description: 'Name of new tests --repeat-command never repeats; * stands for any text',
+    commands: ['run'],
+  },
+  {
     name: 'cucumber',
     type: 'repeatable',
     value: '<path>',

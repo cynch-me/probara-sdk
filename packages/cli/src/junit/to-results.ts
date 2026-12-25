@@ -46,6 +46,14 @@ export interface JUnitToResultsOptions {
   cwd?: string | undefined;
 }
 
+/** A testcase as its report names it, before case ids leave its name. */
+export interface TestSource {
+  name: string;
+  classname?: string;
+  /** The file the report gives, of the testcase or of its suite. */
+  file?: string;
+}
+
 export interface JUnitConversion {
   dialect: JUnitDialect;
   /**
@@ -59,6 +67,8 @@ export interface JUnitConversion {
   outsideFailures: string[];
   /** The `finals` of testcases that are no test (a hook, a file that could not run). */
   outsideResults: ReadonlySet<TestResultInput>;
+  /** The testcase each result was read from; the attempts and linked cases of a testcase share it. */
+  sources: ReadonlyMap<TestResultInput, TestSource>;
   warnings: string[];
   /** The testcases the dialect left out of the results (Vitest 5's unhandled errors). */
   leftOut: number;
@@ -275,6 +285,7 @@ export function junitToResults(xml: string, options: JUnitToResultsOptions): JUn
   let leftOut = 0;
   const outsideFailures: string[] = [];
   const outsideResults = new Set<TestResultInput>();
+  const sources = new Map<TestResultInput, TestSource>();
   const executions: Converted[] = [];
   const finals: Converted[] = [];
   for (const suite of document.suites) {
@@ -286,6 +297,15 @@ export function junitToResults(xml: string, options: JUnitToResultsOptions): JUn
     for (const testcase of context.mapping.testcases(suite)) {
       const converted = convertTestCase(testcase, suite, context);
       executions.push(...converted);
+      const classname = testcase.classname?.trim() ?? '';
+      const file = [testcase.file, suite.attributes.file].find((path) => path?.trim());
+      const source: TestSource = {
+        name: testcase.name ?? '',
+        ...(classname === '' ? {} : { classname }),
+        ...(file === undefined ? {} : { file: file.trim() }),
+      };
+      for (const { results } of converted)
+        for (const result of results) sources.set(result, source);
       const last = converted.at(-1);
       if (last !== undefined) finals.push(last);
       const outside = outsideFailureOf(testcase, suite, dialect);
@@ -304,6 +324,7 @@ export function junitToResults(xml: string, options: JUnitToResultsOptions): JUn
     finals: ended.flatMap(({ results }) => results),
     outsideFailures,
     outsideResults,
+    sources,
     warnings: context.warnings,
     leftOut,
     isSwift: dialect === 'generic' && document.suites.some(({ name }) => name === SWIFT_SUITE),

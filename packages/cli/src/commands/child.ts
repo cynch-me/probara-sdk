@@ -76,6 +76,21 @@ function isShim(script: string): boolean {
 }
 
 /**
+ * Whether Windows would start `program` through a batch file that is no shim of npm: it reads its
+ * arguments a second time, where a quote in one of them ends the quoting of `cmd.exe`.
+ */
+export function isBatchFile(
+  program: string,
+  cwd: string,
+  env: Env,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  if (platform !== 'win32') return false;
+  const found = windowsProgram(program, cwd, env);
+  return found !== undefined && /\.(?:cmd|bat)$/i.test(found) && !isShim(found);
+}
+
+/**
  * How to start a command. Windows starts a `.cmd` or `.bat` file (`npx`, `gradlew`, every program
  * of `node_modules/.bin`) only through `cmd.exe`.
  */

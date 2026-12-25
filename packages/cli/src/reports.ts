@@ -17,6 +17,7 @@ import {
   type MatchedFiles,
 } from './files.js';
 import type { JUnitDialect } from './junit/dialects.js';
+import type { TestSource } from './junit/to-results.js';
 import { locateSwiftTests } from './swift/declarations.js';
 import { readXcresultTests } from './xcresult/tests.js';
 import type { XcresultTool } from './xcresult/tool.js';
@@ -40,6 +41,8 @@ export interface TestReport {
   outsideFailures: string[];
   /** The `finals` that are no test, which `outsideFailures` already says. */
   outsideResults: ReadonlySet<TestResultInput>;
+  /** Of a JUnit file: the testcase each result was read from. */
+  sources?: ReadonlyMap<TestResultInput, TestSource>;
   warnings: string[];
   notes: string[];
   /** The unhandled errors left out of the results. */

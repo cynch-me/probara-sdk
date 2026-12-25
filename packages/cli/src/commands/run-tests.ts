@@ -30,7 +30,13 @@ import {
 } from '../reports.js';
 import { runChild, type Ended } from './child.js';
 import type { CommandContext } from './context.js';
-import { commandOutcome, emptyReports, unexpectedCode } from './exit-code.js';
+import {
+  commandOutcome,
+  emptyReports,
+  failedTestsCodeOf,
+  FIRST_RESERVED_CODE,
+  unexpectedCode,
+} from './exit-code.js';
 import {
   filesOf,
   logReports,
@@ -40,8 +46,15 @@ import {
   sendReports,
 } from './import-reports.js';
 import {
+  repeatNewTests,
+  repeatRequestOf,
+  type RepeatContext,
+  type RepeatRequest,
+} from './repeat-tests.js';
+import {
   countTests,
   isDryRun,
+  plural,
   printDryRun,
   reportingFailures,
   writeSummary,
@@ -149,12 +162,31 @@ function judgeVerdicts(
   return EXIT_OK;
 }
 
+interface Judging {
+  values: ParsedCommandLine['values'];
+  options: ProbaraOptions;
+  repeat: RepeatRequest | undefined;
+  folder: string;
+}
+
+/** Runs a command that writes JUnit files, and gives those it wrote. */
+function writtenBy(patterns: Patterns, cwd: string): RepeatContext['writtenBy'] {
+  const junit = patterns.filter(([format]) => format === 'junit');
+  return async (command, report) => {
+    const paths: Patterns = report === undefined ? junit : [['junit', [report]]];
+    const before = await snapshotOf(paths, cwd);
+    await command();
+    const { written } = await writtenSince(before, paths, cwd);
+    return written.flatMap(([, files]) => files);
+  };
+}
+
 /** Sends the reports the command wrote, and decides its exit code. */
 async function judgeReports(
-  { code, signal }: Extract<Ended, { kind: 'exited' }>,
+  { code: ended, signal }: Extract<Ended, { kind: 'exited' }>,
   verdicts: readonly RunVerdict[],
   { patterns, before }: { patterns: Patterns; before: Snapshot },
-  { values, options }: { values: ParsedCommandLine['values']; options: ProbaraOptions },
+  { values, options, repeat, folder }: Judging,
   context: CommandContext,
 ): Promise<Finished> {
   const { io, logger } = context;
@@ -165,16 +197,13 @@ async function judgeReports(
     now: io.now,
   });
   logger.debugEnabled = setup.kind === 'ready' ? setup.config.debug : values.get('debug') === true;
+  const reading = readingOptionsOf(values, options, setup, context);
   const { written, problems } = await writtenSince(before, patterns, io.cwd);
   const reports: TestReport[] = [];
   for (const [format, files] of written) {
-    const reading = await readReports(
-      format,
-      files,
-      readingOptionsOf(values, options, setup, context),
-    );
-    reports.push(...reading.reports);
-    problems.push(...reading.errors);
+    const read = await readReports(format, files, reading);
+    reports.push(...read.reports);
+    problems.push(...read.errors);
   }
   problems.push(...emptyReports(reports));
   const gathered = gatherReports(reports);
@@ -183,6 +212,33 @@ async function judgeReports(
   const files = filesOf(reports);
   if (reports.length > 0) logReports(reports, gathered, tests, logger);
 
+  const stopped = signal !== undefined || ended >= FIRST_RESERVED_CODE || ended < 0;
+  const repeated =
+    repeat === undefined || stopped || setup.kind !== 'ready'
+      ? { results: [], flaky: [], blocking: [] }
+      : await repeatNewTests(repeat, reports, {
+          options,
+          reading,
+          folder,
+          dryRun,
+          writtenBy: writtenBy(patterns, io.cwd),
+          context,
+        });
+  const flaky = new Set(repeated.flaky);
+  results.push(...repeated.results);
+  gathered.failures = [
+    ...gathered.failures.filter((failure) => !flaky.has(failure)),
+    ...repeated.blocking,
+  ];
+  // A command that passed fails here only when a flaky new test blocks.
+  const code =
+    ended === EXIT_OK && repeated.blocking.length > 0
+      ? failedTestsCodeOf(reports, values.get('failed-tests-exit-code'))
+      : ended;
+  if (code === EXIT_OK && flaky.size > 0) {
+    logger.info(`${plural(flaky.size, 'new test')} passed and then failed when repeated`);
+  }
+
   const { outcome, reasons } = commandOutcome(
     {
       code,
@@ -190,7 +246,7 @@ async function judgeReports(
       failedTestsCode: values.get('failed-tests-exit-code'),
     },
     reports,
-    gathered,
+    { ...gathered, flakyNewTests: repeated.flaky },
     [...problems, ...objectionsOf(verdicts)],
   );
   if (code === EXIT_OK) for (const problem of problems) logger.warn(problem);
@@ -213,7 +269,7 @@ async function judgeReports(
     logReasons(quarantine);
     const exitCode = quarantine?.status === 'excused' ? EXIT_OK : code;
     if (setup.kind === 'ready') {
-      const document = { command: { exitCode: code }, files };
+      const document = { command: { exitCode: ended }, files };
       const { projectCode, config } = setup;
       const routed = projectCode !== undefined;
       const fileCount = files.length;
@@ -266,6 +322,7 @@ export async function runTestsCommand(
         : `Unexpected argument "${extra}": give the command`;
     throw new UsageError(`${what} after --, such as ${EXAMPLE}`, HELP);
   }
+  const repeat = repeatRequestOf(values);
   const options = reportOptionsOf('run', values, context, clientName);
   const patterns = patternsOf(values);
   const before = await snapshotOf(patterns, io.cwd);
@@ -294,7 +351,7 @@ export async function runTestsCommand(
           ended,
           verdicts,
           { patterns, before },
-          { values, options },
+          { values, options, repeat, folder },
           context,
         );
       } else if (ended.code !== EXIT_OK) {

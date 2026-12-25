@@ -16,14 +16,14 @@
  * with a name never used before fails its first attempt and passes later. The command must exit 0; with
  * `--fail-on-flaky` it must not. Against a real Probara, first turn on "repeat new tests" in the stability
  * settings of the project, with "fail on flaky" off, and on for a second run with `--fail-on-flaky`.
- * The fake one needs neither: it runs both.
+ * The fake one needs neither: it runs both. pytest repeats through `--repeat-command` of `probara run`.
  *
  *   node scripts/quarantine-e2e.mjs --new-tests [--fail-on-flaky] [--tool jest,cypress]
  *
  * `--new-tests-broken` does the same with a new test that fails in every attempt: no command may exit 0,
  * whatever "fail on flaky" says.
  *
- *   node scripts/quarantine-e2e.mjs --new-tests-broken [--tool vitest,cypress]
+ *   node scripts/quarantine-e2e.mjs --new-tests-broken [--tool vitest,pytest]
  *
  * QUARANTINE_E2E_DIR is the folder of the projects (a temporary one by default).
  */
@@ -359,6 +359,19 @@ Given('the first attempt fails', () => {
 });
 `,
     }),
+  },
+  pytest: {
+    fresh: (name, _fails, isBroken, marker) => ({
+      'test_fresh.py': `import os
+
+def test_${name.replaceAll(' ', '_')}():
+    marker = ${JSON.stringify(marker)}
+    first = not os.path.exists(marker)
+    open(marker, "w").close()
+    assert not ${isBroken ? 'True' : 'first'}
+`,
+    }),
+    repeats: (python) => ['--repeat-command', `${python} -m pytest -q "{id}" --junitxml={report}`],
   },
 };
 

@@ -3,6 +3,7 @@
  * padding of an element, how a screenshot is compared, and the steps that hold the page still.
  * Platform-neutral: no Node import, so it is part of `@probara/core/browser` too.
  */
+import type { SnapCanvas } from './snap-page.js';
 
 export interface SnapSize {
   width: number;
@@ -214,6 +215,8 @@ export interface SnapOrigin {
   story?: SnapStory | undefined;
   /** The Probara package that took it, when not the one that uploads it. */
   sdk?: SnapTool | undefined;
+  /** The element to capture is what a story renders into: its content is captured, wherever the page shows it. */
+  canvas?: SnapCanvas | undefined;
 }
 
 /** The file format of a screenshot, where the framework takes more than one. */

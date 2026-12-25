@@ -29,7 +29,7 @@ export interface AdapterSetupContext {
   rootDir: string;
   /** The adapter and its version, sent in the User-Agent (`probara-jest-reporter/0.1.0`). */
   clientName: string;
-  /** Problems of the adapter's own settings: they turn reporting off like core's. */
+  /** Problems of the adapter's own settings, its Snap options aside: they turn reporting off like core's. */
   adapterProblems?: readonly string[] | undefined;
   /** The run takes part in Probara Snap. */
   snap?: boolean | undefined;
@@ -40,6 +40,8 @@ export interface AdapterSetupContext {
   snapOffline?: boolean | undefined;
   /** The run fails when its screenshots are not sent (`snapFailOnUploadFailure`). */
   snapRequired?: boolean | undefined;
+  /** Problems of the Snap options: they turn reporting off too. */
+  snapProblems?: readonly string[] | undefined;
   /**
    * The stream the console logger writes every level to: stderr unless the adapter says otherwise
    * (Cypress relays its plugin's stderr in a way that can drop the last lines of a run).
@@ -72,10 +74,14 @@ export interface AdapterSetup {
    */
   snapOnly: boolean;
   /**
-   * Why the run must fail after its upload answered `summary` (`undefined` without one): only with
-   * `snapRequired`, and never while reporting is turned off. By default nothing changes the outcome of the tests.
+   * Why the run must fail: a Snap option that cannot be used, when the run `takesPart` in Snap (the `snap` option, or a
+   * screenshot it took), and then nothing can be sent; else what its upload answered (`undefined` before it). Only
+   * with `snapRequired`, and never while reporting is turned off. By default nothing changes the outcome of the tests.
    */
-  snapFailure: (summary: SnapSummary | undefined) => string | undefined;
+  snapFailure: (
+    summary: Pick<SnapSummary, 'status' | 'error'> | undefined,
+    takesPart: boolean,
+  ) => string | undefined;
   /** Core's `statusMapping` and `statusFilter`, once reporting can be on. */
   statusRules: StatusRules | undefined;
 }
@@ -108,13 +114,20 @@ function snapOnlyReason(
   options: ProbaraOptions,
   env: Env,
   resolution: ConfigResolution,
-  offline: boolean,
+  { offline, problems }: { offline: boolean; problems: readonly string[] },
 ): string | undefined {
-  if (canSignInToSnap(options, env)) {
+  if (problems.length === 0 && canSignInToSnap(options, env)) {
     return 'The API token is not set: this job sends only its Snap screenshots, not its test results';
   }
-  if (!offline || resolution.ok || isTurnedOff(resolution)) return undefined;
-  const reason = resolution.disabled ? resolution.reason : resolution.problems.join('; ');
+  if (!offline || isTurnedOff(resolution) || (resolution.ok && problems.length === 0)) {
+    return undefined;
+  }
+  const reasons = resolution.ok
+    ? problems
+    : resolution.disabled
+      ? [resolution.reason]
+      : [...resolution.problems, ...problems];
+  const reason = reasons.join('; ');
   return `This job sends no test results: ${reason}`;
 }
 
@@ -141,23 +154,29 @@ export function resolveAdapterSetup(
     : (resolveBooleanSetting(options.debug, 'debug', 'PROBARA_DEBUG', env).value ?? false);
   const logger: Logger =
     options.logger ?? adapterConsoleLogger(debug, context.logStream ?? 'stderr');
-  const adapterProblems = context.adapterProblems ?? [];
+  const snapProblems = context.snapProblems ?? [];
+  const adapterProblems = [...(context.adapterProblems ?? []), ...snapProblems];
+  const required = context.snapRequired === true;
+  // A run that must send its screenshots takes them all the same, to know whether it took any.
   const snapOnly =
-    context.snap === true && adapterProblems.length === 0
-      ? snapOnlyReason(resolved, env, resolution, context.snapOffline === true)
+    context.snap === true && (snapProblems.length === 0 || required)
+      ? snapOnlyReason(resolved, env, resolution, {
+          offline: context.snapOffline === true,
+          problems: adapterProblems,
+        })
       : undefined;
   return {
     core: {
       ...resolved,
       logger,
-      ...(adapterProblems.length === 0 ? {} : { adapterProblems: [...adapterProblems] }),
+      ...(adapterProblems.length === 0 ? {} : { adapterProblems }),
       ...(snapOnly === undefined ? {} : { [SNAP_ONLY]: snapOnly }),
     },
     snapOnly: snapOnly !== undefined,
-    snapFailure: (summary) =>
-      context.snapRequired !== true || isTurnedOff(resolution)
+    snapFailure: (summary, takesPart) =>
+      !required || isTurnedOff(resolution)
         ? undefined
-        : snapUploadFailure(adapterProblems, summary),
+        : snapUploadFailure(takesPart ? snapProblems : [], summary),
     projectCodes: projectCodesOf(resolution, resolved, env),
     statusRules: resolution.ok ? resolution.config : undefined,
   };

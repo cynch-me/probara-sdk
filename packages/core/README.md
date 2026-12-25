@@ -1093,13 +1093,14 @@ A GitHub Actions merge queue run (`GITHUB_EVENT_NAME=merge_group`) builds the br
 (`HEROKU_TEST_RUN_ID`), and on a Jenkins change build takes `CHANGE_BRANCH` as the branch. On a
 `workflow_run` or `check_run` event the branch comes from the payload, after its owner
 (`octocat:main`) when it is of a fork. A `repository_dispatch` run is of the commit and the branch of its
-`client_payload.git` (`sha`, `ref`), and a `deployment_status` run has a `fallbackBranch` for when nothing names its branch. `detectCiSource`, which names the source of a run, reads none
+`client_payload.git` (`sha`, `ref`), and has no branch without a `ref`: the one checked out is of another commit. A
+`deployment_status` run has a `fallbackBranch`, `deployment/<environment>`, for when nothing names its branch. `detectCiSource`, which names the source of a run, reads none
 of this.
 
 `resolveSnapSource(options)` is what an upload and a wait resolve their build with: the option, else
 its variable, else `detectSnapCiSource`, else git (the commit and the branch checked out in `cwd`,
 and the repository of `origin`). With `findPullRequest: true`, as an upload does, it asks the GitHub
-API for the open pull request of a GitHub Actions commit no event names one for (a push, a deployment), when
+API for the open pull request of a GitHub Actions commit no event names one for (a push, a deployment, a dispatch), when
 `GITHUB_TOKEN` is set, for at most 10 seconds and without a word when it fails. It never asks on the
 default branch, whose builds are references. It never rejects: `problems` names the values it cannot
 use.
@@ -1193,11 +1194,12 @@ An adapter's `probaraSnap` and its reporter share these. All but the readers (`s
 
 - `createSnapPage(window)` is the page side of a capture. `hold(context)` applies the stabilization, `pending()`
   says what the page still waits for, `fix()` ends the preparation, `cover(targets, color)` paints the masks,
-  `frame(target)` answers an element over the area to capture, `facts()` describes the page, and `restore()`
+  `look(element)` says how an element shows (`itself`, `content` when only what it holds does, or nothing), `frame(target)` answers
+  an element over the area to capture, `facts()` describes the page, and `restore()`
   gives it back as it was. The function reaches nothing outside of itself, so `snapPageScript()` gives it as
   text to a driver that runs code in the page.
 - `settleSnapPage(page, timeoutMs)` holds the page and waits until nothing is pending, or restores it and
-  throws what is.
+  throws what is. `waitForSnapLook(look, timeoutMs)` waits for an element to show.
 - `checkSnapName`, `checkSnapOptions` and `duplicateSnapName` refuse a wrong call, and `snapViewportsOf`,
   `snapPaddingOf` and `snapPaddedArea` resolve the options. `SNAP_VIEWPORTS` lists the devices.
 - `snapFactsOf(options, facts)` describes a screenshot, and the `SNAP_*` constants name its two attachments.

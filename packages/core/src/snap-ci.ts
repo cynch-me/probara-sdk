@@ -35,11 +35,10 @@ export interface SnapCiInfo extends CiInfo {
   baseBranch?: string;
   /** The default branch of the repository, where the provider says. */
   defaultBranch?: string;
-  /**
-   * What stands for the branch of a deployment of a commit when nothing names one: the default
-   * branch for a production environment, else the name of the environment.
-   */
+  /** What stands for the branch of a deployment of a commit when nothing names one: `deployment/<environment>`, never the name of a branch. */
   fallbackBranch?: string;
+  /** The deployment is of the production environment, so its commit may be one of the default branch. */
+  deploysDefault?: true;
   /**
    * What the jobs of one CI run share: the run id and attempt on GitHub Actions (`9876-2`), else
    * the provider's pipeline id.
@@ -224,6 +223,9 @@ interface GitHubEvent {
   baseBranch?: string | undefined;
   defaultBranch?: string | undefined;
   fallbackBranch?: string | undefined;
+  deploysDefault?: true | undefined;
+  /** The commit is another one than the one of `GITHUB_REF_NAME`, whose branch is then not its own. */
+  foreignCommit?: true | undefined;
   pullRequest?: string | undefined;
   commitDetails?: SnapCiInfo['commitDetails'];
 }
@@ -299,6 +301,14 @@ export function isForkPullRequest(
   return head !== undefined && head.toLowerCase() !== read('GITHUB_REPOSITORY')?.toLowerCase();
 }
 
+/** The branch a ref names, in full or alone: none for a tag, another ref or a commit. */
+function branchOfRef(ref: string | undefined): string | undefined {
+  const branch = stripPrefix(ref, 'refs/heads/');
+  return branch === undefined || branch.startsWith('refs/') || FULL_COMMIT.test(branch)
+    ? undefined
+    : branch;
+}
+
 /** What the event of a GitHub Actions run and its payload say. */
 function gitHubEventOf(
   read: Read,
@@ -336,14 +346,24 @@ function gitHubEventOf(
   if (name === 'deployment_status') {
     const production = valueAt(payload, 'deployment', 'production_environment') === true;
     const environment = textAt(payload, 'deployment', 'environment');
-    return { defaultBranch, fallbackBranch: production ? defaultBranch : environment };
+    return {
+      defaultBranch,
+      fallbackBranch: environment === undefined ? undefined : `deployment/${environment}`,
+      deploysDefault: production ? true : undefined,
+    };
   }
   if (name === 'repository_dispatch') {
     // external: the client_payload Vercel sends, which GitHub leaves to the sender.
     const sha = textAt(payload, 'client_payload', 'git', 'sha');
-    return sha !== undefined && FULL_COMMIT.test(sha)
-      ? { defaultBranch, headCommit: sha, branch: textAt(payload, 'client_payload', 'git', 'ref') }
-      : { defaultBranch, headCommit: read('GITHUB_SHA') };
+    if (sha === undefined || !FULL_COMMIT.test(sha)) {
+      return { defaultBranch, headCommit: read('GITHUB_SHA') };
+    }
+    return {
+      defaultBranch,
+      headCommit: sha,
+      branch: branchOfRef(textAt(payload, 'client_payload', 'git', 'ref')),
+      foreignCommit: sha.toLowerCase() === read('GITHUB_SHA')?.toLowerCase() ? undefined : true,
+    };
   }
   return { defaultBranch, commitDetails: commitDetailsAt(payload, 'head_commit') };
 }
@@ -359,7 +379,8 @@ function gitHubEventOf(
  * `pull_request_target`, `workflow_run` and `check_run`, whose commit is its head. A `merge_group`
  * run keeps its commit and its queue branch (`gh-readonly-queue/<base>/pr-<n>-<sha>`), and reports
  * `<base>` as the base branch and `<n>` as the pull request. A `repository_dispatch` run is of the
- * commit and branch its `client_payload.git` names (`sha`, `ref`), as Vercel sends them.
+ * commit and branch its `client_payload.git` names (`sha`, `ref`), as Vercel sends them; without a `ref`,
+ * its branch is not known.
  */
 export function detectSnapCiSource(
   env: Env = process.env,
@@ -382,7 +403,10 @@ export function detectSnapCiSource(
   const pullRequest = read('PROBARA_SNAP_PULL_REQUEST');
   const values = {
     ...source,
-    branch: read('PROBARA_BRANCH') ?? event.branch ?? rules?.branch?.(read) ?? branch,
+    branch:
+      read('PROBARA_BRANCH') ??
+      event.branch ??
+      (event.foreignCommit === true ? undefined : (rules?.branch?.(read) ?? branch)),
     pullRequestNumber:
       pullRequest === 'false'
         ? undefined
@@ -397,6 +421,7 @@ export function detectSnapCiSource(
       stripPrefix(rules?.baseBranch?.(read), 'refs/heads/'),
     defaultBranch: event.defaultBranch ?? rules?.defaultBranch?.(read),
     fallbackBranch: event.fallbackBranch,
+    deploysDefault: event.deploysDefault,
     snapNonce: rules?.nonce(read),
     commitDetails:
       event.commitDetails ??

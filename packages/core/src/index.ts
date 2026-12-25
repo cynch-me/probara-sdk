@@ -62,6 +62,7 @@ export {
   type SnapFinalizeSummary,
 } from './snap-finalize.js';
 export {
+  SNAP_LIST,
   SNAP_SIDECAR,
   saveSnapCaptures,
   type SavedSnapBuild,
@@ -143,7 +144,10 @@ export {
   createSnapPage,
   settleSnapPage,
   snapPageScript,
+  waitForSnapLook,
   type SettlingPage,
+  type SnapCanvas,
+  type SnapLook,
   type SnapPage,
   type SnapPageContext,
   type SnapPageFacts,

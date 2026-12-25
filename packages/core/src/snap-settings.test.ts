@@ -111,12 +111,22 @@ describe('snapSetupOf', () => {
   const setupOf = (options: SnapSettingsInput) => snapSetupOf(resolveSnapSettings(options, {}));
 
   it('takes part in a run that saves its screenshots, and offline when it saves them or must fail', () => {
-    expect(setupOf({})).toEqual({ snap: false, snapOffline: false, snapRequired: false });
-    expect(setupOf({ snapOutput: 'saved' })).toMatchObject({ snap: true, snapOffline: true });
-    expect(setupOf({ snapFailOnUploadFailure: true })).toEqual({
+    expect(setupOf({})).toEqual({
       snap: false,
+      snapOffline: false,
+      snapRequired: false,
+      snapProblems: [],
+    });
+    expect(setupOf({ snapOutput: 'saved' })).toMatchObject({ snap: true, snapOffline: true });
+    expect(setupOf({ snapFailOnUploadFailure: true, snapMode: 'x' })).toEqual({
+      snap: true,
       snapOffline: true,
       snapRequired: true,
+      snapProblems: ['snapMode must be ci or monitoring'],
+    });
+    expect(setupOf({ snapFailOnUploadFailure: true, snap: false })).toMatchObject({
+      snap: false,
+      snapRequired: false,
     });
   });
 });

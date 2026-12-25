@@ -1,5 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -1006,19 +1014,21 @@ describe('uploadSnapScreenshots', () => {
       expect(summary).toEqual({ status: 'saved', screenshots: 3, files: 4, folder });
       expect(requests).toEqual([]);
       expect(loud()).toEqual([expect.stringContaining(`probara snap upload ${folder}`)]);
-      const saved = readdirSync(folder);
+      const [own = ''] = readdirSync(folder);
+      expect(own).toMatch(/^web-ui-[0-9a-f]{12}$/);
+      const saved = readdirSync(join(folder, own));
       const image = saved.find((file) => /^cart-paid-[0-9a-f]{12}\.png$/.test(file)) as string;
       expect(saved).toEqual(
         expect.arrayContaining([
           expect.stringMatching(/^cart-paid-[0-9a-f]{12}\.aria\.yml$/),
           expect.stringMatching(/^body-[0-9a-f]{12}\.json$/),
-          'build-web-ui.probara.json',
+          'build.probara.json',
           'traces',
         ]),
       );
-      expect(new Uint8Array(readFileSync(join(folder, image)))).toEqual(home.body);
-      const [zip] = readdirSync(join(folder, 'traces'));
-      expect(read(folder, `${image}.probara.json`)).toEqual({
+      expect(new Uint8Array(readFileSync(join(folder, own, image)))).toEqual(home.body);
+      const [zip] = readdirSync(join(folder, own, 'traces'));
+      expect(read(join(folder, own), `${image}.probara.json`)).toEqual({
         name: 'cart / paid',
         browser: 'chromium',
         diff: 'relaxed',
@@ -1026,7 +1036,8 @@ describe('uploadSnapScreenshots', () => {
         trace: `traces/${zip}`,
         sdk: { name: '@probara/vitest-reporter', version: '1.0.0' },
       });
-      expect(read(folder, 'build-web-ui.probara.json')).toEqual({
+      expect(read(join(folder, own), 'build.probara.json')).toEqual({
+        tool: '@probara/vitest-reporter',
         build: {
           buildName: 'Web UI',
           mode: 'monitoring',
@@ -1037,37 +1048,92 @@ describe('uploadSnapScreenshots', () => {
       });
     });
 
-    it('takes away what an earlier run of the same build saved, and nothing else', async () => {
-      const { folder, upload } = saveTo('again');
+    /** The screenshots of each build a folder holds, as an upload would find them. */
+    const heldIn = (folder: string) =>
+      Object.fromEntries(
+        readdirSync(folder, { withFileTypes: true })
+          .filter((entry) => entry.isDirectory())
+          .map(({ name }) => {
+            const { build, files } = read(join(folder, name), 'build.probara.json') as {
+              build: { buildName?: string };
+              files: string[];
+            };
+            const part = /-\d+-of-\d+$/.exec(name)?.[0] ?? '';
+            const names = files.map(
+              (file) => read(join(folder, name), `${file}.probara.json`)['name'],
+            );
+            return [`${build.buildName ?? 'default'}${part}`, names];
+          }),
+      );
+    const shard = (index: number, total: number) => ({ shard: { index, total } });
+
+    it('replaces what the run before wrote, whatever its build name, and nothing else', async () => {
+      const { folder, upload } = saveTo('again', { buildName: 'before' });
       await upload([home, cart]);
       writeFileSync(join(folder, 'mine.png'), png(9));
-      await saveTo('again', { buildName: 'other' }).upload([{ ...home, name: 'other' }]);
-      await upload([cart]);
-      expect(readdirSync(folder).filter((file) => file.endsWith('.png'))).toEqual([
-        expect.stringMatching(/^cart-/),
-        'mine.png',
-        expect.stringMatching(/^other-/),
-      ]);
-      expect(readdirSync(folder).some((file) => file.startsWith('home'))).toBe(false);
+      await saveTo('again', { sdk: { name: '@probara/other', version: '1.0.0' } }).upload([home]);
+      await saveTo('again', { buildName: 'after' }).upload([cart]);
+      expect(heldIn(folder)).toEqual({ after: ['cart'], default: ['home'] });
+      expect(existsSync(join(folder, 'mine.png'))).toBe(true);
     });
 
-    it('never follows a list out of its folder', async () => {
-      const { folder, upload } = saveTo('escape');
+    it('keeps the builds of one run apart, also when they take the same screenshot or have like names', async () => {
+      const outputBuildNames = ['ui/web', 'ui-web'];
+      const { folder } = saveTo('names');
+      for (const buildName of outputBuildNames) {
+        await saveTo('names', { buildName, outputBuildNames }).upload([home]);
+      }
+      expect(heldIn(folder)).toEqual({ 'ui/web': ['home'], 'ui-web': ['home'] });
+      const nonce = { PROBARA_SNAP_NONCE: 'run-1' };
+      await saveTo('names', { buildName: 'one', env: nonce }).upload([home]);
+      await saveTo('names', { buildName: 'two', env: nonce }).upload([home]);
+      expect(heldIn(folder)).toEqual({ one: ['home'], two: ['home'] });
+    });
+
+    it('keeps the shards of a run together, and takes away those of another total or another run', async () => {
+      const { folder } = saveTo('shards');
+      const env = { PROBARA_SNAP_NONCE: 'run-1' };
+      for (const index of [0, 1, 2]) await saveTo('shards', { ...shard(index, 3) }).upload([home]);
+      expect(Object.keys(heldIn(folder))).toHaveLength(3);
+      await saveTo('shards', shard(0, 2)).upload([cart]);
+      expect(await saveTo('shards', shard(1, 2)).upload([])).toMatchObject({ status: 'saved' });
+      expect(heldIn(folder)).toEqual({ 'default-1-of-2': ['cart'], 'default-2-of-2': [] });
+      await saveTo('shards', { ...shard(1, 2), env }).upload([home]);
+      expect(heldIn(folder)).toEqual({ 'default-2-of-2': ['home'] });
+      await saveTo('shards', { ...shard(0, 2), env }).upload([cart]);
+      expect(Object.keys(heldIn(folder))).toHaveLength(2);
+      await saveTo('shards').upload([cart]);
+      expect(heldIn(folder)).toEqual({ default: ['cart'] });
+    });
+
+    it('takes away only the folders it made', async () => {
+      const { folder, upload } = saveTo('others');
+      mkdirSync(join(folder, 'mine'), { recursive: true });
+      const list = JSON.stringify({ build: {}, files: ['../kept.png'], tool: '@probara/core' });
+      writeFileSync(join(folder, 'mine/build.probara.json'), list);
+      writeFileSync(join(folder, 'kept.png'), png(3));
       await upload([home]);
-      const kept = join(scratch, 'kept.png');
-      writeFileSync(kept, png(3));
-      writeFileSync(
-        join(folder, 'build.probara.json'),
-        JSON.stringify({ build: {}, files: ['../kept.png'] }),
+      expect(readdirSync(folder)).toEqual(expect.arrayContaining(['mine', 'kept.png']));
+    });
+
+    it('saves what the build is compared with, and says that the pull request and the nonce are of the upload', async () => {
+      const { folder, upload, loud } = saveTo('compared', {
+        baseBranch: 'develop',
+        referenceBranch: 'release',
+        referenceCommit: 'a'.repeat(40),
+        pullRequest: 7,
+        nonce: 'run-7',
+      });
+      await upload([home]);
+      const [own = ''] = readdirSync(folder);
+      expect(read(join(folder, own), 'build.probara.json')['build']).toEqual({
+        baseBranch: 'develop',
+        referenceBranch: 'release',
+        referenceCommit: 'a'.repeat(40),
+      });
+      expect(loud()[0]).toBe(
+        'warn: The pull request and the nonce are not saved with the screenshots, since they are of the run that sends them: give them to probara snap upload (--pull-request, PROBARA_SNAP_NONCE)',
       );
-      await upload([home]);
-      expect(readFileSync(kept)).toHaveLength(9);
-    });
-
-    it('keeps the shards of a run apart, and saves the build of a run that took nothing', async () => {
-      const { folder, upload } = saveTo('shards', { shard: { index: 1, total: 3 } });
-      expect(await upload([])).toMatchObject({ status: 'saved', screenshots: 0 });
-      expect(read(folder, 'build-2-of-3.probara.json')).toEqual({ build: {}, files: [] });
     });
 
     it('saves nothing while reporting is turned off, and says why a folder cannot be written', async () => {

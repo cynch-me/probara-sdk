@@ -565,7 +565,8 @@ function startReporter(options: ReporterOptions): ProbaraReporter {
 
   const snapOnly = (options as { [SNAP_ONLY]?: string })[SNAP_ONLY];
   if (snapOnly !== undefined) {
-    logger.info(snapOnly);
+    const wrong = adapterProblemsOf(options).length > 0;
+    logger[wrong ? 'error' : 'info'](snapOnly);
     const reporter = inactiveReporter(() => emptySummary('disabled'), sinkOf(options, logger));
     return { ...reporter, acceptsResults: true };
   }

@@ -252,7 +252,85 @@ describe('resolveSnapSource', () => {
             deployment: { sha: HEAD, environment: 'Preview' },
           }),
       });
-      expect(source).toMatchObject({ commit: HEAD, branch: 'Preview' });
+      expect(source).toMatchObject({ commit: HEAD, branch: 'deployment/Preview' });
+    });
+
+    describe('of a commit that is not the one checked out', () => {
+      const onMain = join(scratch, 'on-main');
+      mkdirSync(onMain);
+      git(onMain, 'init', '--quiet', '--initial-branch=main');
+      git(onMain, 'commit', '--quiet', '--allow-empty', '-m', 'one');
+      const older = git(onMain, 'rev-parse', 'HEAD');
+      git(onMain, 'commit', '--quiet', '--allow-empty', '-m', 'two');
+      const tip = git(onMain, 'rev-parse', 'HEAD');
+      git(onMain, 'update-ref', 'refs/remotes/origin/main', tip);
+      const dispatched = (sha: string, fetchImpl = pulls()) => {
+        const urls: string[] = [];
+        return {
+          urls,
+          source: resolveSnapSource({
+            env: {
+              ...env,
+              GITHUB_EVENT_NAME: 'repository_dispatch',
+              GITHUB_REF_NAME: 'main',
+              GITHUB_SHA: tip,
+            },
+            cwd: onMain,
+            findPullRequest: true,
+            fetch: (input) => {
+              urls.push(input instanceof Request ? input.url : input.toString());
+              return fetchImpl();
+            },
+            readFile: () =>
+              JSON.stringify({
+                repository: { default_branch: 'main' },
+                client_payload: { git: { sha } },
+              }),
+          }),
+        };
+      };
+
+      it('never takes the name of the branch checked out, and looks its pull request up by the commit', async () => {
+        const unknown = dispatched(HEAD);
+        expect(await unknown.source).not.toHaveProperty('branch');
+        expect(unknown.urls).toEqual([
+          `https://api.github.com/repos/acme/shop/commits/${HEAD}/pulls?per_page=30`,
+        ]);
+        const head = { sha: HEAD, ref: 'feat/cart', repo: { full_name: 'acme/shop' } };
+        const { source } = dispatched(
+          HEAD,
+          pulls({ number: 8, state: 'open', head, base: { ref: 'main' } }),
+        );
+        expect(await source).toMatchObject({ branch: 'feat/cart', pullRequestNumber: 8 });
+        const set = await resolveSnapSource({ env: { PROBARA_COMMIT: HEAD }, cwd: onMain });
+        expect(set).not.toHaveProperty('branch');
+      });
+
+      it('is of the default branch when the history of that branch holds it', async () => {
+        expect(await dispatched(older).source).toMatchObject({ commit: older, branch: 'main' });
+        expect(await dispatched(tip).source).toMatchObject({ commit: tip, branch: 'main' });
+      });
+
+      it('is a reference of a production deployment only by the history of the default branch', async () => {
+        const deployed = (sha: string, cwd: string) =>
+          resolveSnapSource({
+            env: {
+              ...env,
+              GITHUB_EVENT_NAME: 'deployment_status',
+              GITHUB_REF_NAME: '',
+              GITHUB_SHA: sha,
+            },
+            cwd,
+            readFile: () =>
+              JSON.stringify({
+                repository: { default_branch: 'main' },
+                deployment: { sha, environment: 'Production', production_environment: true },
+              }),
+          });
+        expect(await deployed(older, onMain)).toMatchObject({ branch: 'main' });
+        expect(await deployed(HEAD, onMain)).toMatchObject({ branch: 'deployment/Production' });
+        expect(await deployed(HEAD, outside)).toMatchObject({ branch: 'deployment/Production' });
+      });
     });
 
     it.each([

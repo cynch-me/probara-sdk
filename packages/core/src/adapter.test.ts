@@ -159,7 +159,7 @@ describe('resolveAdapterSetup', () => {
       resolveAdapterSetup(
         { env, logger: recordingLogger().logger },
         { ...context, snap: true, snapOffline: true, ...extra },
-      ).snapFailure({ ...failed, status } as SnapSummary);
+      ).snapFailure({ ...failed, status } as SnapSummary, true);
     const required = { snapRequired: true };
 
     expect(failureOf({}, required)).toBe(
@@ -170,8 +170,38 @@ describe('resolveAdapterSetup', () => {
     for (const status of ['uploaded', 'empty', 'disabled', 'saved']) {
       expect(failureOf({}, required, status)).toBeUndefined();
     }
-    const wrong = { ...required, adapterProblems: ['snapMode must be ci or monitoring'] };
+    const wrong = { ...required, snapProblems: ['snapMode must be ci or monitoring'] };
     expect(failureOf({}, wrong, 'empty')).toContain('snapMode must be ci or monitoring');
+  });
+
+  it('fails a run on a wrong Snap option only when it takes part, and never on another option', () => {
+    const { logger } = recordingLogger();
+    const required = { ...context, snap: true, snapOffline: true, snapRequired: true };
+    const snapProblems = ['snapMode must be ci or monitoring'];
+    const adapterProblems = ['captureOutput must be true or false'];
+    const configured = { PROBARA_API_TOKEN: 'prb_x', PROBARA_PROJECT: 'SHOP' };
+
+    const wrong = resolveAdapterSetup({ env: configured, logger }, { ...required, snapProblems });
+    expect(wrong.snapFailure(undefined, false)).toBeUndefined();
+    expect(wrong.snapFailure(undefined, true)).toContain(snapProblems[0]);
+    expect(wrong.snapOnly).toBe(true);
+    expect(wrong.core.adapterProblems).toEqual(snapProblems);
+
+    const other = resolveAdapterSetup(
+      { env: configured, logger },
+      { ...required, adapterProblems },
+    );
+    expect(other.snapFailure(undefined, true)).toBeUndefined();
+    expect(other.snapOnly).toBe(true);
+    const lines = recordingLogger();
+    createReporter({ ...other.core, logger: lines.logger });
+    expect(lines.lines).toEqual([
+      'error: This job sends no test results: captureOutput must be true or false',
+    ]);
+    expect(
+      resolveAdapterSetup({ env: configured, logger }, { ...context, snap: true, adapterProblems })
+        .snapOnly,
+    ).toBe(false);
   });
 
   it('still reads the project codes while reporting is off, for the results file', () => {

@@ -146,6 +146,11 @@ export interface UploadSnapOptions
    */
   output?: string | undefined;
   /**
+   * The names of all the builds the run saves in `output`, one upload each: what the run before saved of another build
+   * there is taken away.
+   */
+  outputBuildNames?: readonly (string | undefined)[] | undefined;
+  /**
    * Without a configured connection the upload is `failed` instead of `disabled`. It stays `disabled` where
    * reporting was turned off.
    */
@@ -507,7 +512,22 @@ async function upload(
   const cwd = options.cwd ?? process.cwd();
   if (options.output !== undefined) {
     const folder = resolve(cwd, options.output);
-    const { mode, subset, allowEmpty } = chosen;
+    const { mode, subset, allowEmpty, referenceBranch, referenceCommit } = chosen;
+    const read = envReader(env);
+    const ofUpload = [
+      options.pullRequest === undefined ||
+      String(options.pullRequest) === read('PROBARA_SNAP_PULL_REQUEST')
+        ? undefined
+        : 'pull request',
+      options.nonce === undefined || options.nonce === read('PROBARA_SNAP_NONCE')
+        ? undefined
+        : 'nonce',
+    ].filter((name) => name !== undefined);
+    if (ofUpload.length > 0) {
+      logger.warn(
+        `The ${ofUpload.join(' and the ')} ${ofUpload.length === 1 ? 'is' : 'are'} not saved with the screenshots, since they are of the run that sends them: give them to probara snap upload (--pull-request, PROBARA_SNAP_NONCE)`,
+      );
+    }
     counts.files = await saveSnaps(
       folder,
       { entries, files },
@@ -517,9 +537,17 @@ async function upload(
         subset,
         skipped: chosen.skipped,
         allowEmpty,
+        baseBranch: options.baseBranch ?? read('PROBARA_SNAP_BASE_BRANCH'),
+        referenceBranch,
+        referenceCommit,
         testReport: testReportOf(options.testReport),
       }),
-      options.shard,
+      {
+        tool: toolOf(options.sdk) ?? DEFAULT_SDK,
+        nonce: snapNonceOf(options.nonce, env),
+        shard: options.shard,
+        buildNames: options.outputBuildNames,
+      },
     );
     counts.screenshots = entries.length;
     logger.info(

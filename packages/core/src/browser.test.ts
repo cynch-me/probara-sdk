@@ -195,6 +195,7 @@ describe('the ./browser subpath of the package', () => {
       'snapPageUrl',
       'snapViewportsOf',
       'testContextHeader',
+      'waitForSnapLook',
       'withSnapDefaults',
     ]);
   });

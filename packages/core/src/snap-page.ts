@@ -30,6 +30,16 @@ export interface SnapPageFacts {
   userAgent: string;
 }
 
+/** The element a tool renders into, such as the root of a story: what the page shows outside of it is content too, as a portal is. */
+export interface SnapCanvas {
+  /** The space around what is seen outside of the element, in CSS pixels. */
+  padding: number | readonly number[];
+  /** The selector of what the tool itself has in the page. */
+  ignore: string;
+}
+
+export type SnapLook = 'itself' | 'content';
+
 /** The page of one capture. Every change it makes is undone by `restore`. */
 export interface SnapPage {
   /** Applies the styles, pauses what moves and starts loading what must be waited for. */
@@ -46,10 +56,13 @@ export interface SnapPage {
   frame(
     target:
       | { area: { x: number; y: number } & SnapSize }
-      | { element: unknown; padding: readonly number[] },
+      | { element: unknown; padding: readonly number[]; canvas?: SnapCanvas | undefined },
   ): unknown;
-  /** Whether an element can be seen: it has a size and is not hidden. */
-  shown(element: unknown): boolean;
+  /**
+   * How an element can be seen: as `itself`, when it has a size and is not hidden, or only by its `content`, which
+   * `frame` surrounds. None when nothing of it is seen. Of a `canvas`, only its content counts.
+   */
+  look(element: unknown, canvas?: SnapCanvas): SnapLook | undefined;
   facts(): SnapPageFacts;
   restore(): void;
 }
@@ -83,6 +96,14 @@ interface PageNode {
   removeAttribute(name: string): void;
   getBoundingClientRect(): PageRect;
   getClientRects(): { readonly length: number };
+  readonly nodeType: number;
+  readonly textContent: string | null;
+  readonly childNodes: Iterable<PageNode>;
+  readonly children: Iterable<PageNode>;
+  readonly shadowRoot?: PageNode | null;
+  assignedNodes?(): readonly PageNode[];
+  contains(node: PageNode): boolean;
+  matches(selector: string): boolean;
   append(...nodes: PageNode[]): void;
   remove(): void;
   showPopover?(): void;
@@ -136,6 +157,10 @@ interface PageWindow {
     readonly fonts?: { readonly status: string };
     adoptedStyleSheets: readonly PageSheet[];
     createElement(tag: string): PageNode;
+    createRange(): {
+      selectNodeContents(node: PageNode): void;
+      getClientRects(): Iterable<PageRect>;
+    };
     querySelector(selector: string): PageNode | null;
     querySelectorAll(selector: string): Iterable<PageNode>;
   };
@@ -496,6 +521,160 @@ export function createSnapPage(target: object): SnapPage {
     return { x: left + view.scrollX, y: top + view.scrollY, width, height };
   }
 
+  type Area = { x: number; y: number } & SnapSize;
+
+  function meetOf(one: Area, other: Area): Area {
+    const x = Math.max(one.x, other.x);
+    const y = Math.max(one.y, other.y);
+    return {
+      x,
+      y,
+      width: Math.min(one.x + one.width, other.x + other.width) - x,
+      height: Math.min(one.y + one.height, other.y + other.height) - y,
+    };
+  }
+
+  function around(areas: readonly Area[]): Area {
+    const x = Math.min(...areas.map((each) => each.x));
+    const y = Math.min(...areas.map((each) => each.y));
+    return {
+      x,
+      y,
+      width: Math.max(...areas.map((each) => each.x + each.width)) - x,
+      height: Math.max(...areas.map((each) => each.y + each.height)) - y,
+    };
+  }
+
+  function grown(
+    area: Area,
+    [top = 0, right = top, bottom = top, left = right]: readonly number[],
+  ): Area {
+    return {
+      x: area.x - left,
+      y: area.y - top,
+      width: area.width + left + right,
+      height: area.height + top + bottom,
+    };
+  }
+
+  function isDecorated(style: PageStyle): boolean {
+    const says = (name: string) => style.getPropertyValue(name);
+    const isSet = (name: string) => !['', 'none', 'auto'].includes(says(name));
+    const color = says('background-color');
+    return (
+      !(color === '' || color === 'transparent' || /[,/]\s*0\)$/.test(color)) ||
+      isSet('background-image') ||
+      isSet('box-shadow') ||
+      (isSet('outline-style') && parseFloat(says('outline-width')) > 0) ||
+      ['top', 'right', 'bottom', 'left'].some(
+        (side) => parseFloat(says(`border-${side}-width`)) > 0,
+      )
+    );
+  }
+
+  /** Whether a box has something to see of its own, which a mere container has not. */
+  function draws(node: PageNode, style: PageStyle): boolean {
+    const drawn =
+      /^(?:img|canvas|video|audio|iframe|object|embed|input|textarea|select|button|progress|meter|hr|image|use|path|line|rect|circle|ellipse|polygon|polyline)$/i;
+    return (
+      drawn.test(node.tagName) ||
+      isDecorated(style) ||
+      ['::before', '::after'].some((pseudo) => {
+        const own = view.getComputedStyle(node, pseudo);
+        const content = own.getPropertyValue('content');
+        return !['', 'none', 'normal'].includes(content) && (content !== '""' || isDecorated(own));
+      })
+    );
+  }
+
+  function areaOfRect({ left, top, width, height }: PageRect): Area {
+    return { x: left + view.scrollX, y: top + view.scrollY, width, height };
+  }
+
+  /** Half of the line around a shape, which its box leaves out. */
+  function strokeOf(node: PageNode, style: PageStyle): number {
+    const isShape = /^(?:path|line|polyline|polygon|rect|circle|ellipse)$/i.test(node.tagName);
+    if (!isShape || ['', 'none'].includes(style.getPropertyValue('stroke'))) return 0;
+    return (parseFloat(style.getPropertyValue('stroke-width')) || 0) / 2;
+  }
+
+  /** The boxes with something to see in a node and under it, each as far as its containers show it. */
+  function seenIn(node: PageNode, ignore?: string, own = true): Area[] {
+    const seen: Area[] = [];
+    const page: Area = { x: 0, y: 0, ...documentSize() };
+    const add = (area: Area, clip: Area) => {
+      const shown = meetOf(area, clip);
+      if (shown.width > 0 && shown.height > 0 && (shown.width > 1 || shown.height > 1)) {
+        seen.push(shown);
+      }
+    };
+    /** `clip` bounds what is in the flow, and `outer` what an absolute element is placed in. */
+    const visit = (each: PageNode, clip: Area, outer: Area, parent?: PageStyle) => {
+      if (each.nodeType === 3) {
+        if (parent?.getPropertyValue('visibility') !== 'visible' || !each.textContent?.trim())
+          return;
+        const range = document.createRange();
+        range.selectNodeContents(each);
+        for (const rect of range.getClientRects()) add(areaOfRect(rect), clip);
+        return;
+      }
+      if (each.nodeType !== 1) return;
+      if (each.matches(`[data-probara-snap-layer]${ignore === undefined ? '' : `, ${ignore}`}`))
+        return;
+      const style = view.getComputedStyle(each);
+      const says = (name: string) => style.getPropertyValue(name);
+      if (says('display') === 'none' || says('opacity') === '0') return;
+      const position = says('position');
+      const base = position === 'fixed' ? page : position === 'absolute' ? outer : clip;
+      const area = areaOfRect(each.getBoundingClientRect());
+      if ((own || each !== node) && says('visibility') === 'visible' && draws(each, style)) {
+        add(grown(area, [strokeOf(each, style)]), base);
+      }
+      const cuts = says('display') !== 'contents' && says('overflow-x') !== 'visible';
+      const inner = cuts ? meetOf(base, area) : base;
+      const placed = position === 'static' && says('transform') === 'none' ? outer : inner;
+      const under = each.shadowRoot?.childNodes ?? each.assignedNodes?.() ?? [];
+      const nodes = [...under];
+      for (const child of nodes.length > 0 ? nodes : each.childNodes)
+        visit(child, inner, placed, style);
+    };
+    visit(node, page, page);
+    return seen;
+  }
+
+  function hasOwnBox(node: PageNode): boolean {
+    const { width, height } = node.getBoundingClientRect();
+    const visibility = view.getComputedStyle(node).getPropertyValue('visibility');
+    return width > 0 && height > 0 && visibility === 'visible';
+  }
+
+  /** The part of the page an element is seen in, and whether that is its own box. */
+  function sightOf(
+    node: PageNode,
+    canvas?: SnapCanvas,
+  ): { look: SnapLook; area: Area } | undefined {
+    const own = areaOf(node);
+    if (canvas === undefined) {
+      if (hasOwnBox(node)) return { look: 'itself', area: own };
+      const seen = seenIn(node);
+      return seen.length === 0 ? undefined : { look: 'content', area: around(seen) };
+    }
+    const { padding, ignore } = canvas;
+    const isInside = (area: Area) => {
+      const { width, height } = meetOf(area, grown(own, [1]));
+      return width >= area.width && height >= area.height;
+    };
+    const outside = [...(document.body?.children ?? [])].filter((each) => !each.contains(node));
+    const inside = seenIn(node, ignore, false);
+    const seen = [...inside, ...outside.flatMap((each) => seenIn(each, ignore))];
+    if (seen.length === 0) return undefined;
+    const far = seen.filter((area) => !isInside(area));
+    if (far.length === 0) return { look: 'itself', area: own };
+    const space = typeof padding === 'number' ? [padding] : padding;
+    const near = seen.length > far.length ? [own] : [];
+    return { look: 'content', area: around([...near, ...far.map((area) => grown(area, space))]) };
+  }
+
   function documentSize(): SnapSize {
     const nodes = document.body === null ? [root] : [root, document.body];
     return {
@@ -538,7 +717,8 @@ export function createSnapPage(target: object): SnapPage {
       if ('area' in wanted) ({ area } = wanted);
       else {
         const [top = 0, right = 0, bottom = 0, left = 0] = wanted.padding;
-        const box = areaOf(wanted.element as PageNode);
+        const node = wanted.element as PageNode;
+        const box = sightOf(node, wanted.canvas)?.area ?? areaOf(node);
         const page = documentSize();
         const x = Math.max(0, Math.floor(box.x - left));
         const y = Math.max(0, Math.floor(box.y - top));
@@ -556,12 +736,7 @@ export function createSnapPage(target: object): SnapPage {
       topLayer().append(box);
       return box;
     },
-    shown(element) {
-      const node = element as PageNode;
-      const { width, height } = node.getBoundingClientRect();
-      const visibility = view.getComputedStyle(node).getPropertyValue('visibility');
-      return width > 0 && height > 0 && visibility === 'visible';
-    },
+    look: (element, canvas) => sightOf(element as PageNode, canvas)?.look,
     facts() {
       const scheme =
         document.body === null
@@ -618,6 +793,21 @@ export async function settleSnapPage(page: SettlingPage, timeoutMs: number): Pro
   } catch (error) {
     await page.restore();
     throw error;
+  }
+}
+
+/** Asks `look` until it answers something, at most `timeoutMs`: an element may show only a while after its page settled. */
+export async function waitForSnapLook<T>(
+  look: () => T | undefined | Promise<T | undefined>,
+  timeoutMs: number,
+): Promise<T | undefined> {
+  const deadline = now() + timeoutMs;
+  for (;;) {
+    const found = await look();
+    if (found !== undefined || now() >= deadline) return found;
+    await new Promise<void>((resolve) => {
+      timer(resolve, POLL_MS);
+    });
   }
 }
 

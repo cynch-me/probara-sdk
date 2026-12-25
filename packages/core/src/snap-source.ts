@@ -215,8 +215,9 @@ async function findPullRequest(
     repository === undefined ||
     commit === undefined ||
     defaultBranch === undefined ||
-    (branch ?? ci.fallbackBranch) === defaultBranch ||
-    (branch === undefined && read('GITHUB_EVENT_NAME') !== 'deployment_status')
+    branch === defaultBranch ||
+    (branch === undefined &&
+      !['deployment_status', 'repository_dispatch'].includes(read('GITHUB_EVENT_NAME') ?? ''))
   ) {
     return undefined;
   }
@@ -237,7 +238,7 @@ async function findPullRequest(
 /**
  * Resolves the source of a Snap build: every option wins over its variable, which wins over what
  * the CI says (see {@link detectSnapCiSource}); git gives the commit and the branch of the checkout
- * without a CI, or where one names neither. On GitHub Actions a missing commit stays missing: the
+ * without a CI, or where one names neither, and the branch only of the commit that is checked out. On GitHub Actions a missing commit stays missing: the
  * event builds another commit than the one checked out. Never rejects.
  */
 export async function resolveSnapSource(
@@ -261,11 +262,26 @@ export async function resolveSnapSource(
       commit = (await git(...args, `${commit ?? 'HEAD'}^{commit}`)) ?? commit;
     }
   }
+  const isCheckedOut =
+    commit === undefined || (await git('rev-parse', 'HEAD')) === commit.toLowerCase();
   const checkedOut = async () => {
+    if (!isCheckedOut) return undefined;
     const branch = await git('rev-parse', '--abbrev-ref', 'HEAD');
     return branch === 'HEAD' ? undefined : branch;
   };
-  const named = text(options.branch, 'PROBARA_BRANCH') ?? ci.branch;
+  /** The default branch, when the history of the checkout says that it holds the commit. */
+  const heldByDefault = async () => {
+    if (ci.defaultBranch === undefined || commit === undefined) return undefined;
+    const base = await git('merge-base', commit, `refs/remotes/origin/${ci.defaultBranch}`);
+    return base === commit.toLowerCase() ? ci.defaultBranch : undefined;
+  };
+  const dispatched = read('GITHUB_EVENT_NAME') === 'repository_dispatch';
+  const named =
+    text(options.branch, 'PROBARA_BRANCH') ??
+    ci.branch ??
+    (ci.provider === 'github-actions' && (dispatched || ci.deploysDefault === true)
+      ? await heldByDefault()
+      : undefined);
   const repository =
     ci.repository ??
     (ci.provider === undefined

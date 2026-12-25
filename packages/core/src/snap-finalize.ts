@@ -138,7 +138,7 @@ async function heldBy(client: ProbaraClient, projectId: string, build: SnapBuild
 
 const NAMES_LISTED = 200;
 
-/** The builds the machines of the nonce sent and no shard total completes, the oldest first; none when they cannot be read. */
+/** The builds the machines of the nonce sent and no shard total completes, the oldest first; none, with a warning, when they cannot be read. */
 async function openBuilds(
   client: ProbaraClient,
   projectId: string,
@@ -146,10 +146,18 @@ async function openBuilds(
   logger: Logger,
 ): Promise<SnapBuild[]> {
   try {
-    const { items } = await client.listSnapBuilds(projectId, { ciNonce, pageSize: NAMES_LISTED });
-    return items.filter(({ shardTotal }) => shardTotal === null).reverse();
+    const builds = new Map<string, SnapBuild>();
+    for (let page = 1; ; page += 1) {
+      const query = { ciNonce, pageSize: NAMES_LISTED, ...(page === 1 ? {} : { page }) };
+      const { items } = await client.listSnapBuilds(projectId, query);
+      for (const build of items) builds.set(build.name, build);
+      if (items.length < NAMES_LISTED) break;
+    }
+    return [...builds.values()].filter(({ shardTotal }) => shardTotal === null).reverse();
   } catch (error) {
-    logger.debug(`Could not list the Snap builds of the nonce: ${messageOf(error)}`);
+    logger.warn(
+      `Could not list the Snap builds of the nonce, so only the one named "default" is finalized: ${messageOf(error)}`,
+    );
     return [];
   }
 }

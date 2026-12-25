@@ -417,9 +417,15 @@ describe('detectSnapCiSource', () => {
       ).toMatchObject({ headCommit: HEAD, branch: 'feat/cart', defaultBranch: 'main' });
       const bySha = { ...env, GITHUB_REF: '', GITHUB_REF_NAME: '' };
       const preview = detectSnapCiSource(bySha, deployed('Preview'));
-      expect(preview).toMatchObject({ headCommit: HEAD, fallbackBranch: 'Preview' });
+      expect(preview).toMatchObject({ headCommit: HEAD, fallbackBranch: 'deployment/Preview' });
       expect(preview).not.toHaveProperty('branch');
-      expect(detectSnapCiSource(bySha, deployed('Production', true)).fallbackBranch).toBe('main');
+      const production = detectSnapCiSource(bySha, deployed('Production', true));
+      expect(production).toMatchObject({
+        fallbackBranch: 'deployment/Production',
+        deploysDefault: true,
+      });
+      expect(preview).not.toHaveProperty('deploysDefault');
+      expect(detectSnapCiSource(bySha, deployed('main')).fallbackBranch).toBe('deployment/main');
     });
 
     it('reads the commit and the branch the payload of a repository_dispatch names, else its own', () => {
@@ -439,6 +445,20 @@ describe('detectSnapCiSource', () => {
       expect(
         detectSnapCiSource(env, payload({ client_payload: { git: { sha: 'abc', ref: 'x' } } })),
       ).toMatchObject({ headCommit: defaultCommit, branch: 'main' });
+    });
+
+    it.each([
+      ['the full ref of a branch', 'refs/heads/feat/cart', 'feat/cart'],
+      ['no ref', undefined, undefined],
+      ['a tag', 'refs/tags/v1', undefined],
+      ['the commit itself', HEAD, undefined],
+    ])('never names the default branch for a dispatched commit with %s', (_case, ref, branch) => {
+      const source = detectSnapCiSource(
+        { ...onDefault, GITHUB_EVENT_NAME: 'repository_dispatch' },
+        payload({ client_payload: { git: { sha: HEAD, ref } } }),
+      );
+      expect(source.headCommit).toBe(HEAD);
+      expect(source.branch).toBe(branch);
     });
 
     it('keeps the queue commit of a merge_group, with its base branch and pull request', () => {

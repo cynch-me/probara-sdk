@@ -88,7 +88,7 @@ export interface SnapAdapterOptions {
   snapOutput?: string | undefined;
   /**
    * `PROBARA_SNAP_FAIL_ON_UPLOAD_FAILURE`: the run fails when its Probara Snap screenshots cannot be sent. Every test keeps
-   * its own result. Defaults to `false`: the failure is logged.
+   * its own result. Defaults to `false`: the failure is logged. A run with `snap: false`, or that took none, does not fail.
    */
   snapFailOnUploadFailure?: boolean | undefined;
 }
@@ -136,7 +136,7 @@ export interface SnapSettings extends Omit<SnapBuildOptionsResolution, 'problems
   output?: string;
   /** The capture options of every screenshot, which the adapter hands to its tests. */
   defaults?: SnapCaptureDefaults;
-  /** The run fails when its screenshots are not sent: see `snapFailure` of an adapter's setup. */
+  /** The run fails when its screenshots are not sent (see `snapFailure` of an adapter's setup): never with `snap: false`. */
   failOnUploadFailure?: boolean;
   /** The options of a wrong type, each named; to pass to `createReporter` as `adapterProblems`. */
   problems: string[];
@@ -244,7 +244,7 @@ export function resolveSnapSettings(
     ...(defaults.value === undefined ? {} : { defaults: defaults.value }),
     ...(failOnUploadFailure.value === undefined
       ? {}
-      : { failOnUploadFailure: failOnUploadFailure.value }),
+      : { failOnUploadFailure: failOnUploadFailure.value && snap.value !== false }),
     ...build,
     problems: [
       snap.problem,
@@ -275,20 +275,26 @@ export function snapUploadSettings(settings: SnapSettings): Omit<
 }
 
 /** What `resolveAdapterSetup` needs to know of the settings. */
-export function snapSetupOf({ snap, output, failOnUploadFailure }: SnapSettings): {
+export function snapSetupOf({ snap, output, failOnUploadFailure, problems }: SnapSettings): {
   snap: boolean;
   snapOffline: boolean;
   snapRequired: boolean;
+  snapProblems: readonly string[];
 } {
   const saves = output !== undefined;
   const snapRequired = failOnUploadFailure === true;
-  return { snap: snap || saves, snapOffline: saves || snapRequired, snapRequired };
+  return {
+    snap: snap || saves || snapRequired,
+    snapOffline: saves || snapRequired,
+    snapRequired,
+    snapProblems: problems,
+  };
 }
 
 /** Why a run that must send its screenshots fails: they were not sent, or a setting turned it off. */
 export function snapUploadFailure(
   problems: readonly string[],
-  summary: SnapSummary | undefined,
+  summary: Pick<SnapSummary, 'status' | 'error'> | undefined,
 ): string | undefined {
   const failure = summary?.status === 'failed' ? (summary.error?.message ?? 'unknown') : undefined;
   const reason = problems.length > 0 ? problems.join('; ') : failure;

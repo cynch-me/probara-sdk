@@ -38,6 +38,7 @@ function setup(
   answer: () => Response,
   options: Partial<FinalizeSnapOptions> = {},
   builds: readonly object[] = [],
+  unlisted = false,
 ) {
   const requests: { method: string; url: string; body: unknown; key: string | null }[] = [];
   const lists: string[] = [];
@@ -57,10 +58,13 @@ function setup(
       return Promise.resolve(pages.shift() ?? comparisons([true, true, true]));
     }
     if (init.method === 'GET' && new URL(url).pathname.endsWith('/snap/builds')) {
-      listed.push(new URL(url).search);
-      return Promise.resolve(
-        json(200, { items: builds, page: 1, pageSize: 200, total: builds.length }),
-      );
+      const { search, searchParams } = new URL(url);
+      listed.push(search);
+      if (unlisted)
+        return Promise.resolve(json(403, { error: { code: 'forbidden', message: 'no' } }));
+      const page = Number(searchParams.get('page') ?? '1');
+      const items = builds.slice((page - 1) * 200, page * 200);
+      return Promise.resolve(json(200, { items, page, pageSize: 200, total: builds.length }));
     }
     requests.push({
       method: init.method ?? 'GET',
@@ -125,6 +129,26 @@ describe('finalizeSnapBuildByNonce', () => {
       `info: Finalized the Snap build #4 (3 screenshots): ${BUILD_URL}`,
       `info: Finalized the Snap build #4 (3 screenshots): ${BUILD_URL}`,
     ]);
+  });
+
+  it('goes past the first page of builds', async () => {
+    const many = Array.from({ length: 201 }, (_, index) => ({
+      ...BUILD,
+      number: 201 - index,
+      name: `b${201 - index}`,
+      shardTotal: null,
+    }));
+    const { finalize, listed } = setup(() => json(200, BUILD), { nonce: 'run-42' }, many);
+    expect((await finalize()).builds).toHaveLength(201);
+    expect(listed).toHaveLength(2);
+  });
+
+  it('says that it could not list the builds, and finalizes the default one', async () => {
+    const { finalize, lines } = setup(() => json(200, BUILD), { nonce: 'run-42' }, [], true);
+    expect(await finalize()).toMatchObject({ status: 'finalized' });
+    expect(lines.loud()[0]).toMatch(
+      /^warn: Could not list the Snap builds of the nonce, so only the one named "default" is finalized: /,
+    );
   });
 
   it('is finalized without a count when the screenshots cannot be listed', async () => {

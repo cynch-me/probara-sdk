@@ -336,7 +336,7 @@
           "Snap"
         ],
         "summary": "List Snap builds",
-        "description": "The builds of the project, newest first, each in the shape of `GET …/builds/{buildUlid}`. Search with `q` and filter by `type`, `mode`, `subset`, `status`, `review`, `branch` and build `name`; `needsReview=true` keeps only complete builds with changes detected that nobody has accepted or rejected yet, leaving out reference builds. Ask for a page with `page` (from 1) and `pageSize`; the response carries `total`. Readable by whoever can read the project.",
+        "description": "The builds of the project, newest first, each in the shape of `GET …/builds/{buildUlid}`. Search with `q` and filter by `type`, `mode`, `subset`, `tokenless`, `status`, `review`, `branch` and build `name`; `needsReview=true` keeps only complete builds with changes detected that nobody has accepted or rejected yet, leaving out reference builds. Ask for a page with `page` (from 1) and `pageSize`; the response carries `total`. Readable by whoever can read the project.",
         "security": [
           {
             "bearerAuth": []
@@ -427,6 +427,20 @@
           {
             "schema": {
               "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "description": "true keeps only the builds that forks uploaded without a secret, false only the others."
+            },
+            "required": false,
+            "description": "true keeps only the builds that forks uploaded without a secret, false only the others.",
+            "name": "tokenless",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
               "description": "Only the builds in these comma-separated statuses: pending (uploading), progress (comparing), no-changes, changes-detected, error, expired."
             },
             "required": false,
@@ -437,10 +451,10 @@
           {
             "schema": {
               "type": "string",
-              "description": "Only the builds in these comma-separated review states: accepted, rejected, auto-approved (a complete reference build nobody reviewed) and unreviewed (any other build nobody reviewed)."
+              "description": "Only the builds in these comma-separated review states: accepted, rejected, auto-approved (a complete reference build nobody reviewed) and unreviewed (any other build nobody reviewed, leaving out skipped builds)."
             },
             "required": false,
-            "description": "Only the builds in these comma-separated review states: accepted, rejected, auto-approved (a complete reference build nobody reviewed) and unreviewed (any other build nobody reviewed).",
+            "description": "Only the builds in these comma-separated review states: accepted, rejected, auto-approved (a complete reference build nobody reviewed) and unreviewed (any other build nobody reviewed, leaving out skipped builds).",
             "name": "review",
             "in": "query"
           },
@@ -485,6 +499,17 @@
             "required": false,
             "description": "Only the builds of this full commit SHA, as their commit or their head commit.",
             "name": "commit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "description": "Only the builds of the pull request with this number."
+            },
+            "required": false,
+            "description": "Only the builds of the pull request with this number.",
+            "name": "pullRequestNumber",
             "in": "query"
           },
           {
@@ -682,7 +707,7 @@
           "Snap"
         ],
         "summary": "Get a Snap build",
-        "description": "One build with its job status (`pending` while shards upload, `progress` once finalized, `error` with an `errorCode`, `expired`), how many shards are finalized, how many screenshots it holds, the options it was created with, `baselineVerdict` (`waiting` or `rejected` when the build it was compared with is, which fails this one too), `baselineEligibility` (whether later builds can compare with it, and why not), `pullRequest` (its title, state, author and branches in GitHub), `pullRequestStack` (the open pull requests below and above it) and `url`, its page in the Probara app. Readable by whoever can read the project.",
+        "description": "One build with its job status (`pending` while shards upload, `progress` once finalized, `error` with an `errorCode`, `expired`), how many shards are finalized, how many screenshots it holds, the options it was created with, `baselineVerdict` (`waiting` or `rejected` when the build it was compared with is, which fails this one too), `baselineEligibility` (whether later builds can compare with it, and why not), `commentCount` (on the build and its screenshots), `ignoredCount`, `pullRequest` (its title, state, author and branches in GitHub), `pullRequestStack` (the open pull requests below and above it) and `url`, its page in the Probara app. Readable by whoever can read the project.",
         "security": [
           {
             "bearerAuth": []
@@ -774,7 +799,7 @@
           "Snap"
         ],
         "summary": "List the screenshot comparisons of a build",
-        "description": "One item per screenshot pair of the build: its `status` (`added`, `removed`, `unchanged`, `changed`, `pending`, `error`, `skipped`, a baseline screenshot a subset build did not send, and `failure` or `retried-failure`, the image of a failed test, with a later attempt of it or not), `score`, `comparedWith` (the diff settings used and whether the screenshot or the project set them), `retryPassed` (whether a later attempt of the failed test passed), review status, whether a diff mask can be downloaded, the change `fingerprint` and `layoutShift` (its `alignment` lists the vertical bands of each image and the row each one goes to when both are lined up), and the baseline and compared screenshots with their stored size, capture metadata and the test the reporter linked. Without `status`, every comparison in review order: `error`, `failure`, `changed`, `added`, `removed`, `pending`, `unchanged`, `retried-failure`, `skipped`, then the highest score first, then by name; with `status`, those comparisons in comparison order. `limit` goes up to 500. Pass the returned `nextCursor` as `cursor` for the next page. Read the image of each screenshot under its own `buildUlid`: a baseline screenshot belongs to the base build or, in a merge queue build, to the pull request build that approved it. Readable by whoever can read the project.",
+        "description": "One item per screenshot pair of the build: its `status` (`added`, `removed`, `unchanged`, `changed`, `pending`, `error`, `skipped`, a baseline screenshot a subset build did not send, and `failure` or `retried-failure`, the image of a failed test, with a later attempt of it or not), `score`, `comparedWith` (the diff settings used and whether the screenshot or the project set them), `retryPassed` (whether a later attempt of the failed test passed), review status, whether a diff mask can be downloaded, the change `fingerprint` and `layoutShift` (its `alignment` lists the vertical bands of each image and the row each one goes to when both are lined up), and the baseline and compared screenshots with their stored size, capture metadata and the test the reporter linked. Without `status`, every comparison in review order: `error`, `failure`, `changed`, `added`, `removed`, `pending`, `unchanged`, `retried-failure`, `skipped`, then the highest score first, then by name; with `status`, those comparisons in comparison order. `needsReview=true` keeps only the screenshots waiting for a decision and gives each its `insights`: how often the same change was seen and how flaky the screenshot is. `decisions` says what the active review of each member decided. `limit` goes up to 500. Pass the returned `nextCursor` as `cursor` for the next page. Read the image of each screenshot under its own `buildUlid`: a baseline screenshot belongs to the base build or, in a merge queue build, to the pull request build that approved it. Readable by whoever can read the project.",
         "security": [
           {
             "bearerAuth": []
@@ -819,6 +844,20 @@
             },
             "required": false,
             "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "description": "true keeps only the screenshots waiting for a decision (changed, added, removed or unreadable, neither accepted, rejected nor ignored; none in a reference build) and gives each its insights."
+            },
+            "required": false,
+            "description": "true keeps only the screenshots waiting for a decision (changed, added, removed or unreadable, neither accepted, rejected nor ignored; none in a reference build) and gives each its insights.",
+            "name": "needsReview",
             "in": "query"
           },
           {
@@ -1600,7 +1639,7 @@
             }
           },
           "409": {
-            "description": "A screenshot names a file that was not uploaded and that no build of a project the caller can open holds (`conflict`, `details.missingFiles` lists the digests to upload); The build is no longer `pending` (finalized, failed or expired) and takes no more uploads (`conflict`); or the shard does not fit in what is left of the plan’s monthly Snap screenshot allowance (`snap_screenshot_limit_reached`): nothing from the shard is stored and the build becomes `error` with `errorCode: screenshot_limit_reached`",
+            "description": "A screenshot names a file that was not uploaded and that no build of a project the caller can open holds (`conflict`, `details.missingFiles` lists the digests to upload); The build is no longer `pending` (finalized, failed or expired) and takes no more uploads (`conflict`); or the shard does not fit in what is left of the plan’s monthly Snap screenshot allowance, or of the quarter of it that builds uploaded without a secret can use (`snap_screenshot_limit_reached`): nothing from the shard is stored and the build becomes `error` with `errorCode` `screenshot_limit_reached`, or `tokenless_screenshot_limit_reached` past that quarter",
             "content": {
               "application/json": {
                 "schema": {
@@ -1843,7 +1882,7 @@
           "Snap"
         ],
         "summary": "Read the Snap settings of a project",
-        "description": "The default base branch and the auto-approved branches of the project as stored (null when not set), whether auto-approval is on, and `effective`, the values Probara uses: an unset `defaultBaseBranch` follows the default branch of the linked GitHub repository, or `main`, and unset `autoApprovedBranches` follow the default base branch. `diff` is how the images of the project are compared, null for `standard`. Readable by whoever can read the project, and by a CI app token.",
+        "description": "The default base branch and the auto-approved branches of the project as stored (null when not set), whether auto-approval is on, which keyless uploads the project accepts, `ignoreEnabled` and `autoIgnoreOccurrences`, how the project ignores changes, and `effective`, the values Probara uses: an unset `defaultBaseBranch` follows the default branch of the linked GitHub repository, or `main`, and unset `autoApprovedBranches` follow the default base branch. `diff` is how the images of the project are compared, null for `standard`. `badgeUrl` is the public SVG badge, null while `badgeEnabled` is false, and `gitlabRepository.lastError` says why GitLab refused the last status. Readable by whoever can read the project, and by a CI app token.",
         "security": [
           {
             "bearerAuth": []
@@ -2502,7 +2541,7 @@
           "Snap"
         ],
         "summary": "Get an upload token for the pull request of a fork",
-        "description": "For a `pull_request` run of a fork, which GitHub gives no secret and no ID token. Probara asks GitHub whether the run is in progress in `owner`/`repository` for that commit, branch and open pull request, and answers a token of 10 minutes. It only creates, uploads and finalizes builds of that commit: it reads nothing, and its builds become a baseline only once a person accepts them. `commit` is the head commit of the pull request, and the `ciNonce` of its builds starts with the run id and a hyphen. Needs `tokenlessEnabled` and the repository as the default one of the project. `token` goes as `Authorization: Bearer` in the upload calls of the project `projectCode` until `expiresAt`. Turning the setting off revokes it. Send no credential here.",
+        "description": "For a `pull_request` run of a fork, which GitHub gives no secret and no ID token. Probara asks GitHub whether the run is in progress in `owner`/`repository` for that commit, branch and open pull request, and answers a token of 10 minutes. It only creates, uploads and finalizes builds of that commit, and those calls answer with the build: its status, conclusion and counts. A fork controls its workflow, so its build passes when it is skipped or leaves screenshots out: whoever reviews the pull request checks the workflow and the build. Its builds become a baseline only once a person accepts them, never replace in the commit status or the comment a build of the same commit and name uploaded with a credential, and use at most a quarter of the monthly screenshots. Its calls have their own request limit. `commit` is the head commit of the pull request, and the `ciNonce` of its builds starts with the run id and a hyphen. Needs `tokenlessEnabled` and the repository as the default one of the project. `token` goes as `Authorization: Bearer` in the upload calls of the project `projectCode` until `expiresAt`. Turning the setting off revokes it. Send no credential here.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -2760,6 +2799,18 @@
           "test_case_synced_read_only",
           "vis_recording_link_limit_exceeded",
           "snap_screenshot_limit_reached",
+          "snap_oidc_token_invalid",
+          "snap_oidc_event_unsupported",
+          "snap_oidc_not_enabled",
+          "snap_tokenless_unavailable",
+          "snap_github_run_not_found",
+          "snap_github_run_not_active",
+          "snap_commit_mismatch",
+          "snap_branch_mismatch",
+          "snap_pull_request_mismatch",
+          "snap_project_ambiguous",
+          "snap_ci_token_mismatch",
+          "github_app_not_installed",
           "image_processing_unavailable",
           "waitlist_required",
           "password_login_disabled",
@@ -3217,7 +3268,8 @@
           },
           "pullRequestNumber": {
             "type": "integer",
-            "exclusiveMinimum": 0
+            "exclusiveMinimum": 0,
+            "description": "The pull request of the build. A shard that cannot read it leaves it out."
           },
           "mergeQueuePullRequestNumbers": {
             "type": "array",
@@ -3236,7 +3288,8 @@
           "ciNonce": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 200
+            "maxLength": 200,
+            "description": "Joins the shards of one build: a request with the same name and nonce adds a shard to it. Every shard sends the same options, or the join is refused with 409 and the field that differs. A shard that leaves out pullRequestNumber, baseBranch or parentCommits joins and keeps the values of the build; a shard that brings one the build does not have adds it while the build is pending."
           },
           "ciRunId": {
             "type": "string",
@@ -5414,7 +5467,7 @@
                   "string",
                   "null"
                 ],
-                "description": "The GitHub login; null for a deleted account."
+                "description": "The GitHub login or the GitLab username; null for a deleted account."
               },
               "baseBranch": {
                 "type": "string"
@@ -5467,6 +5520,10 @@
             "type": "boolean",
             "description": "True when only part of the tests ran."
           },
+          "tokenless": {
+            "type": "boolean",
+            "description": "True when a pull request of a fork uploaded the build without a secret. Its workflow is the one of the fork, so only a review approves it, never the merge of its pull request."
+          },
           "ciProvider": {
             "type": [
               "string",
@@ -5503,9 +5560,11 @@
             ],
             "enum": [
               "screenshot_limit_reached",
+              "tokenless_screenshot_limit_reached",
               "diff_failed",
               null
-            ]
+            ],
+            "description": "Why the build failed: screenshot_limit_reached (the plan has no screenshots left this month), tokenless_screenshot_limit_reached (the builds uploaded without a secret used their quarter of the month) or diff_failed."
           },
           "type": {
             "type": [
@@ -5543,7 +5602,7 @@
               "rejected",
               null
             ],
-            "description": "rejected when any changed, added or removed screenshot is rejected, accepted when every one of them is accepted, otherwise null."
+            "description": "rejected when any changed, added, removed or unreadable screenshot is rejected, accepted when every one of them is accepted, otherwise null. An ARIA snapshot with a parent takes no part."
           },
           "baseBuildUlid": {
             "type": [
@@ -5581,7 +5640,8 @@
                     "subset",
                     "skipped",
                     "rejected",
-                    "not-approved"
+                    "not-approved",
+                    "screenshots-failed"
                   ]
                 }
               },
@@ -5598,7 +5658,7 @@
               "reasons",
               "onlyForBaseBranch"
             ],
-            "description": "Whether later builds can compare with this one. reasons says why not: incomplete, tests-failed (its tests or its test run did not pass), subset, skipped, rejected (it or the build it was compared with) or not-approved. A reference build and a build that names it in referenceCommit can still use a not-approved one."
+            "description": "Whether later builds can compare with this one. reasons says why not: incomplete, tests-failed (its tests or its test run did not pass), subset, skipped, rejected (it or the build it was compared with), not-approved or screenshots-failed (it has screenshots, but only of failed tests or images nobody could read). A reference build and a build that names it in referenceCommit can still use a not-approved one."
           },
           "testReport": {
             "type": [
@@ -5636,6 +5696,16 @@
               "durationMs"
             ],
             "description": "How the tests that took the screenshots ended. With several shards the status is passed only when every one passed, otherwise failed; durations add up and startedAt is the earliest. A build whose tests did not pass is never a baseline."
+          },
+          "commentCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Comments on the build and on its screenshots, replies included."
+          },
+          "ignoredCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Changed screenshots marked ignored; diffCounts still counts them as changed."
           },
           "shardTotal": {
             "type": [
@@ -5708,7 +5778,7 @@
               "failure",
               "retried-failure"
             ],
-            "description": "Screenshots of the build by comparison status. failure and retried-failure count the screenshots of failed tests, which are no changes."
+            "description": "Screenshots of the build by comparison status, without the ARIA snapshots that hang from an image. failure and retried-failure count the screenshots of failed tests, which are no changes. In a complete build, error counts the images that could not be read."
           },
           "runUlid": {
             "type": [
@@ -5756,6 +5826,13 @@
               "null"
             ],
             "properties": {
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "github",
+                  "gitlab"
+                ]
+              },
               "url": {
                 "type": "string"
               },
@@ -5770,11 +5847,12 @@
               }
             },
             "required": [
+              "provider",
               "url",
               "commitUrl",
               "pullRequestUrl"
             ],
-            "description": "Links to the GitHub repository linked to the project; null when none is linked."
+            "description": "Links to the GitHub or GitLab repository of the build; null when the project has none linked."
           },
           "createdAt": {
             "type": "integer",
@@ -5819,7 +5897,7 @@
                         "string",
                         "null"
                       ],
-                      "description": "The GitHub login; null for a deleted account."
+                      "description": "The GitHub login or the GitLab username; null for a deleted account."
                     },
                     "baseBranch": {
                       "type": "string"
@@ -5890,7 +5968,7 @@
                             "rejected",
                             null
                           ],
-                          "description": "rejected when any changed, added or removed screenshot is rejected, accepted when every one of them is accepted, otherwise null."
+                          "description": "rejected when any changed, added, removed or unreadable screenshot is rejected, accepted when every one of them is accepted, otherwise null. An ARIA snapshot with a parent takes no part."
                         },
                         "baselineVerdict": {
                           "type": [
@@ -5963,7 +6041,7 @@
                         "string",
                         "null"
                       ],
-                      "description": "The GitHub login; null for a deleted account."
+                      "description": "The GitHub login or the GitLab username; null for a deleted account."
                     },
                     "baseBranch": {
                       "type": "string"
@@ -6034,7 +6112,7 @@
                             "rejected",
                             null
                           ],
-                          "description": "rejected when any changed, added or removed screenshot is rejected, accepted when every one of them is accepted, otherwise null."
+                          "description": "rejected when any changed, added, removed or unreadable screenshot is rejected, accepted when every one of them is accepted, otherwise null. An ARIA snapshot with a parent takes no part."
                         },
                         "baselineVerdict": {
                           "type": [
@@ -6107,6 +6185,7 @@
           "mergeQueueBaseBuildUlids",
           "mode",
           "subset",
+          "tokenless",
           "ciProvider",
           "ciRunId",
           "ciRunAttempt",
@@ -6120,6 +6199,8 @@
           "baselineVerdict",
           "baselineEligibility",
           "testReport",
+          "commentCount",
+          "ignoredCount",
           "shardTotal",
           "shardsFinalized",
           "reusedShards",
@@ -6291,7 +6372,7 @@
                   "string",
                   "null"
                 ],
-                "description": "The GitHub login; null for a deleted account."
+                "description": "The GitHub login or the GitLab username; null for a deleted account."
               },
               "baseBranch": {
                 "type": "string"
@@ -6344,6 +6425,10 @@
             "type": "boolean",
             "description": "True when only part of the tests ran."
           },
+          "tokenless": {
+            "type": "boolean",
+            "description": "True when a pull request of a fork uploaded the build without a secret. Its workflow is the one of the fork, so only a review approves it, never the merge of its pull request."
+          },
           "ciProvider": {
             "type": [
               "string",
@@ -6380,9 +6465,11 @@
             ],
             "enum": [
               "screenshot_limit_reached",
+              "tokenless_screenshot_limit_reached",
               "diff_failed",
               null
-            ]
+            ],
+            "description": "Why the build failed: screenshot_limit_reached (the plan has no screenshots left this month), tokenless_screenshot_limit_reached (the builds uploaded without a secret used their quarter of the month) or diff_failed."
           },
           "type": {
             "type": [
@@ -6420,7 +6507,7 @@
               "rejected",
               null
             ],
-            "description": "rejected when any changed, added or removed screenshot is rejected, accepted when every one of them is accepted, otherwise null."
+            "description": "rejected when any changed, added, removed or unreadable screenshot is rejected, accepted when every one of them is accepted, otherwise null. An ARIA snapshot with a parent takes no part."
           },
           "baseBuildUlid": {
             "type": [
@@ -6458,7 +6545,8 @@
                     "subset",
                     "skipped",
                     "rejected",
-                    "not-approved"
+                    "not-approved",
+                    "screenshots-failed"
                   ]
                 }
               },
@@ -6475,7 +6563,7 @@
               "reasons",
               "onlyForBaseBranch"
             ],
-            "description": "Whether later builds can compare with this one. reasons says why not: incomplete, tests-failed (its tests or its test run did not pass), subset, skipped, rejected (it or the build it was compared with) or not-approved. A reference build and a build that names it in referenceCommit can still use a not-approved one."
+            "description": "Whether later builds can compare with this one. reasons says why not: incomplete, tests-failed (its tests or its test run did not pass), subset, skipped, rejected (it or the build it was compared with), not-approved or screenshots-failed (it has screenshots, but only of failed tests or images nobody could read). A reference build and a build that names it in referenceCommit can still use a not-approved one."
           },
           "testReport": {
             "type": [
@@ -6513,6 +6601,16 @@
               "durationMs"
             ],
             "description": "How the tests that took the screenshots ended. With several shards the status is passed only when every one passed, otherwise failed; durations add up and startedAt is the earliest. A build whose tests did not pass is never a baseline."
+          },
+          "commentCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Comments on the build and on its screenshots, replies included."
+          },
+          "ignoredCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Changed screenshots marked ignored; diffCounts still counts them as changed."
           },
           "shardTotal": {
             "type": [
@@ -6585,7 +6683,7 @@
               "failure",
               "retried-failure"
             ],
-            "description": "Screenshots of the build by comparison status. failure and retried-failure count the screenshots of failed tests, which are no changes."
+            "description": "Screenshots of the build by comparison status, without the ARIA snapshots that hang from an image. failure and retried-failure count the screenshots of failed tests, which are no changes. In a complete build, error counts the images that could not be read."
           },
           "runUlid": {
             "type": [
@@ -6633,6 +6731,13 @@
               "null"
             ],
             "properties": {
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "github",
+                  "gitlab"
+                ]
+              },
               "url": {
                 "type": "string"
               },
@@ -6647,11 +6752,12 @@
               }
             },
             "required": [
+              "provider",
               "url",
               "commitUrl",
               "pullRequestUrl"
             ],
-            "description": "Links to the GitHub repository linked to the project; null when none is linked."
+            "description": "Links to the GitHub or GitLab repository of the build; null when the project has none linked."
           },
           "createdAt": {
             "type": "integer",
@@ -6683,6 +6789,7 @@
           "mergeQueueBaseBuildUlids",
           "mode",
           "subset",
+          "tokenless",
           "ciProvider",
           "ciRunId",
           "ciRunAttempt",
@@ -6696,6 +6803,8 @@
           "baselineVerdict",
           "baselineEligibility",
           "testReport",
+          "commentCount",
+          "ignoredCount",
           "shardTotal",
           "shardsFinalized",
           "reusedShards",
@@ -6807,6 +6916,22 @@
           "status": {
             "$ref": "#/components/schemas/SnapDiffStatus"
           },
+          "errorCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "comparison-failed",
+              "unreadable-image",
+              null
+            ],
+            "description": "Why status is error: unreadable-image (one of the two images cannot be read; the build goes on, the screenshot waits for a review and stays out of the baseline until somebody accepts it) or comparison-failed (the comparison did not end, which fails the build)."
+          },
+          "canBeIgnored": {
+            "type": "boolean",
+            "description": "True when the change can be ignored: a changed image with a fingerprint, by which later builds recognize it."
+          },
           "score": {
             "type": [
               "number",
@@ -6834,6 +6959,56 @@
             ],
             "minimum": 0
           },
+          "decisions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "reviewUlid": {
+                  "type": "string",
+                  "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+                },
+                "reviewer": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "ulid": {
+                      "type": "string",
+                      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ulid",
+                    "name"
+                  ]
+                },
+                "decision": {
+                  "$ref": "#/components/schemas/SnapReviewStatus"
+                },
+                "decidedAt": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "reviewUlid",
+                "reviewer",
+                "decision",
+                "decidedAt"
+              ]
+            },
+            "description": "What the active review of each member says about the screenshot, oldest first. reviewStatus is rejected while any of them rejects it, else accepted while any accepts it."
+          },
+          "commentCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Comments on the screenshot, replies included."
+          },
           "carriedForward": {
             "type": "boolean",
             "description": "True when the approval was carried forward from the latest earlier diff of this screenshot with the same status, branch and build name, accepted either with the same image or, for a changed one, with a change of the same fingerprint, place, size and new pixels. It follows the decision on that earlier diff until someone reviews this one."
@@ -6852,6 +7027,73 @@
               "null"
             ],
             "description": "Identifies the change of a changed screenshot; changes that look alike share it."
+          },
+          "insights": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "occurrences": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0,
+                "description": "Comparisons of the period with the same fingerprint; null without a fingerprint."
+              },
+              "metrics": {
+                "type": "object",
+                "properties": {
+                  "total": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Comparisons of this screenshot in reference builds of the period."
+                  },
+                  "changes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Those comparisons that found a change."
+                  },
+                  "uniqueChanges": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Change fingerprints that exactly one build found."
+                  },
+                  "stability": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "1 - changes / total; 1 without changes."
+                  },
+                  "consistency": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "uniqueChanges / changes; 1 without changes."
+                  },
+                  "flakiness": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "description": "1 - (stability + consistency) / 2."
+                  }
+                },
+                "required": [
+                  "total",
+                  "changes",
+                  "uniqueChanges",
+                  "stability",
+                  "consistency",
+                  "flakiness"
+                ]
+              }
+            },
+            "required": [
+              "occurrences",
+              "metrics"
+            ],
+            "description": "With needsReview, how the screenshot behaved in the reference builds of the last 7 days; otherwise null."
           },
           "comparedWith": {
             "type": [
@@ -7091,7 +7333,7 @@
                   "text/javascript",
                   "application/zip"
                 ],
-                "description": "The type of the stored file, read from its content."
+                "description": "The type of the file: read from its content, or for a text the type it was sent as."
               },
               "parent": {
                 "type": [
@@ -7621,7 +7863,7 @@
                   "text/javascript",
                   "application/zip"
                 ],
-                "description": "The type of the stored file, read from its content."
+                "description": "The type of the file: read from its content, or for a text the type it was sent as."
               },
               "parent": {
                 "type": [
@@ -8115,13 +8357,18 @@
         "required": [
           "ulid",
           "status",
+          "errorCode",
+          "canBeIgnored",
           "score",
           "reviewStatus",
           "reviewedAt",
+          "decisions",
+          "commentCount",
           "carriedForward",
           "maskAvailable",
           "alignedMaskAvailable",
           "fingerprint",
+          "insights",
           "comparedWith",
           "retryPassed",
           "layoutShift",
@@ -8183,6 +8430,13 @@
           "stored"
         ]
       },
+      "SnapReviewStatus": {
+        "type": "string",
+        "enum": [
+          "accepted",
+          "rejected"
+        ]
+      },
       "SnapScreenshotInput": {
         "type": "object",
         "properties": {
@@ -8238,6 +8492,23 @@
           "sha256": {
             "type": "string",
             "pattern": "^[0-9a-f]{64}$"
+          },
+          "contentType": {
+            "type": "string",
+            "enum": [
+              "text/plain",
+              "application/json",
+              "application/yaml",
+              "text/yaml",
+              "application/xml",
+              "text/xml",
+              "text/html",
+              "text/markdown",
+              "text/css",
+              "application/javascript",
+              "text/javascript"
+            ],
+            "description": "For a text or an ARIA snapshot: its type, when the same bytes were stored before under another one. Defaults to the type its file was uploaded with. The same text under another type is a change."
           },
           "trace": {
             "type": "string",
@@ -8585,6 +8856,12 @@
           "autoApprovalEnabled": {
             "type": "boolean"
           },
+          "githubOidcEnabled": {
+            "type": "boolean"
+          },
+          "tokenlessEnabled": {
+            "type": "boolean"
+          },
           "diff": {
             "anyOf": [
               {
@@ -8647,6 +8924,94 @@
             ],
             "description": "The stored diff settings; null when not set."
           },
+          "awaitingReviewStatus": {
+            "type": "string",
+            "enum": [
+              "failure",
+              "pending"
+            ],
+            "description": "The commit status of a build while it waits for a review: failure or pending. Without a required check, pending does not block a merge. A build of a merge queue always gets failure."
+          },
+          "summaryStatus": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "always",
+              "never"
+            ],
+            "description": "One status for all the builds of a commit, named Probara Snap summary: auto posts it when the commit has builds of two or more names, always for every commit, never for none. Monitoring builds do not count. A status that was posted stays on its commit."
+          },
+          "pullRequestComments": {
+            "type": "boolean",
+            "description": "false stops the comment with the builds on GitHub pull requests."
+          },
+          "badgeEnabled": {
+            "type": "boolean",
+            "description": "true gives the project a public badge with the state of its latest reference build. Turning it off ends its URL; turning it on again makes a new one."
+          },
+          "badgeUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The public SVG badge; null while badgeEnabled is false. Whoever has it can see it."
+          },
+          "gitlabRepository": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "integrationUlid": {
+                "type": "string",
+                "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "fullName": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "defaultBranch": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lastError": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Why GitLab refused the last delivery of this integration; null when it worked."
+              },
+              "lastErrorAt": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            },
+            "required": [
+              "integrationUlid",
+              "fullName",
+              "url",
+              "defaultBranch",
+              "lastError",
+              "lastErrorAt"
+            ]
+          },
+          "ignoreEnabled": {
+            "type": "boolean"
+          },
+          "autoIgnoreOccurrences": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
           "effective": {
             "type": "object",
             "properties": {
@@ -8669,19 +9034,23 @@
               "diff"
             ],
             "description": "The values Probara uses, with the unset ones resolved. autoApprovedBranches is null when auto-approval is off."
-          },
-          "githubOidcEnabled": {
-            "type": "boolean"
-          },
-          "tokenlessEnabled": {
-            "type": "boolean"
           }
         },
         "required": [
           "defaultBaseBranch",
           "autoApprovedBranches",
           "autoApprovalEnabled",
+          "githubOidcEnabled",
+          "tokenlessEnabled",
           "diff",
+          "awaitingReviewStatus",
+          "summaryStatus",
+          "pullRequestComments",
+          "badgeEnabled",
+          "badgeUrl",
+          "gitlabRepository",
+          "ignoreEnabled",
+          "autoIgnoreOccurrences",
           "effective"
         ]
       },

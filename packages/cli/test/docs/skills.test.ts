@@ -32,16 +32,17 @@ const MCP_OPERATIONS: Readonly<Record<string, readonly [tool: string, inputs: st
   get_snap_settings: [READ, 'project_id*'],
   update_snap_settings: [
     WRITE,
-    'project_id* defaultBaseBranch autoApprovedBranches autoApprovalEnabled githubOidcEnabled tokenlessEnabled diff ignoreEnabled autoIgnoreOccurrences idempotency_key',
+    'project_id* defaultBaseBranch autoApprovedBranches autoApprovalEnabled githubOidcEnabled tokenlessEnabled diff ignoreEnabled autoIgnoreOccurrences awaitingReviewStatus summaryStatus pullRequestComments badgeEnabled gitlabRepository idempotency_key',
   ],
   get_snap_build: [READ, 'project_id* build_ulid*'],
   list_snap_builds: [
     READ,
-    'project_id* page pageSize q type mode status review branch name commit run_ulid ci_nonce needs_review subset tokenless',
+    'project_id* page pageSize q type mode status review branch name commit run_ulid ci_nonce needs_review subset tokenless pull_request_number',
   ],
   list_snap_build_diffs: [READ, 'project_id* build_ulid* limit cursor status needs_review'],
   get_snap_build_impact: [READ, 'project_id* build_ulid*'],
   get_snap_screenshot_text: [READ, 'project_id* build_ulid* screenshot_ulid*'],
+  get_snap_diff_files: [READ, 'project_id* build_ulid* diff_ulid*'],
   get_snap_diff_insights: [READ, 'project_id* build_ulid* diff_ulid*'],
   list_snap_reviews: [READ, 'project_id* build_ulid* page pageSize'],
   list_snap_build_comments: [READ, 'project_id* build_ulid* limit cursor sort'],
@@ -90,7 +91,7 @@ const MCP_WORDS =
   'subset tokenless commit headCommit branch pullRequest pullRequestNumber screenshotCount diffCounts testReport url ' +
   'status added removed changed unchanged failure retried-failure score canBeIgnored insights occurrences metrics ' +
   'flakiness stability consistency uniqueChanges changes total layoutShift retryPassed base compare buildUlid kind ' +
-  'image text aria nextCursor truncated maskAvailable retry fingerprint testKey displayId state flaky stable resolved regressed ' +
+  'image text aria nextCursor truncated maskAvailable maskUrl retry fingerprint testKey displayId state flaky stable resolved regressed ' +
   'lastSeenDiff ignoredChangeUlid automatic period approve reject comment decision diffUlid side point area lines ' +
   'x y width height from to 7d 30d 90d not_found conflict forbidden confirmation_required';
 

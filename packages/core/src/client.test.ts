@@ -1360,6 +1360,9 @@ describe('the Snap methods of the client', () => {
     baselineEligibility: { eligible: false, reasons: ['incomplete'], onlyForBaseBranch: null },
     testReport: null,
     reusedShards: 0,
+    tokenless: false,
+    commentCount: 0,
+    ignoredCount: 0,
     createdAt: 1,
     finalizedAt: null,
   };

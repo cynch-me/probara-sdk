@@ -40,13 +40,13 @@ Read the title, description, linked issue and diff of the pull request **before*
   "name": "run_read_operation",
   "arguments": {
     "operation": "list_snap_builds",
-    "arguments": { "project_id": "SHOP", "commit": "<full SHA of the head of the pull request>" }
+    "arguments": { "project_id": "SHOP", "pull_request_number": 42 }
   }
 }
 ```
 
-- `commit` takes 40 characters. No filter takes a pull request number: use the head commit, or `branch` and keep the items with
-  that `pullRequestNumber`.
+- The list goes from newest to oldest. Keep the items of the head of the pull request (`headCommit`, or `commit` when that is null): an older one is out of date.
+- Without a pull request, filter by `commit` (40 characters) or `branch`.
 - One commit can have several builds with other names: review the newest of each. No build: say so and stop.
 
 | The build says                          | Do                                                                                                |
@@ -67,22 +67,21 @@ have answered already.
 
 ## 4. Look at each one
 
-The operations return no image. With a terminal and a personal API token in `PROBARA_API_TOKEN` (an app token is refused):
+Run `get_snap_diff_files` with `build_ulid` and `diff_ulid`. It answers `base` and `compare`, each with its `kind`, a `url` and, for a
+short `text` or `aria` snapshot, the `text` itself, and `maskUrl`, the image that marks what changed. Open the links without a
+token. They stop working after ten minutes: ask again, do not store or share them.
+
+For a longer text, run `get_snap_screenshot_text` for `base` and for `compare`, and check `truncated`.
+
+With a terminal and a personal API token in `PROBARA_API_TOKEN`, one command brings them all:
 
 ```bash
 npx @probara/cli snap download --build 01J9Z3K4M5N6P7Q8R9S0T1V2W3 --diffs --output snap-diffs
 ```
 
-It writes the baseline (`cart.base.png`), the new image (`cart.png`) and the marked changes (`cart.diff.png`) of each one. When two
-screenshots share a name, read them by ULID with that token, each under its own `buildUlid`:
+It writes the baseline (`cart.base.png`), the new image (`cart.png`) and the marked changes (`cart.diff.png`) of each one.
 
-```text
-GET https://app.probara.net/api/v1/projects/{project_id}/snap/builds/{buildUlid}/screenshots/{ulid}/image
-GET https://app.probara.net/api/v1/projects/{project_id}/snap/builds/{build_ulid}/diffs/{ulid}/mask
-```
-
-For a `text` or `aria` screenshot, run `get_snap_screenshot_text` for `base` and for `compare`, and check `truncated`. No way to
-open the images: say it, submit `comment` at most, and give the person the `url` of the build.
+No way to open the images: say it, submit `comment` at most, and give the person the `url` of the build.
 
 ## 5. Judge
 

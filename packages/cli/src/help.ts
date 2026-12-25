@@ -98,9 +98,9 @@ export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
   },
   'snap finalize': {
     usage: 'probara snap finalize [options]',
-    summary: 'Finalize the Snap build the machines of a Cypress run sent',
+    summary: 'Finalize the Snap build the jobs of a run joined by a nonce',
     details: [
-      'For the machines of a Cypress run, which join one Probara Snap build by the nonce they share, without a total (snap: true in the reporter options of every machine): the build is complete once this command says so. Run it in a final job, after every machine, even when tests failed.',
+      'For the jobs that join one Probara Snap build by the nonce they share, without a total: the machines of a Cypress run (snap: true in the reporter options of every machine), and any job with PROBARA_SNAP_NONCE set and no shard. The build is complete once this command says so. Run it in a final job, after every one of them, even when tests failed.',
       'The build is the one of --project with the name of --build-name and the nonce of --nonce, resolved as the reporter resolves them: without --nonce, the nonce the CI gives. A build that is already finalized counts as finalized: the exit code is 0. A run sharded with --shard (Playwright, Vitest) carries its total and needs no finalize: its last shard completes the build.',
     ],
     example: [
@@ -114,7 +114,7 @@ export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
     summary: 'Wait until Probara has compared a Snap build, and exit with its outcome',
     details: [
       'For a CI without the GitHub status Probara posts on the commit: run it after the jobs that send the screenshots. It reads the build every 5 seconds until every screenshot is compared (exit 0), the build ends with an error or expires, or --max-wait passes (exit 1). With --fail-on-changes, a build whose changes its review did not accept exits 4: accept them in Probara, then run the job again. A reference build needs no review and exits 0 unless its review rejected it.',
-      'The build is the one of --build; else the newest of --project with the name of --build-name and the nonce of --nonce (PROBARA_SNAP_NONCE); else, without either, the newest with the nonce the CI gives, then the newest of the commit the CI builds (PROBARA_COMMIT wins). A build that no lookup finds exits 1 at once.',
+      'The build is the one of --build; else the newest of --project with the name of --build-name and the nonce of --nonce (PROBARA_SNAP_NONCE); else, without either, the newest with the nonce the CI gives, then the newest of the commit of --commit (PROBARA_COMMIT, else the one the CI builds or git has checked out). A build that no lookup finds exits 1 at once.',
     ],
     example: [
       'probara snap wait --fail-on-changes',
@@ -127,7 +127,8 @@ export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
     summary: 'Send every PNG under a directory as the screenshots of a Snap build',
     details: [
       'Every .png file under the directory, in its folders too, is one screenshot, named by its path from the directory without .png (checkout/cart.png is checkout/cart). --browser, --viewport and --color-mode describe them all: upload each set of screenshots of another browser, viewport or color mode with its own command. Use it for screenshots another tool took, such as the stories of a Storybook.',
-      'The build is the one of the commit and the branch the CI builds (PROBARA_COMMIT and PROBARA_BRANCH win). The jobs of a run split with --shard join one build by their nonce, and so do the machines of a run split with --parallel, which probara snap finalize then completes.',
+      'The build is the one of the commit and the branch the CI builds, or git has checked out (--commit and --branch win). It is compared with the base branch of the pull request, else with the default branch of the repository (--base-branch wins).',
+      'The jobs of a run split with --shard join one build by their nonce, and the last shard completes it. The machines of a run split with --parallel, and every job given a --nonce without a --shard, join one build too, which waits for probara snap finalize.',
     ],
     example: [
       'probara snap upload screenshots --browser chromium --viewport 1280x720',

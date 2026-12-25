@@ -7,9 +7,10 @@
 import { readdir } from 'node:fs/promises';
 import { join, relative, resolve, sep } from 'node:path';
 import {
-  detectSnapCiSource,
   finalizeSnapBuildByNonce,
+  resolvePullRequestSetting,
   resolveSnapSettings,
+  resolveSnapSource,
   snapNonceOf,
   uploadSnapScreenshots,
   waitForSnapBuild,
@@ -24,19 +25,20 @@ import { VERSION } from '../version.js';
 const NONCE_MISSING =
   'The nonce is not set: pass --nonce or set PROBARA_SNAP_NONCE to the value the machines of the run sent (this CI names none)';
 const BUILD_UNKNOWN =
-  'The build is not known: pass --build or --nonce, or set PROBARA_COMMIT to the commit it is of (this CI names neither a nonce nor a commit)';
+  'The build is not known: pass --build, --nonce or --commit (nothing here names a nonce or a commit)';
 const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 const FULL_COMMIT = /^[0-9a-f]{40}$/i;
 const COMMIT_UNKNOWN =
-  'The commit is not known: set PROBARA_COMMIT to the full 40-character SHA of the commit the screenshots are of';
+  'The commit is not known: set PROBARA_COMMIT to the full 40-character SHA of the commit the screenshots are of, or pass --commit';
 const BRANCH_UNKNOWN =
-  'The branch is not known: set PROBARA_BRANCH to the branch the screenshots are of';
+  'The branch is not known: set PROBARA_BRANCH to the branch the screenshots are of, or pass --branch';
 
 function snapSettingsOf(parsed: ParsedCommandLine, env: CommandContext['io']['env']) {
   return resolveSnapSettings(
     {
       snapBuildName: stringOf(parsed.values, 'build-name'),
       snapNonce: stringOf(parsed.values, 'nonce'),
+      snapBaseBranch: stringOf(parsed.values, 'base-branch'),
     },
     env,
   );
@@ -85,12 +87,15 @@ export async function waitSnapCommand(
     logger.error('--build must be the ULID of a build, such as 01J9Z3K4M5N6P7Q8R9S0T1V2W3');
     return EXIT_USAGE;
   }
-  const ci = detectSnapCiSource(io.env);
+  const { commit } = await resolveSnapSource({
+    commit: stringOf(parsed.values, 'commit'),
+    env: io.env,
+    cwd: io.cwd,
+  });
   if (
     buildUlid === undefined &&
-    settings.nonce === undefined &&
-    ci.snapNonce === undefined &&
-    ci.headCommit === undefined
+    snapNonceOf(settings.nonce, io.env) === undefined &&
+    commit === undefined
   ) {
     logger.error(BUILD_UNKNOWN);
     return EXIT_USAGE;
@@ -103,6 +108,7 @@ export async function waitSnapCommand(
     ...(buildUlid === undefined ? {} : { buildUlid }),
     ...(settings.nonce === undefined ? {} : { nonce: settings.nonce }),
     ...(settings.buildName === undefined ? {} : { buildName: settings.buildName }),
+    ...(commit === undefined ? {} : { commit }),
     ...(typeof seconds === 'number' ? { waitTimeoutMs: seconds * 1000 } : {}),
   });
   if (json) output.json(summary.build ?? { status: summary.status });
@@ -194,16 +200,30 @@ export async function uploadSnapCommand(
   for (const warning of setup.warnings) logger.debug(warning);
   const settled = settle(setup, context, json, 'no screenshot was sent');
   if (!settled.ready) return settled.exitCode;
-  const ci = detectSnapCiSource(io.env);
-  if (ci.headCommit === undefined || !FULL_COMMIT.test(ci.headCommit)) {
+  const settings = snapSettingsOf(parsed, io.env);
+  const pullRequest = resolvePullRequestSetting(
+    stringOf(values, 'pull-request'),
+    '--pull-request',
+    io.env,
+  );
+  if (pullRequest.problem !== undefined) {
+    logger.error(pullRequest.problem);
+    return EXIT_USAGE;
+  }
+  const { commit, branch } = await resolveSnapSource({
+    commit: stringOf(values, 'commit'),
+    branch: stringOf(values, 'branch'),
+    env: io.env,
+    cwd: io.cwd,
+  });
+  if (commit === undefined || !FULL_COMMIT.test(commit)) {
     logger.error(COMMIT_UNKNOWN);
     return EXIT_USAGE;
   }
-  if (ci.branch === undefined) {
+  if (branch === undefined) {
     logger.error(BRANCH_UNKNOWN);
     return EXIT_USAGE;
   }
-  const settings = snapSettingsOf(parsed, io.env);
   const { run } = settled.setup.config;
 
   const summary = await uploadSnapScreenshots({
@@ -212,6 +232,10 @@ export async function uploadSnapCommand(
     sdk: { name: '@probara/cli', version: VERSION },
     screenshots,
     cwd: io.cwd,
+    commit,
+    branch,
+    ...(settings.baseBranch === undefined ? {} : { baseBranch: settings.baseBranch }),
+    ...(pullRequest.value === undefined ? {} : { pullRequest: pullRequest.value }),
     ...(settings.buildName === undefined ? {} : { buildName: settings.buildName }),
     ...(settings.nonce === undefined ? {} : { nonce: settings.nonce }),
     ...(shard === undefined ? {} : { shard }),

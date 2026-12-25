@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -156,6 +157,66 @@ describe('probara snap upload', () => {
     expect(created()[1]).not.toHaveProperty('shard');
   });
 
+  it('joins the build of --nonce without a shard, and leaves it open until the finalize', async () => {
+    const first = await probara(['snap', 'upload', 'stories/checkout', '--nonce', 'nightly-7']);
+    const second = await probara(
+      ['snap', 'upload', 'stories/button'],
+      env({ PROBARA_SNAP_NONCE: 'nightly-7' }),
+    );
+    const open = fake.snapBuilds().map(({ jobStatus, shardTotal }) => ({ jobStatus, shardTotal }));
+    const finalized = await probara(['snap', 'finalize', '--nonce', 'nightly-7']);
+
+    expect([first.exitCode, second.exitCode, finalized.exitCode]).toEqual([0, 0, 0]);
+    expect(first.stderr).toContain('which waits for "probara snap finalize"');
+    expect(open).toEqual([{ jobStatus: 'pending', shardTotal: null }]);
+    expect(fake.snapBuilds()[0]).toMatchObject({ jobStatus: 'progress' });
+    expect(fake.snapBuilds()[0]?.screenshots.map(({ name }) => name)).toEqual(['cart', 'primary']);
+  });
+
+  it('sends the commit, the branches and the pull request of the flags over their variables', async () => {
+    const variables = env({
+      PROBARA_SNAP_BASE_BRANCH: 'develop',
+      PROBARA_SNAP_PULL_REQUEST: '40',
+    });
+    const other = 'b'.repeat(40);
+    const flags = ['--commit', other, '--branch', 'fix/cart', '--base-branch', 'release'];
+    const upload = ['snap', 'upload', 'stories/checkout'];
+
+    const byVariable = await probara(upload, variables);
+    const byFlag = await probara([...upload, ...flags, '--pull-request', '50'], variables);
+    const none = await probara([...upload, '--pull-request', 'false'], variables);
+    const wrong = await probara([...upload, '--pull-request', '#50']);
+
+    expect([byVariable, byFlag, none, wrong].map((run) => run.exitCode)).toEqual([0, 0, 0, 2]);
+    expect(created()).toMatchObject([
+      { commit: COMMIT, branch: 'feat/cart', baseBranch: 'develop', pullRequestNumber: 40 },
+      { commit: other, branch: 'fix/cart', baseBranch: 'release', pullRequestNumber: 50 },
+      { commit: COMMIT, baseBranch: 'develop' },
+    ]);
+    expect(created()[2]).not.toHaveProperty('pullRequestNumber');
+    expect(wrong.stderr).toContain(
+      '[probara] --pull-request must be the number of a pull request, or false for none',
+    );
+  });
+
+  it('takes the commit and the branch of the git checkout without a CI', async () => {
+    const checkout = join(workspace, 'checkout');
+    const git = (...args: string[]) =>
+      execFileSync('git', args, { cwd: checkout, encoding: 'utf8' }).trim();
+    writeFiles('checkout', { 'shots/home.png': png(1) });
+    git('init', '--quiet', '--initial-branch=trunk');
+    const identity = ['-c', 'user.name=Probara', '-c', 'user.email=snap@probara.test'];
+    git(...identity, 'commit', '--quiet', '--allow-empty', '--no-gpg-sign', '-m', 'first');
+
+    const result = await runCli(['snap', 'upload', 'shots'], {
+      env: configuredEnv(fake.baseUrl),
+      cwd: checkout,
+    });
+
+    expect(result.exitCode).toBe(0);
+    expect(created()).toMatchObject([{ commit: git('rev-parse', 'HEAD'), branch: 'trunk' }]);
+  });
+
   it('prints the summary as JSON with --json', async () => {
     const result = await probara(['snap', 'upload', 'stories/checkout', '--json']);
 
@@ -279,12 +340,16 @@ describe('probara snap upload', () => {
       'base-url',
       'build-name',
       'nonce',
+      'base-branch',
+      'pull-request',
       'shard',
       'parallel',
       'browser',
       'viewport',
       'color-mode',
       'run-ulid',
+      'branch',
+      'commit',
       'timeout',
       'max-retries',
       'json',

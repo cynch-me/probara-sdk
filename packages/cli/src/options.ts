@@ -256,9 +256,27 @@ export const OPTIONS: readonly OptionSpec[] = [
     description: 'What the machines of the run share, as they sent it',
     commandDescriptions: {
       'snap upload':
-        'What the jobs of a run share, to join one build; the CI gives it with --shard or --parallel',
+        'What the jobs of a run share, to join one build, which probara snap finalize completes unless they send a --shard; the CI gives it with --shard or --parallel',
     },
     commands: SNAP_COMMANDS,
+  },
+  {
+    name: 'base-branch',
+    type: 'string',
+    value: '<name>',
+    env: 'PROBARA_SNAP_BASE_BRANCH',
+    default: 'the base of the pull request, else the default branch',
+    description: 'Branch the Snap build is compared with',
+    commands: ['snap upload'],
+  },
+  {
+    name: 'pull-request',
+    type: 'string',
+    value: '<number>',
+    env: 'PROBARA_SNAP_PULL_REQUEST',
+    default: 'detected from the CI',
+    description: 'Pull or merge request of the Snap build, or false for none',
+    commands: ['snap upload'],
   },
   {
     name: 'build',
@@ -436,7 +454,8 @@ export const OPTIONS: readonly OptionSpec[] = [
     env: 'PROBARA_BRANCH',
     default: 'detected from the CI',
     description: 'Branch of the run source',
-    commands: NEW_RUN,
+    commandDescriptions: { 'snap upload': 'Branch the screenshots are of' },
+    commands: [...NEW_RUN, 'snap upload'],
   },
   {
     name: 'commit',
@@ -446,7 +465,11 @@ export const OPTIONS: readonly OptionSpec[] = [
     env: 'PROBARA_COMMIT',
     default: 'detected from the CI',
     description: 'Commit of the run source',
-    commands: NEW_RUN,
+    commandDescriptions: {
+      'snap wait': 'Commit the Snap build is of',
+      'snap upload': 'Commit the screenshots are of, a full SHA',
+    },
+    commands: [...NEW_RUN, 'snap wait', 'snap upload'],
   },
   {
     name: 'build-url',

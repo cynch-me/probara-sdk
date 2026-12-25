@@ -4,39 +4,39 @@
 ([configuration](configuration.md)), logs on stderr and keeps stdout for machine output
 ([debugging](debugging.md)).
 
-| Command                                                                     | Use it to                                                  |
-| --------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| [`probara import junit`](#probara-import-junit)                             | Import JUnit XML files into one run                        |
-| [`probara import results`](#probara-import-results)                         | Send results files: what a reporter could not send         |
-| [`probara import cucumber`](#probara-import-cucumber)                       | Import Cucumber JSON reports as scenario results           |
-| [`probara run create`](#probara-run-create)                                 | Create a run up front, for shards that share it            |
-| [`probara run close`](#probara-run-close)                                   | Close a shared run once every shard reported into it       |
-| [`probara sync gherkin`](#probara-sync-gherkin)                             | Sync the scenarios of `.feature` files to Probara          |
-| [`probara snap upload`](#probara-snap-upload)                               | Send a directory of PNG files as a Snap build              |
-| [`probara snap finalize`](#probara-snap-finalize)                           | Finalize the Snap build the machines of a Cypress run sent |
-| [`probara snap wait`](#probara-snap-wait)                                   | Wait for Probara to compare a Snap build                   |
-| [`probara vis list`](#probara-vis-list)                                     | List the organization's Vises                              |
-| [`probara vis get`](#probara-vis-get)                                       | Show one Vis                                               |
-| [`probara vis create`](#probara-vis-create)                                 | Upload a recording or a screenshot as a new Vis            |
-| [`probara vis update`](#probara-vis-update)                                 | Rename, describe, move or hide a Vis                       |
-| [`probara vis delete`](#probara-vis-delete)                                 | Delete a Vis                                               |
-| [`probara vis record`](#probara-vis-record)                                 | Record a page of a browser an agent drives                 |
-| [`probara vis recording-links list`](#probara-vis-recording-links-list)     | List the recording links you manage                        |
-| [`probara vis recording-links get`](#probara-vis-recording-links-get)       | Show a recording link and its URL                          |
-| [`probara vis recording-links create`](#probara-vis-recording-links-create) | Create a URL anyone records their screen with              |
-| [`probara vis recording-links update`](#probara-vis-recording-links-update) | Change a recording link                                    |
-| [`probara vis recording-links revoke`](#probara-vis-recording-links-revoke) | Stop a recording link for good                             |
-| [`probara vis recording-links delete`](#probara-vis-recording-links-delete) | Delete a recording link, keeping its Vises                 |
-| [`probara sourcemaps inject`](#probara-sourcemaps-inject)                   | Give built JavaScript files and their maps a debug ID      |
-| [`probara sourcemaps upload`](#probara-sourcemaps-upload)                   | Upload the source maps of a release for error monitoring   |
-| [`probara releases new`](#probara-releases-new)                             | Create a release before its events arrive                  |
-| [`probara releases finalize`](#probara-releases-finalize)                   | Mark a release as released                                 |
-| [`probara releases archive`](#probara-releases-archive)                     | Hide a release from the release list                       |
-| [`probara releases restore`](#probara-releases-restore)                     | Bring an archived release back to the release list         |
-| [`probara releases set-commits`](#probara-releases-set-commits)             | Tell Probara which commits a release contains              |
-| [`probara releases deploys new`](#probara-releases-deploys-new)             | Record a deploy of a release, resolving issues there       |
-| [`probara releases gate`](#probara-releases-gate)                           | Check a release against the gate of its project            |
-| [`probara monitors run`](#probara-monitors-run)                             | Run a cron job with check-ins to its monitor               |
+| Command                                                                     | Use it to                                                   |
+| --------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| [`probara import junit`](#probara-import-junit)                             | Import JUnit XML files into one run                         |
+| [`probara import results`](#probara-import-results)                         | Send results files: what a reporter could not send          |
+| [`probara import cucumber`](#probara-import-cucumber)                       | Import Cucumber JSON reports as scenario results            |
+| [`probara run create`](#probara-run-create)                                 | Create a run up front, for shards that share it             |
+| [`probara run close`](#probara-run-close)                                   | Close a shared run once every shard reported into it        |
+| [`probara sync gherkin`](#probara-sync-gherkin)                             | Sync the scenarios of `.feature` files to Probara           |
+| [`probara snap upload`](#probara-snap-upload)                               | Send a directory of PNG files as a Snap build               |
+| [`probara snap finalize`](#probara-snap-finalize)                           | Finalize the Snap build the jobs of a run joined by a nonce |
+| [`probara snap wait`](#probara-snap-wait)                                   | Wait for Probara to compare a Snap build                    |
+| [`probara vis list`](#probara-vis-list)                                     | List the organization's Vises                               |
+| [`probara vis get`](#probara-vis-get)                                       | Show one Vis                                                |
+| [`probara vis create`](#probara-vis-create)                                 | Upload a recording or a screenshot as a new Vis             |
+| [`probara vis update`](#probara-vis-update)                                 | Rename, describe, move or hide a Vis                        |
+| [`probara vis delete`](#probara-vis-delete)                                 | Delete a Vis                                                |
+| [`probara vis record`](#probara-vis-record)                                 | Record a page of a browser an agent drives                  |
+| [`probara vis recording-links list`](#probara-vis-recording-links-list)     | List the recording links you manage                         |
+| [`probara vis recording-links get`](#probara-vis-recording-links-get)       | Show a recording link and its URL                           |
+| [`probara vis recording-links create`](#probara-vis-recording-links-create) | Create a URL anyone records their screen with               |
+| [`probara vis recording-links update`](#probara-vis-recording-links-update) | Change a recording link                                     |
+| [`probara vis recording-links revoke`](#probara-vis-recording-links-revoke) | Stop a recording link for good                              |
+| [`probara vis recording-links delete`](#probara-vis-recording-links-delete) | Delete a recording link, keeping its Vises                  |
+| [`probara sourcemaps inject`](#probara-sourcemaps-inject)                   | Give built JavaScript files and their maps a debug ID       |
+| [`probara sourcemaps upload`](#probara-sourcemaps-upload)                   | Upload the source maps of a release for error monitoring    |
+| [`probara releases new`](#probara-releases-new)                             | Create a release before its events arrive                   |
+| [`probara releases finalize`](#probara-releases-finalize)                   | Mark a release as released                                  |
+| [`probara releases archive`](#probara-releases-archive)                     | Hide a release from the release list                        |
+| [`probara releases restore`](#probara-releases-restore)                     | Bring an archived release back to the release list          |
+| [`probara releases set-commits`](#probara-releases-set-commits)             | Tell Probara which commits a release contains               |
+| [`probara releases deploys new`](#probara-releases-deploys-new)             | Record a deploy of a release, resolving issues there        |
+| [`probara releases gate`](#probara-releases-gate)                           | Check a release against the gate of its project             |
+| [`probara monitors run`](#probara-monitors-run)                             | Run a cron job with check-ins to its monitor                |
 
 The help below is the real output of each `--help`: the docs tests check it byte for byte.
 
@@ -61,7 +61,7 @@ Commands:
                                        cases of a project
   snap upload <dir>                    Send every PNG under a directory as the screenshots of a Snap
                                        build
-  snap finalize                        Finalize the Snap build the machines of a Cypress run sent
+  snap finalize                        Finalize the Snap build the jobs of a run joined by a nonce
   snap wait                            Wait until Probara has compared a Snap build, and exit with
                                        its outcome
   vis list                             List the organization's Vises, newest first
@@ -144,7 +144,7 @@ Usage: probara snap <command> [options]
 
 Commands:
   upload <dir>  Send every PNG under a directory as the screenshots of a Snap build
-  finalize      Finalize the Snap build the machines of a Cypress run sent
+  finalize      Finalize the Snap build the jobs of a run joined by a nonce
   wait          Wait until Probara has compared a Snap build, and exit with its outcome
 
 Run "probara snap <command> --help" for its options.
@@ -1104,46 +1104,63 @@ the directory without .png (checkout/cart.png is checkout/cart). --browser, --vi
 mode with its own command. Use it for screenshots another tool took, such as the stories of a
 Storybook.
 
-The build is the one of the commit and the branch the CI builds (PROBARA_COMMIT and PROBARA_BRANCH
-win). The jobs of a run split with --shard join one build by their nonce, and so do the machines of
-a run split with --parallel, which probara snap finalize then completes.
+The build is the one of the commit and the branch the CI builds, or git has checked out (--commit
+and --branch win). It is compared with the base branch of the pull request, else with the default
+branch of the repository (--base-branch wins).
+
+The jobs of a run split with --shard join one build by their nonce, and the last shard completes it.
+The machines of a run split with --parallel, and every job given a --nonce without a --shard, join
+one build too, which waits for probara snap finalize.
 
 Example:
   probara snap upload screenshots --browser chromium --viewport 1280x720
   probara snap upload screenshots --shard 2/3
 
 Options:
-  --project <code>       Project code, such as SHOP
-                         env: PROBARA_PROJECT
-  --base-url <url>       Probara URL
-                         env: PROBARA_BASE_URL
-                         default: https://app.probara.net
-  --build-name <name>    Name of the Snap build
-                         env: PROBARA_SNAP_BUILD_NAME
-                         default: default
-  --nonce <nonce>        What the jobs of a run share, to join one build; the CI gives it with
-                         --shard or --parallel
-                         env: PROBARA_SNAP_NONCE
-                         default: detected from the CI
-  --shard <index/total>  This job is one shard of a run split in total jobs, from 1, such as 2/3:
-                         the shards join one build by their nonce
-  --parallel             This job is one machine of a run split without a total: it joins the build
-                         of the nonce, which probara snap finalize completes
-  --browser <name>       Browser every screenshot was taken in, such as chromium
-  --viewport <WxH>       Viewport every screenshot was taken at, such as 1280x720
-  --color-mode <mode>    Color mode every screenshot was taken in
-                         values: light, dark
-  --run-ulid <ulid>      The run the build belongs to
-                         env: PROBARA_RUN_ULID
-  --timeout <ms>         Timeout of one HTTP attempt, in milliseconds
-                         default: 30000
-  --max-retries <n>      Retries of a failed request, 0 to 10
-                         default: 4
-  --json                 Print a JSON summary on stdout
-  --debug                Log every request
-                         env: PROBARA_DEBUG
-                         default: false
-  -h, --help             Show this help
+  --project <code>         Project code, such as SHOP
+                           env: PROBARA_PROJECT
+  --base-url <url>         Probara URL
+                           env: PROBARA_BASE_URL
+                           default: https://app.probara.net
+  --build-name <name>      Name of the Snap build
+                           env: PROBARA_SNAP_BUILD_NAME
+                           default: default
+  --nonce <nonce>          What the jobs of a run share, to join one build, which probara snap
+                           finalize completes unless they send a --shard; the CI gives it with
+                           --shard or --parallel
+                           env: PROBARA_SNAP_NONCE
+                           default: detected from the CI
+  --base-branch <name>     Branch the Snap build is compared with
+                           env: PROBARA_SNAP_BASE_BRANCH
+                           default: the base of the pull request, else the default branch
+  --pull-request <number>  Pull or merge request of the Snap build, or false for none
+                           env: PROBARA_SNAP_PULL_REQUEST
+                           default: detected from the CI
+  --shard <index/total>    This job is one shard of a run split in total jobs, from 1, such as 2/3:
+                           the shards join one build by their nonce
+  --parallel               This job is one machine of a run split without a total: it joins the
+                           build of the nonce, which probara snap finalize completes
+  --browser <name>         Browser every screenshot was taken in, such as chromium
+  --viewport <WxH>         Viewport every screenshot was taken at, such as 1280x720
+  --color-mode <mode>      Color mode every screenshot was taken in
+                           values: light, dark
+  --run-ulid <ulid>        The run the build belongs to
+                           env: PROBARA_RUN_ULID
+  --branch <name>          Branch the screenshots are of
+                           env: PROBARA_BRANCH
+                           default: detected from the CI
+  --commit <sha>           Commit the screenshots are of, a full SHA
+                           env: PROBARA_COMMIT
+                           default: detected from the CI
+  --timeout <ms>           Timeout of one HTTP attempt, in milliseconds
+                           default: 30000
+  --max-retries <n>        Retries of a failed request, 0 to 10
+                           default: 4
+  --json                   Print a JSON summary on stdout
+  --debug                  Log every request
+                           env: PROBARA_DEBUG
+                           default: false
+  -h, --help               Show this help
 
 Environment:
   PROBARA_API_TOKEN  The API token (required). There is no flag for it: a command line leaks.
@@ -1173,16 +1190,24 @@ screenshots/
 
 ```bash
 probara snap upload screenshots --browser chromium --viewport 1280x720
+probara snap upload screenshots --base-branch develop --pull-request 40
 ```
 
 - The name is what Probara compares a screenshot with across builds: keep the paths stable, and
   give each set of another browser, viewport or color mode its own command, with its flags, or its
   own build (`--build-name`).
-- The commit and the branch are the ones the CI builds (`PROBARA_COMMIT` and `PROBARA_BRANCH` win):
-  Probara compares the build with the baseline of its branch, as it does for a reporter's.
+- The commit, the branch and the pull request are the ones the CI builds, or the commit and the
+  branch git has checked out. A flag wins over its variable, and the variable over the CI:
+  `--commit` (`PROBARA_COMMIT`), `--branch` (`PROBARA_BRANCH`) and `--pull-request`
+  (`PROBARA_SNAP_PULL_REQUEST`, a number, or `false` for none).
+- Probara compares the build with the base branch: the one the pull request targets, else the default
+  branch of the repository. Set another with `--base-branch` (`PROBARA_SNAP_BASE_BRANCH`). Run the
+  command in the checkout: outside of one it warns, and the build may get no baseline.
 - A run split in jobs sends one command per job: with `--shard 2/3` the jobs join one build by the
-  nonce the CI gives, or the one of `--nonce`; with `--parallel`, as the machines of a Cypress run,
-  the build waits for [`probara snap finalize`](#probara-snap-finalize).
+  nonce the CI gives, or the one of `--nonce`, and the last shard completes it.
+- With `--parallel`, as the machines of a Cypress run, or with a `--nonce` (`PROBARA_SNAP_NONCE`)
+  and no `--shard`, the build does not know how many jobs send to it: it waits for
+  [`probara snap finalize`](#probara-snap-finalize), and expires without it.
 - `--run-ulid` (`PROBARA_RUN_ULID`) links the build to the run of the same tests.
 - Each screenshot names `@probara/cli` and its version as the tool that sent it.
 
@@ -1231,11 +1256,12 @@ same commit.
 ```text
 Usage: probara snap finalize [options]
 
-Finalize the Snap build the machines of a Cypress run sent.
+Finalize the Snap build the jobs of a run joined by a nonce.
 
-For the machines of a Cypress run, which join one Probara Snap build by the nonce they share,
-without a total (snap: true in the reporter options of every machine): the build is complete once
-this command says so. Run it in a final job, after every machine, even when tests failed.
+For the jobs that join one Probara Snap build by the nonce they share, without a total: the machines
+of a Cypress run (snap: true in the reporter options of every machine), and any job with
+PROBARA_SNAP_NONCE set and no shard. The build is complete once this command says so. Run it in a
+final job, after every one of them, even when tests failed.
 
 The build is the one of --project with the name of --build-name and the nonce of --nonce, resolved
 as the reporter resolves them: without --nonce, the nonce the CI gives. A build that is already
@@ -1286,7 +1312,8 @@ Use it for the machines of a Cypress run: with `snap: true` (`PROBARA_SNAP=true`
 options, every machine joins one Probara Snap build by the nonce they share, without a total, and
 Probara waits for this command before it compares the build
 ([Cypress reporter](https://github.com/cynch-me/probara-sdk/blob/main/packages/cypress-reporter/docs/snap.md#specs-split-across-machines)).
-Run it in a final job, after every machine, **even when tests failed**:
+The same goes for every job that sends screenshots with `PROBARA_SNAP_NONCE` set and no shard. Run it
+in a final job, after every machine, **even when tests failed**:
 
 ```bash
 probara snap finalize
@@ -1327,8 +1354,8 @@ reference build needs no review and exits 0 unless its review rejected it.
 
 The build is the one of --build; else the newest of --project with the name of --build-name and the
 nonce of --nonce (PROBARA_SNAP_NONCE); else, without either, the newest with the nonce the CI gives,
-then the newest of the commit the CI builds (PROBARA_COMMIT wins). A build that no lookup finds
-exits 1 at once.
+then the newest of the commit of --commit (PROBARA_COMMIT, else the one the CI builds or git has
+checked out). A build that no lookup finds exits 1 at once.
 
 Example:
   probara snap wait --fail-on-changes
@@ -1350,6 +1377,9 @@ Options:
   --max-wait <seconds>  How long to wait for the build to be compared, in seconds
                         default: 900 (15 minutes)
   --fail-on-changes     Exit 4 when the build has changes its review did not accept
+  --commit <sha>        Commit the Snap build is of
+                        env: PROBARA_COMMIT
+                        default: detected from the CI
   --timeout <ms>        Timeout of one HTTP attempt, in milliseconds
                         default: 30000
   --max-retries <n>     Retries of a failed request, 0 to 10
@@ -1385,8 +1415,12 @@ probara snap wait --fail-on-changes
 ```
 
 - It finds the build as the jobs named it: the build name and the nonce of a sharded or split run,
-  else the commit the CI builds. Give it the values the jobs had (`--build-name`, `--nonce`), or
-  the ULID of the build (`--build`, the `build.ulid` of `--json`).
+  else the commit the CI builds or git has checked out. Give it the values the jobs had
+  (`--build-name`, `--nonce`, `--commit`), or the ULID of the build (`--build`, the `build.ulid` of
+  `--json`).
+- It only lists the builds of the project and reads the one it waits for. An app token needs the
+  [**Test reporting** scope](configuration.md#get-a-token), the one that sends the screenshots; the
+  log says so when Probara answers `403 forbidden`.
 - Without `--fail-on-changes`, a build with changes exits 0: the job only waits for the comparison.
   With it, the job fails (exit 4) until the changes are accepted in Probara: run it again then.
 - A build that ended with an error or expired, and a wait longer than `--max-wait` (15 minutes by

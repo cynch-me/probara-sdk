@@ -4698,6 +4698,10 @@
               "buildUrl"
             ]
           },
+          "fromFork": {
+            "type": "boolean",
+            "description": "True when the job of a forked pull request reported it. Its results count nowhere else: no test, defect, release, environment or project changes with them."
+          },
           "notApprovedSkippedCount": {
             "type": "integer",
             "minimum": 0,

@@ -188,8 +188,44 @@ export const MAX_BUILD_URL_LENGTH = 2048;
 /** CI source `commitAuthor`, `workflow` and `ciJob`, like a branch (1..255, no control characters). */
 export const MAX_CI_TEXT_LENGTH = 255;
 
-/** CI source repository, `owner/name` (at most 140 characters). */
+/** The repository of a GitHub Actions source: `owner/name` (at most 140 characters). */
 export const REPOSITORY_PATTERN = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/;
+
+/** The repository of any other source: `owner/name`, with the nested groups of its host. */
+export const REPOSITORY_PATH_PATTERN = /^[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)+$/;
+
+/** CI source repository (at most 255). */
+export const MAX_REPOSITORY_LENGTH = 255;
+
+/** The key of an upload (`upload.key`: 1..64 visible ASCII characters). */
+export const MAX_UPLOAD_KEY_LENGTH = 64;
+
+/** The reporter and its version (`upload.client`: 1..120). */
+export const MAX_UPLOAD_CLIENT_LENGTH = 120;
+
+/** The test framework (`upload.framework`) and the shard (`upload.shard`): 1..80. */
+export const MAX_UPLOAD_LABEL_LENGTH = 80;
+
+/** The variant of an upload (`upload.variant`: 1..255). */
+export const MAX_VARIANT_LENGTH = 255;
+
+/** The attempt number of a result (`attempt`: 1..1000). */
+export const MAX_ATTEMPT = 1000;
+
+/** The test file of a result, relative to the repository root (`file`: 1..1000). */
+export const MAX_FILE_LENGTH = 1000;
+
+/** The error of a result (`error.message`: at most 4000). */
+export const MAX_ERROR_MESSAGE_LENGTH = 4000;
+
+/** The type of the error of a result (`error.type`: at most 200). */
+export const MAX_ERROR_TYPE_LENGTH = 200;
+
+/** Code owners of a result (`owners`: at most 20). */
+export const MAX_OWNERS = 20;
+
+/** One code owner (1..255). */
+export const MAX_OWNER_LENGTH = 255;
 
 /** The commit of a GitHub Actions source: a 7 to 40 character hex SHA. */
 export const GITHUB_COMMIT_PATTERN = /^[0-9a-fA-F]{7,40}$/;

@@ -36,6 +36,9 @@ export type ReportRunInput = ReportRequest['run'];
 /** `options` of a report: case creation, root suite and whether to close the run. */
 export type ReportOptions = NonNullable<ReportRequest['options']>;
 
+/** The reporter process a report comes from (`upload`): every report of the process repeats it. */
+export type ReportUpload = NonNullable<ReportRequest['upload']>;
+
 /** Outcome of one test: `passed`, `failed`, `skipped` or `blocked`. */
 export type ResultStatus = ReportResultEntry['status'];
 
@@ -185,3 +188,24 @@ export type ListSnapBuildsQuery = NonNullable<ListSnapBuilds['parameters']['quer
 
 /** A page of Snap builds, each with the `ciNonce` it was created with. */
 export type SnapBuildPage = ListSnapBuilds['responses'][200]['content']['application/json'];
+
+type ReadStabilityPolicy = paths['/api/v1/projects/{projectId}/stability/ci-policy']['post'];
+
+/** The body of `POST /api/v1/projects/{projectId}/stability/ci-policy`: where the results belong. */
+export type StabilityPolicyRequest = NonNullable<
+  ReadStabilityPolicy['requestBody']
+>['content']['application/json'];
+
+/** One page of the stability policy of a project. */
+export type StabilityPolicyPage =
+  ReadStabilityPolicy['responses'][200]['content']['application/json'];
+
+/** A test Probara quarantined; `parameters` is `null` when every combination is. */
+export type QuarantinedTest = StabilityPolicyPage['quarantined'][number];
+
+/** One page of the tests a project knows (`GET .../stability/ci-known-tests`). */
+export type StabilityKnownTestsPage =
+  paths['/api/v1/projects/{projectId}/stability/ci-known-tests']['get']['responses'][200]['content']['application/json'];
+
+/** A test a project knows. */
+export type StabilityKnownTest = StabilityKnownTestsPage['items'][number];

@@ -9,6 +9,8 @@ export const API_OPERATIONS: readonly OperationSelector[] = [
   { path: '/api/v1/runs/{runUlid}/results/{resultUlid}/attachments:stage', method: 'post' },
   { path: '/api/v1/runs/{runUlid}/results/{resultUlid}/attachments', method: 'patch' },
   { path: '/api/v1/runs/{runUlid}/case-keys', method: 'get' },
+  { path: '/api/v1/projects/{projectId}/stability/ci-policy', method: 'post' },
+  { path: '/api/v1/projects/{projectId}/stability/ci-known-tests', method: 'get' },
   { path: '/api/v1/projects/{projectId}/gherkin-sync', method: 'post' },
   { path: '/api/v1/projects/{projectId}/snap/builds', method: 'post' },
   { path: '/api/v1/projects/{projectId}/snap/builds', method: 'get' },
@@ -39,7 +41,11 @@ export type ApiOutputName = keyof ApiOutputs;
 /** Filters the published spec to {@link API_OPERATIONS} and renders both committed files. */
 export async function renderApiOutputs(published: OpenApiDocument): Promise<ApiOutputs> {
   const filtered = filterOpenApi(published, API_OPERATIONS);
-  const ast = await openapiTS(filtered as unknown as OpenAPI3, { silent: true });
+  const ast = await openapiTS(filtered as unknown as OpenAPI3, {
+    silent: true,
+    // A request may leave out a property with a default, also when its schema is a named component.
+    defaultNonNullable: false,
+  });
   const body = astToString(ast).trimEnd();
   return {
     spec: `${JSON.stringify(filtered, null, 2)}\n`,

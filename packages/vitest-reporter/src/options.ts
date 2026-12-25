@@ -3,11 +3,13 @@ import {
   resolveAdapterSetup,
   resolveBooleanSetting,
   resolveSnapSettings,
+  snapUploadSettings,
   resolveUrlTemplateSetting,
   splitCoreOptions,
   type AdapterSetup,
   type ProbaraOptions,
   type RuntimeOptions,
+  type SnapAdapterOptions,
 } from '@probara/core';
 import { probaraLogger, type LogSink } from './logger.js';
 import { VERSION } from './version.js';
@@ -22,7 +24,7 @@ export const CLIENT_NAME = `probara-vitest-reporter/${VERSION}`;
  * variable, then to its default. Every one is read and checked when the reporter starts, and each
  * takes effect as its page in the docs describes.
  */
-export interface ProbaraVitestOptions extends ProbaraOptions, RuntimeOptions {
+export interface ProbaraVitestOptions extends ProbaraOptions, RuntimeOptions, SnapAdapterOptions {
   /**
    * `PROBARA_KEY_INCLUDES_FILE`: start the automation key with the test file, the key `probara
    * import junit` gives Vitest's JUnit output, with or without `addFileAttribute: true`, since that
@@ -96,14 +98,8 @@ export interface Setup extends AdapterSetup {
   runCasesOnly: boolean;
   /** Whether the run takes part in Probara Snap (`snap`). */
   snap: boolean;
-  /** The name of the Snap build (`snapBuildName`); Probara's default when unset. */
-  snapBuildName: string | undefined;
-  /** What the shards of the run share (`snapNonce`); the CI's when unset. */
-  snapNonce: string | undefined;
-  /** The branch the Snap build is compared with (`snapBaseBranch`); the CI's or the repository's when unset. */
-  snapBaseBranch: string | undefined;
-  /** The pull request of the Snap build (`snapPullRequest`); the CI's when unset, none when `false`. */
-  snapPullRequest: number | false | undefined;
+  /** The other Snap options that were set, as core's upload takes them. */
+  snapUpload: ReturnType<typeof snapUploadSettings>;
   /** Options the reporter does not know, one line each: reporting stays on. */
   warnings: string[];
 }
@@ -134,6 +130,11 @@ export function resolveSetup(options: ProbaraVitestOptions, context: SetupContex
     snapNonce: nonceOption,
     snapBaseBranch,
     snapPullRequest,
+    snapMode,
+    snapSubset,
+    snapSkipped,
+    snapReferenceBranch,
+    snapReferenceCommit,
     ...rest
   } = options;
   const { core, warnings } = splitCoreOptions(rest, '@probara/vitest-reporter');
@@ -176,6 +177,11 @@ export function resolveSetup(options: ProbaraVitestOptions, context: SetupContex
       snapNonce: nonceOption,
       snapBaseBranch,
       snapPullRequest,
+      snapMode,
+      snapSubset,
+      snapSkipped,
+      snapReferenceBranch,
+      snapReferenceCommit,
     },
     env,
   );
@@ -202,10 +208,7 @@ export function resolveSetup(options: ProbaraVitestOptions, context: SetupContex
     issueUrlTemplate: issueUrlTemplate.value,
     runCasesOnly: runCasesOnly.value ?? false,
     snap: snap.snap,
-    snapBuildName: snap.buildName,
-    snapNonce: snap.nonce,
-    snapBaseBranch: snap.baseBranch,
-    snapPullRequest: snap.pullRequest,
+    snapUpload: snapUploadSettings(snap),
     warnings,
   };
 }

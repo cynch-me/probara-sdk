@@ -119,8 +119,12 @@ describe('ProbaraVitestReporter with Snap screenshots', () => {
       config = {},
       options = {},
       version,
+      filters,
+      reason,
     }: {
       version?: string;
+      filters?: string[];
+      reason?: 'passed' | 'failed' | 'interrupted';
       env?: Record<string, string>;
       config?: Record<string, unknown>;
       options?: ProbaraVitestOptions;
@@ -147,9 +151,10 @@ describe('ProbaraVitestReporter with Snap screenshots', () => {
       logger,
       projects: [],
       ...(version === undefined ? {} : { version }),
+      ...(filters === undefined ? {} : { filenamePattern: filters }),
     } as never);
     await reporter.onTestRunStart();
-    await reporter.onTestRunEnd(modules, []);
+    await reporter.onTestRunEnd(modules, [], reason);
   }
 
   const snapRequests = () => fake.requests.filter(({ route }) => route.startsWith('snap'));
@@ -340,6 +345,64 @@ describe('ProbaraVitestReporter with Snap screenshots', () => {
       baseBranch: 'release',
       pullRequestNumber: 40,
     });
+  });
+
+  it('sends what the build is and how the tests of the shard went', async () => {
+    const cart = () =>
+      moduleOf('cart.test.ts', 'renders', filesDir, [snapped(filesDir, 'cart', 1)]);
+    const before = Date.now();
+    await run([cart()], {
+      env: { PROBARA_SNAP_MODE: 'monitoring', PROBARA_SNAP_REFERENCE_BRANCH: 'release' },
+      options: { snapSubset: true, snapReferenceBranch: 'develop' },
+      reason: 'failed',
+    });
+    await run([cart()], { config: { mergeReports: 'blobs' }, reason: 'passed' });
+
+    const [build, merged] = fake.snapBuilds();
+    expect(build?.options).toMatchObject({
+      mode: 'monitoring',
+      subset: true,
+      referenceBranch: 'develop',
+    });
+    const report = build?.shards[0]?.testReport as { startedAt: number; durationMs: number };
+    expect(report).toMatchObject({ status: 'failed' });
+    expect(report.startedAt).toBeGreaterThanOrEqual(before);
+    expect(report.durationMs).toBeLessThanOrEqual(Date.now() - before);
+    expect(merged?.shards[0]?.testReport).toEqual({ status: 'passed' });
+  });
+
+  it('sends a skipped build for a run that takes no screenshot, without the snap option too', async () => {
+    await run([], { options: { snapSkipped: true } });
+    expect(fake.snapBuilds()).toMatchObject([
+      { options: { skipped: true }, jobStatus: 'complete' },
+    ]);
+  });
+
+  it('sends a subset when Vitest ran what changed, also without screenshots, unless snapSubset says otherwise', async () => {
+    const options = { snap: true };
+    await run([], { config: { changed: 'origin/main' }, options });
+    await run([], { config: { related: ['src/cart.ts'] }, options });
+    await run([moduleOf('cart.test.ts', 'renders', filesDir, [snapped(filesDir, 'cart', 1)])], {
+      config: { changed: true },
+      options: { snap: true, snapSubset: false },
+    });
+
+    expect(fake.snapBuilds().map((build) => build.options.subset)).toEqual([true, true, false]);
+    expect(lines.filter((line) => line.includes('ran a part of the tests'))).toHaveLength(2);
+  });
+
+  it('says what to set for a filter by name or file, and sends a whole build', async () => {
+    const cart = () =>
+      moduleOf('cart.test.ts', 'renders', filesDir, [snapped(filesDir, 'cart', 1)]);
+    await run([cart()], { config: { testNamePattern: /cart/ } });
+    await run([cart()], { filters: ['tests/cart'] });
+
+    expect(fake.snapBuilds().map((build) => build.options.subset)).toEqual([false, false]);
+    const hints = lines.filter((line) => line.includes('set snapSubset: true'));
+    expect(hints).toEqual([
+      expect.stringContaining('--testNamePattern filters'),
+      expect.stringContaining('tests/cart filters'),
+    ]);
   });
 
   it('uploads the screenshots of a shard without the snap option, and warns once that the build needs it', async () => {

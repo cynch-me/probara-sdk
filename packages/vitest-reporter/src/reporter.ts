@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Reporter, TestModule, TestProject, Vitest } from 'vitest/node';
+import type { Reporter, TestModule, TestProject, TestRunEndReason, Vitest } from 'vitest/node';
 import {
   createAdapterSession,
   createReporter,
@@ -16,12 +16,15 @@ import {
   logAdapterError,
   runUlidOf,
   snapsOf,
+  resolveSnapSubset,
   uploadSnapScreenshots,
   type AdapterSession,
   type Logger,
   type ProbaraReporter,
   type ReportSummary,
   type SnapScreenshotInput,
+  type SnapTestReport,
+  type SnapTestSelection,
   type TestResultInput,
 } from '@probara/core';
 import type { ConsoleEntry } from './attempts.js';
@@ -153,6 +156,15 @@ function testOf(test: ReportedTest): string {
 const SNAP_OPTION_MISSING =
   'This sharded run sends Probara Snap screenshots without the snap option: set snap: true (PROBARA_SNAP=true) in every shard, or the build will not complete when a shard takes no screenshot';
 
+/** How the command of the run picks its tests. */
+function testSelectionOf(vitest: Vitest): SnapTestSelection {
+  const { changed, related, testNamePattern } = vitest.config;
+  const varying = changed ? '--changed' : (related ?? []).length > 0 ? 'vitest related' : undefined;
+  const { filenamePattern: files } = vitest as { filenamePattern?: readonly string[] };
+  const filtered = files !== undefined && files.length > 0 ? files.join(' ') : undefined;
+  return { varying, fixed: testNamePattern === undefined ? filtered : '--testNamePattern' };
+}
+
 /** Vitest's `--shard` as Probara Snap counts it, the index from 0: none for a run without shards or a merge of blobs. */
 function snapShardOf(shard: unknown): { index: number; total: number } | undefined {
   if (typeof shard !== 'object' || shard === null) return undefined;
@@ -266,6 +278,11 @@ export default class ProbaraVitestReporter implements Reporter {
   private sharded = false;
   /** Vitest's `--shard` as Probara Snap counts it: the index from 0. */
   private snapShard: { index: number; total: number } | undefined;
+  /** Read when the run ends: Vitest sets the file filters after `onInit`. */
+  private selectionOfRun: () => SnapTestSelection = () => ({});
+  /** When the tests of this run began; none for a merge of blobs, which ran them before. */
+  private startedAt: number | undefined;
+  private merging = false;
   /** The Snap screenshots of the last execution of each test, by test, in the order they were reported. */
   private readonly snaps = new Map<string, SnapScreenshotInput[]>();
   /** The browser of each browser project of the run, by project name. */
@@ -323,6 +340,8 @@ export default class ProbaraVitestReporter implements Reporter {
       this.keepsFiles = vitest.config.shard !== undefined || keepsCopiesOf(reporters);
       this.sharded = vitest.config.shard !== undefined && writesBlob(reporters);
       this.snapShard = snapShardOf(vitest.config.shard);
+      this.selectionOfRun = () => testSelectionOf(vitest);
+      this.merging = Boolean(vitest.config.mergeReports);
       // `undefined` in a merge run, so it is read as unknown before the comparison.
       const watching: unknown = vitest.config.watch;
       this.watch = watching === true;
@@ -396,6 +415,7 @@ export default class ProbaraVitestReporter implements Reporter {
     // re-run sent. Jest's reporters are created for each run for the same reason (V-D117).
     if (this.runsStarted > 0) this.session = createAdapterSession(this.sessionOptions);
     this.runsStarted += 1;
+    this.startedAt = this.merging ? undefined : Date.now();
     this.consoleEntries.clear();
     this.selection = undefined;
     // A shard that writes a blob keeps the files its browser tests attach too: the merge reads them.
@@ -584,7 +604,9 @@ export default class ProbaraVitestReporter implements Reporter {
   async onTestRunEnd(
     modules: ReadonlyArray<TestModule>,
     unhandledErrors: ReadonlyArray<unknown>,
+    reason?: TestRunEndReason,
   ): Promise<void> {
+    const testReport = this.testReportOf(reason);
     try {
       if (this.sharded) {
         this.logger?.info(SHARDED_LINE);
@@ -593,7 +615,7 @@ export default class ProbaraVitestReporter implements Reporter {
       }
       this.logResults();
       const summary = await this.probara?.complete();
-      await this.uploadSnaps(summary);
+      await this.uploadSnaps(summary, testReport);
       // The refused re-run is sent again before the copies go: the new run reads them too.
       if (this.watch && summary !== undefined && this.probara !== undefined) {
         await this.followWatchRuns(summary, this.probara);
@@ -747,9 +769,13 @@ export default class ProbaraVitestReporter implements Reporter {
   /**
    * Sends the screenshots as one shard of a Snap build; core logs the build or the failure. With the `snap` option, a
    * shard of a sharded run is sent without screenshots too: its build waits for every shard, and so is a job that joins
-   * a build by a nonce that was set. Without it, a run that took none sends and logs nothing. A shard that writes a blob sends nothing: the merge run holds its screenshots.
+   * a build by a nonce that was set, and a subset. Without it, a run that took none sends and logs nothing. A skipped
+   * run always sends its build. A shard that writes a blob sends nothing: the merge run holds its screenshots.
    */
-  private async uploadSnaps(summary: ReportSummary | undefined): Promise<void> {
+  private async uploadSnaps(
+    summary: ReportSummary | undefined,
+    testReport: SnapTestReport | undefined,
+  ): Promise<void> {
     const setup = this.setup;
     const screenshots = [...this.snaps.values()].flat();
     this.snaps.clear();
@@ -758,21 +784,36 @@ export default class ProbaraVitestReporter implements Reporter {
     if (this.watch) return;
     const shard = this.snapShard;
     const split = shard !== undefined && shard.total > 1;
-    const joins = split || (shard === undefined && setup.snapNonce !== undefined);
-    if (screenshots.length === 0 && !(joins && setup.snap)) return;
-    if (split && !setup.snap) this.logger?.warn(SNAP_OPTION_MISSING);
+    const skipped = setup.snapUpload.skipped === true;
+    if (screenshots.length === 0 && !setup.snap && !skipped) return;
+    const picked =
+      this.selection === undefined ? this.selectionOfRun() : { varying: 'runCasesOnly' };
+    const subset = skipped
+      ? undefined
+      : resolveSnapSubset(setup.snapUpload.subset, picked, this.logger);
+    const joins = split || (shard === undefined && setup.snapUpload.nonce !== undefined);
+    if (screenshots.length === 0 && !joins && subset !== true && !skipped) return;
+    if (split && !setup.snap && !skipped) this.logger?.warn(SNAP_OPTION_MISSING);
     const runUlid = summary?.run?.ulid;
     await uploadSnapScreenshots({
       ...setup.core,
       sdk: { name: '@probara/vitest-reporter', version: VERSION },
       screenshots,
-      ...(setup.snapBuildName === undefined ? {} : { buildName: setup.snapBuildName }),
-      ...(setup.snapNonce === undefined ? {} : { nonce: setup.snapNonce }),
-      baseBranch: setup.snapBaseBranch,
-      pullRequest: setup.snapPullRequest,
+      ...setup.snapUpload,
+      subset,
+      testReport,
       ...(shard === undefined ? {} : { shard }),
       ...(runUlid === undefined ? {} : { runUlid }),
     });
+  }
+
+  private testReportOf(reason: TestRunEndReason | undefined): SnapTestReport | undefined {
+    if (reason === undefined) return undefined;
+    const { startedAt } = this;
+    return {
+      status: reason,
+      ...(startedAt === undefined ? {} : { startedAt, durationMs: Date.now() - startedAt }),
+    };
   }
 
   private reportFailure(failure: ReportedFailure, context: TranslationContext): void {

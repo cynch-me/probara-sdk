@@ -16,7 +16,12 @@ export function realOptions(): OptionEntry[] {
   return optionsOf(PACKAGE_DIR, 'ProbaraVitestOptions');
 }
 
-/** Every `PROBARA_*` variable the source of core and of the reporter reads. */
+/** Set by one job of a merge queue, never in a configuration file: `docs/snap.md` names it. */
+const WITHOUT_AN_OPTION = new Set(['PROBARA_SNAP_MERGE_QUEUE_PULL_REQUESTS']);
+
+/** Every `PROBARA_*` variable the source of core and of the reporter reads, that has an option. */
 export function variablesInSource(): string[] {
-  return variablesIn([join(PACKAGE_DIR, 'src'), join(PACKAGE_DIR, '..', 'core', 'src')]);
+  return variablesIn([join(PACKAGE_DIR, 'src'), join(PACKAGE_DIR, '..', 'core', 'src')]).filter(
+    (variable) => !WITHOUT_AN_OPTION.has(variable),
+  );
 }

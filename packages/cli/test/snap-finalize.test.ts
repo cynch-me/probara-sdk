@@ -1,5 +1,9 @@
 import { uploadSnapScreenshots } from '@probara/core';
-import { startFakeProbara, type FakeProbara } from '@probara/test-support/fake-probara';
+import {
+  githubOidcEnv,
+  startFakeProbara,
+  type FakeProbara,
+} from '@probara/test-support/fake-probara';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { optionsOf } from '../src/options.js';
 import { configuredEnv, runCli, TOKEN, type CliRun } from './support/run-cli.js';
@@ -64,6 +68,25 @@ function sent(): unknown[] {
 }
 
 describe('probara snap finalize', () => {
+  it('signs in with the identity of the GitHub Actions job without a token', async () => {
+    await fake.close();
+    fake = await startFakeProbara({ token: TOKEN, snapCi: { project: 'PRB', oidc: true } });
+    await machine('pipeline-7', [{ name: 'home', body: png(1) }]);
+
+    const result = await probara(
+      ['snap', 'finalize', '--nonce', 'pipeline-7'],
+      env({
+        PROBARA_API_TOKEN: '',
+        PROBARA_COMMIT: COMMIT,
+        PROBARA_BRANCH: 'feat/cart',
+        ...githubOidcEnv(fake.githubOidcUrl),
+      }),
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(sent()).toHaveLength(1);
+  });
+
   it('finalizes the build the machines of a run joined by their nonce', async () => {
     await machine('pipeline-7', [{ name: 'home', body: png(1) }]);
     await machine('pipeline-7', [{ name: 'cart', body: png(2) }]);

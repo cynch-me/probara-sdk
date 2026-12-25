@@ -1,7 +1,7 @@
 /**
  * The Probara Snap commands. `probara snap finalize` completes the build the machines of a Cypress
  * run joined by their nonce; `probara snap wait` waits until Probara compared a build; `probara snap
- * upload` sends a directory of PNG files as a build, and `probara snap skip` one without
+ * upload` sends a directory of images as a build, and `probara snap skip` one without
  * screenshots. The name and the nonce are resolved by core, as the reporters resolve them, so every
  * command names the build they sent.
  */

@@ -106,6 +106,32 @@ describe('probara snap download', () => {
     });
   });
 
+  it('gives each file the extension of its content, an ARIA snapshot and a text too', async () => {
+    const silent = () => undefined;
+    const encode = (text: string) => new TextEncoder().encode(text);
+    const summary = await uploadSnapScreenshots({
+      env: env({ PROBARA_BRANCH: 'feat/cart' }),
+      logger: { debug: silent, info: silent, warn: silent, error: silent },
+      screenshots: [
+        { name: 'cart', body: new Uint8Array([0xff, 0xd8, 0xff, 1]) },
+        { name: 'cart', kind: 'aria', body: encode('- button "Pay"') },
+        { name: 'api/cart.json', kind: 'text', extension: 'json', body: encode('{}') },
+        { name: 'price', kind: 'text', body: encode('12 EUR') },
+      ],
+      cwd: workspace,
+    });
+    fake.concludeSnapBuild(summary.build?.ulid ?? '', {
+      jobStatus: 'complete',
+      conclusion: 'no-changes',
+    });
+
+    const result = await probara(['snap', 'download', '--output', 'out']);
+
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(filesUnder('out')).toEqual(['api/cart.json', 'cart.aria.yml', 'cart.jpg', 'price.txt']);
+    expect(readFileSync(join(workspace, 'out/cart.aria.yml'), 'utf8')).toBe('- button "Pay"');
+  });
+
   it('keeps every file inside the directory, and each name its own file', async () => {
     await sendBuild(['../../escape', 'Cart', 'cart', 'a:b?']);
     const result = await probara(['snap', 'download', '--output', 'out']);

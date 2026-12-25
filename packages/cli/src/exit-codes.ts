@@ -81,13 +81,13 @@ export const EXIT_CODES: readonly ExitCode[] = [
     code: EXIT_REPORTING_FAILED,
     commands: ['snap upload'],
     meaning:
-      "A .png file is not a PNG (nothing was sent), or Probara refused the build or an upload (such as 409 past the plan's monthly screenshots), or could not be reached after the retries. The log says why.",
+      "An image file is not an image Probara takes (nothing was sent), or Probara refused the build or an upload (such as 409 past the plan's monthly screenshots), or could not be reached after the retries. The log says why.",
   },
   {
     code: EXIT_USAGE,
     commands: ['snap upload'],
     meaning:
-      'Usage, configuration or input error (unknown option, invalid value, not configured, no directory or a directory that is missing or holds no .png file, a file that is not a .png, a .probara.json that cannot be used, no full commit or no branch known). Nothing was sent.',
+      'Usage, configuration or input error (unknown option, invalid value, not configured, no directory or a directory that is missing or holds no image, a file of a type Probara does not take, a .probara.json that cannot be used, no full commit or no branch known). Nothing was sent.',
   },
   {
     code: EXIT_OK,
@@ -109,13 +109,13 @@ export const EXIT_CODES: readonly ExitCode[] = [
   {
     code: EXIT_OK,
     commands: ['snap download'],
-    meaning: 'Done: the images are in the directory; or disabled by PROBARA_ENABLED=false.',
+    meaning: 'Done: the screenshots are in the directory; or disabled by PROBARA_ENABLED=false.',
   },
   {
     code: EXIT_REPORTING_FAILED,
     commands: ['snap download'],
     meaning:
-      'No build matched, or it is not compared; or Probara refused an image (403 for an app token) or could not be reached after the retries. The images read before a failure stay in the directory.',
+      'No build matched, or it is not compared; or Probara refused a screenshot (403 for an app token) or could not be reached after the retries. The screenshots read before a failure stay in the directory.',
   },
   {
     code: EXIT_USAGE,

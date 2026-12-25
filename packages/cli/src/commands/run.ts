@@ -13,6 +13,14 @@ const RUN_ALREADY_SET =
 const RUN_MISSING =
   'The run is not set: pass --run-ulid or set PROBARA_RUN_ULID (in GitHub Actions, the workflow run names its run)';
 
+/** The commands a job may run without a token, when it can sign in to Snap itself. */
+const SIGNS_IN: ReadonlySet<CommandName> = new Set([
+  'snap upload',
+  'snap skip',
+  'snap finalize',
+  'snap wait',
+]);
+
 export interface Prepared {
   options: ProbaraOptions;
   setup: Setup;
@@ -41,7 +49,11 @@ export function prepare(
     clientName,
     ...(dryRun ? { enabled: true } : {}),
   };
-  const setup = resolveSetup(options, io.env, { requireCredentials: !dryRun, now: io.now });
+  const setup = resolveSetup(options, io.env, {
+    requireCredentials: !dryRun,
+    snap: SIGNS_IN.has(command),
+    now: io.now,
+  });
   logger.debugEnabled = setup.kind === 'ready' ? setup.config.debug : values.get('debug') === true;
   return { options, setup, json: values.get('json') === true };
 }

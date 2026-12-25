@@ -2,10 +2,110 @@
 
 A Probara Snap build is one per commit, build name and mode, whether one job takes the screenshots or
 twenty do. This page shows the jobs that need something more than "run the tests". The examples are
-for GitHub Actions; the variables and the commands are the same in every CI. `PROBARA_API_TOKEN` and
-`PROBARA_PROJECT` are set as in [your CI's guide](../../README.md#documentation).
+for GitHub Actions; the variables and the commands are the same in every CI.
 
-The reporters for Playwright, Vitest, Cypress and Storybook read the variables of this page too.
+The reporters for Playwright, Vitest, Cypress and Storybook read the variables of this page too, and
+sign in the same way.
+
+## Credentials
+
+| Credential                                   | For                                       | What you store      |
+| -------------------------------------------- | ----------------------------------------- | ------------------- |
+| [App token or upload key](#a-token)          | Any CI                                    | `PROBARA_API_TOKEN` |
+| [The identity of the job](#without-a-secret) | GitHub Actions, in your own repository    | Nothing             |
+| [The pull request itself](#forks)            | Pull requests of forks, on GitHub Actions | Nothing             |
+
+They are tried in that order, and only one is used: a token that is set is never replaced, and a job
+with an identity Probara refuses does not try as a fork. `--debug` (`PROBARA_DEBUG=true`) says which
+one was used. All need a paid plan.
+
+### A token
+
+Set `PROBARA_API_TOKEN` and `PROBARA_PROJECT` as in [your CI's guide](../../README.md#documentation).
+An app token of the organization sends test results too. An **upload key** does the same in one project
+only: an owner or an admin creates it in the Snap settings of the project, and may give it a date to
+expire.
+
+### Without a secret
+
+GitHub Actions can tell Probara which job is running, so there is no token to store or rotate:
+
+1. Install the GitHub integration in Probara, and set the repository as the **Default** one of the
+   project.
+2. Turn on GitHub Actions sign-in (`githubOidcEnabled`) in the Snap settings of the project.
+3. Give the job the permission `id-token: write`. Setting `permissions` takes away the others, so
+   name `contents: read` too:
+
+```yaml
+jobs:
+  visual:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+      - run: ./take-screenshots.sh
+      - run: npx @probara/cli snap upload screenshots
+```
+
+`PROBARA_PROJECT` is needed only when several projects use the repository. It works on `push`,
+`pull_request`, `merge_group`, `schedule` and `workflow_dispatch` of a branch; not on
+`pull_request_target`, `workflow_run` or tags, nor on GitHub Enterprise Server.
+
+The job gets a token of 10 minutes, renewed while it uploads. It reaches only the Snap builds of its
+commit, so `probara snap download` still needs a personal token.
+
+### Forks
+
+GitHub gives the pull request of a fork no secret and no identity. Turn on uploads from forks
+(`tokenlessEnabled`) in the Snap settings, with the integration and the **Default** repository of the
+section above. The job needs nothing else:
+
+```yaml
+on: pull_request
+
+jobs:
+  visual:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+      - run: ./take-screenshots.sh
+      - run: npx @probara/cli snap upload screenshots
+        env:
+          PROBARA_API_TOKEN: ${{ secrets.PROBARA_API_TOKEN }}
+```
+
+The same job serves your own branches and the forks: the secret is empty in a fork, and
+`id-token: write` gives it nothing. Do not switch to `pull_request_target` for this: it would run the
+code of the fork with your secrets.
+
+- The build is of the head commit of the pull request, in mode `ci`. A pull request that got a newer
+  commit is refused.
+- It becomes a baseline only once a person accepts it, and its screenshots count in your plan.
+- The job reads nothing of Probara: `probara snap wait` needs one of the other credentials.
+
+### Test results
+
+These two sign in to Snap alone. The results of a test run still need `PROBARA_API_TOKEN`. Without it,
+a reporter with `snap: true` (`PROBARA_SNAP=true`) sends the screenshots, not the results, and its log
+says so.
+
+### When Probara refuses the job
+
+The log gives the reason and what to do. The most common ones:
+
+| Code                                                       | What to do                                                                  |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `snap_oidc_not_enabled`                                    | Turn on GitHub Actions sign-in in the Snap settings                         |
+| `github_app_not_installed`, `github_repository_not_linked` | Install the integration, and set the repository as the **Default** one      |
+| `snap_tokenless_unavailable`                               | Turn on uploads from forks, and check the integration and the repository    |
+| `snap_project_ambiguous`                                   | Set `PROBARA_PROJECT`                                                       |
+| `snap_commit_mismatch`                                     | Nothing: the pull request has a newer commit, whose own run sends its build |
+| `snap_oidc_event_unsupported`                              | Run the job on one of the events above                                      |
 
 ## What to check out
 

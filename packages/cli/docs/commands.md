@@ -12,11 +12,11 @@
 | [`probara run create`](#probara-run-create)                                 | Create a run up front, for shards that share it             |
 | [`probara run close`](#probara-run-close)                                   | Close a shared run once every shard reported into it        |
 | [`probara sync gherkin`](#probara-sync-gherkin)                             | Sync the scenarios of `.feature` files to Probara           |
-| [`probara snap upload`](#probara-snap-upload)                               | Send a directory of PNG files as a Snap build               |
+| [`probara snap upload`](#probara-snap-upload)                               | Send a directory of images as a Snap build                  |
 | [`probara snap finalize`](#probara-snap-finalize)                           | Finalize the Snap build the jobs of a run joined by a nonce |
 | [`probara snap wait`](#probara-snap-wait)                                   | Wait for Probara to compare a Snap build                    |
 | [`probara snap skip`](#probara-snap-skip)                                   | Send a Snap build without screenshots, which passes         |
-| [`probara snap download`](#probara-snap-download)                           | Write the images of a Snap build to a directory             |
+| [`probara snap download`](#probara-snap-download)                           | Write the files of a Snap build to a directory              |
 | [`probara vis list`](#probara-vis-list)                                     | List the organization's Vises                               |
 | [`probara vis get`](#probara-vis-get)                                       | Show one Vis                                                |
 | [`probara vis create`](#probara-vis-create)                                 | Upload a recording or a screenshot as a new Vis             |
@@ -61,13 +61,13 @@ Commands:
   run close                            Close a run once every shard reported into it
   sync gherkin <globs...>              Sync the Gherkin scenarios of .feature files with the synced
                                        cases of a project
-  snap upload <dir>                    Send every PNG under a directory as the screenshots of a Snap
+  snap upload <dir>                    Send the images of a directory as the screenshots of a Snap
                                        build
   snap finalize                        Finalize the Snap build the jobs of a run joined by a nonce
   snap wait                            Wait until Probara has compared a Snap build, and exit with
                                        its outcome
   snap skip                            Send a Snap build without screenshots, which passes at once
-  snap download                        Write the images of a compared Snap build to a directory
+  snap download                        Write the screenshots of a compared Snap build to a directory
   vis list                             List the organization's Vises, newest first
   vis get <id>                         Show one Vis
   vis create <file>                    Upload a recording or a screenshot as a new Vis
@@ -147,11 +147,11 @@ Run "probara sync <command> --help" for its options.
 Usage: probara snap <command> [options]
 
 Commands:
-  upload <dir>  Send every PNG under a directory as the screenshots of a Snap build
+  upload <dir>  Send the images of a directory as the screenshots of a Snap build
   finalize      Finalize the Snap build the jobs of a run joined by a nonce
   wait          Wait until Probara has compared a Snap build, and exit with its outcome
   skip          Send a Snap build without screenshots, which passes at once
-  download      Write the images of a compared Snap build to a directory
+  download      Write the screenshots of a compared Snap build to a directory
 
 Run "probara snap <command> --help" for its options.
 ```
@@ -1102,13 +1102,14 @@ probara sync gherkin "features/**/*.feature" --dry-run --json
 ```text
 Usage: probara snap upload [options] <dir>
 
-Send every PNG under a directory as the screenshots of a Snap build.
+Send the images of a directory as the screenshots of a Snap build.
 
-Every .png file under the directory, in its folders too, is one screenshot, named by its path from
-the directory without .png (checkout/cart.png is checkout/cart); --files and --ignore pick others.
---browser, --viewport and --color-mode describe them all; a checkout/cart.png.probara.json next to a
-file describes that one, and wins. Use it for screenshots another tool took, such as the stories of
-a Storybook.
+Every PNG, JPEG, WebP, AVIF and GIF under the directory, in its folders too, is one screenshot,
+named by its path from the directory without the extension (checkout/cart.png is checkout/cart). A
+cart.aria.yml is the ARIA snapshot of cart. --files and --ignore pick others, and texts such as
+**/*.json, which keep their extension in the name. --browser, --viewport and --color-mode describe
+them all; a checkout/cart.png.probara.json next to a file describes that one, and wins. Use it for
+screenshots another tool took, such as the stories of a Storybook.
 
 The build is the one of the commit and the branch the CI builds, or git has checked out (--commit
 and --branch win). It is compared with the base branch of the pull request, else with the default
@@ -1156,7 +1157,7 @@ Options:
   --reference-commit <sha>   Commit to compare with, a full SHA
                              env: PROBARA_SNAP_REFERENCE_COMMIT
   --files <glob>             Files to send, as a glob from the directory (repeatable)
-                             default: **/*.png
+                             default: every image and .aria.yml file
   --ignore <glob>            Files to leave out, as a glob from the directory (repeatable)
   --base-name <name>         Name the screenshots had before, to compare them with it; {name} is the
                              name of each one
@@ -1191,30 +1192,35 @@ Options:
   -h, --help                 Show this help
 
 Environment:
-  PROBARA_API_TOKEN  The API token (required). There is no flag for it: a command line leaks.
+  PROBARA_API_TOKEN  The API token, or an upload key of the project. Without one, a GitHub Actions
+                     job signs in itself: with the permission id-token: write, or as the pull
+                     request of a fork. There is no flag for it: a command line leaks.
   PROBARA_ENABLED    false turns reporting off: nothing is sent, and the exit code is 0 unless the
                      command line is wrong (exit 2).
 
 Exit codes:
   0  Done: the screenshots are in the build; or a dry run; or the upload failed and
      --ignore-upload-failures was given; or disabled by PROBARA_ENABLED=false.
-  1  A .png file is not a PNG (nothing was sent), or Probara refused the build or an upload (such as
-     409 past the plan's monthly screenshots), or could not be reached after the retries. The log
-     says why.
+  1  An image file is not an image Probara takes (nothing was sent), or Probara refused the build or
+     an upload (such as 409 past the plan's monthly screenshots), or could not be reached after the
+     retries. The log says why.
   2  Usage, configuration or input error (unknown option, invalid value, not configured, no
-     directory or a directory that is missing or holds no .png file, a file that is not a .png, a
-     .probara.json that cannot be used, no full commit or no branch known). Nothing was sent.
+     directory or a directory that is missing or holds no image, a file of a type Probara does not
+     take, a .probara.json that cannot be used, no full commit or no branch known). Nothing was
+     sent.
 ```
 
 Use it for screenshots a reporter did not take: a tool of its own, a design system, the stories of
-a Storybook ([below](#storybook)). Every `.png` file under the directory, in its folders too, is one
-screenshot of one build, named by its path from the directory without `.png`, with `/` between
-folders:
+a Storybook ([below](#storybook)). Every PNG, JPEG, WebP, AVIF and GIF under the directory, in its
+folders too, is one screenshot of one build, named by its path from the directory without the
+extension, with `/` between folders. A `.aria.yml` file is an ARIA snapshot, shown with the image of
+the same name:
 
 ```text
 screenshots/
   home.png             -> home
-  checkout/cart.png    -> checkout/cart
+  checkout/cart.webp   -> checkout/cart
+  checkout/cart.aria.yml -> checkout/cart, its ARIA snapshot
 ```
 
 ```bash
@@ -1246,8 +1252,11 @@ probara snap upload screenshots --base-branch develop --pull-request 40
 
 ### Pick the files
 
-`--files` and `--ignore` take globs from the directory, and repeat. Quote them. Probara Snap takes
-PNG files only: another file that `--files` matches is an error, not left out.
+`--files` and `--ignore` take globs from the directory, and repeat. Quote them. Without `--files`,
+only images and ARIA snapshots are sent. Name the texts you want compared line by line, such as the
+answer of an API or an email: `.txt`, `.log`, `.csv`, `.json`, `.yml`, `.xml`, `.html`, `.md`, `.css`
+and `.js`, in UTF-8. A text keeps its extension in its name, and an empty one is left out. Any other
+file that `--files` matches is an error. Each file can take up to 50 MiB.
 
 ```bash
 probara snap upload screenshots --ignore "**/*-failed.png" --dry-run
@@ -1269,16 +1278,27 @@ says what that one is. Each field is optional, and wins over the flags:
   "colorMode": "dark",
   "url": "https://shop.example.com/cart",
   "baseName": "Basket",
-  "threshold": 0.2,
+  "diff": "sensitive",
+  "locale": "es",
   "test": { "titlePath": ["Cart", "shows the items"], "file": "cart.spec.ts", "line": 12 }
 }
 ```
 
 - `baseName` is the name the screenshot had before, or a list of them in order: it is compared with
   the one the baseline holds, instead of counting as added.
-- `threshold` goes from 0 to 1. `browserVersion` and `automationLibrary`
-  (`{ "name", "version" }`) are taken too.
-- `test` takes `automationKey`, `caseDisplayIds`, `titlePath`, `file`, `line`, `column` and `tags`.
+- `diff` says how different the images must be to count as a change: `strict`, `sensitive`, `standard`,
+  `tolerant`, `relaxed`, or `{ "detectors": [{ "colorThreshold": 0.2, "minDiffArea": 4 }] }`. Without
+  it, the setting of the project is used. It took the place of `threshold`, which is an error now.
+- `mediaType` (`screen` or `print`), `locale`, `document` (the size of the whole page), `story`,
+  `browserVersion` and `automationLibrary` (`{ "name", "version" }`) are taken too.
+- `repeat`, from 0, tells apart the screenshots of a test you ran several times.
+- `trace` is the path of the Playwright trace of the test, a ZIP of up to 50 MiB, from the directory of
+  the screenshot.
+- `"kind": "failure"` marks the screenshot of a failed test. It needs `test` with `titlePath`, `file`,
+  `retry` and `retries`.
+- `test` takes `automationKey`, `caseDisplayIds`, `titlePath`, `file`, `line`, `column`, `tags`, `retry`
+  and `retries`.
+- An ARIA snapshot takes the browser, the viewport and the test of the image of the same name.
 - A value of the wrong type is an error (exit 2) that names the file and the field. An unknown field
   is ignored, with a warning.
 
@@ -1386,7 +1406,9 @@ Options:
   -h, --help           Show this help
 
 Environment:
-  PROBARA_API_TOKEN  The API token (required). There is no flag for it: a command line leaks.
+  PROBARA_API_TOKEN  The API token, or an upload key of the project. Without one, a GitHub Actions
+                     job signs in itself: with the permission id-token: write, or as the pull
+                     request of a fork. There is no flag for it: a command line leaks.
   PROBARA_ENABLED    false turns reporting off: nothing is sent, and the exit code is 0 unless the
                      command line is wrong (exit 2).
 
@@ -1489,7 +1511,9 @@ Options:
   -h, --help            Show this help
 
 Environment:
-  PROBARA_API_TOKEN  The API token (required). There is no flag for it: a command line leaks.
+  PROBARA_API_TOKEN  The API token, or an upload key of the project. Without one, a GitHub Actions
+                     job signs in itself: with the permission id-token: write, or as the pull
+                     request of a fork. There is no flag for it: a command line leaks.
   PROBARA_ENABLED    false turns reporting off: nothing is sent, and the exit code is 0 unless the
                      command line is wrong (exit 2).
 
@@ -1588,7 +1612,9 @@ Options:
   -h, --help               Show this help
 
 Environment:
-  PROBARA_API_TOKEN  The API token (required). There is no flag for it: a command line leaks.
+  PROBARA_API_TOKEN  The API token, or an upload key of the project. Without one, a GitHub Actions
+                     job signs in itself: with the permission id-token: write, or as the pull
+                     request of a fork. There is no flag for it: a command line leaks.
   PROBARA_ENABLED    false turns reporting off: nothing is sent, and the exit code is 0 unless the
                      command line is wrong (exit 2).
 
@@ -1619,12 +1645,13 @@ probara snap skip --build-name storybook
 ```text
 Usage: probara snap download [options]
 
-Write the images of a compared Snap build to a directory.
+Write the screenshots of a compared Snap build to a directory.
 
-Writes every screenshot of the build as a PNG named as the screenshot, in folders at each /. With
---diffs, it writes only what differs: cart.base.png is the baseline, cart.png the screenshot and
-cart.diff.png the marked changes. The directory must be empty or new. Two screenshots of one name,
-such as two browsers, are told apart by a number: cart (2).png.
+Writes every screenshot of the build to a file named as it, in folders at each /, with the extension
+of its type: cart.png, cart.jpg, cart.aria.yml, cart.json. With --diffs, it writes only what
+differs: cart.base.png is the baseline, cart.png the screenshot and cart.diff.png the marked
+changes. The directory must be empty or new. Two screenshots of one name, such as two browsers, are
+told apart by a number: cart (2).png.
 
 The build is found as probara snap wait finds it: the one of --build; else the newest with the name
 of --build-name and the nonce of --nonce or of the CI, then of the commit. It must be compared
@@ -1666,14 +1693,15 @@ Options:
 
 Environment:
   PROBARA_API_TOKEN  A personal API token (required): app tokens (probara_app_...) cannot read the
-                     images of a build. There is no flag for it: a command line leaks.
+                     screenshots of a build. There is no flag for it: a command line leaks.
   PROBARA_ENABLED    false turns reporting off: nothing is sent, and the exit code is 0 unless the
                      command line is wrong (exit 2).
 
 Exit codes:
-  0  Done: the images are in the directory; or disabled by PROBARA_ENABLED=false.
-  1  No build matched, or it is not compared; or Probara refused an image (403 for an app token) or
-     could not be reached after the retries. The images read before a failure stay in the directory.
+  0  Done: the screenshots are in the directory; or disabled by PROBARA_ENABLED=false.
+  1  No build matched, or it is not compared; or Probara refused a screenshot (403 for an app token)
+     or could not be reached after the retries. The screenshots read before a failure stay in the
+     directory.
   2  Usage or configuration error (unknown option, not configured, a --build that is not a ULID,
      nothing that names the build, a directory that is not empty). Nothing was written.
 ```

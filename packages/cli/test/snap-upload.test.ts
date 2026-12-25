@@ -2,7 +2,11 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startFakeProbara, type FakeProbara } from '@probara/test-support/fake-probara';
+import {
+  githubOidcEnv,
+  startFakeProbara,
+  type FakeProbara,
+} from '@probara/test-support/fake-probara';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { optionsOf } from '../src/options.js';
 import { VERSION } from '../src/version.js';
@@ -36,6 +40,7 @@ writeFiles('stories', {
   'home.png': png(3),
   'notes.txt': 'not a screenshot',
   'button/primary.png.json': '{}',
+  'archive.bin': 'not a screenshot',
 });
 writeFiles('empty', { 'readme.md': 'no screenshot here' });
 
@@ -266,7 +271,7 @@ describe('probara snap upload', () => {
       '[probara] The directory of the screenshots is missing. Run "probara snap upload --help" for usage.',
     );
     expect(runs.missing.stderr).toContain('[probara] nowhere is not a directory');
-    expect(runs.empty.stderr).toContain('[probara] empty holds no .png file');
+    expect(runs.empty.stderr).toContain('[probara] empty holds no image and no .aria.yml file');
     expect(runs.file.stderr).toContain('[probara] stories/home.png is not a directory');
     expect(runs.two.stderr).toContain('[probara] Unexpected argument "empty"');
     expect(runs.viewport.stderr).toContain(
@@ -306,14 +311,148 @@ describe('probara snap upload', () => {
     expect(fake.requests).toEqual([]);
   });
 
-  it('exits 1 for a .png file that is not a PNG: nothing is sent', async () => {
+  it('sends every image format, and an ARIA snapshot with the image of its name', async () => {
+    writeFiles('formats', {
+      'cart.jpg': new Uint8Array([0xff, 0xd8, 0xff, 1]),
+      'cart.aria.yml': '- button "Pay"',
+      'hero.gif': 'GIF89a...',
+      'menu.aria.yaml': '- list',
+      'photo.webp': 'RIFF....WEBP',
+      'phone.avif': '....ftypavif',
+      'price.txt': '12 EUR',
+    });
+
+    const result = await probara(['snap', 'upload', 'formats']);
+
+    expect(result.exitCode).toBe(0);
+    const sent = fake.snapBuilds()[0]?.screenshots ?? [];
+    expect(sent.map(({ name, kind, parentName }) => [name, kind, parentName])).toEqual([
+      ['cart', 'aria', 'cart'],
+      ['cart', undefined, undefined],
+      ['hero', undefined, undefined],
+      ['menu', 'aria', undefined],
+      ['phone', undefined, undefined],
+      ['photo', undefined, undefined],
+    ]);
+  });
+
+  it('gives an ARIA snapshot what the .probara.json of its image says', async () => {
+    writeFiles('paired', {
+      'cart.aria.yml': '- button "Pay"',
+      'cart.png': png(1),
+      'cart.png.probara.json': JSON.stringify({
+        name: 'Cart',
+        browser: 'webkit',
+        diff: 'strict',
+        test: { titlePath: ['Cart'], file: 'cart.spec.ts' },
+      }),
+    });
+
+    const result = await probara(['snap', 'upload', 'paired', '--browser', 'chromium']);
+
+    expect(result.exitCode).toBe(0);
+    const test = { titlePath: ['Cart'], file: 'cart.spec.ts' };
+    expect(fake.snapBuilds()[0]?.screenshots).toMatchObject([
+      { name: 'Cart', kind: 'aria', parentName: 'Cart', browser: 'webkit', test },
+      { name: 'Cart', browser: 'webkit', diff: 'strict', test },
+    ]);
+    expect(fake.snapBuilds()[0]?.screenshots[0]).not.toHaveProperty('diff');
+  });
+
+  it('sends the texts --files names, each with its extension in its name and its own type', async () => {
+    writeFiles('texts', { 'api/cart.json': '{"total":12}', 'mail.txt': 'Hi', 'mail.html': '<p>' });
+
+    const result = await probara(['snap', 'upload', 'texts', '--files', '**/*']);
+
+    expect(result.exitCode).toBe(0);
+    expect(fake.snapBuilds()[0]?.screenshots).toMatchObject([
+      { name: 'api/cart.json', kind: 'text' },
+      { name: 'mail.html', kind: 'text' },
+      { name: 'mail.txt', kind: 'text' },
+    ]);
+    const types = fake
+      .requestsTo('snapUploadFile')
+      .map(({ body }) => (body as { type: string }).type);
+    expect(types.map((type) => type.split(';')[0]).sort()).toEqual([
+      'application/json',
+      'text/html',
+      'text/plain',
+    ]);
+  });
+
+  it('says to use diff for a .probara.json with threshold: nothing is sent', async () => {
+    writeFiles('old', { 'home.png': png(1), 'home.png.probara.json': '{"threshold":0.2}' });
+
+    const result = await probara(['snap', 'upload', 'old']);
+
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr).toContain(
+      'old/home.png.probara.json: threshold is no field any more: use diff, such as "tolerant" or { "detectors": [...] }',
+    );
+    expect(fake.requests).toEqual([]);
+  });
+
+  it('signs in with the identity of the GitHub Actions job without a token', async () => {
+    await fake.close();
+    fake = await startFakeProbara({ token: TOKEN, snapCi: { project: 'PRB', oidc: true } });
+    const github = { PROBARA_API_TOKEN: undefined, ...githubOidcEnv(fake.githubOidcUrl) };
+
+    const result = await probara(
+      ['snap', 'upload', 'stories', '--debug'],
+      env({ ...github, PROBARA_PROJECT: undefined }),
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(fake.snapBuilds()[0]?.screenshots).toHaveLength(3);
+    expect(fake.snapBuilds()[0]?.projectId).toBe('PRB');
+    expect(result.stderr).toContain('with the identity GitHub Actions gives the job (OIDC)');
+    expect(result.stderr).not.toContain('fake-snap-');
+    expect(result.stderr).not.toContain('fake-id-token');
+  });
+
+  it('lets the job skip and wait for a build the same way, and not download it', async () => {
+    await fake.close();
+    fake = await startFakeProbara({ token: TOKEN, snapCi: { project: 'PRB', oidc: true } });
+    const job = env({
+      PROBARA_API_TOKEN: undefined,
+      PROBARA_PROJECT: undefined,
+      ...githubOidcEnv(fake.githubOidcUrl),
+    });
+
+    const skip = await probara(['snap', 'skip'], job);
+    const wait = await probara(['snap', 'wait'], job);
+    const download = await probara(['snap', 'download', '--output', 'out'], job);
+
+    expect(skip.exitCode, skip.stderr).toBe(0);
+    expect(wait.exitCode, wait.stderr).toBe(0);
+    expect(download.exitCode).toBe(2);
+    expect(download.stderr).not.toContain('id-token');
+  });
+
+  it('names the permission a GitHub Actions job without a token lacks', async () => {
+    const github = {
+      PROBARA_API_TOKEN: undefined,
+      GITHUB_ACTIONS: 'true',
+      GITHUB_EVENT_NAME: 'push',
+    };
+
+    const upload = await probara(['snap', 'upload', 'stories'], env(github));
+    const importing = await probara(['run', 'create'], env(github));
+
+    expect([upload.exitCode, importing.exitCode]).toEqual([2, 2]);
+    expect(upload.stderr).toContain('or give the job the permission id-token: write');
+    expect(importing.stderr).not.toContain('id-token');
+    expect(fake.requests).toEqual([]);
+  });
+
+  it('exits 1 for an image file that is not an image: nothing is sent', async () => {
     writeFiles('broken', { 'home.png': 'not a PNG' });
 
     const result = await probara(['snap', 'upload', 'broken']);
 
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain(
-      '[probara] Could not send the Snap screenshots: the screenshot "home" is not a PNG',
+      '[probara] Could not send the Snap screenshots: the screenshot "home" is not an image Probara takes: PNG, JPEG, WebP, AVIF or GIF',
     );
     expect(fake.requests).toEqual([]);
   });
@@ -341,14 +480,16 @@ describe('probara snap upload', () => {
       '*.png',
     ]);
     const rest = await probara(['snap', 'upload', 'stories', '--ignore', '{checkout,button}/**']);
-    const other = await probara(['snap', 'upload', 'stories', '--files', '**/*.txt']);
+    const other = await probara(['snap', 'upload', 'stories', '--files', '**/*.bin']);
     const none = await probara(['snap', 'upload', 'stories', '--files', 'nothing/*.png']);
 
     expect([some, rest, other, none].map((run) => run.exitCode)).toEqual([0, 0, 2, 2]);
     expect(
       fake.snapBuilds().map((build) => build.screenshots.map((screenshot) => screenshot['name'])),
     ).toEqual([['checkout/cart', 'home'], ['home']]);
-    expect(other.stderr).toContain('[probara] Probara Snap takes PNG files only: notes.txt');
+    expect(other.stderr).toContain(
+      '[probara] stories holds files Probara Snap does not take: archive.bin',
+    );
     expect(none.stderr).toContain('[probara] No file under stories matches nothing/*.png');
   });
 
@@ -363,7 +504,9 @@ describe('probara snap upload', () => {
         colorMode: 'dark',
         url: 'https://shop.example/cart',
         baseName: ['Basket', 'Old cart'],
-        threshold: 0.2,
+        diff: 'sensitive',
+        locale: 'es',
+        repeat: 1,
         test: { titlePath: ['Cart', 'shows the cart'], file: 'cart.spec.ts' },
         colour: 'red',
       }),
@@ -391,7 +534,9 @@ describe('probara snap upload', () => {
         colorMode: 'dark',
         url: 'https://shop.example/cart',
         baseName: ['Basket', 'Old cart'],
-        threshold: 0.2,
+        diff: 'sensitive',
+        locale: 'es',
+        repeat: 1,
         test: { titlePath: ['Cart', 'shows the cart'], file: 'cart.spec.ts' },
       },
       { name: 'home', browser: 'chromium', baseName: 'old/home' },

@@ -61,11 +61,14 @@ error was left out.
 - `snap finalize`: Probara refused it (404 when no build has the name and the nonce, 409 while no
   machine has sent its screenshots or when the build failed, 422 for a build with a shard total),
   or retries ran out. Finalizing again is safe.
-- `snap upload`: a `.png` file that is not a PNG (nothing was sent); or Probara refused the build or an upload (409 past the plan's monthly screenshots), or retries
-  ran out.
+- `snap upload`: an image file that is not a PNG, JPEG, WebP, AVIF or GIF (nothing was sent); or
+  Probara refused the build or an upload (409 past the plan's monthly screenshots), or retries ran
+  out.
+- A Snap command without a token whose job Probara did not let in: the log says what to turn on
+  ([CI page](ci/snap.md#when-probara-refuses-the-job)).
 - `snap skip`: Probara refused the build, or retries ran out.
-- `snap download`: no build matched, or it is not compared yet; Probara refused an image (an app
-  token gets 403), or retries ran out. The images already read stay in the directory.
+- `snap download`: no build matched, or it is not compared yet; Probara refused a screenshot (an
+  app token gets 403), or retries ran out. The files already read stay in the directory.
 - `sourcemaps inject`: a map that is not a source map (not JSON, or an index map with sections);
   its file is left as it was, and the others are injected.
 - `sourcemaps upload`: Probara refused a map (such as one over 25 MB), or retries ran out; the
@@ -115,8 +118,8 @@ a run: the log says so and links the project's runs.
   sent. No file matching is not an error for `import results` (exit 0).
 - `run create` with `PROBARA_RUN_ULID` already set; `run close` without a run.
 - `snap finalize` without a nonce, when the CI names none either.
-- `snap upload` without a directory, or with one that is missing or holds no `.png` file; a
-  file that is not a `.png`, or a `.probara.json` that cannot be used; a
+- `snap upload` without a directory, or with one that is missing or holds no image; a file of
+  a type Probara does not take, or a `.probara.json` that cannot be used; a
   `--viewport` or `--shard` that does not parse; no full commit or no branch known (set
   `PROBARA_COMMIT` and `PROBARA_BRANCH` outside a CI).
 - `snap skip`, or `snap finalize --skip-if-empty`, without a full commit or a branch.

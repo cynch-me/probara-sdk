@@ -36,6 +36,38 @@ interface Image {
   read: () => Promise<Uint8Array>;
 }
 
+const EXTENSIONS: Readonly<Record<string, string>> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+  'image/avif': 'avif',
+  'image/gif': 'gif',
+  'application/json': 'json',
+  'application/yaml': 'yml',
+  'text/yaml': 'yml',
+  'application/xml': 'xml',
+  'text/xml': 'xml',
+  'text/html': 'html',
+  'text/markdown': 'md',
+  'text/css': 'css',
+  'application/javascript': 'js',
+  'text/javascript': 'js',
+};
+
+type Taken = NonNullable<SnapDiffItem['compare']>;
+
+function extensionOf({ kind, contentType }: Taken): string {
+  return kind === 'aria' ? 'aria.yml' : (EXTENSIONS[contentType] ?? 'txt');
+}
+
+/** The name of a screenshot without the extension its file gets: a text is often named with it. */
+function stemOf(taken: Taken): string {
+  const extension = `.${extensionOf(taken)}`;
+  return taken.kind === 'text' && taken.name.endsWith(extension)
+    ? taken.name.slice(0, -extension.length)
+    : taken.name;
+}
+
 /** `name` as a path that stays inside a directory, on every system. */
 function pathOf(name: string): string {
   const parts = name
@@ -46,14 +78,15 @@ function pathOf(name: string): string {
   return parts.length === 0 ? 'screenshot' : parts.join('/');
 }
 
-/** Gives every name its own path: the second `cart` is `cart (2)`, whatever the case. */
-function uniquePaths(): (name: string) => string {
+/** Gives every screenshot its own path: the second `cart.png` is `cart (2).png`, whatever the case. */
+function uniquePaths(): (screenshot: Taken) => string {
   const taken = new Set<string>();
-  return (name) => {
-    const path = pathOf(name);
+  return (screenshot) => {
+    const path = pathOf(stemOf(screenshot));
+    const keyOf = (stem: string) => `${stem}.${extensionOf(screenshot)}`.toLowerCase();
     let unique = path;
-    for (let count = 2; taken.has(unique.toLowerCase()); count += 1) unique = `${path} (${count})`;
-    taken.add(unique.toLowerCase());
+    for (let count = 2; taken.has(keyOf(unique)); count += 1) unique = `${path} (${count})`;
+    taken.add(keyOf(unique));
     return unique;
   };
 }
@@ -83,20 +116,20 @@ function imagesOf(
   { items, diffs }: { items: readonly SnapDiffItem[]; diffs: boolean },
 ): Image[] {
   const pathFor = uniquePaths();
-  const imageOf = (path: string, image: { ulid: string; buildUlid: string }): Image => ({
-    path,
-    read: () => client.getSnapScreenshotImage(projectId, image.buildUlid, image.ulid),
+  const imageOf = (path: string, taken: Taken): Image => ({
+    path: `${path}.${extensionOf(taken)}`,
+    read: () => client.getSnapScreenshotFile(projectId, taken.buildUlid, taken.ulid),
   });
   return items.flatMap((item) => {
     const { base, compare } = item;
-    const name = (compare ?? base)?.name;
-    if (name === undefined) return [];
-    if (!diffs) return compare === null ? [] : [imageOf(`${pathFor(name)}.png`, compare)];
+    const taken = compare ?? base;
+    if (taken === null) return [];
+    if (!diffs) return compare === null ? [] : [imageOf(pathFor(taken), compare)];
     if (!['changed', 'added', 'removed'].includes(item.status)) return [];
-    const path = pathFor(name);
+    const path = pathFor(taken);
     return [
-      ...(base === null ? [] : [imageOf(`${path}.base.png`, base)]),
-      ...(compare === null ? [] : [imageOf(`${path}.png`, compare)]),
+      ...(base === null ? [] : [imageOf(`${path}.base`, base)]),
+      ...(compare === null ? [] : [imageOf(path, compare)]),
       ...(item.maskAvailable
         ? [
             {

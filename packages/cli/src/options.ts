@@ -328,7 +328,7 @@ export const OPTIONS: readonly OptionSpec[] = [
     name: 'files',
     type: 'repeatable',
     value: '<glob>',
-    default: '**/*.png',
+    default: 'every image and .aria.yml file',
     description: 'Files to send, as a glob from the directory',
     commands: ['snap upload'],
   },

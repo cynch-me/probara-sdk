@@ -17,6 +17,11 @@ const TOKEN_VARIABLE = [
   'PROBARA_API_TOKEN',
   'The API token (required). There is no flag for it: a command line leaks.',
 ] as const;
+/** A Snap build may be sent with what the CI job itself is, when it has no token. */
+const SNAP_TOKEN_VARIABLE = [
+  'PROBARA_API_TOKEN',
+  'The API token, or an upload key of the project. Without one, a GitHub Actions job signs in itself: with the permission id-token: write, or as the pull request of a fork. There is no flag for it: a command line leaks.',
+] as const;
 /** The Vis endpoints act as a person: an app token, bound to a reporting app, is refused there. */
 const VIS_TOKEN_VARIABLE = [
   'PROBARA_API_TOKEN',
@@ -25,7 +30,7 @@ const VIS_TOKEN_VARIABLE = [
 /** Probara gives the images of a build to a person only. */
 const IMAGE_TOKEN_VARIABLE = [
   'PROBARA_API_TOKEN',
-  'A personal API token (required): app tokens (probara_app_...) cannot read the images of a build. There is no flag for it: a command line leaks.',
+  'A personal API token (required): app tokens (probara_app_...) cannot read the screenshots of a build. There is no flag for it: a command line leaks.',
 ] as const;
 const ENABLED_OFF = 'false turns reporting off: nothing is sent';
 /**
@@ -113,7 +118,7 @@ export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
       'probara snap finalize',
       'probara snap finalize --build-name mobile --nonce "$PIPELINE_ID"',
     ],
-    environment: [TOKEN_VARIABLE, ENABLED_VARIABLE],
+    environment: [SNAP_TOKEN_VARIABLE, ENABLED_VARIABLE],
   },
   'snap skip': {
     usage: 'probara snap skip [options]',
@@ -123,13 +128,13 @@ export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
       'The build is the one of the commit and the branch the CI builds, or git has checked out (--commit and --branch win).',
     ],
     example: ['probara snap skip', 'probara snap skip --build-name storybook'],
-    environment: [TOKEN_VARIABLE, ENABLED_VARIABLE],
+    environment: [SNAP_TOKEN_VARIABLE, ENABLED_VARIABLE],
   },
   'snap download': {
     usage: 'probara snap download [options]',
-    summary: 'Write the images of a compared Snap build to a directory',
+    summary: 'Write the screenshots of a compared Snap build to a directory',
     details: [
-      'Writes every screenshot of the build as a PNG named as the screenshot, in folders at each /. With --diffs, it writes only what differs: cart.base.png is the baseline, cart.png the screenshot and cart.diff.png the marked changes. The directory must be empty or new. Two screenshots of one name, such as two browsers, are told apart by a number: cart (2).png.',
+      'Writes every screenshot of the build to a file named as it, in folders at each /, with the extension of its type: cart.png, cart.jpg, cart.aria.yml, cart.json. With --diffs, it writes only what differs: cart.base.png is the baseline, cart.png the screenshot and cart.diff.png the marked changes. The directory must be empty or new. Two screenshots of one name, such as two browsers, are told apart by a number: cart (2).png.',
       'The build is found as probara snap wait finds it: the one of --build; else the newest with the name of --build-name and the nonce of --nonce or of the CI, then of the commit. It must be compared already.',
     ],
     example: [
@@ -149,13 +154,13 @@ export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
       'probara snap wait --fail-on-changes',
       'probara snap wait --build-name mobile --nonce "$PIPELINE_ID" --max-wait 600',
     ],
-    environment: [TOKEN_VARIABLE, ENABLED_VARIABLE],
+    environment: [SNAP_TOKEN_VARIABLE, ENABLED_VARIABLE],
   },
   'snap upload': {
     usage: 'probara snap upload [options] <dir>',
-    summary: 'Send every PNG under a directory as the screenshots of a Snap build',
+    summary: 'Send the images of a directory as the screenshots of a Snap build',
     details: [
-      'Every .png file under the directory, in its folders too, is one screenshot, named by its path from the directory without .png (checkout/cart.png is checkout/cart); --files and --ignore pick others. --browser, --viewport and --color-mode describe them all; a checkout/cart.png.probara.json next to a file describes that one, and wins. Use it for screenshots another tool took, such as the stories of a Storybook.',
+      'Every PNG, JPEG, WebP, AVIF and GIF under the directory, in its folders too, is one screenshot, named by its path from the directory without the extension (checkout/cart.png is checkout/cart). A cart.aria.yml is the ARIA snapshot of cart. --files and --ignore pick others, and texts such as **/*.json, which keep their extension in the name. --browser, --viewport and --color-mode describe them all; a checkout/cart.png.probara.json next to a file describes that one, and wins. Use it for screenshots another tool took, such as the stories of a Storybook.',
       'The build is the one of the commit and the branch the CI builds, or git has checked out (--commit and --branch win). It is compared with the base branch of the pull request, else with the default branch of the repository (--base-branch wins), or with --reference-branch or --reference-commit. With --mode monitoring, it is compared with the latest accepted monitoring build of its name.',
       'The jobs of a run split with --shard join one build by their nonce, and the last shard completes it. The machines of a run split with --parallel, and every job given a --nonce without a --shard, join one build too, which waits for probara snap finalize.',
     ],
@@ -163,7 +168,7 @@ export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
       'probara snap upload screenshots --browser chromium --viewport 1280x720',
       'probara snap upload screenshots --shard 2/3',
     ],
-    environment: [TOKEN_VARIABLE, ENABLED_VARIABLE],
+    environment: [SNAP_TOKEN_VARIABLE, ENABLED_VARIABLE],
   },
   'vis list': {
     usage: 'probara vis list [options]',

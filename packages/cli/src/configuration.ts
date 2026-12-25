@@ -5,6 +5,7 @@
  */
 import {
   resolveConfig,
+  snapCiLogin,
   type ProbaraOptions,
   type ResolveConfigContext,
   type ResolvedConfig,
@@ -31,6 +32,11 @@ export interface SetupOptions {
    * the token: a Vis belongs to the organization.
    */
   requireProject?: boolean;
+  /**
+   * Whether the job may sign in to Snap itself, without a token: the project then comes from its repository, unless it
+   * is set.
+   */
+  snap?: boolean;
   now?: (() => Date) | undefined;
 }
 
@@ -43,6 +49,7 @@ export const NOT_CONFIGURED =
   'Probara is not configured: set PROBARA_API_TOKEN and PROBARA_PROJECT (or pass --project)';
 export const TOKEN_MISSING =
   'PROBARA_API_TOKEN is not set: the API token is only read from the environment';
+const PERMISSION_HINT = ', or give the job the permission id-token: write';
 export const PROJECT_MISSING = 'The project is not set: pass --project or set PROBARA_PROJECT';
 
 function isBlank(value: string | undefined): boolean {
@@ -106,11 +113,14 @@ export function resolveSetup(options: ProbaraOptions, env: Env, setup: SetupOpti
   const { warnings } = resolution;
 
   const problems: string[] = [];
-  if (setup.requireCredentials && setup.requireProject === false) {
+  const signsIn = setup.snap === true && tokenMissing && snapCiLogin(env) !== undefined;
+  const hint = setup.snap === true && env.GITHUB_ACTIONS === 'true' ? PERMISSION_HINT : '';
+  const required = setup.requireCredentials && !signsIn;
+  if (required && setup.requireProject === false) {
     if (tokenMissing) problems.push(TOKEN_MISSING);
-  } else if (setup.requireCredentials) {
-    if (tokenMissing && projectMissing) problems.push(NOT_CONFIGURED);
-    else if (tokenMissing) problems.push(TOKEN_MISSING);
+  } else if (required) {
+    if (tokenMissing && projectMissing) problems.push(`${NOT_CONFIGURED}${hint}`);
+    else if (tokenMissing) problems.push(`${TOKEN_MISSING}${hint}`);
     else if (projectMissing) problems.push(PROJECT_MISSING);
   }
   if (!resolution.ok) {

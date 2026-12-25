@@ -124,7 +124,10 @@ const DETAILS: Readonly<
       const server = read('GITHUB_SERVER_URL');
       const repository = read('GITHUB_REPOSITORY');
       const job = positiveInteger(read('JOB_CHECK_RUN_ID'));
+      // Depot CI runs GitHub workflows with GitHub's variables, but its runs have no page on GitHub.
+      const depotJob = read('DEPOT_JOB_URL');
       return {
+        buildUrl: depotJob ?? base.buildUrl,
         branch: textOf(event.head?.ref),
         commit: textOf(event.head?.sha),
         repository,
@@ -138,6 +141,7 @@ const DETAILS: Readonly<
         ciRunAttempt: base.ciRunAttempt,
         ciJob: read('GITHUB_JOB'),
         ciJobUrl:
+          depotJob ??
           join([base.buildUrl, job], (run, id) => `${run}/job/${id}`) ??
           join([base.buildUrl, base.ciRunAttempt], (run, id) => `${run}/attempts/${id}`) ??
           base.buildUrl,

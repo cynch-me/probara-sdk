@@ -1233,6 +1233,9 @@ core stops at the first failure. Nothing throws: `complete()` always resolves, a
 | Bitbucket       | `BITBUCKET_BUILD_NUMBER` | `BITBUCKET_BRANCH`, `BITBUCKET_COMMIT`, the pipeline URL                                         |
 | Buildkite       | `BUILDKITE=true`         | `BUILDKITE_BRANCH`, `BUILDKITE_COMMIT`, `BUILDKITE_BUILD_URL`                                    |
 
+Depot CI runs GitHub Actions workflows with the variables of GitHub, so its reports say GitHub Actions; the
+build and job URL are those of Depot (`DEPOT_JOB_URL`).
+
 Travis CI, TeamCity, AWS CodeBuild, Google Cloud Build, Drone, Semaphore, Bamboo and Evergreen are
 detected too, and any other CI by `CI=true`. A report from a CI without a run id warns: set
 `PROBARA_CI_RUN_ID`. Bamboo and Evergreen are sent as `other`, and Evergreen only tells its task. The first match wins. On a pull request build the branch and the commit are those of

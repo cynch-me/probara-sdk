@@ -54,6 +54,21 @@ describe('detectCiContext', () => {
       });
     });
 
+    it('links the job of Depot CI, which has the variables of GitHub and a run GitHub does not', () => {
+      const job = 'https://depot.dev/orgs/acme/workflows/w1?job=j1';
+      expect(sourceOf({ ...push, DEPOT_JOB_URL: job })).toEqual({
+        ...sourceOf(push),
+        ciJobUrl: job,
+        buildUrl: job,
+      });
+    });
+
+    it('keeps the pages of GitHub for a job of GitHub Actions on a Depot runner', () => {
+      expect(sourceOf({ ...push, RUNNER_NAME: 'depot-ubuntu-latest' })).toMatchObject(
+        sourceOf(push),
+      );
+    });
+
     const pullRequest = {
       ...push,
       GITHUB_EVENT_NAME: 'pull_request',

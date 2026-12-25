@@ -62,6 +62,12 @@ CI detection only fills the run's name and its source (branch, commit and build 
 variable, and a blank variable counts as unset. Booleans accept `true`, `1`, `yes`, `on` and
 `false`, `0`, `no`, `off`.
 
+### Depot CI
+
+Nothing to set. Depot CI (`.depot/workflows/`) runs GitHub Actions workflows with the variables of GitHub,
+so its results say GitHub Actions, and their job links to Depot. A GitHub Actions job on a Depot runner is
+an ordinary GitHub Actions job.
+
 ### Bamboo, Evergreen and other CIs
 
 Every other CI is detected by `CI=true`, and Probara needs the id of its CI run to tell which results

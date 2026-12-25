@@ -189,6 +189,28 @@ describe('toReportEntry', () => {
     });
   });
 
+  it('looks up the owners by ownersPath, which is never sent', () => {
+    const { entry } = toReportEntry(
+      {
+        identity: { file: 'cart:cart_test', titlePath: ['pays'] },
+        status: 'passed',
+        ownersPath: 'cart/cart_test',
+      },
+      {
+        rootDir: '/ci/repo/shop',
+        repositoryRoot: '/ci/repo',
+        ownersOf: (file: string) =>
+          file === 'shop/cart/cart_test' ? ['@acme/cart'] : ['@acme/all'],
+      },
+    );
+    expect(entry).toMatchObject({
+      automationKey: 'cart:cart_test > pays',
+      file: 'shop/cart:cart_test',
+      owners: ['@acme/cart'],
+    });
+    expect(entry).not.toHaveProperty('ownersPath');
+  });
+
   describe('automationKey override', () => {
     it('is normalized and replaces the built key', () => {
       expect(

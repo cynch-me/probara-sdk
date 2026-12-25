@@ -88,6 +88,11 @@ export interface TestResultInput {
    * relative to the root of the repository; never part of the key.
    */
   file?: string;
+  /**
+   * The path the code owners are looked up by when it is not the file, absolute or relative to the
+   * root directory: `shop/cart/cart_test` for the Bazel target `//shop/cart:cart_test`.
+   */
+  ownersPath?: string;
   /** A comment on the result, written first in the notes, before the error. */
   comment?: string;
   /** Extra text, appended after the error. */
@@ -242,13 +247,13 @@ function resultParameters(
   return contextParameters.length === 0 ? { parameters } : { parameters, contextParameters };
 }
 
-/** The test file relative to the root of the repository; `undefined` when it is not in it. */
-function repositoryFile(
-  input: TestResultInput,
+/** A path relative to the root of the repository; `undefined` when it is not in it. */
+function repositoryPath(
+  given: string | undefined,
   rootDir: string,
   repositoryRoot: string,
 ): string | undefined {
-  const file = normalizeTestFile(input.file ?? input.identity.file, rootDir);
+  const file = normalizeTestFile(given, rootDir);
   if (file === '') return undefined;
   const absolute = file.startsWith('/') || /^[a-zA-Z]:\//.test(file);
   const path = absolute
@@ -376,12 +381,15 @@ export function toReportEntry(
   if (input.repeat !== undefined) entry.repeat = input.repeat;
   const error = toEntryError(input);
   if (error !== undefined) entry.error = error;
-  const file = repositoryFile(input, rootDir, context.repositoryRoot ?? rootDir);
-  if (file !== undefined) {
-    entry.file = file;
-    const owners = context.ownersOf?.(file) ?? [];
-    if (owners.length > 0) entry.owners = owners;
-  }
+  const repositoryRoot = context.repositoryRoot ?? rootDir;
+  const file = repositoryPath(input.file ?? input.identity.file, rootDir, repositoryRoot);
+  if (file !== undefined) entry.file = file;
+  const owned =
+    input.ownersPath === undefined
+      ? file
+      : repositoryPath(input.ownersPath, rootDir, repositoryRoot);
+  const owners = owned === undefined ? [] : (context.ownersOf?.(owned) ?? []);
+  if (owners.length > 0) entry.owners = owners;
 
   return { entry, warnings, ...(stepAttachments.length === 0 ? {} : { stepAttachments }) };
 }

@@ -1,7 +1,7 @@
 /** `import bazel`, `import xcresult` and `validate junit` through the command line. */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { startFakeProbara, type FakeProbara } from '@probara/test-support/fake-probara';
@@ -51,6 +51,123 @@ it('imports the tests of a Bazel build', async () => {
     env: configuredEnv(fake.baseUrl),
   });
   expect(refused.exitCode).toBe(2);
+});
+
+it('finds the owners of a Bazel target by its package', async () => {
+  mkdirSync(join(dir, '.git'));
+  writeFileSync(join(dir, 'CODEOWNERS'), '* @acme/all\n/shop/cart/ @acme/cart\n');
+  writeFileSync(
+    join(dir, 'test.xml'),
+    '<testsuite><testcase classname="Cart" name="pays"/></testsuite>',
+  );
+  const uri = pathToFileURL(join(dir, 'test.xml')).href;
+  const events = ['//shop/cart:cart_test', '//shop/cart', '//:root_test', '//shop/cart:no_xml'].map(
+    (label) => ({
+      id: { testResult: { label, run: 1, shard: 1, attempt: 1 } },
+      testResult: {
+        status: 'PASSED',
+        testActionOutput: label.endsWith('no_xml') ? [] : [{ name: 'test.xml', uri }],
+      },
+    }),
+  );
+  const finished = {
+    id: { buildFinished: {} },
+    finished: { exitCode: { name: 'SUCCESS', code: 0 } },
+  };
+  writeFileSync(
+    join(dir, 'bep.json'),
+    [...events, finished].map((event) => JSON.stringify(event)).join('\n'),
+  );
+  await runCli(['import', 'bazel', 'bep.json'], { cwd: dir, env: configuredEnv(fake.baseUrl) });
+  expect(sent().map(({ automationKey, owners }) => [automationKey, owners])).toEqual([
+    ['shop/cart:cart_test > Cart > pays', ['@acme/cart']],
+    ['shop/cart > Cart > pays', ['@acme/cart']],
+    [':root_test > Cart > pays', ['@acme/all']],
+    ['shop/cart:no_xml > //shop/cart:no_xml', ['@acme/cart']],
+  ]);
+});
+
+describe('the file of a Swift test', () => {
+  const swift = (path: string, text: string) => {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  };
+  const xunit = (cases: string) =>
+    `<testsuites><testsuite name="TestResults">${cases}</testsuite></testsuites>`;
+  const files = () => sent().map(({ automationKey, file }) => [automationKey, file]);
+
+  beforeEach(() => {
+    mkdirSync(join(dir, '.git'));
+    writeFileSync(join(dir, 'CODEOWNERS'), '/Tests/ShopTests/ @acme/shop\n');
+    swift(
+      'Tests/ShopTests/CartTests.swift',
+      'final class CartTests: XCTestCase {\n  func testPays() {}\n}',
+    );
+    swift('Tests/ShopTests/Cart+More.swift', 'extension CartTests {\n  func testAdds() {}\n}');
+    swift(
+      'Tests/ShopTests/Loose.swift',
+      '// func gone() {}\n@Test func ships() {}\n@Test("in two steps") func two() {}',
+    );
+    swift('Tests/ApiTests/CartTests.swift', 'struct CartTests { @Test func testPays() {} }');
+    swift('.build/checkouts/Dep/Gone.swift', '@Test func gone() {}');
+    swift('build/Gone.swift', '@Test func gone() {}');
+  });
+
+  it('is the one of the checkout that declares it', async () => {
+    writeFileSync(
+      join(dir, 'swift.xml'),
+      xunit(
+        [
+          ['ShopTests.CartTests', 'testPays'],
+          ['ShopTests.CartTests', 'testAdds'],
+          ['ShopTests.CartTests', 'testInherited'],
+          ['ShopTests', 'ships()'],
+          ['ShopTests', 'in two steps'],
+          ['ShopTests', 'gone()'],
+        ]
+          .map(([suite, name]) => `<testcase classname="${suite}" name="${name}"/>`)
+          .join(''),
+      ),
+    );
+    const run = await runCli(['import', 'junit', 'swift.xml'], {
+      cwd: dir,
+      env: configuredEnv(fake.baseUrl),
+    });
+    expect(files()).toEqual([
+      ['ShopTests.CartTests > testPays', 'Tests/ShopTests/CartTests.swift'],
+      ['ShopTests.CartTests > testAdds', 'Tests/ShopTests/Cart+More.swift'],
+      ['ShopTests.CartTests > testInherited', 'Tests/ShopTests/CartTests.swift'],
+      ['ShopTests > ships()', 'Tests/ShopTests/Loose.swift'],
+      ['ShopTests > in two steps', 'Tests/ShopTests/Loose.swift'],
+      ['ShopTests > gone()', undefined],
+    ]);
+    expect(sent()[0]?.owners).toEqual(['@acme/shop']);
+    expect(run.stderr).toContain('1 of 6 Swift results are sent without a file');
+  });
+
+  it('is looked up for a result bundle too, and left alone in a report of another tool', async () => {
+    const testCase = { nodeType: 'Test Case', name: 'testPays()', result: 'Passed' };
+    const testSuite = { nodeType: 'Test Suite', name: 'CartTests', children: [testCase] };
+    writeFileSync(
+      join(dir, 'tests.json'),
+      JSON.stringify({
+        testNodes: [{ nodeType: 'Unit test bundle', name: 'ApiTests', children: [testSuite] }],
+      }),
+    );
+    await runCli(['import', 'xcresult', 'tests.json'], {
+      cwd: dir,
+      env: configuredEnv(fake.baseUrl),
+    });
+    writeFileSync(
+      join(dir, 'other.xml'),
+      '<testsuite name="unit"><testcase classname="ShopTests" name="ships()"/></testsuite>',
+    );
+    await runCli(['import', 'junit', 'other.xml'], { cwd: dir, env: configuredEnv(fake.baseUrl) });
+    expect(files()).toEqual([
+      ['ApiTests.CartTests > testPays()', 'Tests/ApiTests/CartTests.swift'],
+      ['ShopTests > ships()', undefined],
+    ]);
+  });
 });
 
 it('imports a result bundle through xcresulttool, and the JSON it wrote', async () => {

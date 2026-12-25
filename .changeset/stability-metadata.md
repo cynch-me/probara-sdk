@@ -18,5 +18,5 @@ Outside a CI, the branch and the commit come from git. A CI without a run id war
 its file relative to the repository and the code owners of that file (`CODEOWNERS`).
 
 New options: `variant` (`PROBARA_VARIANT`), `codeowners` (`PROBARA_CODEOWNERS`), and in `source`
-`ci`, `pullRequestUrl`, `ciJobUrl` and `shard`. Each field of `source` has a `PROBARA_*` variable.
+`ci`, `pullRequestUrl`, `ciJobUrl` and `shard`. A result can name the path its owners are looked up by (`ownersPath`). Each field of `source` has a `PROBARA_*` variable.
 The `is_flaky` case field is gone: Probara works it out from the results.

@@ -17,6 +17,7 @@ import {
   type MatchedFiles,
 } from './files.js';
 import type { JUnitDialect } from './junit/dialects.js';
+import { locateSwiftTests } from './swift/declarations.js';
 import { readXcresultTests } from './xcresult/tests.js';
 import type { XcresultTool } from './xcresult/tool.js';
 
@@ -46,7 +47,10 @@ export interface TestReport {
 }
 
 export interface ReportReadingOptions extends LoadOptions {
-  /** The directory the feature files of a Cucumber report are relative to. */
+  /**
+   * The directory the feature files of a Cucumber report are relative to, and the sources of Swift
+   * tests are looked for in.
+   */
   rootDir: string;
   xcresult: XcresultTool;
 }
@@ -169,7 +173,8 @@ async function readXcresult(
       filePath: path,
       projectCodes: options.projectCodes,
     });
-    return { ...reading, notes: [], leftOut: 0 };
+    const notes = await locateSwiftTests(reading.results, options.rootDir);
+    return { ...reading, notes, leftOut: 0 };
   } catch (error) {
     return { problems: [`${path}: ${messageOf(error)}`] };
   }
@@ -185,7 +190,15 @@ export async function readReports(
 ): Promise<ReportsReading> {
   if (format === 'junit') {
     const { reports, errors } = await loadReports(files, options);
-    return { reports: reports.map((report) => ({ ...report, format, notes: [] })), errors };
+    const swift = reports.filter(({ isSwift }) => isSwift).flatMap(({ results }) => results);
+    const [first, ...others] = reports.map((report) => ({
+      ...report,
+      format,
+      notes: [] as string[],
+    }));
+    if (first === undefined) return { reports: [], errors };
+    first.notes.push(...(await locateSwiftTests(swift, options.rootDir)));
+    return { reports: [first, ...others], errors };
   }
   const reading: ReportsReading = { reports: [], errors: [] };
   for (const file of files) {

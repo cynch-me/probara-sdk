@@ -1170,7 +1170,8 @@ Each path is a build event file, or a glob: JSON (--build_event_json_file) or bi
 machine of the build; with remote execution, build with --remote_download_regex=.*/test.xml.
 
 A target from the cache did not run: its results are not reported. A test without a file has its
-target as the file, and a target without a test.xml is one test.
+target as the file, and its code owners are those of the package of the target. A target without a
+test.xml is one test.
 
 With --fail-on-failed-tests, a test quarantined in Probara does not fail the command: the exit code
 is 0 when every failure is quarantined, nothing else failed and Probara recorded them.
@@ -1400,6 +1401,10 @@ xcrun xcresulttool get test-results tests --path App.xcresult > tests.json.
 
 The xUnit files of swift test --xunit-output are JUnit files: probara import junit reads them, with
 the same names.
+
+Neither says where a test is declared: the .swift files under --root-dir (at most 5,000, without
+build folders) are read to send its file and its code owners. Run the import in the checkout of the
+tests.
 
 With --fail-on-failed-tests, a test quarantined in Probara does not fail the command: the exit code
 is 0 when every failure is quarantined, nothing else failed and Probara recorded them.

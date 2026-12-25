@@ -55,10 +55,14 @@ export interface JUnitConversion {
   warnings: string[];
   /** The testcases the dialect left out of the results (Vitest 5's unhandled errors). */
   leftOut: number;
+  /** Whether `swift test --xunit-output` wrote it: it never says where a test is declared. */
+  isSwift: boolean;
 }
 
 /** The `status` of a testcase that did not run and has no `<skipped>`, as GoogleTest writes it. */
 const NOT_RUN = /^(?:notrun|disabled|skipped)$/i;
+/** The one suite of the files `swift test` writes. */
+const SWIFT_SUITE = 'TestResults';
 const FAILURES: ReadonlySet<JUnitOutcome['kind']> = new Set(['failure', 'error']);
 const FLAKY: ReadonlySet<JUnitOutcome['kind']> = new Set(['flakyFailure', 'flakyError']);
 const RERUNS: ReadonlySet<JUnitOutcome['kind']> = new Set(['rerunFailure', 'rerunError']);
@@ -286,5 +290,6 @@ export function junitToResults(xml: string, options: JUnitToResultsOptions): JUn
     outsideResults,
     warnings: context.warnings,
     leftOut,
+    isSwift: dialect === 'generic' && document.suites.some(({ name }) => name === SWIFT_SUITE),
   };
 }

@@ -329,6 +329,7 @@ describe('junitToResults', () => {
   it('returns no results for an empty report', () => {
     expect(junitToResults('<testsuites/>', { filePath: 'empty.xml' })).toEqual({
       dialect: 'generic',
+      isSwift: false,
       results: [],
       finals: [],
       outsideFailures: [],

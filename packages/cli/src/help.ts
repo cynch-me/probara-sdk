@@ -101,7 +101,7 @@ export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
     summary: 'Import the tests of a Bazel build from its build events',
     details: [
       'Each path is a build event file, or a glob: JSON (--build_event_json_file) or binary (--build_event_binary_file). The test.xml of every attempt it names is read, so run it on the machine of the build; with remote execution, build with --remote_download_regex=.*/test.xml.',
-      'A target from the cache did not run: its results are not reported. A test without a file has its target as the file, and a target without a test.xml is one test.',
+      'A target from the cache did not run: its results are not reported. A test without a file has its target as the file, and its code owners are those of the package of the target. A target without a test.xml is one test.',
       QUARANTINE_GATE,
     ],
     example: [
@@ -116,6 +116,7 @@ export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
     details: [
       'Each path is an .xcresult bundle, a directory (every bundle beneath it) or a glob. A bundle is read with xcresulttool, which needs macOS and Xcode 16 or later. Anywhere else, give the JSON it writes: xcrun xcresulttool get test-results tests --path App.xcresult > tests.json.',
       'The xUnit files of swift test --xunit-output are JUnit files: probara import junit reads them, with the same names.',
+      'Neither says where a test is declared: the .swift files under --root-dir (at most 5,000, without build folders) are read to send its file and its code owners. Run the import in the checkout of the tests.',
       QUARANTINE_GATE,
     ],
     example: ['probara import xcresult build/App.xcresult --fail-on-failed-tests'],

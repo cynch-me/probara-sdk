@@ -34,6 +34,15 @@ export function targetFile(label: string): string {
   return label.replace(/^@@?(?=\/\/)/, '').replace(/^\/\//, '');
 }
 
+/** The path of a target in its workspace: `shop/cart/cart_test`, under the folder of its package. */
+function targetPath(label: string): string | undefined {
+  const match = /^(?:@@?)?\/\/([^:]*)(?::(.+))?$/.exec(label);
+  if (match === null) return undefined;
+  const [, folder = '', target] = match;
+  // `//shop/cart` is short for `//shop/cart:cart`.
+  return [folder, target ?? folder.split('/').at(-1) ?? ''].filter((part) => part !== '').join('/');
+}
+
 function shardKey({ label, configuration, run, shard }: BazelAttempt): string {
   return JSON.stringify([label, configuration, run, shard]);
 }
@@ -63,8 +72,10 @@ async function reportOf(
 function targetResult(attempt: BazelAttempt): TestResultInput {
   const { status } = attempt;
   const passed = PASSED.has(status);
+  const ownersPath = targetPath(attempt.label);
   return {
     identity: { file: targetFile(attempt.label), titlePath: [attempt.label] },
+    ...(ownersPath === undefined ? {} : { ownersPath }),
     status: passed ? 'passed' : 'failed',
     ...(passed ? {} : { error: { message: `Bazel says the target ended ${status}` } }),
     ...(status === 'TIMEOUT' ? { timedOut: true } : {}),
@@ -81,7 +92,15 @@ function convertReport(
     ...options,
     filePath: `${options.filePath}: ${attempt.label}`,
   });
+  const ownersPath = targetPath(attempt.label);
   for (const result of conversion.results) {
+    if (
+      result.identity.file === undefined &&
+      result.file === undefined &&
+      ownersPath !== undefined
+    ) {
+      result.ownersPath = ownersPath;
+    }
     // The same class may be tested by two targets: the target keeps their keys apart.
     result.identity = {
       ...result.identity,

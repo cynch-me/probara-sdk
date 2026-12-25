@@ -20,3 +20,6 @@ crash its report does not show still fails the job.
 
 A test a report ran several times (Surefire, Playwright, gotestsum reruns) now has one result per
 attempt, instead of one with a note.
+
+The code owners of a test of Bazel without a file are those of the package of its target, and a test of
+`swift test` or of an Xcode result bundle is sent with the `.swift` file of the checkout that declares it.

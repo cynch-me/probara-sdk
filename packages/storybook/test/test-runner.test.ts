@@ -5,7 +5,14 @@ import { extname, join } from 'node:path';
 import { startFakeProbara, type FakeProbara } from '@probara/test-support/fake-probara';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { VERSION } from '../src/version.js';
-import { ariaOf, EXPECTED, screenshotOf, screenshotsOf, sizeOf } from './support/screenshots.js';
+import {
+  ariaOf,
+  EXPECTED,
+  failuresOf,
+  screenshotOf,
+  screenshotsOf,
+  sizeOf,
+} from './support/screenshots.js';
 import {
   COMMIT,
   createWorkspace,
@@ -97,6 +104,17 @@ describe('the stories of a built Storybook, visited by its test runner', () => {
   it('keeps the results of the stories: only the broken one fails', () => {
     expect(run.exitCode).toBe(1);
     expect(run.output).toContain('1 failed, 16 passed, 17 total');
+  });
+
+  it('sends the page of the broken story as the failure of its test', () => {
+    expect(failuresOf(fake)).toMatchObject([
+      {
+        name: 'button--broken (failed)',
+        story: { id: 'button--broken', name: 'Broken' },
+        sdk: { name: '@probara/storybook', version: VERSION },
+        test: { automationKey: 'stories/button.stories.js > Button > Broken' },
+      },
+    ]);
   });
 
   it('fits a story to its content, or captures its whole page', () => {

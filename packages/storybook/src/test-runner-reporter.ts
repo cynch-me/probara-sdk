@@ -7,6 +7,7 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  keepLastTaken,
   logAdapterError,
   resolveAdapterSetup,
   resolveSnapSettings,
@@ -96,14 +97,18 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function screenshotsOf(
-  { file, titlePath, attachments }: StoryRecord,
-  rootDir: string,
-): SnapScreenshotInput[] {
-  const identity = { titlePath, ...(file === undefined ? {} : { file }) };
-  const execution = { retry: 0, rootDir };
-  const test = snapTestOf({ identity, status: 'passed' }, execution);
-  return snapCapturesOf(attachments, test, execution);
+/** What the visits of the stories took: of a story visited again, each screenshot once, and each failure. */
+function screenshotsOf(records: readonly StoryRecord[], rootDir: string): SnapScreenshotInput[] {
+  const taken = new Map<string, SnapScreenshotInput[]>();
+  for (const { id, retry, file, titlePath, attachments } of records) {
+    const identity = { titlePath, ...(file === undefined ? {} : { file }) };
+    const retries = records.filter((record) => record.id === id).length - 1;
+    const execution = { retry, retries, rootDir };
+    const test = snapTestOf({ identity, status: 'passed' }, execution);
+    const latest = snapCapturesOf(attachments, test, execution);
+    taken.set(id, keepLastTaken(taken.get(id) ?? [], latest));
+  }
+  return [...taken.values()].flat();
 }
 
 export default class ProbaraTestRunnerReporter {
@@ -166,7 +171,7 @@ export default class ProbaraTestRunnerReporter {
     const summary = await uploadSnapScreenshots({
       ...core,
       sdk: { name: '@probara/storybook', version: VERSION },
-      screenshots: records.flatMap((record) => screenshotsOf(record, rootDir)),
+      screenshots: screenshotsOf(records, rootDir),
       ...snapUploadSettings(settings),
       subset: resolveSnapSubset(settings.subset, testSelectionOf(this.config), core.logger),
       testReport,

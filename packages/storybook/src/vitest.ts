@@ -21,6 +21,7 @@ const BROWSER_MODULES = [
   '@probara/core/metadata',
   `${REPORTER}/browser`,
   `${REPORTER} > @vitest/pretty-format`,
+  'storybook/internal/csf',
 ];
 
 /** Options of {@link probaraStorybook}. */

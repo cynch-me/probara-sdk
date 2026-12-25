@@ -13,6 +13,10 @@
       "types": "./dist/vitest.d.ts",
       "default": "./dist/vitest.js"
     },
+    "./portable": {
+      "types": "./dist/portable.d.ts",
+      "default": "./dist/portable.js"
+    },
     "./test-runner": {
       "require": {
         "types": "./dist/test-runner.d.cts",
@@ -37,7 +41,8 @@
   ],
   "sideEffects": [
     "./dist/vitest-prepare.js",
-    "./dist/vitest-capture.js"
+    "./dist/vitest-capture.js",
+    "./dist/portable.js"
   ],
   "engines": {
     "node": ">=22.12"

@@ -2,7 +2,14 @@ import { startFakeProbara, type FakeProbara } from '@probara/test-support/fake-p
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { VERSION } from '../src/version.js';
-import { ariaOf, EXPECTED, screenshotOf, screenshotsOf, sizeOf } from './support/screenshots.js';
+import {
+  ariaOf,
+  EXPECTED,
+  failuresOf,
+  screenshotOf,
+  screenshotsOf,
+  sizeOf,
+} from './support/screenshots.js';
 import {
   COMMIT,
   createWorkspace,
@@ -50,6 +57,17 @@ describe('the stories of a Storybook, run by its Vitest addon', () => {
     expect(run.exitCode).toBe(1);
     expect(run.output).toContain('the play function failed');
     expect(run.output).toMatch(/Tests\s+1 failed \| 16 passed/);
+  });
+
+  it('sends the page of the broken story as the failure of its test', () => {
+    expect(failuresOf(fake)).toMatchObject([
+      {
+        name: 'button--broken (failed)',
+        story: { id: 'button--broken', name: 'Broken' },
+        sdk: { name: '@probara/storybook', version: VERSION },
+        test: { automationKey: 'stories/button.stories.js > Broken' },
+      },
+    ]);
   });
 
   it('fits a story to its content, with its padding and its zoom, however wide it is', () => {
@@ -112,6 +130,7 @@ describe('the stories of a Storybook, run by its Vitest addon', () => {
 
   it('says which package took the screenshots, and of which test', () => {
     expect(named('primary')).toMatchObject({
+      browserVersion: expect.stringMatching(/^\d+\./) as string,
       sdk: { name: '@probara/storybook', version: VERSION },
       test: { automationKey: 'stories/button.stories.js > Primary' },
     });

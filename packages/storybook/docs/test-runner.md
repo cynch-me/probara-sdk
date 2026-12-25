@@ -101,7 +101,8 @@ the ones of the build, each with its variable:
 - The build is a subset on its own when Jest picks the files by what changed or failed
   (`--onlyChanged`, `--changedSince`, `--onlyFailures`...). With `--includeTags`, `--excludeTags`, a file or
   a name, set `snapSubset` when the filter leaves out stories of the build.
-- A story that is retried is sent once, as its last visit captured it.
+- A story that fails sends its whole page as it was then, as the failure of its test, once for each visit that failed.
+- A story that is retried sends each screenshot once, of the last visit that took it.
 - With `--watch`, nothing is captured.
 - An upload that fails is logged, and does not change the exit code of the run unless `snapFailOnUploadFailure` is on: the
   stories keep their results, and the run exits 1. It fails on a missing token or project and on a wrong Snap option too, never

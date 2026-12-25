@@ -15,6 +15,7 @@ import {
 import { mediaNow } from './media-now.js';
 import {
   capturesOf,
+  failureCaptureOf,
   manualCaptureOf,
   type ManualOptions,
   STORYBOOK_MARKUP,
@@ -116,6 +117,10 @@ async function inStory(page: RunnerPage, selector: string): Promise<SnapOptions[
   return typeof found.describe === 'function' ? found.describe(selector) : found;
 }
 
+function warnOfFailure(id: string, error: unknown): void {
+  console.warn(`[probara] no screenshot of the failed story ${id}: ${String(error)}`);
+}
+
 async function resize(page: RunnerPage, size: SnapSize): Promise<void> {
   const now = page.viewportSize();
   if (now?.width !== size.width || now.height !== size.height) await page.setViewportSize(size);
@@ -190,6 +195,31 @@ export function probaraTestRunner(options: ProbaraTestRunnerOptions = {}): Proba
     }
   }
 
+  /** The page as a failed story left it: nothing that goes wrong here replaces the failure. */
+  async function takeFailure(page: RunnerPage, visit: Visit, story: StoryFacts): Promise<void> {
+    try {
+      const capture = failureCaptureOf(story, settings);
+      if (capture === undefined) return;
+      await visit.snap(page as unknown as SnapPage, capture.name, capture.options);
+    } catch (error) {
+      warnOfFailure(story.id, error);
+    }
+  }
+
+  function write(
+    dir: string,
+    page: RunnerPage,
+    visit: Visit,
+    { id, title, name, file }: ProbaraTestContext & { file?: string | undefined },
+  ): void {
+    if (visit.attachments.length === 0) return;
+    writeCaptures(dir, [id, page.context().browser()?.browserType().name()], {
+      ...(file === undefined ? {} : { file: file.replace(/^\.\//, '') }),
+      titlePath: [title, name],
+      attachments: visit.attachments,
+    });
+  }
+
   return {
     async preVisit(target) {
       if (capturesDir() === undefined) return;
@@ -221,22 +251,29 @@ export function probaraTestRunner(options: ProbaraTestRunnerOptions = {}): Proba
     },
     async postVisit(target, context) {
       const dir = capturesDir();
-      if (dir === undefined || context.hasFailure === true) return;
+      if (dir === undefined) return;
       const page = target as RunnerPage;
       const visit = visits.get(page) ?? newVisit();
+      if (context.hasFailure === true) {
+        try {
+          const story = await factsOf(page, context.id);
+          await takeFailure(page, visit, story);
+          write(dir, page, visit, { ...context, file: story.file });
+        } catch (error) {
+          warnOfFailure(context.id, error);
+        }
+        return;
+      }
       const story = await factsOf(page, context.id);
       try {
         for (const capture of capturesOf(story, settings)) await take(page, visit, story, capture);
+      } catch (error) {
+        await takeFailure(page, visit, story);
+        throw error;
       } finally {
         await resize(page, DEFAULT_VIEWPORT);
+        write(dir, page, visit, { ...context, file: story.file });
       }
-      if (visit.attachments.length === 0) return;
-      const { file } = story;
-      writeCaptures(dir, [context.id, page.context().browser()?.browserType().name()], {
-        ...(file === undefined ? {} : { file: file.replace(/^\.\//, '') }),
-        titlePath: [context.title, context.name],
-        attachments: visit.attachments,
-      });
     },
   };
 }

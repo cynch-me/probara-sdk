@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { ProbaraStoryParameters } from './parameters.js';
-import { capturesOf, manualCaptureOf, STORYBOOK_MARKUP, type StoryFacts } from './plan.js';
+import {
+  capturesOf,
+  failureCaptureOf,
+  manualCaptureOf,
+  STORYBOOK_MARKUP,
+  type StoryFacts,
+} from './plan.js';
 
 const FIT = {
   element: '#storybook-root',
@@ -331,5 +337,34 @@ describe('manualCaptureOf', () => {
     });
 
     expect(capture?.options).toMatchObject({ element: '[role=menu]', padding: 8, css: '.a {}' });
+  });
+});
+
+describe('failureCaptureOf', () => {
+  const failure = (probara?: unknown, tags?: { exclude: string[] }) =>
+    failureCaptureOf(story(probara), { root: '#storybook-root', tags });
+
+  it('takes the whole page once, whatever the modes and the options of the story are', () => {
+    expect(failure({ modes: { dark: {}, light: {} }, hide: ['.clock'], diff: 'strict' })).toEqual({
+      name: 'button--primary (failed)',
+      options: {
+        fullPage: true,
+        stabilize: false,
+        failure: true,
+        story: {
+          id: 'button--primary',
+          title: 'Button',
+          name: 'Primary',
+          tags: ['autodocs'],
+          play: false,
+        },
+        sdk: { name: '@probara/storybook', version: expect.any(String) as string },
+      },
+    });
+  });
+
+  it('takes none of a story that is not captured', () => {
+    expect(failure({ disable: true })).toBeUndefined();
+    expect(failure({}, { exclude: ['autodocs'] })).toBeUndefined();
   });
 });

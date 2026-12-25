@@ -255,6 +255,25 @@ export function capturesOf(
   });
 }
 
+/** The page as a story that failed left it: nothing of it is prepared, since nobody compares it. None of a story that is not captured. */
+export function failureCaptureOf(
+  story: StoryFacts,
+  settings: PlanSettings,
+): { name: string; options: StorySnapOptions } | undefined {
+  const [first] = capturesOf(story, settings);
+  if (first === undefined) return undefined;
+  return {
+    name: `${story.id} (failed)`,
+    options: {
+      fullPage: true,
+      stabilize: false,
+      failure: true,
+      story: storyOf(story, undefined),
+      sdk: first.options.sdk,
+    },
+  };
+}
+
 /** A screenshot a play function asks for: none in the first render of a story with modes, which take it. */
 export function manualCaptureOf(
   story: StoryFacts,

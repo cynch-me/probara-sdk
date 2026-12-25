@@ -41,9 +41,9 @@ function reporterOf(config = {}, options: ProbaraTestRunnerReporterOptions = {})
   });
 }
 
-function capture(id: string): string {
+function capture(id: string, name = id, more = {}): string {
   const dir = process.env[CAPTURES_DIR_VARIABLE] ?? '';
-  const description = { name: id, captureIndex: 0, browser: 'chromium' };
+  const description = { name, captureIndex: 0, browser: 'chromium', ...more };
   writeCaptures(dir, [id, 'chromium'], {
     file: 'stories/button.stories.js',
     titlePath: ['Button', id],
@@ -73,6 +73,24 @@ describe('the reporter of the test runner', () => {
       { name: 'button--wide' },
     ]);
     expect(existsSync(dir)).toBe(false);
+  });
+
+  it('keeps what only an earlier visit took, and the failure of each visit, with its attempt', async () => {
+    const reporter = reporterOf();
+    capture('button--menu', 'button--menu/open');
+    capture('button--menu', 'button--menu (failed)', { kind: 'failure' });
+    capture('button--menu', 'button--menu (failed)', { kind: 'failure' });
+    capture('button--menu');
+
+    await reporter.onRunComplete();
+
+    const test = (retry: number) => ({ retry, retries: 3 });
+    expect(fake.snapBuilds()[0]?.screenshots).toMatchObject([
+      { name: 'button--menu/open', test: test(0) },
+      { name: 'button--menu (failed)', kind: 'failure', test: test(1) },
+      { name: 'button--menu (failed)', kind: 'failure', test: test(2) },
+      { name: 'button--menu', test: test(3) },
+    ]);
   });
 
   it('sends each shard of a run, also one without stories to capture', async () => {
@@ -178,7 +196,7 @@ describe('the hooks of the test runner', () => {
   };
   const story = { id: 'button--primary', title: 'Button', name: 'Primary' };
 
-  it('leave the page alone without the reporter, and for a story that failed', async () => {
+  it('leave the page alone without the reporter, and add nothing to the failure of a story', async () => {
     const hooks = probaraTestRunner();
     await expect(hooks.preVisit(page, story)).resolves.toBeUndefined();
     await expect(hooks.postVisit(page, story)).resolves.toBeUndefined();

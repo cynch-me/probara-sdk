@@ -21,6 +21,7 @@ const ADDON = '@storybook/addon-vitest';
 const FIXTURES_DIR = fileURLToPath(new URL('../fixtures/', import.meta.url));
 const INSTALLED = [
   ADDON,
+  '@probara/vitest-reporter',
   '@storybook/html-vite',
   '@storybook/test-runner',
   '@vitest/browser-playwright',

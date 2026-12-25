@@ -76,8 +76,9 @@ request of a fork. With the Vitest plugin, also set `snap: true` in the options 
 The last log line is the page of the build:
 `[probara] Sent 12 screenshots to the Snap build #1 (12 new files): https://app.probara.net/projects/SHOP/snap/01JD2K7M9Q4V6X8Z0B3C5E7G9H`.
 
-Each story is captured once its play function ended. A story that fails is not captured. A run that
-watches, as the one of the Storybook interface, captures nothing.
+Each story is captured once its play function ended. A story that fails sends its whole page as it was then,
+as the failure of its test (`button--primary (failed)`), and is not compared. A run that watches, as the one of the
+Storybook interface, captures nothing.
 
 ## Choose how a story is captured
 
@@ -102,6 +103,37 @@ export const Themes = {
 
 This sends `button--primary`, `button--themes [light]` and `button--themes [dark]`. Every parameter,
 the names and what happens when a story is renamed: [Stories](docs/stories.md).
+
+## Stories composed in your own tests
+
+A test in the browser mode of Vitest that composes its stories itself, without the Storybook addon, captures them with
+`probaraStorySnap`:
+
+```tsx
+// src/Button.test.tsx
+import { probaraStorySnap } from '@probara/storybook/portable';
+import { composeStories } from '@storybook/react-vite';
+import { test } from 'vitest';
+import * as stories from './Button.stories';
+
+const { Primary } = composeStories(stories);
+
+test('shows the button', async () => {
+  await Primary.run();
+  await probaraStorySnap(Primary, { title: stories.default.title });
+});
+```
+
+The screenshots have the names, the modes, the `probara` parameters and the story that the plugin gives them, and belong to
+your test. Add [`@probara/vitest-reporter`](https://github.com/cynch-me/probara-sdk/blob/main/packages/vitest-reporter/README.md)
+to the reporters of the run: it uploads them. Four things to know:
+
+- Give the component a `title`. Storybook makes the id of a story from it, and a composed story without one is
+  `composedstory--primary`.
+- A story with modes is rendered again in each one, and is no longer in the page afterwards: capture it last.
+- Importing `@probara/storybook/portable` also turns on the `probaraSnap` calls of the play functions. The parameters
+  of the preview count once `setProjectAnnotations` has them, as Storybook documents.
+- `colorScheme` and `reducedMotion` need the plugin.
 
 ## Options of the plugin
 

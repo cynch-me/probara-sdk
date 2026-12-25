@@ -18,6 +18,7 @@ export default defineConfig([
       vitest: 'src/vitest.ts',
       'vitest-prepare': 'src/vitest-prepare.ts',
       'vitest-capture': 'src/vitest-capture.ts',
+      portable: 'src/portable.ts',
     },
     format: 'esm',
     platform: 'neutral',

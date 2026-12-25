@@ -4,13 +4,21 @@ export interface Screenshot {
   name: string;
   sha256: string;
   viewport?: { width: number; height: number };
+  browserVersion?: string;
   colorMode?: string;
   diff?: unknown;
   kind?: string;
   parentName?: string;
-  story?: { id: string; name?: string; mode?: string };
+  story?: {
+    id: string;
+    title?: string;
+    name?: string;
+    tags?: string[];
+    play?: boolean;
+    mode?: string;
+  };
   sdk?: { name: string; version: string };
-  test: { automationKey: string };
+  test: { automationKey: string; file?: string; retry?: number };
 }
 
 /** The ARIA snapshots of the fixture, each with the screenshot it was taken with. */
@@ -20,6 +28,11 @@ export function ariaOf(fake: FakeProbara): Screenshot[] {
 
 function allOf(fake: FakeProbara): Screenshot[] {
   return (fake.snapBuilds()[0]?.screenshots ?? []) as unknown as Screenshot[];
+}
+
+/** The screenshots of the stories that failed. */
+export function failuresOf(fake: FakeProbara): Screenshot[] {
+  return allOf(fake).filter(({ kind }) => kind === 'failure');
 }
 
 /** The screenshots of the `stories` fixture, whatever ran it: every story but the disabled, the excluded and the broken one. */
@@ -47,7 +60,7 @@ export const EXPECTED = [
 ];
 
 export function screenshotsOf(fake: FakeProbara): Screenshot[] {
-  return allOf(fake).filter(({ kind }) => kind !== 'aria');
+  return allOf(fake).filter(({ kind }) => kind !== 'aria' && kind !== 'failure');
 }
 
 /** One screenshot of the button stories, by what follows `button--` in its name. */

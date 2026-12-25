@@ -198,12 +198,7 @@ export type StabilityPolicyPage = Omit<GeneratedPolicyPage, 'quarantined'> & {
 type GeneratedPolicyPage = ReadStabilityPolicy['responses'][200]['content']['application/json'];
 
 /** A test Probara quarantined; `parameters` is `null` when every combination is. */
-export type QuarantinedTest = GeneratedPolicyPage['quarantined'][number] & {
-  /** The parameters that tell the combinations of the test apart: any other one says nothing. */
-  parameterNames: string[];
-  /** With `parameters` null: the combinations that are not quarantined. */
-  exceptParameters?: Record<string, string>[];
-};
+export type QuarantinedTest = GeneratedPolicyPage['quarantined'][number];
 
 /** One page of the tests a project knows (`GET .../stability/ci-known-tests`). */
 export type StabilityKnownTestsPage =

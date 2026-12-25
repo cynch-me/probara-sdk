@@ -365,7 +365,7 @@ export interface components {
                 [key: string]: unknown;
             }) | null;
             environmentId?: string | null;
-            /** @description The environment by name, for CI tools: its slug is matched against the live environments of the project, and a new environment is created when none matches. The name needs at least one letter or digit (a-z, 0-9). Not together with `environmentId`. */
+            /** @description The environment by name, for CI tools: it is matched by name, ignoring case, and then by slug against the live environments of the project, and one is created when none matches. The name needs at least one letter or digit (a-z, 0-9). Not together with `environmentId`. */
             environment?: string | null;
             defaultAssigneeUlid?: string | null;
             caseUlids?: string[];
@@ -1078,7 +1078,7 @@ export interface components {
             nextCursor: string | null;
         };
         StabilityCiPolicyInput: {
-            /** @description The environment name or slug the results will be reported with. */
+            /** @description The name or slug of the environment the results will be reported with. */
             environment?: string | null;
             /** @description The same environment by its ULID. */
             environmentId?: string | null;
@@ -1099,10 +1099,16 @@ export interface components {
             caseDisplayId: string;
             automationKey: string | null;
             title: string;
-            /** @description Null when every parameter combination is quarantined. */
+            /** @description The parameters that tell the combinations of the test apart. Keep only these from the parameters of a result before you compare it; ignore the others. */
+            parameterNames: string[];
+            /** @description Null when every combination is quarantined, except the ones in `exceptParameters`. Otherwise exactly this combination is: a result with more or fewer of the `parameterNames` is another one and blocks. */
             parameters: {
                 [key: string]: string;
             } | null;
+            /** @description Only with `parameters` null: the combinations that block anyway. */
+            exceptParameters?: {
+                [key: string]: string;
+            }[];
             /** @enum {string} */
             status: "healthy" | "flaky" | "broken";
             /** @enum {string} */
@@ -1154,7 +1160,7 @@ export interface components {
                 /** @description The description as Markdown: paragraphs, headings, lists, task lists, tables, links and images (`![alt](attachment:<ULID>)`). At most 2000 characters of plain text. Send `description` or `descriptionDocument`, not both; `null` clears the description. */
                 description?: string | null;
                 environmentId?: string | null;
-                /** @description The environment by name, for CI tools: its slug is matched against the live environments of the project, and a new environment is created when none matches. The name needs at least one letter or digit (a-z, 0-9). Not together with `environmentId`. */
+                /** @description The environment by name, for CI tools: it is matched by name, ignoring case, and then by slug against the live environments of the project, and one is created when none matches. The name needs at least one letter or digit (a-z, 0-9). Not together with `environmentId`. */
                 environment?: string | null;
                 milestoneId?: string | null;
                 /** @description The milestone to link, by reference: a display id `M-<n>`, or else the exact (case-sensitive) name of a milestone of the project. A value shaped like a display id is only ever read as one. Deleted milestones never match; an unknown one is a 422 naming `milestone`. Not together with `milestoneId`. */

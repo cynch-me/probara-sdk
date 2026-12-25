@@ -2309,7 +2309,7 @@
               "null"
             ],
             "maxLength": 80,
-            "description": "The environment by name, for CI tools: its slug is matched against the live environments of the project, and a new environment is created when none matches. The name needs at least one letter or digit (a-z, 0-9). Not together with `environmentId`."
+            "description": "The environment by name, for CI tools: it is matched by name, ignoring case, and then by slug against the live environments of the project, and one is created when none matches. The name needs at least one letter or digit (a-z, 0-9). Not together with `environmentId`."
           },
           "defaultAssigneeUlid": {
             "type": [
@@ -5421,7 +5421,7 @@
               "null"
             ],
             "maxLength": 80,
-            "description": "The environment name or slug the results will be reported with."
+            "description": "The name or slug of the environment the results will be reported with."
           },
           "environmentId": {
             "type": [
@@ -5514,6 +5514,13 @@
           "title": {
             "type": "string"
           },
+          "parameterNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The parameters that tell the combinations of the test apart. Keep only these from the parameters of a result before you compare it; ignore the others."
+          },
           "parameters": {
             "type": [
               "object",
@@ -5522,7 +5529,17 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Null when every parameter combination is quarantined."
+            "description": "Null when every combination is quarantined, except the ones in `exceptParameters`. Otherwise exactly this combination is: a result with more or fewer of the `parameterNames` is another one and blocks."
+          },
+          "exceptParameters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "description": "Only with `parameters` null: the combinations that block anyway."
           },
           "status": {
             "type": "string",
@@ -5544,6 +5561,7 @@
           "caseDisplayId",
           "automationKey",
           "title",
+          "parameterNames",
           "parameters",
           "status",
           "source"
@@ -5815,7 +5833,7 @@
                       "null"
                     ],
                     "maxLength": 80,
-                    "description": "The environment by name, for CI tools: its slug is matched against the live environments of the project, and a new environment is created when none matches. The name needs at least one letter or digit (a-z, 0-9). Not together with `environmentId`."
+                    "description": "The environment by name, for CI tools: it is matched by name, ignoring case, and then by slug against the live environments of the project, and one is created when none matches. The name needs at least one letter or digit (a-z, 0-9). Not together with `environmentId`."
                   },
                   "milestoneId": {
                     "type": [

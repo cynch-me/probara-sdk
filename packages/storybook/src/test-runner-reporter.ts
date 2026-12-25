@@ -1,6 +1,7 @@
 /**
  * The Jest reporter of a `@storybook/test-runner` run: it gives the workers a folder for their captures, and uploads them
- * to Probara Snap when the run ends. It never throws into Jest, so the exit code of the run is the one of the stories.
+ * to Probara Snap when the run ends. It never throws into Jest, so the exit code of the run is the one of
+ * the stories, unless `snapFailOnUploadFailure` was chosen.
  */
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,10 +11,12 @@ import {
   resolveAdapterSetup,
   resolveSnapSettings,
   resolveSnapSubset,
+  snapSetupOf,
   snapCapturesOf,
   snapTestOf,
   snapUploadSettings,
   splitCoreOptions,
+  splitSnapOptions,
   uploadSnapScreenshots,
   type ProbaraOptions,
   type RuntimeOptions,
@@ -29,7 +32,7 @@ const NAME = '@probara/storybook/test-runner-reporter';
 
 /** Options of the reporter: the ones of `@probara/core`, and the ones of a Probara Snap build. */
 export interface ProbaraTestRunnerReporterOptions
-  extends ProbaraOptions, RuntimeOptions, SnapAdapterOptions {
+  extends ProbaraOptions, RuntimeOptions, Omit<SnapAdapterOptions, 'snapDefaults'> {
   /** `PROBARA_SNAP_BUILD_NAME`: the name of the build, when one commit has several. */
   snapBuildName?: string | undefined;
   /** `PROBARA_SNAP_NONCE`: what the shards of one run share. Defaults to what the CI gives. */
@@ -107,6 +110,7 @@ export default class ProbaraTestRunnerReporter {
   private readonly config: JestConfig;
   private readonly options: ProbaraTestRunnerReporterOptions;
   private dir: string | undefined;
+  private lastError: Error | undefined;
 
   constructor(config: JestConfig = {}, options: ProbaraTestRunnerReporterOptions = {}) {
     this.config = config;
@@ -135,46 +139,31 @@ export default class ProbaraTestRunnerReporter {
     }
   }
 
+  /** What Jest asks once the run ended: an error fails it, whatever the stories did (`snapFailOnUploadFailure`). */
+  getLastError(): Error | undefined {
+    return this.lastError;
+  }
+
   private async upload(
     records: readonly StoryRecord[],
     testReport: SnapTestReport | undefined,
   ): Promise<void> {
-    const {
-      snapBuildName,
-      snapNonce,
-      snapBaseBranch,
-      snapPullRequest,
-      snapMode,
-      snapSubset,
-      snapSkipped,
-      snapReferenceBranch,
-      snapReferenceCommit,
-      ...rest
-    } = this.options;
+    const { snap, rest } = splitSnapOptions(this.options);
     const { core: given, warnings } = splitCoreOptions(rest, NAME);
-    const settings = resolveSnapSettings(
-      {
-        snapBuildName,
-        snapNonce,
-        snapBaseBranch,
-        snapPullRequest,
-        snapMode,
-        snapSubset,
-        snapSkipped,
-        snapReferenceBranch,
-        snapReferenceCommit,
-      },
-      given.env,
-    );
+    const settings = resolveSnapSettings(snap, given.env);
     const rootDir = this.config.rootDir ?? process.cwd();
-    const { core } = resolveAdapterSetup(given, {
+    const { core, snapFailure } = resolveAdapterSetup(given, {
       rootDir,
       clientName: `probara-storybook/${VERSION}`,
+      ...snapSetupOf(settings),
+      adapterProblems: settings.problems,
     });
     for (const warning of warnings) core.logger?.warn(warning);
+    const failure = snapFailure(undefined);
+    if (failure !== undefined) this.lastError = new Error(failure);
     if (settings.problems.length > 0) throw new TypeError(settings.problems.join('; '));
     const { shard } = this.config;
-    await uploadSnapScreenshots({
+    const summary = await uploadSnapScreenshots({
       ...core,
       sdk: { name: '@probara/storybook', version: VERSION },
       screenshots: records.flatMap((record) => screenshotsOf(record, rootDir)),
@@ -185,6 +174,10 @@ export default class ProbaraTestRunnerReporter {
         ? {}
         : { shard: { index: shard.shardIndex - 1, total: shard.shardCount } }),
     });
+    const refused = snapFailure(summary);
+    if (refused === undefined) return;
+    core.logger?.error(refused);
+    this.lastError = new Error(refused);
   }
 
   private logError(error: unknown): void {

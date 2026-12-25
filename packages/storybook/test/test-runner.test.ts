@@ -59,6 +59,7 @@ describe('the stories of a built Storybook, visited by its test runner', () => {
   let workspace: Workspace;
   let server: Server | undefined;
   let run: CommandRun;
+  let url: string;
 
   beforeAll(async () => {
     fake = await startFakeProbara({ token: TOKEN });
@@ -69,7 +70,7 @@ describe('the stories of a built Storybook, visited by its test runner', () => {
     );
     expect(built.exitCode, built.output).toBe(0);
     const site = await serve(join(workspace.dir, 'static'));
-    server = site.server;
+    ({ server, url } = site);
     run = await workspace.node(
       [TEST_STORYBOOK, '--url', site.url, '--maxWorkers', '1'],
       probaraEnv(fake),
@@ -95,7 +96,7 @@ describe('the stories of a built Storybook, visited by its test runner', () => {
 
   it('keeps the results of the stories: only the broken one fails', () => {
     expect(run.exitCode).toBe(1);
-    expect(run.output).toContain('1 failed, 13 passed, 14 total');
+    expect(run.output).toContain('1 failed, 15 passed, 16 total');
   });
 
   it('fits a story to its content, or captures its whole page', () => {
@@ -152,4 +153,27 @@ describe('the stories of a built Storybook, visited by its test runner', () => {
       test: { automationKey: 'stories/button.stories.js > Button > Primary' },
     });
   });
+
+  it.each([
+    ['0', 'false', 0],
+    ['1 with snapFailOnUploadFailure', 'true', 1],
+  ])(
+    'exits %s when only the upload failed, and the story passes either way',
+    async (_exits, flag, exitCode) => {
+      const refusing = await startFakeProbara({ token: TOKEN });
+      refusing.fail('snapCreateBuild', { status: 422 });
+      const refused = await workspace.node(
+        [TEST_STORYBOOK, '--url', url, '--maxWorkers', '1', '--includeTags', 'first'],
+        { ...probaraEnv(refusing), PROBARA_SNAP_FAIL_ON_UPLOAD_FAILURE: flag },
+      );
+      await refusing.close();
+
+      expect(refused.exitCode, refused.output).toBe(exitCode);
+      expect(refused.output).toMatch(/Tests: .*\b1 passed/);
+      expect(refused.output.includes('The run fails because its Snap screenshots')).toBe(
+        exitCode === 1,
+      );
+    },
+    TIMEOUT,
+  );
 });

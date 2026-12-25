@@ -5,7 +5,7 @@ renaming a key of the parameters.
 
 1. Set the [Vitest plugin](../README.md#set-it-up) or the [test runner](test-runner.md) up.
 2. Move the parameters of your current tool under `probara`, in the preview, the components and the
-   stories.
+   stories. The modes, viewports and disabling of `parameters.chromatic` work [as they are](stories.md#coming-from-parameterschromatic).
 3. Run it once on your main branch: its screenshots are the first baselines. The ones of another tool
    are not imported, since each tool renders and fits a story its own way.
 4. Remove the former tool, its parameters and its job.

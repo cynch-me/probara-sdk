@@ -5,8 +5,13 @@ With the hooks of this package it captures each one, with the same [parameters](
 modes as the [Vitest plugin](../README.md).
 
 Storybook ended its support of the test runner in favor of the Vitest addon, and its last version is
-for Storybook 10. Prefer the Vitest plugin for a new setup. With Storybook 8.6 or 9 the test runner is the
-one of 0.23: `npm install --save-dev @storybook/test-runner@0.23`.
+for Storybook 10. Prefer the Vitest plugin for a new setup. An older Storybook takes an older test runner:
+
+| Storybook       | Test runner                   |
+| --------------- | ----------------------------- |
+| 10              | `@storybook/test-runner`      |
+| 8.2 or later, 9 | `@storybook/test-runner@0.23` |
+| 8.0 and 8.1     | `@storybook/test-runner@0.17` |
 
 ## Set it up
 
@@ -75,25 +80,31 @@ the ones of the build, each with its variable:
 
 <!-- reporter-options-table -->
 
-| Option                | Variable                        | What it does                                                                                                        |
-| --------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `snapBuildName`       | `PROBARA_SNAP_BUILD_NAME`       | The name of the build, when one commit has several                                                                  |
-| `snapNonce`           | `PROBARA_SNAP_NONCE`            | What the shards of one run share. Defaults to what the CI gives                                                     |
-| `snapBaseBranch`      | `PROBARA_SNAP_BASE_BRANCH`      | The branch the build is compared with                                                                               |
-| `snapPullRequest`     | `PROBARA_SNAP_PULL_REQUEST`     | The number of the pull request, or `false` for none                                                                 |
-| `snapMode`            | `PROBARA_SNAP_MODE`             | `monitoring` compares with the latest accepted monitoring build of the name, for a live Storybook. Defaults to `ci` |
-| `snapSubset`          | `PROBARA_SNAP_SUBSET`           | Only a part of the stories ran: the others are skipped, not removed                                                 |
-| `snapSkipped`         | `PROBARA_SNAP_SKIPPED`          | No story is captured, and the build passes at once                                                                  |
-| `snapReferenceBranch` | `PROBARA_SNAP_REFERENCE_BRANCH` | The branch to compare with instead of the base branch                                                               |
-| `snapReferenceCommit` | `PROBARA_SNAP_REFERENCE_COMMIT` | The commit to compare with, a full SHA                                                                              |
+| Option                    | Variable                              | What it does                                                                                                                                                                         |
+| ------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `snapBuildName`           | `PROBARA_SNAP_BUILD_NAME`             | The name of the build, when one commit has several                                                                                                                                   |
+| `snapNonce`               | `PROBARA_SNAP_NONCE`                  | What the shards of one run share. Defaults to what the CI gives                                                                                                                      |
+| `snapBaseBranch`          | `PROBARA_SNAP_BASE_BRANCH`            | The branch the build is compared with                                                                                                                                                |
+| `snapPullRequest`         | `PROBARA_SNAP_PULL_REQUEST`           | The number of the pull request, or `false` for none                                                                                                                                  |
+| `snapMode`                | `PROBARA_SNAP_MODE`                   | `monitoring` compares with the latest accepted monitoring build of the name, for a live Storybook. Defaults to `ci`                                                                  |
+| `snapSubset`              | `PROBARA_SNAP_SUBSET`                 | Only a part of the stories ran: the others are skipped, not removed                                                                                                                  |
+| `snapSkipped`             | `PROBARA_SNAP_SKIPPED`                | No story is captured, and the build passes at once                                                                                                                                   |
+| `snapReferenceBranch`     | `PROBARA_SNAP_REFERENCE_BRANCH`       | The branch to compare with instead of the base branch                                                                                                                                |
+| `snapReferenceCommit`     | `PROBARA_SNAP_REFERENCE_COMMIT`       | The commit to compare with, a full SHA                                                                                                                                               |
+| `snapDiff`                | `PROBARA_SNAP_DIFF`                   | How the screenshots are compared: a preset such as `tolerant`, or detectors (JSON in the variable). The `diff` of a story wins                                                       |
+| `snapAllowEmpty`          | `PROBARA_SNAP_ALLOW_EMPTY`            | A run that captured no story sends its build, in which every screenshot of the baseline is removed                                                                                   |
+| `snapOutput`              | `PROBARA_SNAP_OUTPUT`                 | Save the screenshots in this folder instead of sending them, for [`probara snap upload`](https://github.com/cynch-me/probara-sdk/blob/main/packages/cli/docs/ci/cached-pipelines.md) |
+| `snapFailOnUploadFailure` | `PROBARA_SNAP_FAIL_ON_UPLOAD_FAILURE` | The run fails when its screenshots cannot be sent                                                                                                                                    |
 
+- For options of every story, use the `parameters` of [`probaraTestRunner`](#with-hooks-of-your-own) or of the preview.
 - With `--shard`, the shards join one build, which is complete once each one ended.
 - The build is a subset on its own when Jest picks the files by what changed or failed
   (`--onlyChanged`, `--changedSince`, `--onlyFailures`...). With `--includeTags`, `--excludeTags`, a file or
   a name, set `snapSubset` when the filter leaves out stories of the build.
 - A story that is retried is sent once, as its last visit captured it.
 - With `--watch`, nothing is captured.
-- An upload that fails is logged, and never changes the exit code of the run.
+- An upload that fails is logged, and does not change the exit code of the run unless `snapFailOnUploadFailure` is on: the
+  stories keep their results, and the run exits 1.
 - It sends screenshots alone, not the results of the stories.
 
 ## What differs from the Vitest plugin

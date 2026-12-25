@@ -94,6 +94,9 @@ export interface MediaRequest {
   reducedMotion?: 'reduce' | 'no-preference';
 }
 
+/** The height of a page whose viewport says only a width. */
+const MOVED_HEIGHT = 720;
+
 const HOW: ReadonlySet<string> = new Set<keyof ProbaraCaptureOptions>([
   'after',
   'animations',
@@ -136,6 +139,45 @@ export function mergeSettings<T extends object>(base: T, over: object | undefine
       key !== 'diff' && isRecord(kept) && isRecord(value) ? mergeSettings(kept, value) : value;
   }
   return merged as T;
+}
+
+/** What `parameters.chromatic` says of the modes, the viewports and the disabling, as the settings of a story. */
+function movedSettings({
+  disable,
+  disableSnapshot,
+  modes,
+  viewports,
+}: Record<string, unknown>): Record<string, unknown> {
+  const widths = Array.isArray(viewports)
+    ? (viewports as unknown[]).filter((width) => typeof width === 'number')
+    : [];
+  return {
+    ...(disable === true || disableSnapshot === true ? { disable: true } : {}),
+    ...(widths.length === 0
+      ? {}
+      : { viewports: widths.map((width) => ({ width, height: MOVED_HEIGHT })) }),
+    ...(isRecord(modes)
+      ? {
+          modes: Object.fromEntries(
+            Object.entries(modes).map(([name, mode]) => {
+              if (!isRecord(mode)) return [name, mode];
+              const { disable: disabled, ...globals } = mode;
+              return [name, disabled === true ? { ...globals, disabled } : globals];
+            }),
+          ),
+        }
+      : {}),
+  };
+}
+
+/** The `probara` parameters of a story, each over the one `chromatic` has for the same setting. */
+export function ownParametersOf({
+  probara = {},
+  chromatic,
+}: Readonly<Record<string, unknown>>): unknown {
+  return isRecord(chromatic) && isRecord(probara)
+    ? { ...movedSettings(chromatic), ...probara }
+    : probara;
 }
 
 function unknownOf(settings: object, more: readonly string[]): string | undefined {

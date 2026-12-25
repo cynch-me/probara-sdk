@@ -33,7 +33,9 @@ interface StorybookPreview {
   channel: StorybookChannel;
   storyStoreValue: {
     storyIndex: { entries: Record<string, { importPath?: string; componentPath?: string }> };
-    userGlobals: { globals: Record<string, unknown> };
+    userGlobals?: { globals: Record<string, unknown> };
+    /** The name of `userGlobals` before Storybook 8.2. */
+    globals?: { globals: Record<string, unknown> };
     loadStory(request: { storyId: string }): Promise<PreparedStory>;
     getStoryContext(story: PreparedStory): { globals: Record<string, unknown> };
   };
@@ -72,6 +74,7 @@ export async function readStory(storyId: string): Promise<PageStory> {
         docsOnly: parameters.docsOnly,
         viewport: parameters.viewport,
         probara: parameters.probara,
+        chromatic: parameters.chromatic,
       },
     }),
   ) as PageStory;
@@ -90,10 +93,15 @@ export async function renderStory({
   globals: Record<string, unknown>;
   play: boolean;
 }): Promise<{ before: Record<string, unknown> }> {
-  const { __STORYBOOK_PREVIEW__: preview } = globalThis as unknown as {
-    __STORYBOOK_PREVIEW__: StorybookPreview;
-  };
+  const { __STORYBOOK_PREVIEW__: preview, __STORYBOOK_MODULE_CORE_EVENTS__: events } =
+    globalThis as unknown as {
+      __STORYBOOK_PREVIEW__: StorybookPreview;
+      __STORYBOOK_MODULE_CORE_EVENTS__?: Record<string, unknown>;
+    };
   const { channel, storyStoreValue } = preview;
+  // Before Storybook 8.6 no event follows a story that failed, and `storyRendered` is the last one of any other.
+  const finishes = events === undefined || 'STORY_FINISHED' in events;
+  const LAST = finishes ? 'storyFinished' : 'storyRendered';
   const FAILURES = [
     'storyErrored',
     'storyThrewException',
@@ -107,19 +115,22 @@ export async function renderStory({
         const first = (Array.isArray(error) ? error[0] : error) as
           { message?: string; description?: string } | undefined;
         failure ??= first?.message ?? first?.description ?? 'the story failed';
+        if (!finishes) finish(storyId);
       };
       const finish = (finished: unknown) => {
-        if ((finished as { storyId?: string }).storyId !== storyId) return;
+        const id =
+          typeof finished === 'string' ? finished : (finished as { storyId?: string }).storyId;
+        if (id !== storyId) return;
         for (const name of FAILURES) channel.off(name, fail);
-        channel.off('storyFinished', finish);
+        channel.off(LAST, finish);
         if (failure === undefined) resolve();
         else reject(new Error(failure));
       };
       for (const name of FAILURES) channel.on(name, fail);
-      channel.on('storyFinished', finish);
+      channel.on(LAST, finish);
       channel.emit(event, data);
     });
-  const kept = storyStoreValue.userGlobals.globals;
+  const kept = (storyStoreValue.userGlobals ?? storyStoreValue.globals)?.globals ?? {};
   const before = Object.fromEntries(Object.keys(globals).map((name) => [name, kept[name]]));
   await rendered('updateGlobals', { globals });
   if (play) await rendered('forceRemount', { storyId });

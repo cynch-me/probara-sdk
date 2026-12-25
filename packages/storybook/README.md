@@ -16,7 +16,7 @@ It needs Node 22.12 or later, and:
 | Way in        | Storybook       | Also                                                                                                                                      |
 | ------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | Vitest plugin | 9.1.14 or later | `@storybook/addon-vitest` of the same version, and Vitest 4 or 5 in browser mode with the Playwright provider. Storybook 9 takes Vitest 4 |
-| Test runner   | 8.6 or later    | `@storybook/test-runner` 0.23 or later: 0.23 for Storybook 8 and 9, a later one for Storybook 10                                          |
+| Test runner   | 8.0 or later    | `@storybook/test-runner` 0.17 or later, the one [for your Storybook](docs/test-runner.md)                                                 |
 
 Before Storybook 10 the addon needs a setup file that calls `setProjectAnnotations`, as its own guide
 says. Storybook 8 has no Vitest addon this plugin works with: use the test runner.

@@ -132,6 +132,24 @@ describe('the reporter of the test runner', () => {
     expect(fake.requests).toEqual([]);
   });
 
+  it('gives Jest the failure of an upload that must work, and none otherwise', async () => {
+    const options = { snapFailOnUploadFailure: true };
+    const errorOf = async (given: ProbaraTestRunnerReporterOptions) => {
+      const reporter = reporterOf({}, given);
+      capture('button--primary');
+      await reporter.onRunComplete();
+      return reporter.getLastError();
+    };
+    expect(await errorOf(options)).toBeUndefined();
+    expect(await errorOf({ apiToken: 'prb_wrong' })).toBeUndefined();
+    for (const wrong of [{ apiToken: 'prb_wrong' }, { apiToken: '' }, { snapMode: 'x' as 'ci' }]) {
+      expect((await errorOf({ ...options, ...wrong }))?.message).toContain(
+        'The run fails because its Snap screenshots were not sent',
+      );
+    }
+    expect(await errorOf({ ...options, apiToken: '', enabled: false })).toBeUndefined();
+  });
+
   it('logs a wrong setting or a refused upload, and never throws into Jest', async () => {
     const wrong = reporterOf({}, { snapPullRequest: 'x' as unknown as number });
     capture('button--primary');

@@ -49,7 +49,7 @@ describe('the stories of a Storybook, run by its Vitest addon', () => {
   it('keeps the results of the stories: only the broken one fails', () => {
     expect(run.exitCode).toBe(1);
     expect(run.output).toContain('the play function failed');
-    expect(run.output).toMatch(/Tests\s+1 failed \| 13 passed/);
+    expect(run.output).toMatch(/Tests\s+1 failed \| 15 passed/);
   });
 
   it('fits a story to its content, with its padding and its zoom, however wide it is', () => {

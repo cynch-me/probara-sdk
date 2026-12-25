@@ -10,6 +10,7 @@ import {
   checkParameters,
   isRecord,
   mergeSettings,
+  ownParametersOf,
   type MediaRequest,
   type ProbaraCaptureOptions,
   type ProbaraFitToContent,
@@ -106,7 +107,7 @@ function settingsOf(
   story: StoryFacts,
   defaults: ProbaraStoryDefaults = {},
 ): ProbaraStoryParameters {
-  const own = story.parameters.probara ?? {};
+  const own = ownParametersOf(story.parameters);
   checkParameters(own);
   checkParameters(defaults);
   return mergeSettings<ProbaraStoryParameters>(defaults, own);

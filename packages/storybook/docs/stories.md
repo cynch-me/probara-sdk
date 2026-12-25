@@ -68,6 +68,11 @@ paints an element over, for one.
 tag over 128 is cut, with a warning. Each screenshot also carries the id, the tags, the component file and the mode
 of its story.
 
+## Coming from `parameters.chromatic`
+
+The `modes`, `viewports`, `disable` and `disableSnapshot` of `parameters.chromatic` are read too, and the same setting under
+`probara` wins.
+
 ## Modes
 
 A mode is a set of globals: the story is rendered again with them, play function included, and

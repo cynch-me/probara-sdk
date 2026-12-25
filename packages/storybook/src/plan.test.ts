@@ -105,6 +105,46 @@ describe('capturesOf', () => {
     expect(plan({ disable: false }, { disable: true })).toHaveLength(1);
   });
 
+  it('reads the modes, the viewports and the disabling of parameters.chromatic, under the ones of probara', () => {
+    const taken = (chromatic: unknown, probara?: unknown) =>
+      capturesOf(story(undefined, { parameters: { viewport: VIEWPORTS, chromatic, probara } }), {
+        root: '#storybook-root',
+      }).map(({ name, globals, viewport, options }) => [
+        name.replace('button--primary', ''),
+        globals.theme,
+        viewport?.width,
+        options.viewports,
+        options.diff,
+      ]);
+    const modes = {
+      dark: { theme: 'dark' },
+      phone: { viewport: 'phone' },
+      wide: { viewport: 1600 },
+      old: { theme: 'old', disable: true },
+    };
+
+    expect(taken({ modes, delay: 300, diffThreshold: 0.2 }, { diff: 'strict' })).toEqual([
+      [' [dark]', 'dark', undefined, undefined, 'strict'],
+      [' [phone]', 'light', 390, undefined, 'strict'],
+      [' [wide]', 'light', 1600, undefined, 'strict'],
+    ]);
+    expect(taken({ viewports: [320, 1200] })).toEqual([
+      [
+        '',
+        'light',
+        undefined,
+        [
+          { width: 320, height: 720 },
+          { width: 1200, height: 720 },
+        ],
+        undefined,
+      ],
+    ]);
+    expect(taken({ disableSnapshot: true })).toEqual([]);
+    expect(taken({ disable: true })).toEqual([]);
+    expect(taken({ disable: true, modes }, { disable: false, modes: { day: {} } })).toHaveLength(1);
+  });
+
   it('takes nothing of a story that is only shown in docs', () => {
     expect(
       capturesOf(story(undefined, { parameters: { docsOnly: true } }), { root: 'body' }),

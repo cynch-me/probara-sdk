@@ -35,6 +35,7 @@ export const EXPECTED = [
   'button--hooks',
   'button--media [day]',
   'button--media [night]',
+  'button--moved [night]',
   'button--phone [phone]',
   'button--phone [turned]',
   'button--primary',

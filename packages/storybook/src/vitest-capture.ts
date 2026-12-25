@@ -133,10 +133,21 @@ async function emulate(media: MediaRequest): Promise<void> {
   }
 }
 
-/** Where the test rendered the story: the page itself holds what Storybook shows while it loads. */
+/** Storybook adds the element of a story to the page before the story runs: what follows it is of the story, as a portal is. */
+const added = new MutationObserver(keepFirst);
+let storyRoot: HTMLElement | undefined;
+
+function keepFirst(records: readonly MutationRecord[]): void {
+  storyRoot ??= records
+    .flatMap(({ addedNodes }) => [...addedNodes])
+    .find((node) => node instanceof HTMLElement);
+  if (storyRoot !== undefined) added.disconnect();
+}
+
+/** Where the test rendered the story. */
 function testRoot(): HTMLElement {
-  const last = document.body.lastElementChild;
-  return last instanceof HTMLElement ? last : document.body;
+  keepFirst(added.takeRecords());
+  return storyRoot ?? document.body;
 }
 
 function freshRoot(): HTMLElement {
@@ -199,6 +210,9 @@ Reflect.set(globalThis, CAPTURE_SLOT, slot);
 beforeEach(() => {
   modeRoot?.remove();
   modeRoot = undefined;
+  storyRoot = undefined;
+  added.disconnect();
+  added.observe(document.body, { childList: true });
 });
 
 afterEach(async (context) => {

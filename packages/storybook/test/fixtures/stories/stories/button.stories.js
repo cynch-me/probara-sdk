@@ -11,7 +11,7 @@ function box({ width = 100, height = 20, color = 'teal' }) {
 
 export default { title: 'Button', tags: ['ui'], render: box };
 
-export const Primary = {};
+export const Primary = { tags: ['first'] };
 
 export const Themes = {
   parameters: {
@@ -44,6 +44,13 @@ export const Phone = {
 };
 
 export const Disabled = { parameters: { probara: { disable: true } } };
+
+/** The parameters of another tool, under the ones of the preview. */
+export const Moved = {
+  parameters: { chromatic: { modes: { night: { theme: 'dark' } }, delay: 300 } },
+};
+
+export const MovedDisabled = { parameters: { chromatic: { disableSnapshot: true } } };
 
 export const WorkInProgress = { tags: ['wip'] };
 
@@ -90,12 +97,22 @@ export const Media = {
   },
 };
 
+/** A portal at the end of the page, as an open menu leaves one, when the hooks are called. */
 export const Hooks = {
+  play: () => {
+    const portal = globalThis.document.createElement('div');
+    portal.className = 'after-story';
+    portal.style.cssText = 'position: fixed; width: 0; height: 0';
+    globalThis.document.body.append(portal);
+  },
   parameters: {
     probara: {
       fitToContent: { padding: 0, zoom: 1 },
       before: ({ canvasElement }) => {
         canvasElement.querySelector('button').style.width = '180px';
+      },
+      after: () => {
+        globalThis.document.querySelector('.after-story').remove();
       },
     },
   },

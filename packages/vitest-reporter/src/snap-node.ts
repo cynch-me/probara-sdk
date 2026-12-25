@@ -24,6 +24,7 @@ const helpers = createSnapHelpers({
   aria: () => Promise.resolve(undefined),
   unhover: () => Promise.resolve(),
   unscale: () => () => undefined,
+  grow: () => () => undefined,
   serialize: serializeSnapshot,
   warn: (message) => {
     console.warn(`[probara] ${message}`);

@@ -246,8 +246,15 @@ describe.each(BROWSER_VERSIONS)('the options of probaraSnap on $name', (vitest) 
         ['sizes', 390, 390],
         ['large', 1600, 1600],
         ['aria', 414, 414],
+        ['whole red', 414, 414],
+        ['wide red', 414, 1200],
+        ['whole blue', 414, 414],
+        ['wide blue', 414, 1200],
         ['repeated', 414, 414],
       ]);
+      const shaOf = (name: string) =>
+        screenshotsOf(fake).find((screenshot) => screenshot.name === name)?.sha256;
+      expect(shaOf('wide red')).not.toBe(shaOf('wide blue'));
       expect(output).toContain(
         'Probara Snap does not take 2 ARIA snapshots and 1 text snapshot yet: left out',
       );

@@ -93,6 +93,9 @@ screenshot and gives the page back as it was. When the page does not settle in 1
 CSS animations and transitions are stopped too, unless `animations` is `allow`. When the mouse is over
 an element, it is moved off the page, unless `disableHover` is `false` (Playwright provider).
 
+An element, a `clip` or a `fullPage` that does not fit in the frame of the test is captured at its real size: the
+frame grows for the capture, and shrinks back.
+
 Set `test.browser.viewport` in the Vitest config, so every run takes its screenshots at the same size.
 
 ## Options

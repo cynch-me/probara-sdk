@@ -23,6 +23,24 @@ it('captures what its options say', async () => {
   expect([innerWidth, innerHeight]).toEqual(size);
 });
 
+it('captures what does not fit in its frame', async () => {
+  const size = [innerWidth, innerHeight];
+  for (const color of ['red', 'blue']) {
+    document.body.innerHTML = `
+      <div style="height: 1500px"></div>
+      <div id="wide" style="width: 1200px; display: flex; justify-content: end">
+        <i style="width: 40px; height: 40px; background: ${color}"></i>
+      </div>`;
+    const before = document.documentElement.outerHTML;
+
+    await probaraSnap(`whole ${color}`, { fullPage: true });
+    await probaraSnap(`wide ${color}`, { element: '#wide' });
+
+    expect(document.documentElement.outerHTML).toBe(before);
+    expect([innerWidth, innerHeight]).toEqual(size);
+  }
+});
+
 it('takes its screenshots again when it is repeated', { repeats: 1 }, async () => {
   document.body.innerHTML = '<h1>Again</h1>';
   await probaraSnap('repeated');

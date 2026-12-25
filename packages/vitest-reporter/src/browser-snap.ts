@@ -116,6 +116,8 @@ export interface SnapRuntime {
   unhover(): Promise<void>;
   /** Shows the frame of the test at its real size, until the function it answers is called. */
   unscale(): () => void;
+  /** Grows the frame of the test to hold its whole document, until the function it answers is called. */
+  grow(sides: 'height' | 'both'): () => void;
   /** The text of a value that is no string. */
   serialize(content: unknown): string;
   warn(message: string): void;
@@ -284,8 +286,12 @@ export function createSnapHelpers(runtime: SnapRuntime): SnapHelpers {
     if (wanted.image && options.disableHover !== false) await runtime.unhover();
     await settle();
     const scale = runtime.unscale();
+    let shrink = (): void => undefined;
     try {
       const facts = held.facts();
+      if (wanted.image && (options.element !== undefined || options.clip !== undefined)) {
+        shrink = runtime.grow('both');
+      } else if (wanted.image && options.fullPage === true) shrink = runtime.grow('height');
       const aria = wanted.aria
         ? await runtime.aria(targetOf(options.element) ?? runtime.document()?.body)
         : undefined;
@@ -298,6 +304,7 @@ export function createSnapHelpers(runtime: SnapRuntime): SnapHelpers {
         ...(wanted.image ? { image: await shoot(page, held, options) } : {}),
       };
     } finally {
+      shrink();
       scale();
       held.restore();
     }
@@ -328,6 +335,7 @@ export function createSnapHelpers(runtime: SnapRuntime): SnapHelpers {
       for (const size of sizes) {
         if (size !== undefined) await page.viewport(size.width, size.height);
         const { facts, image, aria } = await captureOnce(page, options, wanted);
+        await options.after?.();
         const description: SnapDescription = {
           name,
           captureIndex,

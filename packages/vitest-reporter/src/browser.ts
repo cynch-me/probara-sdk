@@ -113,7 +113,16 @@ interface PageDocument {
   querySelector(selector: string): PageElement | null;
 }
 
-const page = globalThis as {
+interface PageFrame {
+  readonly style: Record<'width' | 'height', string>;
+  getAttribute(name: string): string | null;
+  removeAttribute(name: string): void;
+}
+
+const page = globalThis as unknown as {
+  innerWidth?: number;
+  innerHeight?: number;
+  frameElement?: PageFrame | null;
   document?: PageDocument;
   parent?: {
     document: PageDocument;
@@ -159,6 +168,22 @@ function unscale(): () => void {
   }
 }
 
+/** What overflows the frame of a test is never painted: it is grown while a capture reaches outside of it. */
+function grow(sides: 'height' | 'both'): () => void {
+  const frame = page.frameElement;
+  if (frame == null) return () => undefined;
+  const { width, height } = createSnapPage(globalThis).facts().document;
+  const bare = frame.getAttribute('style') === null;
+  const { width: widthBefore, height: heightBefore } = frame.style;
+  if (sides === 'both' && width > (page.innerWidth ?? 0)) frame.style.width = `${width}px`;
+  if (height > (page.innerHeight ?? 0)) frame.style.height = `${height}px`;
+  return () => {
+    frame.style.width = widthBefore;
+    frame.style.height = heightBefore;
+    if (bare) frame.removeAttribute('style');
+  };
+}
+
 const helpers = createSnapHelpers({
   current: () => currentTestSlot()?.current(),
   page: pageOf,
@@ -170,6 +195,7 @@ const helpers = createSnapHelpers({
     if (page.document?.querySelector(':hover') != null) await askProvider({ do: 'unhover' });
   },
   unscale,
+  grow,
   serialize: serializeSnapshot,
   warn: (message) => {
     console.warn(`[probara] ${message}`);

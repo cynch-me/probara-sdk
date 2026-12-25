@@ -72,6 +72,10 @@ function harness({ url = 'about:blank' } = {}) {
     aria: () => Promise.resolve('- button "Pay"'),
     unhover: () => Promise.resolve(),
     unscale: () => () => undefined,
+    grow: (sides) => {
+      calls.push(['grow', sides]);
+      return () => calls.push(['shrink']);
+    },
     serialize: (content) => JSON.stringify(content),
     warn: (message) => warnings.push(message),
   });
@@ -143,6 +147,22 @@ describe('probaraSnap in a browser', () => {
     ]);
   });
 
+  it('calls the hooks around each capture, the last one with the page as it was', async () => {
+    const { probaraSnap, calls } = harness();
+    const hook = (name: string) => () => calls.push([name]);
+
+    await probaraSnap('cart', { before: hook('before'), after: hook('after') });
+
+    expect(calls.map(([method]) => method)).toEqual([
+      'before',
+      'hold',
+      'cover',
+      'screenshot',
+      'restore',
+      'after',
+    ]);
+  });
+
   it('captures the viewport, the whole document, an element, an element with its padding, or a part of the page', async () => {
     const { probaraSnap, of } = harness();
     const clip = { x: 1, y: 2, width: 3, height: 4 };
@@ -162,6 +182,8 @@ describe('probaraSnap in a browser', () => {
       { frame: { element: BUTTON, padding: [1, 2, 1, 2] } },
       { frame: { area: clip } },
     ]);
+    expect(of('grow')).toEqual(['height', 'both', 'both', 'both', 'both']);
+    expect(of('shrink')).toHaveLength(5);
     await expect(probaraSnap('missing', { element: '.none' })).rejects.toThrow(
       'no element matches ".none"',
     );

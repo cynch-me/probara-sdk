@@ -421,6 +421,15 @@ describe('toAttempt metadata of probara.*', () => {
     expect(alone.input.caseDisplayId).toBe('PRB-7');
   });
 
+  it('sends the tags of the test to its case, after those of probara.tags(), but for the case ids', () => {
+    const { input } = toAttempt(
+      fakeTest({ tags: ['@smoke', '@PRB-4', '@probara_no_repeat', '@slow'] }),
+      fakeResult({ attachments: [metadata({ type: 'tags', value: ['cart', 'smoke'] })] }),
+      context,
+    );
+    expect(input.case).toEqual({ tags: ['cart', 'smoke', 'slow'] });
+  });
+
   it('sends the parameters, and the tags, fields, description and case steps of a created case', () => {
     const attempt = toAttempt(
       fakeTest({ project: 'chromium' }),

@@ -7,6 +7,7 @@ import {
   hasFileExtension,
   linkedCaseIds,
   metadataResultFields,
+  nativeTagsOf,
   type AttachmentInput,
   type RepeatableTest,
   type ResultStatus,
@@ -54,6 +55,11 @@ function statusOf(test: TestCase, result: TestResult): ResultStatus {
 }
 
 const INTERRUPTED = 'Interrupted: the run stopped before it ended';
+
+/** The tags of the test, of its describes and of its title; none before Playwright 1.42. */
+function tagsOf(test: TestCase): readonly string[] {
+  return (test as { tags?: readonly string[] }).tags ?? [];
+}
 
 /** The annotations of this attempt; the test's before Playwright 1.52 gave attempts their own. */
 export function annotationsOf(test: TestCase, result: TestResult): Annotations {
@@ -248,7 +254,11 @@ export function toAttempt(
   const input: TestResultInput = {
     identity: titled.identity,
     status,
-    ...metadataResultFields(metadata, { caseIds: ids, caseSteps }),
+    ...metadataResultFields(metadata, {
+      caseIds: ids,
+      caseSteps,
+      nativeTags: nativeTagsOf(tagsOf(test), context.projectCodes),
+    }),
     // The copies of `repeatEach` are more attempts of the same test.
     attempt: (test.repeatEachIndex || 0) * (test.retries + 1) + result.retry + 1,
     file: test.location.file,

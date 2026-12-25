@@ -16,7 +16,8 @@ import {
 import { createConsoleLogger, redact, type Logger } from './logger.js';
 import type { TestResultInput } from './result.js';
 import type { ReporterOptions } from './reporter.js';
-import { isOptionsObject, secretsOf, type RuntimeOptions } from './runtime.js';
+import { isOptionsObject, secretsOf, SNAP_ONLY, type RuntimeOptions } from './runtime.js';
+import { resolveSnapConnection } from './snap-credentials.js';
 
 type Env = NonNullable<RuntimeOptions['env']>;
 
@@ -28,6 +29,8 @@ export interface AdapterSetupContext {
   clientName: string;
   /** Problems of the adapter's own settings: they turn reporting off like core's. */
   adapterProblems?: readonly string[] | undefined;
+  /** The run takes part in Probara Snap. */
+  snap?: boolean | undefined;
   /**
    * The stream the console logger writes every level to: stderr unless the adapter says otherwise
    * (Cypress relays its plugin's stderr in a way that can drop the last lines of a run).
@@ -54,6 +57,11 @@ export interface AdapterSetup {
    * `projects`. Read even while reporting is off, for the results file.
    */
   projectCodes: string[];
+  /**
+   * Without an API token, the job can still sign in to Snap (see `uploadSnapScreenshots`): the reporter of `core` sends
+   * no results, and the adapter collects and uploads the screenshots all the same.
+   */
+  snapOnly: boolean;
   /** Core's `statusMapping` and `statusFilter`, once reporting can be on. */
   statusRules: StatusRules | undefined;
 }
@@ -70,6 +78,11 @@ function projectCodesOf(resolution: ConfigResolution, options: ProbaraOptions, e
       : resolveConfig({ ...options, enabled: true, apiToken: 'PROBARA-TITLE-IDS' }, env);
   if (!probe.ok) return [];
   return [probe.config.projectId, ...probe.config.projects.map((project) => project.projectId)];
+}
+
+function canSignInToSnap(options: ProbaraOptions, env: Env): boolean {
+  const { resolution, login } = resolveSnapConnection(options, env);
+  return login !== undefined && resolution.ok;
 }
 
 /**
@@ -96,12 +109,16 @@ export function resolveAdapterSetup(
   const logger: Logger =
     options.logger ?? adapterConsoleLogger(debug, context.logStream ?? 'stderr');
   const adapterProblems = context.adapterProblems ?? [];
+  const snapOnly =
+    context.snap === true && adapterProblems.length === 0 && canSignInToSnap(resolved, env);
   return {
     core: {
       ...resolved,
       logger,
       ...(adapterProblems.length === 0 ? {} : { adapterProblems: [...adapterProblems] }),
+      ...(snapOnly ? { [SNAP_ONLY]: true } : {}),
     },
+    snapOnly,
     projectCodes: projectCodesOf(resolution, resolved, env),
     statusRules: resolution.ok ? resolution.config : undefined,
   };

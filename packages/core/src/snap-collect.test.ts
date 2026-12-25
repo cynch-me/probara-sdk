@@ -36,7 +36,7 @@ describe('snapsOf', () => {
         name: 'cart',
         viewport: { width: 414, height: 896 },
         colorMode: 'dark',
-        threshold: 0.2,
+        diff: 'tolerant',
       }),
     );
     const image = staged('a.png', 'png');
@@ -62,7 +62,7 @@ describe('snapsOf', () => {
         browser: 'chromium',
         viewport: { width: 414, height: 896 },
         colorMode: 'dark',
-        threshold: 0.2,
+        diff: 'tolerant',
         test: {
           automationKey: 'tests/cart.test.ts > cart > renders',
           caseDisplayIds: ['SHOP-7'],

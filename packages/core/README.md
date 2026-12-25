@@ -997,7 +997,7 @@ A disabled `resolveConfig` result (`{ ok: false, disabled: true }`) says why in 
 
 ## Probara Snap
 
-`uploadSnapScreenshots(options)` sends the screenshots an adapter took (PNG bytes or files) to
+`uploadSnapScreenshots(options)` sends the screenshots an adapter took (images, texts and ARIA snapshots, in memory or in files) to
 Probara Snap, which compares them between commits. It is the one implementation every adapter's
 `probaraSnap` uploads through:
 
@@ -1041,21 +1041,21 @@ up to 1000), so a CI checkout needs no `fetch-depth: 0`. When git is missing, `c
 repository, no default branch is known or there is no merge base, the build is sent without them and
 one warning says why.
 
-| Option        | What it is                                                                                                                                                                                                                                   |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `screenshots` | Each with a `name`, a `body` or a `path`, and its `browser`, `browserVersion`, `viewport`, `colorMode`, `threshold`, `url`, `automationLibrary`, `sdk` and `test` when known                                                                 |
-| `buildName`   | The build name, when one run uploads several builds; `PROBARA_SNAP_BUILD_NAME`, else Probara's `default` when unset                                                                                                                          |
-| `nonce`       | What the jobs of one CI run share; `PROBARA_SNAP_NONCE` when unset, else for a sharded or parallel run the `snapNonce` of `detectSnapCiSource`. Set without a `shard`, the build waits for a [finalize](#machines-that-join-without-a-total) |
-| `commit`      | The commit the screenshots are of, a full SHA; `PROBARA_COMMIT`, else what the CI or git says, when unset                                                                                                                                    |
-| `branch`      | The branch the screenshots are of; `PROBARA_BRANCH`, else what the CI or git says, when unset                                                                                                                                                |
-| `baseBranch`  | The branch the build is compared with; `PROBARA_SNAP_BASE_BRANCH`, else the base of the pull request, else the one of the Snap settings of the project, else the default branch, when unset                                                  |
-| `pullRequest` | The number of the pull or merge request, or `false` for none; `PROBARA_SNAP_PULL_REQUEST`, else what the CI says, when unset                                                                                                                 |
-| `shard`       | `{ index, total }` of a sharded run (`index` from 0); the shards join one build by the nonce, which they then need                                                                                                                           |
-| `parallel`    | `true` for a machine of a run split without a total: see [below](#machines-that-join-without-a-total)                                                                                                                                        |
-| `runUlid`     | The run the build belongs to                                                                                                                                                                                                                 |
-| `sdk`         | `{ name, version }` of the package that uploads, shown on the build page; `@probara/core` and its version by default                                                                                                                         |
-| `concurrency` | Files uploaded at a time; 4 unless it is a whole number from 1                                                                                                                                                                               |
-| `cwd`         | The git checkout the `parentCommits` are read from; the current directory by default                                                                                                                                                         |
+| Option        | What it is                                                                                                                                                                                                                                                                                                                                               |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `screenshots` | Each with a `name`, a `body` or a `path`, and its `kind` (`image`, `text`, `aria` or `failure`), `parentName` (the image an ARIA snapshot was taken with), `browser`, `browserVersion`, `viewport`, `colorMode`, `repeat`, `diff`, `description`, `tags`, `locale`, `trace` (the path of a ZIP), `url`, `automationLibrary`, `sdk` and `test` when known |
+| `buildName`   | The build name, when one run uploads several builds; `PROBARA_SNAP_BUILD_NAME`, else Probara's `default` when unset                                                                                                                                                                                                                                      |
+| `nonce`       | What the jobs of one CI run share; `PROBARA_SNAP_NONCE` when unset, else for a sharded or parallel run the `snapNonce` of `detectSnapCiSource`. Set without a `shard`, the build waits for a [finalize](#machines-that-join-without-a-total)                                                                                                             |
+| `commit`      | The commit the screenshots are of, a full SHA; `PROBARA_COMMIT`, else what the CI or git says, when unset                                                                                                                                                                                                                                                |
+| `branch`      | The branch the screenshots are of; `PROBARA_BRANCH`, else what the CI or git says, when unset                                                                                                                                                                                                                                                            |
+| `baseBranch`  | The branch the build is compared with; `PROBARA_SNAP_BASE_BRANCH`, else the base of the pull request, else the one of the Snap settings of the project, else the default branch, when unset                                                                                                                                                              |
+| `pullRequest` | The number of the pull or merge request, or `false` for none; `PROBARA_SNAP_PULL_REQUEST`, else what the CI says, when unset                                                                                                                                                                                                                             |
+| `shard`       | `{ index, total }` of a sharded run (`index` from 0); the shards join one build by the nonce, which they then need                                                                                                                                                                                                                                       |
+| `parallel`    | `true` for a machine of a run split without a total: see [below](#machines-that-join-without-a-total)                                                                                                                                                                                                                                                    |
+| `runUlid`     | The run the build belongs to                                                                                                                                                                                                                                                                                                                             |
+| `sdk`         | `{ name, version }` of the package that uploads, shown on the build page; `@probara/core` and its version by default                                                                                                                                                                                                                                     |
+| `concurrency` | Files uploaded at a time; 4 unless it is a whole number from 1                                                                                                                                                                                                                                                                                           |
+| `cwd`         | The git checkout the `parentCommits` are read from; the current directory by default                                                                                                                                                                                                                                                                     |
 
 The connection options (`apiToken`, `projectId`, `baseUrl`, `timeoutMs`, `maxRetries`...) and the
 seams (`logger`, `env`, `fetch`) are those of `createReporter`. The summary's `status` is
@@ -1071,7 +1071,7 @@ Probara's build page shows what each screenshot carries: the `sdk` and `automati
 its `retry` and `retries`, its `annotations` (`{ type, description? }`) and `tags`. Core trims or
 drops a value Probara would refuse, so one bad value never fails the upload.
 
-Two screenshots of a build cannot share a name, browser, viewport and color mode. The build needs
+Two screenshots of a build cannot share a name, browser, viewport, color mode, `kind` and `repeat`. The build needs
 the full 40-character commit SHA and a branch; `detectSnapCiSource(env)` reads them, with:
 
 | Field                    | From                                                                                                                                                                                                                                                                                                                                            |
@@ -1196,8 +1196,18 @@ An adapter's `probaraSnap` and its reporter share these. All but the readers (`s
   `snapPaddingOf` and `snapPaddedArea` resolve the options. `SNAP_VIEWPORTS` lists the devices.
 - `snapFactsOf(options, facts)` describes a screenshot, and the `SNAP_*` constants name its two attachments.
 
-`uploadSnapScreenshots` sends what Probara Snap takes today and leaves the rest out with a warning: ARIA and
-text snapshots, repeated screenshots, and the `description`, `diff` and `tags` of a screenshot.
+`uploadSnapScreenshots` cuts or leaves out what is over a limit of Probara Snap, with a warning: a file over 50 MiB,
+an empty text, a `description` over 2,000 characters, more than 50 `tags` or one over 128.
+
+### Credentials
+
+Without an `apiToken` (`PROBARA_API_TOKEN`), an upload, a wait and a finalize sign in with what the CI job is:
+the identity of a GitHub Actions job with the permission `id-token: write`, else the pull request of a fork.
+`snapCiLogin(env)` says which of the two a job has, if any, and `projectId` is then optional. The token lasts 10
+minutes and is renewed during a long upload. An identity Probara refuses is an error, and never tries the other
+way. The [CI page](https://github.com/cynch-me/probara-sdk/blob/main/packages/cli/docs/ci/snap.md#credentials) has the workflows.
+
+The `apiToken` of `createClient` can also be a function, called before each request.
 
 ### Waiting for a build
 
@@ -1226,8 +1236,8 @@ answered it.
 The client has the requests behind it: `createSnapBuild`, `uploadSnapFile`,
 `finalizeSnapShard`, `finalizeSnapBuild` and `finalizeSnapBuildByNonce` (for a build created with a
 nonce and no shard total, by its ULID or by its name and nonce), `getSnapBuild` and
-`getSnapSettings` for the Snap settings of a project, `listSnapBuildDiffs`, `getSnapScreenshotImage` and
-`getSnapDiffMask` for the comparisons and their images (a personal token only: an app token gets 403), and
+`getSnapSettings` for the Snap settings of a project, `listSnapBuildDiffs`, `getSnapScreenshotImage`, `getSnapScreenshotFile` (texts too) and
+`getSnapDiffMask` for the comparisons and their files (a personal token only: an app token gets 403), and
 `listSnapBuilds` (newest first, a page at a time with `page` and `pageSize` and the `total`; by `q`,
 `type`, `status`, `review`, `name`, `branch`, `commit`, `ciNonce` or `runUlid`).
 

@@ -16,8 +16,8 @@
  * GitHub Actions run (`provider: github_actions`, `repository`, `ciRunId`, `ciRunAttempt` 1 when
  * left out) into one run per attempt, takes a report of no results that closes its run, and
  * refuses a report into a closed group with 409 `ci_run_closed`. It implements the Probara Snap
- * ingest too (build creation by nonce and shard, verified PNG uploads, shard and build finalize,
- * the 409 `missingFiles` of a file it does not hold and the screenshot allowance). With `members`, it assigns the failed results of a report to the members its
+ * ingest too (build creation by nonce and shard, verified uploads, shard and build finalize, the
+ * exchange of a GitHub Actions identity for a temporary token (`snapCi`), the 409 `missingFiles` of a file it does not hold and the screenshot allowance). With `members`, it assigns the failed results of a report to the members its
  * `options.assignFailedTo` names, in turn, and counts the others in a warning, like the server.
  */
 import { createHash } from 'node:crypto';
@@ -34,6 +34,23 @@ import type {
   StagedAttachment,
 } from '@probara/core';
 import { caseFieldWarnings, countSteps, createRunIssues, reportIssues } from './report-contract.js';
+import {
+  createSnapCiTokens,
+  FAKE_GITHUB_REQUEST_TOKEN,
+  githubOidcEnv,
+  type FakeSnapCi,
+} from './snap-ci-tokens.js';
+import {
+  pngSizeOf,
+  SNAP_SHA256,
+  snapChargeOf,
+  snapFileProblem,
+  snapFileType,
+  snapIdentityOf,
+  snapScreenshotProblem,
+} from './snap-contract.js';
+
+export { FAKE_GITHUB_REQUEST_TOKEN, githubOidcEnv, type FakeSnapCi };
 
 export type FakeRoute =
   | 'report'
@@ -53,7 +70,11 @@ export type FakeRoute =
   | 'snapSettings'
   | 'snapListDiffs'
   | 'snapImage'
+  | 'snapScreenshotFile'
   | 'snapMask'
+  | 'snapOidcToken'
+  | 'snapTokenlessToken'
+  | 'githubOidcToken'
   | 'errorEnvelope';
 
 /** The body of a Snap file upload (`PUT .../snap/builds/{buildUlid}/files/{sha256}`), as it arrived. */
@@ -122,6 +143,8 @@ export interface FakeSnapBuildOptions {
 /** How a screenshot of a Snap build compared: by its name, with the baseline and the mask it has. */
 export interface FakeSnapComparison {
   name: string;
+  /** The kind of the screenshot of the build it compares. Defaults to `image`. */
+  kind?: 'image' | 'text' | 'aria' | 'failure';
   status: 'added' | 'removed' | 'unchanged' | 'changed';
   base?: Uint8Array;
   mask?: Uint8Array;
@@ -135,6 +158,9 @@ export interface FakeSnapDiffCounts {
   unchanged: number;
   changed: number;
   error: number;
+  skipped: number;
+  failure: number;
+  'retried-failure': number;
 }
 
 /** Where {@link FakeProbara.concludeSnapBuild} moves a build, as Probara's comparison would. */
@@ -239,6 +265,8 @@ export interface FakeCase {
 export interface FakeProbara {
   /** Such as `http://127.0.0.1:53123`: pass it as `PROBARA_BASE_URL` or `--base-url`. */
   readonly baseUrl: string;
+  /** The `ACTIONS_ID_TOKEN_REQUEST_URL` of a job with `id-token: write`; its token is {@link FAKE_GITHUB_REQUEST_TOKEN}. */
+  readonly githubOidcUrl: string;
   /** Every request, in arrival order. */
   readonly requests: readonly FakeRequest[];
   /** The requests of one route, in arrival order. */
@@ -302,6 +330,8 @@ export interface FakeProbaraOptions {
   snapScreenshotAllowance?: number;
   /** The base branch the Snap settings of every project name; none without it. */
   snapDefaultBaseBranch?: string;
+  /** How the project of the repository lets its CI in without a token; refused without it. */
+  snapCi?: FakeSnapCi;
 }
 
 /** A scenario a sync stored: its case, and the content its steps, Background and Examples hold. */
@@ -338,26 +368,10 @@ const DEFAULT_CASE_KEYS_PAGE = 50;
 const MAX_CASE_KEYS_PAGE = 200;
 const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 const SNAP_COMMIT = /^[0-9a-f]{40}$/;
-const SNAP_SHA256 = /^[0-9a-f]{64}$/;
 const MAX_SNAP_NONCE_LENGTH = 200;
 const SNAP_BUILD_NAME = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/;
 const MAX_SNAP_ITEMS = 5000;
 const MAX_SNAP_PARENT_COMMITS = 300;
-const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-/** Where the IHDR chunk of a PNG holds its width, then its height: after the signature, the length and the type. */
-const PNG_WIDTH_OFFSET = 16;
-const PNG_HEADER_LENGTH = 24;
-
-/** The size a PNG declares in its header; nothing for a body that is no PNG, or one cut before it. */
-function pngSizeOf(raw: Buffer): { width?: number; height?: number } {
-  if (raw.length < PNG_HEADER_LENGTH) return {};
-  if (!raw.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) return {};
-  return {
-    width: raw.readUInt32BE(PNG_WIDTH_OFFSET),
-    height: raw.readUInt32BE(PNG_WIDTH_OFFSET + 4),
-  };
-}
-
 function refusedSnap(message: string, details?: unknown): FakeReply {
   return {
     status: 422,
@@ -365,67 +379,6 @@ function refusedSnap(message: string, details?: unknown): FakeReply {
       error: { code: 'validation_failed', message, ...(details === undefined ? {} : { details }) },
     },
   };
-}
-
-function snapText(value: unknown, max: number): boolean {
-  return typeof value === 'string' && value.trim() !== '' && value.trim().length <= max;
-}
-
-function snapTool(value: unknown): boolean {
-  if (typeof value !== 'object' || value === null) return false;
-  const { name, version } = value as Record<string, unknown>;
-  return snapText(name, 128) && snapText(version, 64);
-}
-
-function snapInteger(value: unknown, least: number): boolean {
-  return typeof value === 'number' && Number.isInteger(value) && value >= least;
-}
-
-function snapPageUrl(value: unknown): boolean {
-  if (typeof value !== 'string' || value.length > 2048 || !URL.canParse(value)) return false;
-  return ['http:', 'https:'].includes(new URL(value).protocol);
-}
-
-function snapAnnotations(value: unknown): boolean {
-  return (
-    Array.isArray(value) &&
-    value.length <= 20 &&
-    value.every((annotation: unknown) => {
-      if (typeof annotation !== 'object' || annotation === null) return false;
-      const { type, description } = annotation as Record<string, unknown>;
-      return (
-        snapText(type, 128) &&
-        (description === undefined ||
-          (typeof description === 'string' && description.length <= 2048))
-      );
-    })
-  );
-}
-
-function snapTags(value: unknown): boolean {
-  return Array.isArray(value) && value.length <= 50 && value.every((tag) => snapText(tag, 128));
-}
-
-/** The first field of a screenshot's metadata (page, browser version, tools, test facts) the Snap API refuses. */
-function snapMetadataProblem(entry: Record<string, unknown>): string | undefined {
-  const checks: [string, unknown, (value: unknown) => boolean][] = [
-    ['browserVersion', entry['browserVersion'], (value) => snapText(value, 64)],
-    ['url', entry['url'], snapPageUrl],
-    ['sdk', entry['sdk'], snapTool],
-    ['automationLibrary', entry['automationLibrary'], snapTool],
-  ];
-  const test = entry['test'];
-  if (typeof test === 'object' && test !== null) {
-    const fields = test as Record<string, unknown>;
-    checks.push(
-      ['test.line', fields['line'], (value) => snapInteger(value, 1)],
-      ['test.column', fields['column'], (value) => snapInteger(value, 1)],
-      ['test.retries', fields['retries'], (value) => snapInteger(value, 0)],
-      ['test.annotations', fields['annotations'], snapAnnotations],
-      ['test.tags', fields['tags'], snapTags],
-    );
-  }
-  return checks.find(([, value, valid]) => value !== undefined && !valid(value))?.[0];
 }
 
 /** The options of a build creation, with Probara's defaults for the ones left out. */
@@ -481,18 +434,6 @@ function snapConflict(message: string, details?: unknown): FakeReply {
   };
 }
 
-/** What makes a screenshot one of its build: its test, name, browser, viewport and color mode. */
-function snapIdentityOf(screenshot: Record<string, unknown>): string {
-  const { name, browser, viewport, colorMode, test } = screenshot;
-  const automationKey = (test as { automationKey?: unknown } | undefined)?.automationKey;
-  return JSON.stringify([
-    automationKey ?? null,
-    name,
-    browser ?? null,
-    viewport ?? null,
-    colorMode ?? null,
-  ]);
-}
 /** The prefix of the cursors of the case keys route: `ulidOf(CURSOR, offset)`. */
 const CURSOR = 'CK';
 
@@ -561,10 +502,12 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
   const snapFiles = new Set<string>();
   let snapShardCount = 0;
   const snapContents = new Map<string, Uint8Array>();
+  const snapTypes = new Map<string, string>();
   const snapImages = new Map<string, Uint8Array>();
   const snapComparisons = new Map<string, readonly FakeSnapComparison[]>();
   let snapCharged = 0;
   let address = '';
+  const ciTokens = createSnapCiTokens(options.snapCi);
 
   function snapBuildReply(build: FakeSnapBuild) {
     const { shards, screenshots, projectId } = build;
@@ -719,7 +662,17 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
         errorCode: null,
         conclusion: requested.skipped ? 'no-changes' : null,
         reviewStatus: null,
-        diffCounts: { pending: 0, added: 0, removed: 0, unchanged: 0, changed: 0, error: 0 },
+        diffCounts: {
+          pending: 0,
+          added: 0,
+          removed: 0,
+          unchanged: 0,
+          changed: 0,
+          error: 0,
+          skipped: 0,
+          failure: 0,
+          'retried-failure': 0,
+        },
         shards: [],
         screenshots: [],
       };
@@ -761,17 +714,14 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
     const build = snapBuildOf(projectId, buildUlid);
     if (build === undefined) return { status: 404 };
     if (build.jobStatus !== 'pending') return snapConflict('The build takes no more uploads');
-    const refuse = (reason: string) =>
-      refusedSnap('The body is not the PNG the path names', { reason });
-    if (upload.type !== 'image/png') return refuse('content_type_not_png');
-    if (upload.contentLength === undefined) return refuse('content_length_required');
-    if (!raw.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) {
-      return refuse('content_signature_mismatch');
+    const reason = snapFileProblem(raw, upload, sha256);
+    if (reason !== undefined) {
+      return refusedSnap('The body is not the file the path names', { reason });
     }
-    if (upload.sha256 !== sha256) return refuse('sha256_mismatch');
     const stored = !snapFiles.has(sha256);
     snapFiles.add(sha256);
     snapContents.set(sha256, raw);
+    snapTypes.set(sha256, upload.type);
     return { status: 200, body: { sha256, stored } };
   }
 
@@ -796,7 +746,7 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
       if (typeof sha256 !== 'string' || !SNAP_SHA256.test(sha256)) {
         return refusedSnap(`screenshots[${index}].sha256: Invalid`);
       }
-      const problem = snapMetadataProblem(entries[index] as Record<string, unknown>);
+      const problem = snapScreenshotProblem(entries[index] as Record<string, unknown>);
       if (problem !== undefined) return refusedSnap(`screenshots[${index}].${problem}: Invalid`);
     }
     if (shard.screenshots !== undefined) {
@@ -805,9 +755,9 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
         : snapConflict('The shard is already finalized with other screenshots');
     }
     if (build.jobStatus !== 'pending') return snapConflict('The build takes no more uploads');
-    const missingFiles = [...new Set(entries.map((entry) => entry['sha256'] as string))].filter(
-      (digest) => !snapFiles.has(digest),
-    );
+    const missingFiles = [
+      ...new Set(entries.flatMap(({ sha256, trace }) => [sha256, trace ?? sha256] as string[])),
+    ].filter((digest) => !snapFiles.has(digest));
     if (missingFiles.length > 0) {
       return snapConflict('A screenshot names a file Probara does not hold', { missingFiles });
     }
@@ -816,7 +766,7 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
       return refusedSnap('Two screenshots of the build share one identity');
     }
     const allowance = options.snapScreenshotAllowance;
-    if (allowance !== undefined && snapCharged + entries.length > allowance) {
+    if (allowance !== undefined && snapCharged + snapChargeOf(entries) > allowance) {
       build.jobStatus = 'error';
       build.errorCode = 'screenshot_limit_reached';
       return {
@@ -829,7 +779,7 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
         },
       };
     }
-    snapCharged += entries.length;
+    snapCharged += snapChargeOf(entries);
     shard.screenshots = entries;
     const { testReport } = raw as { testReport?: unknown };
     if (testReport !== undefined) shard.testReport = testReport;
@@ -847,33 +797,48 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
     if (build === undefined) return { status: 404 };
     const comparisons =
       snapComparisons.get(buildUlid) ??
-      build.screenshots.map(({ name }) => ({ name: name as string, status: 'added' as const }));
-    const imageOf = (kind: string, index: number, bytes: Uint8Array | undefined, name: string) => {
+      build.screenshots.map(({ name, kind }) => ({
+        name: name as string,
+        kind: (kind ?? 'image') as NonNullable<FakeSnapComparison['kind']>,
+        status: 'added' as const,
+      }));
+    const takenOf = ({ name, kind = 'image' }: FakeSnapComparison) =>
+      build.screenshots.find(
+        (taken) => taken['name'] === name && (taken['kind'] ?? 'image') === kind,
+      );
+    const imageOf = (
+      side: string,
+      index: number,
+      bytes: Uint8Array | undefined,
+      comparison: FakeSnapComparison,
+    ) => {
       if (bytes === undefined) return null;
-      const ulid = `${buildUlid}-${kind}${index}`;
+      const { name, kind = 'image' } = comparison;
+      const ulid = `${buildUlid}-${side}${index}`;
       snapImages.set(ulid, bytes);
-      const { browser, viewport, colorMode } =
-        build.screenshots.find((screenshot) => screenshot['name'] === name) ?? {};
+      const { browser, viewport, colorMode, sha256 } = takenOf(comparison) ?? {};
+      const declared = snapTypes.get(String(sha256)) ?? '';
       return {
         ulid,
         buildUlid,
         name,
+        kind,
+        contentType: snapFileType(Buffer.from(bytes), declared) ?? 'image/png',
         browser: browser ?? null,
         viewport: viewport ?? null,
         colorMode: colorMode ?? null,
       };
     };
     const items = comparisons.map((comparison: FakeSnapComparison, index) => {
-      const { name, status, base, mask } = comparison;
-      const taken = build.screenshots.find((screenshot) => screenshot['name'] === name);
-      const bytes = snapContents.get(String(taken?.['sha256']));
-      imageOf('mask', index, mask, name);
+      const { status, base, mask } = comparison;
+      const bytes = snapContents.get(String(takenOf(comparison)?.['sha256']));
+      imageOf('mask', index, mask, comparison);
       return {
         ulid: `${buildUlid}-mask${index}`,
         status,
         maskAvailable: mask !== undefined,
-        base: imageOf('base', index, base, name),
-        compare: status === 'removed' ? null : imageOf('compare', index, bytes, name),
+        base: imageOf('base', index, base, comparison),
+        compare: status === 'removed' ? null : imageOf('compare', index, bytes, comparison),
       };
     });
     const wanted = query.get('status');
@@ -1300,7 +1265,7 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
     const snapBuildsPath = match(/^\/api\/v1\/projects\/([^/]+)\/snap\/builds$/);
     const snapSettingsPath = match(/^\/api\/v1\/projects\/([^/]+)\/snap\/settings$/);
     const snapReadPath = match(
-      /^\/api\/v1\/projects\/([^/]+)\/snap\/builds\/([^/:]+)\/(diffs|screenshots\/[^/]+\/image|diffs\/[^/]+\/mask)$/,
+      /^\/api\/v1\/projects\/([^/]+)\/snap\/builds\/([^/:]+)\/(diffs|screenshots\/[^/]+\/(?:image|file)|diffs\/[^/]+\/mask)$/,
     );
     const snapBuildPath = match(/^\/api\/v1\/projects\/([^/]+)\/snap\/builds\/([^/:]+)$/);
     const snapFilePath = match(
@@ -1353,7 +1318,13 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
     } else if (method === 'GET' && snapReadPath !== null) {
       const [, projectId, buildUlid, kind = ''] = snapReadPath;
       const route =
-        kind === 'diffs' ? 'snapListDiffs' : kind.endsWith('/mask') ? 'snapMask' : 'snapImage';
+        kind === 'diffs'
+          ? 'snapListDiffs'
+          : kind.endsWith('/mask')
+            ? 'snapMask'
+            : kind.endsWith('/file')
+              ? 'snapScreenshotFile'
+              : 'snapImage';
       entry = {
         route,
         method,
@@ -1445,6 +1416,13 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
         projectId,
         buildUlid,
       };
+    } else if (method === 'GET' && path === '/github-oidc') {
+      const route = 'githubOidcToken';
+      entry = { route, method, path, headers, body: undefined, search: url.search };
+    } else if (method === 'POST' && path === '/api/v1/snap/ci-tokens/github-oidc') {
+      entry = { route: 'snapOidcToken', method, path, headers, body: json() };
+    } else if (method === 'POST' && path === '/api/v1/snap/ci-tokens/github-tokenless') {
+      entry = { route: 'snapTokenlessToken', method, path, headers, body: json() };
     } else if (method === 'POST' && path === '/api/v1/public/errors/envelope') {
       entry = { route: 'errorEnvelope', method, path, headers, body: envelopeOf(raw) };
     } else if (method === 'GET' && caseKeysPath !== null) {
@@ -1469,9 +1447,28 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
       send(response, scripted(entry.route) ?? { status: 200, body: {} });
       return;
     }
+    if (entry.route === 'githubOidcToken') {
+      send(response, scripted(entry.route) ?? ciTokens.idToken(headers, url.searchParams));
+      return;
+    }
+    if (entry.route === 'snapOidcToken' || entry.route === 'snapTokenlessToken') {
+      const exchanged =
+        entry.route === 'snapOidcToken'
+          ? () => ciTokens.oidc(entry.body)
+          : () => ciTokens.tokenless(entry.body);
+      send(response, scripted(entry.route) ?? exchanged());
+      return;
+    }
     const bearer = headers.authorization?.startsWith('Bearer ') === true;
+    const granted = ciTokens.refusalOf(entry);
+    if (granted.known && granted.refusal !== undefined) {
+      send(response, granted.refusal);
+      return;
+    }
     if (
-      (options.token !== undefined && headers.authorization !== `Bearer ${options.token}`) ||
+      (!granted.known &&
+        options.token !== undefined &&
+        headers.authorization !== `Bearer ${options.token}`) ||
       (entry.route === 'caseKeys' && !bearer)
     ) {
       send(response, { status: 401 });
@@ -1552,6 +1549,7 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
             defaultBaseBranch: chosen,
             autoApprovedBranches: null,
             autoApprovalEnabled: true,
+            diff: null,
             effective: {
               defaultBaseBranch: chosen ?? 'main',
               autoApprovedBranches: chosen ?? 'main',
@@ -1567,14 +1565,16 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
         );
         return;
       case 'snapImage':
+      case 'snapScreenshotFile':
       case 'snapMask': {
-        const image = snapImages.get(path.split('/').at(-2) ?? '');
-        if (image === undefined) {
+        const file = snapImages.get(path.split('/').at(-2) ?? '');
+        const type = file === undefined ? undefined : snapFileType(Buffer.from(file), 'text/plain');
+        if (type === undefined || (entry.route === 'snapImage' && !type.startsWith('image/'))) {
           send(response, { status: 404 });
           return;
         }
-        response.writeHead(200, { 'content-type': 'image/png' });
-        response.end(image);
+        response.writeHead(200, { 'content-type': type });
+        response.end(file);
         return;
       }
       case 'snapFinalizeBuildByNonce':
@@ -1594,6 +1594,7 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
 
   return {
     baseUrl: address,
+    githubOidcUrl: `${address}/github-oidc?job=1`,
     requests,
     requestsTo: (route) => requests.filter((request) => request.route === route),
     reports: () =>

@@ -1336,6 +1336,8 @@ describe('the Snap methods of the client', () => {
       changed: 0,
       error: 0,
       skipped: 0,
+      failure: 0,
+      'retried-failure': 0,
     },
     runUlid: null,
     run: null,
@@ -1397,6 +1399,7 @@ describe('the Snap methods of the client', () => {
       apiError(503, 'internal_error'),
       image(),
       image(),
+      image(),
       apiError(403, 'forbidden'),
     ]);
 
@@ -1404,6 +1407,7 @@ describe('the Snap methods of the client', () => {
       client.listSnapBuildDiffs('SHOP', BUILD, { status: 'changed', cursor: 'c 1' }),
     ).resolves.toEqual(page);
     await expect(client.getSnapScreenshotImage('SHOP', BUILD, 'S1')).resolves.toEqual(png);
+    await expect(client.getSnapScreenshotFile('SHOP', BUILD, 'S2')).resolves.toEqual(png);
     await expect(client.getSnapDiffMask('SHOP', BUILD, 'D1')).resolves.toEqual(png);
     await expect(client.getSnapDiffMask('SHOP', BUILD, 'D1')).rejects.toMatchObject({
       status: 403,
@@ -1414,6 +1418,7 @@ describe('the Snap methods of the client', () => {
       `${builds}/${BUILD}/diffs?status=changed&cursor=c+1`,
       `${builds}/${BUILD}/screenshots/S1/image`,
       `${builds}/${BUILD}/screenshots/S1/image`,
+      `${builds}/${BUILD}/screenshots/S2/file`,
       `${builds}/${BUILD}/diffs/D1/mask`,
       `${builds}/${BUILD}/diffs/D1/mask`,
     ]);

@@ -154,6 +154,22 @@ export type CreateSnapBuildResponse =
 /** A Probara Snap build; `url` is its page in Probara. */
 export type SnapBuild = CreateSnapBuildResponse['build'];
 
+type SnapCiTokens = '/api/v1/snap/ci-tokens';
+
+/** The body of `POST /api/v1/snap/ci-tokens/github-oidc`: the identity GitHub signed, and the commit of the build. */
+export type CreateSnapGithubOidcTokenRequest = NonNullable<
+  paths[`${SnapCiTokens}/github-oidc`]['post']['requestBody']
+>['content']['application/json'];
+
+/** The body of `POST /api/v1/snap/ci-tokens/github-tokenless`: the running job of a pull request of a fork. */
+export type CreateSnapTokenlessTokenRequest = NonNullable<
+  paths[`${SnapCiTokens}/github-tokenless`]['post']['requestBody']
+>['content']['application/json'];
+
+/** The temporary token of a CI job for its Snap builds, and the project it is for. */
+export type SnapCiTokenResponse =
+  paths[`${SnapCiTokens}/github-oidc`]['post']['responses'][201]['content']['application/json'];
+
 type UploadSnapFile = paths[`${SnapBuilds}/{buildUlid}/files/{sha256}`]['put'];
 
 /** The `200` body of a Snap file upload; `stored` is `false` when Probara already held the digest. */

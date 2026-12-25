@@ -268,6 +268,26 @@ function workflowRunBranch(payload: unknown, repository: string | undefined): st
     : `${owner}:${branch}`;
 }
 
+function payloadOf(path: string | undefined, readFile: ReadTextFile): unknown {
+  try {
+    return path === undefined ? undefined : (JSON.parse(readFile(path)) as unknown);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether GitHub Actions runs the `pull_request` event of a fork, which gets no secret. */
+export function isForkPullRequest(
+  env: Env = process.env,
+  readFile: ReadTextFile = (path) => readFileSync(path, 'utf8'),
+): boolean {
+  const read = envReader(env);
+  if (read('GITHUB_EVENT_NAME') !== 'pull_request') return false;
+  const payload = payloadOf(read('GITHUB_EVENT_PATH'), readFile);
+  const head = textAt(payload, 'pull_request', 'head', 'repo', 'full_name');
+  return head !== undefined && head.toLowerCase() !== read('GITHUB_REPOSITORY')?.toLowerCase();
+}
+
 /** What the event of a GitHub Actions run and its payload say. */
 function gitHubEventOf(
   read: Read,
@@ -276,12 +296,7 @@ function gitHubEventOf(
 ): GitHubEvent {
   const name = read('GITHUB_EVENT_NAME') ?? '';
   const path = read('GITHUB_EVENT_PATH');
-  let payload: unknown;
-  try {
-    payload = path === undefined ? undefined : JSON.parse(readFile(path));
-  } catch {
-    payload = undefined;
-  }
+  const payload = payloadOf(path, readFile);
   const defaultBranch = textAt(payload, 'repository', 'default_branch');
   if (name === 'merge_group') {
     const commitDetails = commitDetailsAt(payload, 'merge_group', 'head_commit');

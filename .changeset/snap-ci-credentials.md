@@ -1,0 +1,15 @@
+---
+'@probara/core': minor
+'@probara/cli': minor
+'@probara/playwright-reporter': minor
+'@probara/vitest-reporter': minor
+'@probara/cypress-reporter': minor
+'@probara/storybook': minor
+---
+
+Send Probara Snap screenshots from GitHub Actions without storing a token. A job with the permission `id-token: write`
+signs in with its own identity, and the pull request of a fork as itself, once the Snap settings of the project allow it.
+A `PROBARA_API_TOKEN`, an app token or an upload key of the project, is always used first.
+
+A job without a token and with the `snap` option sends only its screenshots, and its log says that the test results
+were left out. `probara snap upload`, `skip`, `finalize` and `wait` sign in the same way.

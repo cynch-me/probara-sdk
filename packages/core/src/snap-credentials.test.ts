@@ -1,0 +1,452 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import type { CreateSnapBuildRequest } from './api.js';
+import type { Logger } from './logger.js';
+import { finalizeSnapBuildByNonce } from './snap-finalize.js';
+import { uploadSnapScreenshots, type UploadSnapOptions } from './snap.js';
+import { waitForSnapBuild } from './snap-wait.js';
+
+const BASE_URL = 'https://app.probara.test';
+const EXCHANGE = `${BASE_URL}/api/v1/snap/ci-tokens`;
+const GITHUB = 'https://pipelines.actions.test/oidc?api-version=2';
+const REQUEST_TOKEN = 'gh-request-S3CRET';
+const MERGE = 'a'.repeat(40);
+const HEAD = 'b'.repeat(40);
+const BUILD = '01J9Z3K4M5N6P7Q8R9S0T1V2B1';
+const SHARD = '01J9Z3K4M5N6P7Q8R9S0T1V2S1';
+const START = Date.UTC(2026, 0, 1);
+
+const scratch = mkdtempSync(join(tmpdir(), 'probara-core-snap-credentials-'));
+afterAll(() => {
+  rmSync(scratch, { recursive: true, force: true });
+});
+
+function eventOf(headRepository: string): string {
+  const path = join(scratch, `${headRepository.replace('/', '-')}.json`);
+  const payload = {
+    repository: { default_branch: 'main' },
+    pull_request: {
+      number: 7,
+      head: { sha: HEAD, repo: { full_name: headRepository } },
+      base: { ref: 'main' },
+    },
+  };
+  writeFileSync(path, JSON.stringify(payload));
+  return path;
+}
+
+const PULL_REQUEST = {
+  PROBARA_BASE_URL: BASE_URL,
+  GITHUB_ACTIONS: 'true',
+  GITHUB_EVENT_NAME: 'pull_request',
+  GITHUB_EVENT_PATH: eventOf('acme/shop'),
+  GITHUB_REPOSITORY: 'acme/shop',
+  GITHUB_REF: 'refs/pull/7/merge',
+  GITHUB_REF_NAME: '7/merge',
+  GITHUB_HEAD_REF: 'feat/cart',
+  GITHUB_BASE_REF: 'main',
+  GITHUB_SHA: MERGE,
+  GITHUB_RUN_ID: '9876',
+  GITHUB_RUN_ATTEMPT: '2',
+  GITHUB_JOB: 'visual',
+};
+const ID_TOKEN_PERMISSION = {
+  ACTIONS_ID_TOKEN_REQUEST_URL: GITHUB,
+  ACTIONS_ID_TOKEN_REQUEST_TOKEN: REQUEST_TOKEN,
+};
+const OIDC = { ...PULL_REQUEST, ...ID_TOKEN_PERMISSION };
+const FORK = { ...PULL_REQUEST, GITHUB_EVENT_PATH: eventOf('octocat/shop') };
+const PUSH = {
+  ...OIDC,
+  GITHUB_EVENT_NAME: 'push',
+  GITHUB_EVENT_PATH: undefined,
+  GITHUB_REF: 'refs/heads/feat/cart',
+  GITHUB_REF_NAME: 'feat/cart',
+  GITHUB_HEAD_REF: undefined,
+  GITHUB_BASE_REF: undefined,
+};
+
+function json(status: number, payload: unknown): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+function refusal(status: number, code: string): Response {
+  return json(status, { error: { code, message: `${code} happened` } });
+}
+
+interface Recorded {
+  method: string;
+  url: string;
+  bearer: string | null;
+  body: unknown;
+}
+
+/** GitHub and Probara behind `fetch`: each exchange gives the next token, 10 minutes of the clock. */
+function setup(env: Readonly<Record<string, string | undefined>>) {
+  const requests: Recorded[] = [];
+  const lines: string[] = [];
+  const clock = { now: START, uploadMs: 0 };
+  const scripted: Record<'github' | 'exchange' | 'create', (Response | Error)[]> = {
+    github: [],
+    exchange: [],
+    create: [],
+  };
+  const answered = (route: keyof typeof scripted) => {
+    const next = scripted[route].shift();
+    if (next instanceof Error) throw next;
+    return next;
+  };
+  let issued = 0;
+  const build = (jobStatus: string) => ({
+    ulid: BUILD,
+    number: 4,
+    name: 'default',
+    jobStatus,
+    type: 'check',
+    conclusion: 'no-changes',
+    reviewStatus: null,
+    screenshotCount: 1,
+    url: `${BASE_URL}/projects/SHOP/snap/${BUILD}`,
+  });
+  const fetchImpl: typeof fetch = async (input, init = {}) => {
+    await Promise.resolve();
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const authorization = new Headers(init.headers).get('authorization');
+    const body: unknown = typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
+    requests.push({
+      method: init.method ?? 'GET',
+      url,
+      bearer: authorization?.replace('Bearer ', '') ?? null,
+      body,
+    });
+    if (url.startsWith(GITHUB)) {
+      return answered('github') ?? json(200, { value: `id-token-S3CRET-${requests.length}` });
+    }
+    if (url.startsWith(EXCHANGE)) {
+      const next = answered('exchange');
+      if (next !== undefined) return next;
+      issued += 1;
+      return json(201, {
+        token: `snap-token-S3CRET-${issued}`,
+        expiresAt: clock.now + 600_000,
+        projectCode: 'SHOP',
+      });
+    }
+    if (url.endsWith('/snap/settings')) return refusal(404, 'not_found');
+    const digest = /\/files\/([0-9a-f]{64})$/.exec(url)?.[1];
+    if (digest !== undefined) {
+      clock.now += clock.uploadMs;
+      return json(200, { sha256: digest, stored: true });
+    }
+    if (url.endsWith('/snap/builds')) {
+      const { files } = body as CreateSnapBuildRequest;
+      return (
+        answered('create') ??
+        json(201, {
+          build: build('pending'),
+          shardUlid: SHARD,
+          missingFiles: files.map(({ sha256 }) => sha256),
+        })
+      );
+    }
+    if (url.includes('/snap/builds?')) {
+      return json(200, { items: [build('complete')], page: 1, pageSize: 1, total: 1 });
+    }
+    return json(200, build('progress'));
+  };
+  const logger: Logger = {
+    debug: (message) => lines.push(`debug: ${message}`),
+    info: (message) => lines.push(`info: ${message}`),
+    warn: (message) => lines.push(`warn: ${message}`),
+    error: (message) => lines.push(`error: ${message}`),
+  };
+  const seams = {
+    env,
+    fetch: fetchImpl,
+    sleep: () => Promise.resolve(),
+    random: () => 0,
+    now: () => new Date(clock.now),
+    logger,
+  };
+  const upload = (options: Partial<UploadSnapOptions> = {}) =>
+    uploadSnapScreenshots({
+      ...seams,
+      cwd: scratch,
+      concurrency: 1,
+      screenshots: [shot(1)],
+      ...options,
+    });
+  const to = (part: string) => requests.filter(({ url }) => url.includes(part));
+  const sent = () => to('/snap/builds')[0]?.body as CreateSnapBuildRequest;
+  return { upload, seams, requests, to, sent, lines, scripted, clock };
+}
+
+function shot(seed: number) {
+  const body = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, seed]);
+  return { name: `shot-${seed}`, body };
+}
+
+describe('the credentials of a Snap build', () => {
+  it('signs a GitHub Actions job in with its identity, and uses the project Probara answers', async () => {
+    const { upload, requests, to, sent, lines } = setup(OIDC);
+
+    const summary = await upload({ runUlid: undefined });
+
+    expect(summary).toMatchObject({ status: 'uploaded', screenshots: 1 });
+    expect(requests[0]).toMatchObject({
+      method: 'GET',
+      url: `${GITHUB}&audience=${encodeURIComponent(BASE_URL)}`,
+      bearer: REQUEST_TOKEN,
+    });
+    expect(to(EXCHANGE)).toEqual([
+      {
+        method: 'POST',
+        url: `${EXCHANGE}/github-oidc`,
+        bearer: null,
+        body: { token: 'id-token-S3CRET-1', commit: MERGE, headCommit: HEAD },
+      },
+    ]);
+    expect(sent()).toMatchObject({
+      commit: MERGE,
+      headCommit: HEAD,
+      branch: 'feat/cart',
+      pullRequestNumber: 7,
+    });
+    const builds = to('/api/v1/projects/');
+    expect(builds.every(({ url }) => url.includes('/projects/SHOP/snap/'))).toBe(true);
+    expect(new Set(builds.map(({ bearer }) => bearer))).toEqual(new Set(['snap-token-S3CRET-1']));
+    expect(lines).toContain(
+      'debug: Probara Snap signs in with the identity GitHub Actions gives the job (OIDC), in the project SHOP',
+    );
+    expect(lines.join('\n')).not.toContain('S3CRET');
+  });
+
+  it('names the project that was set, and the pull request only where the event names none', async () => {
+    const { upload, to } = setup({ ...PUSH, PROBARA_PROJECT: 'SHOP' });
+
+    await upload({ pullRequest: 7 });
+
+    expect(to(EXCHANGE)[0]?.body).toEqual({
+      token: 'id-token-S3CRET-1',
+      commit: MERGE,
+      pullRequestNumber: 7,
+      project: 'SHOP',
+    });
+  });
+
+  it('uses the token that was set before any identity of the job', async () => {
+    const { upload, to, lines } = setup({
+      ...OIDC,
+      PROBARA_API_TOKEN: 'probara_app_S3CRET',
+      PROBARA_PROJECT: 'SHOP',
+    });
+
+    expect(await upload()).toMatchObject({ status: 'uploaded' });
+
+    expect(to(EXCHANGE)).toEqual([]);
+    expect(to(GITHUB)).toEqual([]);
+    expect(to('/snap/builds')[0]?.bearer).toBe('probara_app_S3CRET');
+    expect(lines).toContain('debug: Probara Snap uses the API token of the job');
+  });
+
+  it('asks for a token by the running job on the pull request of a fork, which reads nothing', async () => {
+    const { upload, to, sent, lines } = setup(FORK);
+
+    const summary = await upload({ runUlid: '01J9Z3K4M5N6P7Q8R9S0T1V2R1' });
+
+    expect(summary.status).toBe('uploaded');
+    expect(to(EXCHANGE)).toMatchObject([
+      {
+        url: `${EXCHANGE}/github-tokenless`,
+        bearer: null,
+        body: {
+          owner: 'acme',
+          repository: 'shop',
+          runId: 9876,
+          runAttempt: 2,
+          job: 'visual',
+          commit: HEAD,
+          branch: 'feat/cart',
+          pullRequestNumber: 7,
+        },
+      },
+    ]);
+    expect(sent()).toMatchObject({
+      commit: HEAD,
+      branch: 'feat/cart',
+      pullRequestNumber: 7,
+      ciRunId: '9876',
+      shard: { index: 0, total: 1 },
+    });
+    expect(sent().ciNonce).toMatch(/^9876-2-[0-9a-f]+$/);
+    expect(sent()).not.toHaveProperty('headCommit');
+    expect(sent()).not.toHaveProperty('runUlid');
+    expect(to('/snap/settings')).toEqual([]);
+    expect(lines).toContain(
+      'debug: Probara Snap signs in as the running job of a pull request of a fork, in the project SHOP',
+    );
+  });
+
+  it('keeps the shards of a fork in one build, under a nonce of its run', async () => {
+    const shard = { index: 1, total: 3 };
+    const given = setup(FORK);
+    await given.upload({ shard });
+    expect(given.sent()).toMatchObject({ ciNonce: '9876-2', shard });
+
+    const named = setup({ ...FORK, PROBARA_SNAP_NONCE: 'visual' });
+    await named.upload({ shard });
+    expect(named.sent()).toMatchObject({ ciNonce: '9876-visual', shard });
+
+    const finalized = await finalizeSnapBuildByNonce({ ...named.seams });
+    expect(finalized.status).toBe('finalized');
+    expect(named.to('builds:finalize')[0]).toMatchObject({
+      bearer: 'snap-token-S3CRET-2',
+      body: { ciNonce: '9876-visual' },
+    });
+  });
+
+  it('sends no monitoring build of a fork', async () => {
+    const { upload, requests } = setup(FORK);
+    expect(await upload({ mode: 'monitoring' })).toMatchObject({
+      status: 'failed',
+      error: { message: 'the pull request of a fork sends no monitoring build without a token' },
+    });
+    expect(requests).toEqual([]);
+  });
+
+  it.each([
+    [401, 'snap_oidc_token_invalid', 'PROBARA_BASE_URL'],
+    [403, 'snap_oidc_not_enabled', 'turn on GitHub Actions OIDC in the Snap settings'],
+    [403, 'github_app_not_installed', 'connect the GitHub integration'],
+    [403, 'github_repository_not_linked', 'the Default one of the project'],
+    [403, 'snap_commit_mismatch', 'PROBARA_COMMIT'],
+    [403, 'snap_branch_mismatch', 'PROBARA_BRANCH'],
+    [403, 'snap_pull_request_mismatch', 'PROBARA_SNAP_PULL_REQUEST'],
+    [409, 'snap_project_ambiguous', 'PROBARA_PROJECT'],
+    [422, 'snap_oidc_event_unsupported', 'pull_request_target'],
+    [429, 'too_many_requests', 'run the job again later'],
+  ])(
+    'says what to do about a %i %s, without another way in nor another try',
+    async (status, code, hint) => {
+      const { upload, to, scripted, lines } = setup({
+        ...OIDC,
+        GITHUB_EVENT_PATH: FORK.GITHUB_EVENT_PATH,
+      });
+      scripted.exchange.push(refusal(status, code));
+
+      const summary = await upload();
+
+      expect(summary).toMatchObject({ status: 'failed', error: { code, status } });
+      expect(summary.error?.message).toContain(hint);
+      expect(summary.error?.message).not.toContain('\n');
+      expect(to(EXCHANGE).map(({ url }) => url)).toEqual([`${EXCHANGE}/github-oidc`]);
+      expect(to('/snap/builds')).toEqual([]);
+      expect(lines.join('\n')).not.toContain('S3CRET');
+    },
+  );
+
+  it.each([
+    ['snap_tokenless_unavailable', 'uploads without a token of fork pull requests'],
+    ['snap_github_run_not_found', 'GitHub does not know this workflow run'],
+    ['snap_github_run_not_active', 'no longer in progress'],
+  ])('says what to do about a %s of a fork', async (code, hint) => {
+    const { upload, scripted } = setup(FORK);
+    scripted.exchange.push(refusal(403, code));
+    expect((await upload()).error?.message).toContain(hint);
+  });
+
+  it('explains a build that is not the one the job signed in for', async () => {
+    const { upload, scripted } = setup(OIDC);
+    scripted.create.push(refusal(403, 'snap_ci_token_mismatch'));
+    expect((await upload()).error).toMatchObject({
+      code: 'snap_ci_token_mismatch',
+      message: expect.stringContaining('PROBARA_COMMIT') as string,
+    });
+  });
+
+  it('tries an exchange again up to 3 times when GitHub or Probara fails, then gives up', async () => {
+    const recovered = setup(OIDC);
+    recovered.scripted.github.push(new Error('connect ECONNRESET'));
+    recovered.scripted.exchange.push(
+      refusal(503, 'github_unavailable'),
+      refusal(500, 'internal_error'),
+      new Error('socket hang up'),
+    );
+    expect((await recovered.upload()).status).toBe('uploaded');
+    expect(recovered.to(EXCHANGE)).toHaveLength(4);
+
+    const down = setup(OIDC);
+    down.scripted.exchange.push(
+      ...Array.from({ length: 6 }, () => refusal(503, 'github_unavailable')),
+    );
+    expect(await down.upload()).toMatchObject({
+      status: 'failed',
+      error: { code: 'github_unavailable', status: 503 },
+    });
+    expect(down.to(EXCHANGE)).toHaveLength(4);
+  });
+
+  it('says which permission the job lacks when GitHub gives no identity', async () => {
+    const { upload, scripted, to } = setup(OIDC);
+    scripted.github.push(json(403, {}));
+    expect((await upload()).error?.message).toContain('id-token: write');
+    expect(to(GITHUB)).toHaveLength(1);
+    expect(to(EXCHANGE)).toEqual([]);
+  });
+
+  it('renews the token during a long upload, once for all the files in flight', async () => {
+    const { upload, to, clock, lines } = setup(OIDC);
+    clock.uploadMs = 100_000;
+
+    const summary = await upload({
+      concurrency: 3,
+      screenshots: Array.from({ length: 9 }, (_, index) => shot(index)),
+    });
+
+    expect(summary).toMatchObject({ status: 'uploaded', files: 9 });
+    expect(to('/github-oidc')).toHaveLength(2);
+    expect(to(GITHUB).map(({ url }) => url)).toHaveLength(2);
+    expect(to(':finalize')[0]?.bearer).toBe('snap-token-S3CRET-2');
+    expect(lines.join('\n')).not.toContain('S3CRET');
+  });
+
+  it('names the permission a job of GitHub Actions lacks when no token is set', async () => {
+    const { upload, requests } = setup({ ...PULL_REQUEST, PROBARA_PROJECT: 'SHOP' });
+    expect(await upload()).toMatchObject({
+      status: 'failed',
+      error: {
+        message:
+          'The API token is not set: pass apiToken or set PROBARA_API_TOKEN, or give the job the permission id-token: write',
+      },
+    });
+    expect(requests).toEqual([]);
+  });
+
+  it('asks for no token in a dry run, or while reporting is off', async () => {
+    const dry = setup(OIDC);
+    expect((await dry.upload({ dryRun: true })).status).toBe('dry-run');
+    const off = setup({ ...OIDC, PROBARA_ENABLED: 'false' });
+    expect((await off.upload()).status).toBe('disabled');
+    const outside = setup({ PROBARA_COMMIT: HEAD, PROBARA_BRANCH: 'main' });
+    expect((await outside.upload()).status).toBe('disabled');
+    expect([dry, off, outside].flatMap(({ requests }) => requests)).toEqual([]);
+  });
+
+  it('waits for a build with the identity of the job, which a fork cannot do', async () => {
+    const own = setup(OIDC);
+    expect(await waitForSnapBuild({ ...own.seams, cwd: scratch })).toMatchObject({
+      status: 'complete',
+    });
+    expect(own.to('/snap/builds')[0]?.bearer).toBe('snap-token-S3CRET-1');
+
+    const fork = setup(FORK);
+    const summary = await waitForSnapBuild({ ...fork.seams, cwd: scratch });
+    expect(summary.error?.message).toContain('the pull request of a fork cannot read builds');
+    expect(fork.requests).toEqual([]);
+  });
+});

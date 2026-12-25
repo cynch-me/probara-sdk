@@ -88,6 +88,12 @@ function publishedSpec(): OpenApiDocument {
           responses: { '200': { description: 'Image' } },
         },
       },
+      '/api/v1/projects/{projectId}/snap/builds/{buildUlid}/screenshots/{screenshotUlid}/file': {
+        get: {
+          operationId: 'getSnapScreenshotFile',
+          responses: { '200': { description: 'File' } },
+        },
+      },
       '/api/v1/projects/{projectId}/snap/builds': {
         post: {
           operationId: 'createSnapBuild',
@@ -122,6 +128,18 @@ function publishedSpec(): OpenApiDocument {
           responses: { '200': { description: 'Build finalized' } },
         },
       },
+      '/api/v1/snap/ci-tokens/github-oidc': {
+        post: {
+          operationId: 'createSnapGithubOidcToken',
+          responses: { '201': { description: 'The upload token' } },
+        },
+      },
+      '/api/v1/snap/ci-tokens/github-tokenless': {
+        post: {
+          operationId: 'createSnapTokenlessToken',
+          responses: { '201': { description: 'The upload token' } },
+        },
+      },
     },
   };
 }
@@ -142,6 +160,7 @@ describe('renderApiOutputs', () => {
       '/api/v1/projects/{projectId}/snap/builds/{buildUlid}/diffs',
       '/api/v1/projects/{projectId}/snap/builds/{buildUlid}/diffs/{diffUlid}/mask',
       '/api/v1/projects/{projectId}/snap/builds/{buildUlid}/files/{sha256}',
+      '/api/v1/projects/{projectId}/snap/builds/{buildUlid}/screenshots/{screenshotUlid}/file',
       '/api/v1/projects/{projectId}/snap/builds/{buildUlid}/screenshots/{screenshotUlid}/image',
       '/api/v1/projects/{projectId}/snap/builds/{buildUlid}/shards/{shardUlid}:finalize',
       '/api/v1/projects/{projectId}/snap/builds/{buildUlid}:finalize',
@@ -151,6 +170,8 @@ describe('renderApiOutputs', () => {
       '/api/v1/runs/{runUlid}/close',
       '/api/v1/runs/{runUlid}/results/{resultUlid}/attachments',
       '/api/v1/runs/{runUlid}/results/{resultUlid}/attachments:stage',
+      '/api/v1/snap/ci-tokens/github-oidc',
+      '/api/v1/snap/ci-tokens/github-tokenless',
     ]);
   });
 
@@ -233,9 +254,15 @@ describe('renderApiOutputs', () => {
         method: 'get',
       },
       {
+        path: '/api/v1/projects/{projectId}/snap/builds/{buildUlid}/screenshots/{screenshotUlid}/file',
+        method: 'get',
+      },
+      {
         path: '/api/v1/projects/{projectId}/snap/builds/{buildUlid}/diffs/{diffUlid}/mask',
         method: 'get',
       },
+      { path: '/api/v1/snap/ci-tokens/github-oidc', method: 'post' },
+      { path: '/api/v1/snap/ci-tokens/github-tokenless', method: 'post' },
     ]);
   });
 });

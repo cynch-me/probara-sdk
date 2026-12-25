@@ -110,12 +110,14 @@ describe('checkSnapOptions', () => {
         animations: 'allow',
         timeout: 5000,
       });
-      checkSnapOptions({ threshold: 0.2, tag: 'smoke', baseName: 'cart', stabilize: false });
+      checkSnapOptions({ diff: 'tolerant', tag: 'smoke', baseName: 'cart', stabilize: false });
+      checkSnapOptions({ type: 'jpeg', quality: 80 });
+      checkSnapOptions({ type: 'png' });
     }).not.toThrow();
   });
 
   it.each([
-    [{ threshold: 2 }, 'threshold must be a number from 0 to 1'],
+    [{ threshold: 0.2 }, 'threshold is no option any more: use diff'],
     [{ diff: 'loose' }, 'diff must be strict, sensitive, standard, tolerant or relaxed'],
     [{ diff: { detectors: [] } }, 'diff must have 1 to 8 detectors'],
     [
@@ -126,12 +128,14 @@ describe('checkSnapOptions', () => {
       { diff: { detectors: [{ colorThreshold: 0, minDiffArea: '1em' }] } },
       'minDiffArea must be a pixel count',
     ],
-    [{ diff: 'strict', threshold: 0.1 }, 'diff and threshold cannot be used together'],
     [{ tag: [''] }, 'tag must be a non-blank text'],
     [{ locale: 'not a locale' }, 'locale must be a language tag'],
     [{ baseName: [] }, 'baseName must be a name'],
     [{ stabilize: { waitForImage: false } }, '"waitForImage" is no stabilization step'],
     [{ animations: 'paused' }, 'animations must be disabled or allow'],
+    [{ type: 'bmp' }, 'type must be png or jpeg'],
+    [{ type: 'jpeg', quality: 101 }, 'quality must be a whole number from 0 to 100'],
+    [{ quality: 80 }, 'quality is for the type jpeg alone'],
     [{ timeout: -1 }, 'timeout must be a number of milliseconds'],
   ])('refuses %j', (options, message) => {
     expect(() => {

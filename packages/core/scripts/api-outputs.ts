@@ -27,9 +27,15 @@ export const API_OPERATIONS: readonly OperationSelector[] = [
     method: 'get',
   },
   {
+    path: '/api/v1/projects/{projectId}/snap/builds/{buildUlid}/screenshots/{screenshotUlid}/file',
+    method: 'get',
+  },
+  {
     path: '/api/v1/projects/{projectId}/snap/builds/{buildUlid}/diffs/{diffUlid}/mask',
     method: 'get',
   },
+  { path: '/api/v1/snap/ci-tokens/github-oidc', method: 'post' },
+  { path: '/api/v1/snap/ci-tokens/github-tokenless', method: 'post' },
 ];
 
 /**

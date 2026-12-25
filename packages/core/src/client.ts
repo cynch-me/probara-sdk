@@ -64,7 +64,8 @@ import {
 export interface ClientOptions {
   /** Such as `https://app.probara.net`. */
   baseUrl: string;
-  apiToken: string;
+  /** The token, or what gives it before each attempt: a token that is renewed. */
+  apiToken: string | (() => Promise<string>);
   /** Defaults to the global `fetch`. */
   fetch?: typeof fetch;
   /** Timeout of one attempt, including reading its body: an integer from 1 to 600000. Defaults to 30000. */
@@ -377,10 +378,11 @@ export interface ProbaraClient {
   ): Promise<CreateSnapBuildResponse>;
 
   /**
-   * Uploads one PNG under its SHA-256
+   * Uploads one file of a build under its SHA-256
    * (`PUT /api/v1/projects/{projectId}/snap/builds/{buildUlid}/files/{sha256}`), retried like any
-   * request: the server verifies the digest, so a repeated upload stores nothing twice. `content`
-   * is sent as `image/png` whatever its type.
+   * request: the server verifies the digest, so a repeated upload stores nothing twice. The type of
+   * `content` is sent with it: Probara tells an image and a trace (a ZIP file) by their bytes, and takes a text only
+   * with a text type, such as `text/plain`.
    */
   uploadSnapFile(
     projectId: string,
@@ -454,10 +456,21 @@ export interface ProbaraClient {
   ): Promise<SnapDiffPage>;
 
   /**
-   * The PNG of a screenshot (`GET .../snap/builds/{buildUlid}/screenshots/{screenshotUlid}/image`).
+   * The file of a screenshot, in the type it was uploaded (`GET .../snap/builds/{buildUlid}/screenshots/{screenshotUlid}/image`).
    * A CI token cannot read it: 403.
    */
   getSnapScreenshotImage(
+    projectId: string,
+    buildUlid: string,
+    screenshotUlid: string,
+    options?: SignalOptions,
+  ): Promise<Uint8Array>;
+
+  /**
+   * Any screenshot of a build whole, a text or ARIA snapshot too
+   * (`GET .../snap/builds/{buildUlid}/screenshots/{screenshotUlid}/file`). A CI token cannot read it: 403.
+   */
+  getSnapScreenshotFile(
     projectId: string,
     buildUlid: string,
     screenshotUlid: string,
@@ -857,6 +870,12 @@ const SNAP_IMAGE: Operation<Uint8Array> = {
   bytes: true,
 };
 
+const SNAP_FILE_DOWNLOAD: Operation<Uint8Array> = {
+  ...SNAP_IMAGE,
+  name: 'Snap file download',
+  expected: 'a file',
+};
+
 /** A request answered `204` with no body. */
 function noContent(name: string): Operation<void> {
   return {
@@ -974,9 +993,15 @@ function redactedCause(error: unknown, clean: (text: string) => string, depth = 
 /** Creates a client of the Probara report API: reports, runs and result attachments. */
 export function createClient(options: ClientOptions): ProbaraClient {
   const { apiToken } = options;
-  if (typeof apiToken !== 'string' || !HEADER_SAFE_TOKEN.test(apiToken)) {
-    throw new TypeError('apiToken must be visible ASCII characters without spaces');
-  }
+  const secrets: string[] = [];
+  const checkedToken = (token: unknown): string => {
+    if (typeof token !== 'string' || !HEADER_SAFE_TOKEN.test(token)) {
+      throw new TypeError('apiToken must be visible ASCII characters without spaces');
+    }
+    if (!secrets.includes(token)) secrets.push(token);
+    return token;
+  };
+  if (typeof apiToken !== 'function') checkedToken(apiToken);
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   if (!isIntegerIn(timeoutMs, 1, MAX_TIMEOUT_MS)) {
     throw new TypeError(`timeoutMs must be an integer from 1 to ${MAX_TIMEOUT_MS}`);
@@ -993,7 +1018,7 @@ export function createClient(options: ClientOptions): ProbaraClient {
   const logger = options.logger ?? silentLogger;
   const clientName = options.clientName?.replace(/[^\x20-\x7E]/g, '').trim() ?? '';
   const userAgent = `${clientName === '' ? '' : `${clientName} `}probara-core/${VERSION} node/${process.versions.node}`;
-  const clean = (text: string) => redact(text, [apiToken]);
+  const clean = (text: string) => redact(text, secrets);
 
   function backoffMs(retry: number): number {
     const base = Math.min(BASE_DELAY_MS * 2 ** retry, MAX_BACKOFF_MS);
@@ -1088,10 +1113,11 @@ export function createClient(options: ClientOptions): ProbaraClient {
       signal?.throwIfAborted();
       logger.debug(clean(`Sending ${label} (attempt ${number} of ${attempts})`));
       const { contentType, contentEncoding, body } = spec.body?.() ?? {};
+      const token = typeof apiToken === 'function' ? checkedToken(await apiToken()) : apiToken;
       const init: RequestInit = {
         method: spec.method,
         headers: {
-          Authorization: `Bearer ${apiToken}`,
+          Authorization: `Bearer ${token}`,
           ...(contentType === undefined ? {} : { 'Content-Type': contentType }),
           ...(contentEncoding === undefined ? {} : { 'Content-Encoding': contentEncoding }),
           Accept: 'application/json',
@@ -1206,7 +1232,7 @@ export function createClient(options: ClientOptions): ProbaraClient {
       return send(UPLOAD_SNAP_FILE, {
         method: 'PUT',
         path: `${snapBuildPath(projectId, buildUlid)}/files/${encodeURIComponent(sha256)}`,
-        body: () => ({ contentType: 'image/png', body: content }),
+        body: () => ({ contentType: content.type, body: content }),
         signal,
         timeoutMs: Math.max(timeoutMs, MIN_UPLOAD_TIMEOUT_MS),
       });
@@ -1242,6 +1268,10 @@ export function createClient(options: ClientOptions): ProbaraClient {
     async getSnapScreenshotImage(projectId, buildUlid, screenshotUlid, { signal } = {}) {
       const path = `${snapBuildPath(projectId, buildUlid)}/screenshots/${encodeURIComponent(screenshotUlid)}/image`;
       return send(SNAP_IMAGE, { method: 'GET', path, signal, timeoutMs });
+    },
+    async getSnapScreenshotFile(projectId, buildUlid, screenshotUlid, { signal } = {}) {
+      const path = `${snapBuildPath(projectId, buildUlid)}/screenshots/${encodeURIComponent(screenshotUlid)}/file`;
+      return send(SNAP_FILE_DOWNLOAD, { method: 'GET', path, signal, timeoutMs });
     },
     async getSnapDiffMask(projectId, buildUlid, diffUlid, { signal } = {}) {
       const path = `${snapBuildPath(projectId, buildUlid)}/diffs/${encodeURIComponent(diffUlid)}/mask`;

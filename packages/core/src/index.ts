@@ -108,6 +108,8 @@ export {
   type SnapDetails,
   type SnapDiff,
   type SnapDiffDetector,
+  isSnapDiff,
+  type SnapImageFormat,
   type SnapHookTools,
   type SnapOrigin,
   type SnapPadding,
@@ -187,6 +189,7 @@ export {
   type SnapCiInfo,
   type SnapCommitDetails,
 } from './snap-ci.js';
+export { snapCiLogin, type SnapLogin } from './snap-credentials.js';
 export { closeRun, type CloseRunOptions, type CloseRunSummary } from './close-run.js';
 export {
   createRun,

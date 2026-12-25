@@ -175,7 +175,7 @@ describe('uploadSnapScreenshots', () => {
         browser: 'chromium',
         viewport: { width: 1280, height: 720 },
         colorMode: 'dark',
-        threshold: 0.2,
+        diff: 'tolerant',
         test: { automationKey: 'k1', caseDisplayIds: ['SHOP-1'], titlePath: ['opens'], retry: 1 },
       },
       cart,
@@ -202,7 +202,7 @@ describe('uploadSnapScreenshots', () => {
               browser: 'chromium',
               viewport: { width: 1280, height: 720 },
               colorMode: 'dark',
-              threshold: 0.2,
+              diff: 'tolerant',
               test: {
                 automationKey: 'k1',
                 caseDisplayIds: ['SHOP-1'],
@@ -571,66 +571,253 @@ describe('uploadSnapScreenshots', () => {
     });
   });
 
-  it('sends the screenshots with what the Snap API takes today, and says what it leaves out', async () => {
+  it('sends what a capture says of itself: kind, parent, repeat, comparison, details and story', async () => {
     const { upload, to, loud } = setup();
     const yaml = new TextEncoder().encode('- main');
+    const story = {
+      id: 'button--primary',
+      title: 'Button',
+      name: 'Primary',
+      componentFile: 'src/button.tsx',
+      tags: ['autodocs'],
+      play: false,
+      mode: 'dark',
+    };
+    const diff = {
+      detectors: [{ colorThreshold: 0.1, minDiffArea: 'min(20px, 0.02%)' }],
+      antialiasing: 'subpixel' as const,
+    };
+    const failedTest = {
+      ...takenBy('pays'),
+      file: 'tests/cart.spec.ts',
+      retry: 1,
+      retries: 2,
+    };
 
     const summary = await upload([
       {
         ...home,
+        kind: 'image',
         tags: ['smoke'],
         description: 'Home',
         locale: 'es-CO',
         mediaType: 'print',
-        document: { width: 1, height: 2 },
+        document: { width: 1280, height: 4000 },
         baseName: 'old-home',
-        diff: 'relaxed',
-        trace: '/work/trace.zip',
-        story: { id: 'button--primary', mode: 'dark' },
+        diff,
+        story,
       },
-      { ...home, body: png(3), repeat: 1 },
-      { name: 'home', kind: 'aria', body: yaml },
-      { name: 'tree', kind: 'aria', body: yaml },
-      { name: 'json', kind: 'text', body: yaml },
-      { name: 'home (failed)', kind: 'failure', path: '/work/missing.png' },
+      { name: 'home', kind: 'aria', parentName: 'home', body: yaml },
+      { ...home, body: png(3), repeat: 1, diff: 'relaxed' },
+      { name: 'json', kind: 'text', extension: 'json', body: new TextEncoder().encode('{}') },
+      { name: 'pays (failed)', kind: 'failure', body: png(4), test: failedTest },
     ]);
 
-    expect(summary).toMatchObject({ status: 'uploaded', screenshots: 1 });
+    expect(summary).toMatchObject({ status: 'uploaded', screenshots: 5 });
     expect((to('finalize')[0]?.body as FinalizeSnapShardRequest).screenshots).toEqual([
-      { name: 'home', baseName: 'old-home', sha256: sha256Of(png(1)), sdk: CORE_SDK },
+      {
+        name: 'home',
+        kind: 'image',
+        baseName: 'old-home',
+        sha256: sha256Of(png(1)),
+        tags: ['smoke'],
+        description: 'Home',
+        locale: 'es-CO',
+        mediaType: 'print',
+        document: { width: 1280, height: 4000 },
+        diff,
+        story,
+        sdk: CORE_SDK,
+      },
+      {
+        name: 'home',
+        kind: 'aria',
+        parentName: 'home',
+        sha256: sha256Of(yaml),
+        sdk: CORE_SDK,
+      },
+      { name: 'home', repeat: 1, diff: 'relaxed', sha256: sha256Of(png(3)), sdk: CORE_SDK },
+      {
+        name: 'json',
+        kind: 'text',
+        sha256: sha256Of(new TextEncoder().encode('{}')),
+        sdk: CORE_SDK,
+      },
+      {
+        name: 'pays (failed)',
+        kind: 'failure',
+        sha256: sha256Of(png(4)),
+        test: failedTest,
+        sdk: CORE_SDK,
+      },
+    ]);
+    expect(loud().filter((line) => line.startsWith('warn: '))).toEqual([]);
+  });
+
+  it('uploads each file in its own type: the image by its content, the text by its extension', async () => {
+    const { upload, to } = setup();
+    const ascii = (text: string) => new TextEncoder().encode(text);
+    const files: [string, Uint8Array, 'image' | 'text' | 'aria', string?][] = [
+      ['image/png', png(1), 'image'],
+      ['image/jpeg', new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1]), 'image'],
+      ['image/webp', ascii('RIFF1234WEBPVP8 '), 'image'],
+      ['image/gif', ascii('GIF89a123456'), 'image'],
+      ['image/avif', new Uint8Array([0, 0, 0, 20, ...ascii('ftypmif10000avif')]), 'image'],
+      ['application/yaml', ascii('- main'), 'aria'],
+      ['text/plain', ascii('plain'), 'text'],
+      ['application/json', ascii('{}'), 'text', 'json'],
+      ['text/html', ascii('<p>'), 'text', '.HTML'],
+      ['text/markdown', ascii('# Hi'), 'text', 'md'],
+      ['text/plain', ascii('a,b'), 'text', 'csv'],
+    ];
+
+    await upload(
+      files.map(([, body, kind, extension], index) => ({
+        name: `file-${index}`,
+        body,
+        kind,
+        ...(extension === undefined ? {} : { extension }),
+      })),
+    );
+
+    const sent = new Map(
+      to('upload').map(({ url, headers }) => [url.split('/').at(-1), headers.get('content-type')]),
+    );
+    expect(files.map(([, body]) => sent.get(sha256Of(body)))).toEqual(files.map(([type]) => type));
+  });
+
+  it('uploads the trace of an attempt once, and leaves out one that is no ZIP file or cannot be read', async () => {
+    const { upload, to, loud } = setup();
+    const zip = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 9]);
+    const trace = join(scratch, 'trace.zip');
+    const broken = join(scratch, 'broken.zip');
+    writeFileSync(trace, zip);
+    writeFileSync(broken, 'not a zip');
+
+    const summary = await upload([
+      { ...home, trace },
+      { ...cart, trace },
+      { name: 'about', body: png(3), trace: broken },
+      { name: 'help', body: png(4), trace: join(scratch, 'gone.zip') },
+    ]);
+
+    expect(summary).toMatchObject({ status: 'uploaded', screenshots: 4, files: 5 });
+    expect((to('create')[0]?.body as CreateSnapBuildRequest).files).toContainEqual({
+      sha256: sha256Of(zip),
+    });
+    expect(
+      to('upload')
+        .filter(({ headers }) => headers.get('content-type') === 'application/zip')
+        .map(({ url }) => url),
+    ).toEqual([`${BUILDS}/${BUILD}/files/${sha256Of(zip)}`]);
+    const { screenshots } = to('finalize')[0]?.body as FinalizeSnapShardRequest;
+    expect(screenshots.map((entry) => entry.trace)).toEqual([
+      sha256Of(zip),
+      sha256Of(zip),
+      undefined,
+      undefined,
+    ]);
+    expect(loud()).toContain(
+      'warn: Probara Snap left out the trace, which is not a ZIP file of at most 50 MiB: "about", "help"',
+    );
+  });
+
+  it('cuts or leaves out what goes past a limit of Probara, and says it once per limit', async () => {
+    const { upload, to, loud } = setup();
+    const tags = Array.from({ length: 60 }, (_, index) => `tag-${index}`);
+
+    const summary = await upload([
+      {
+        ...home,
+        description: 'd'.repeat(2500),
+        tags,
+        locale: 'l'.repeat(65),
+        document: { width: 1280, height: 1_000_001 },
+        diff: { detectors: [] },
+        story: { id: 's'.repeat(513) },
+      },
+      { ...cart, description: 'e'.repeat(2001), tags: ['t'.repeat(200)] },
+      { name: 'about', body: png(3), story: { id: 'about', title: 't'.repeat(600) } },
+      { name: 'late', body: png(5), repeat: 1001 },
+      { name: 'binary', kind: 'text', body: new Uint8Array([0xff, 0xfe, 0x41]) },
+      { name: 'pays (failed)', kind: 'failure', path: join(scratch, 'missing.png') },
+      { name: 'plain image', body: png(6), parentName: 'home' },
+    ]);
+
+    expect(summary).toMatchObject({ status: 'uploaded', screenshots: 4 });
+    expect((to('finalize')[0]?.body as FinalizeSnapShardRequest).screenshots).toEqual([
+      {
+        name: 'home',
+        sha256: sha256Of(png(1)),
+        description: 'd'.repeat(2000),
+        tags: tags.slice(0, 50),
+        sdk: CORE_SDK,
+      },
+      {
+        name: 'cart',
+        sha256: sha256Of(png(2)),
+        description: 'e'.repeat(2000),
+        tags: ['t'.repeat(128)],
+        sdk: CORE_SDK,
+      },
+      {
+        name: 'about',
+        sha256: sha256Of(png(3)),
+        story: { id: 'about', title: 't'.repeat(512) },
+        sdk: CORE_SDK,
+      },
+      { name: 'plain image', sha256: sha256Of(png(6)), sdk: CORE_SDK },
     ]);
     expect(loud().filter((line) => line.startsWith('warn: '))).toEqual([
-      'warn: Probara Snap does not take 1 repeated screenshot, 2 ARIA snapshots and 1 text snapshot yet: left out',
-      'warn: Probara Snap does not take the description, diff and tag of a screenshot yet: left out',
+      'warn: Probara Snap cut the description to 2000 characters: "home", "cart"',
+      'warn: Probara Snap cut the tags to 50, of 128 characters each: "home", "cart"',
+      'warn: Probara Snap left out the locale, longer than 64 characters: "home"',
+      'warn: Probara Snap left out the size of the page, over 1000000 pixels on a side: "home"',
+      'warn: Probara Snap left out diff, which is no preset and no list of 1 to 8 valid detectors: "home"',
+      'warn: Probara Snap left out the story, whose id is longer than 512 characters: "home"',
+      'warn: Probara Snap cut the texts and the tags of the story: "about"',
+      'warn: Probara Snap left out the screenshot, a repeat after the 1000th: "late"',
+      'warn: Probara Snap left out the text, which is not UTF-8: "binary"',
+      'warn: Probara Snap left out the screenshot of a failure, whose file could not be read: "pays (failed)"',
     ]);
   });
 
-  it('keeps the stories of the screenshots out, as a debug line', async () => {
-    const { upload, to, lines } = setup();
-    const story = { id: 'button--primary', title: 'Button', tags: ['autodocs'], play: false };
-    const sdk = { name: '@probara/storybook', version: '1.2.3' };
-
-    await upload([
-      { ...home, story, sdk },
-      { ...home, name: 'about' },
-    ]);
-
-    expect((to('finalize')[0]?.body as FinalizeSnapShardRequest).screenshots).toEqual([
-      { name: 'home', sha256: sha256Of(png(1)), sdk },
-      { name: 'about', sha256: sha256Of(png(1)), sdk: CORE_SDK },
-    ]);
-    expect(lines).toContain('debug: Left the story of 1 screenshot out of Probara Snap');
-  });
-
-  it('creates no build for a run that only took what the Snap API does not take yet', async () => {
+  it('leaves out a file over 50 MiB, and creates no build when nothing is left', async () => {
     const { upload, requests, loud } = setup();
+    const body = new Uint8Array(50 * 1024 * 1024 + 1);
+    body.set(png(1));
 
-    await expect(
-      upload([{ name: 'tree', kind: 'aria', body: new TextEncoder().encode('- main') }]),
-    ).resolves.toEqual({ status: 'empty', screenshots: 0, files: 0 });
+    await expect(upload([{ name: 'huge', body }])).resolves.toEqual({
+      status: 'empty',
+      screenshots: 0,
+      files: 0,
+    });
 
     expect(requests).toEqual([]);
-    expect(loud()).toEqual(['warn: Probara Snap does not take 1 ARIA snapshot yet: left out']);
+    expect(loud()).toEqual(['warn: Probara Snap left out the file, larger than 50 MiB: "huge"']);
+  });
+
+  it('tells screenshots of one name apart by their kind, their repeat and the retry of a failure', async () => {
+    const { upload, to, loud } = setup();
+    const text = new TextEncoder().encode('home');
+    const failure = { name: 'home', kind: 'failure' as const, body: png(7) };
+
+    const summary = await upload([
+      home,
+      { ...home, repeat: 1 },
+      { name: 'home', kind: 'text', body: text },
+      { name: 'home', kind: 'aria', body: text },
+      { ...failure, test: { retry: 0 } },
+      { ...failure, test: { retry: 1 } },
+    ]);
+    expect(summary).toMatchObject({ status: 'uploaded', screenshots: 6 });
+    expect(to('finalize')).toHaveLength(1);
+
+    await upload([
+      { name: 'home', kind: 'text', body: text },
+      { name: 'home', kind: 'text', body: text },
+    ]);
+    expect(loud().at(-1)).toContain('two screenshots of one test are named "home"');
   });
 
   it('sends nothing and says nothing without screenshots, or while reporting is off', async () => {
@@ -651,7 +838,7 @@ describe('uploadSnapScreenshots', () => {
     expect([...off.loud(), ...unconfigured.loud()]).toEqual([]);
   });
 
-  it('refuses a commit that is not a full SHA, a missing branch and a body that is no PNG, before any request', async () => {
+  it('refuses a commit that is not a full SHA, a missing branch and a body that is no image, before any request', async () => {
     const short = setup({ env: { ...ENV, PROBARA_COMMIT: 'a1b2c3d' } });
     await short.upload([home]);
     const unbranched = setup({ env: { ...ENV, PROBARA_BRANCH: '' } });
@@ -669,7 +856,7 @@ describe('uploadSnapScreenshots', () => {
       'error: Could not send the Snap screenshots: the branch is not known: set PROBARA_BRANCH',
     ]);
     expect(text.loud()).toEqual([
-      'error: Could not send the Snap screenshots: the screenshot "home" is not a PNG',
+      'error: Could not send the Snap screenshots: the screenshot "home" is not an image Probara takes: PNG, JPEG, WebP, AVIF or GIF',
     ]);
     expect(unreadable.loud()[0]).toMatch(
       /^error: Could not send the Snap screenshots: could not read the screenshot "home": /,

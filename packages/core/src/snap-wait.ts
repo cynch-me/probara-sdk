@@ -5,7 +5,7 @@
 import type { SnapBuild } from './api.js';
 import { envReader } from './ci.js';
 import { ProbaraApiError, type ProbaraClient } from './client.js';
-import { resolveConfig, type ProbaraOptions } from './config.js';
+import type { ProbaraOptions } from './config.js';
 import { createConsoleLogger, redact, type Logger } from './logger.js';
 import {
   clientOf,
@@ -18,6 +18,12 @@ import {
   type RuntimeOptions,
 } from './runtime.js';
 import { detectSnapCiSource } from './snap-ci.js';
+import {
+  explainSnapRefusal,
+  resolveSnapConnection,
+  signInForCommit,
+  snapSecretsOf,
+} from './snap-credentials.js';
 import { resolveSnapSource } from './snap-source.js';
 
 /**
@@ -82,6 +88,9 @@ const DEFAULT_INTERVAL_MS = 5000;
 const NOTHING_NAMES_IT =
   'no build names the Snap build: pass its ULID, or a nonce, or set PROBARA_COMMIT to the commit it is of';
 
+const FORK_READS_NOTHING =
+  'the pull request of a fork cannot read builds without a token: the review shows on the pull request instead';
+
 /** No build of the project has the name, the nonce or the commit a {@link findSnapBuild} looked for. */
 export class SnapBuildNotFound extends Error {}
 
@@ -139,11 +148,12 @@ export async function waitForSnapBuild(options: WaitSnapOptions = {}): Promise<S
     const logger = safeLogger(createConsoleLogger({ debug: false }), secretsOf({}, process.env));
     return failed(logger, OPTIONS_NOT_AN_OBJECT);
   }
-  const secrets = secretsOf(options, options.env ?? process.env);
+  const secrets = snapSecretsOf(options, options.env ?? process.env);
   try {
-    return await wait(options);
-  } catch (error) {
-    const refused = error instanceof ProbaraApiError && error.status === 403;
+    return await wait(options, secrets);
+  } catch (thrown) {
+    const error = explainSnapRefusal(thrown);
+    const refused = error === thrown && error instanceof ProbaraApiError && error.status === 403;
     const message = redact(
       `${messageOf(error)}${refused ? `: ${tokenHint(options)}` : ''}`,
       secrets,
@@ -211,9 +221,9 @@ export async function findSnapBuild(
   throw new SnapBuildNotFound(`no Snap build named "${name}" has ${of}`);
 }
 
-async function wait(options: WaitSnapOptions): Promise<SnapWaitSummary> {
+async function wait(options: WaitSnapOptions, secrets: string[]): Promise<SnapWaitSummary> {
   const env = options.env ?? process.env;
-  const resolution = resolveConfig(
+  const { resolution, login } = resolveSnapConnection(
     {
       enabled: options.enabled,
       apiToken: options.apiToken,
@@ -230,19 +240,27 @@ async function wait(options: WaitSnapOptions): Promise<SnapWaitSummary> {
     },
     env,
   );
-  const logger = loggerOf(resolution, options, env);
+  const logger = safeLogger(loggerOf(resolution, options, env), secrets);
   if (!resolution.ok && resolution.disabled) {
     logger.debug(resolution.reason);
     return { status: 'disabled' };
   }
   if (!resolution.ok) return failed(logger, resolution.problems.join('; '));
-  const { config } = resolution;
+  if (login === 'github-tokenless') return failed(logger, FORK_READS_NOTHING);
+  const session = await signInForCommit({
+    login,
+    config: resolution.config,
+    options,
+    logger,
+    secrets,
+  });
+  const { config } = session;
   const now = () => (options.now ?? (() => new Date()))().getTime();
   const sleep = options.sleep ?? defaultSleep;
   const waitTimeoutMs = options.waitTimeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS;
   const intervalMs = options.intervalMs ?? DEFAULT_INTERVAL_MS;
   const deadline = now() + waitTimeoutMs;
-  const client = clientOf(config, options, logger);
+  const client = clientOf(config, options, logger, session.apiToken);
 
   let build: SnapBuild;
   try {

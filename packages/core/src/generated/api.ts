@@ -114,7 +114,7 @@ export interface paths {
         };
         /**
          * List the screenshot comparisons of a build
-         * @description One item per screenshot pair of the build: its `status` (`added`, `removed`, `unchanged`, `changed`, `pending`, `error` or `skipped`, a baseline screenshot a subset build did not send), `score`, review status, whether a diff mask can be downloaded, the change `fingerprint` and `layoutShift`, and the baseline and compared screenshots with their stored size, capture metadata and the test the reporter linked. Without `status`, every comparison in review order: `error`, `changed`, `added`, `removed`, `pending`, `unchanged`, `skipped`, then the highest score first, then by name; with `status`, those comparisons in comparison order. `limit` goes up to 500. Pass the returned `nextCursor` as `cursor` for the next page. Read the image of each screenshot under its own `buildUlid`: a baseline screenshot belongs to the base build or, in a merge queue build, to the pull request build that approved it. Readable by whoever can read the project.
+         * @description One item per screenshot pair of the build: its `status` (`added`, `removed`, `unchanged`, `changed`, `pending`, `error`, `skipped`, a baseline screenshot a subset build did not send, and `failure` or `retried-failure`, the image of a failed test, with a later attempt of it or not), `score`, `comparedWith` (the diff settings used and whether the screenshot or the project set them), `retryPassed` (whether a later attempt of the failed test passed), review status, whether a diff mask can be downloaded, the change `fingerprint` and `layoutShift` (its `alignment` lists the vertical bands of each image and the row each one goes to when both are lined up), and the baseline and compared screenshots with their stored size, capture metadata and the test the reporter linked. Without `status`, every comparison in review order: `error`, `failure`, `changed`, `added`, `removed`, `pending`, `unchanged`, `retried-failure`, `skipped`, then the highest score first, then by name; with `status`, those comparisons in comparison order. `limit` goes up to 500. Pass the returned `nextCursor` as `cursor` for the next page. Read the image of each screenshot under its own `buildUlid`: a baseline screenshot belongs to the base build or, in a merge queue build, to the pull request build that approved it. Readable by whoever can read the project.
          */
         get: operations["listSnapBuildDiffs"];
         put?: never;
@@ -134,7 +134,7 @@ export interface paths {
         };
         /**
          * Read the diff mask of a changed screenshot
-         * @description Streams the PNG mask of the changed pixels of a comparison whose `maskAvailable` is true. The response is `image/png` with `X-Content-Type-Options: nosniff`. A single byte range (`Range: bytes=start-end`, with `If-Range`) answers `206`; a range past the end answers `416`. Readable by whoever can read the project.
+         * @description Streams the PNG mask of the changed pixels of a comparison whose `maskAvailable` is true. The response carries `X-Content-Type-Options: nosniff` and a `Content-Security-Policy` that runs nothing. A single byte range (`Range: bytes=start-end`, with `If-Range`) answers `206`; a range past the end answers `416`. Readable by whoever can read the project.
          */
         get: operations["getSnapDiffMask"];
         put?: never;
@@ -154,10 +154,30 @@ export interface paths {
         };
         get?: never;
         /**
-         * Upload a screenshot file
-         * @description Stores the raw request body, a PNG image, under its SHA-256. `Content-Type: image/png` and `Content-Length` are required. The body must hash to `sha256`, start with a PNG header, weigh at most 33554432 bytes and measure at most 20000 pixels per side and 40000000 pixels in total. A digest a build of a project the caller can open already holds answers `stored: false`; the organization keeps one copy of each file. A file a pending build declared is kept until that build ends. Files do not count against the organization storage. A file no screenshot references is deleted after 24 hours. Binary uploads are HTTP only, not MCP operations. Requires `runs.execute` and `test-cases.write`.
+         * Upload a file of a screenshot
+         * @description Stores the raw request body under its SHA-256: an image (PNG, JPEG, WebP, AVIF or GIF, whose first frame is compared), a text (`text/plain`, `application/json`, `application/yaml`, `text/yaml`, `application/xml`, `text/xml`, `text/html`, `text/markdown`, `text/css`, `application/javascript`, `text/javascript`) or a ZIP trace. `Content-Length` is required. Images and traces are told by their content, whatever `Content-Type` says; a text needs its `Content-Type` and must be UTF-8. The body must hash to `sha256` and weigh at most 52428800 bytes. SVG is refused. A digest a build of a project the caller can open already holds answers `stored: false`; the organization keeps one copy of each file. A file a pending build declared is kept until that build ends. Files do not count against the organization storage. A file no screenshot references is deleted after 24 hours. Binary uploads are HTTP only, not MCP operations. Requires `runs.execute` and `test-cases.write`.
          */
         put: operations["uploadSnapFile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/snap/builds/{buildUlid}/screenshots/{screenshotUlid}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download the file of a screenshot
+         * @description Streams the whole file of a screenshot as an attachment: an image in its own type, and any text, HTML too, as `text/plain`. The response carries `X-Content-Type-Options: nosniff` and a `Content-Security-Policy` that runs nothing. A single byte range (`Range: bytes=start-end`, with `If-Range`) answers `206`; a range past the end answers `416`. Readable by whoever can read the project.
+         */
+        get: operations["downloadSnapScreenshotFile"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -174,7 +194,7 @@ export interface paths {
         };
         /**
          * Read the image of a screenshot
-         * @description Streams the PNG of a screenshot of this build. The response is `image/png` with `X-Content-Type-Options: nosniff`. A single byte range (`Range: bytes=start-end`, with `If-Range`) answers `206`; a range past the end answers `416`. Readable by whoever can read the project.
+         * @description Streams the image of a screenshot of this build, in the type it was uploaded. The response carries `X-Content-Type-Options: nosniff` and a `Content-Security-Policy` that runs nothing. A single byte range (`Range: bytes=start-end`, with `If-Range`) answers `206`; a range past the end answers `416`. Readable by whoever can read the project.
          */
         get: operations["getSnapScreenshotImage"];
         put?: never;
@@ -196,7 +216,7 @@ export interface paths {
         put?: never;
         /**
          * Finalize a shard
-         * @description Records the screenshots of the shard, up to 5000, each naming an uploaded file by `sha256`. A build holds one screenshot per test (`test.automationKey`), `name`, `browser`, `viewport` and `colorMode`; without a test the other four identify it. A shard with no screenshots is finalized too: it charges nothing and counts toward the shard total. `testReport` says how the tests of the shard ended: a build whose tests did not pass is still compared, but is never a baseline. The whole shard is charged against the plan’s monthly Snap screenshot allowance (calendar month, UTC): it is stored entirely or not at all. A build without a nonce is finalized by its single shard; a build with a shard total, once that many shards are finalized; a build with a nonce and no total, only by `POST …/builds/{buildUlid}:finalize`. Finalizing a shard again with the same screenshots and test report answers the build unchanged and charges nothing. Records `snap_build.finalized` when the build is finalized and `snap_build.limit_reached` when the allowance refuses it. Requires `runs.execute` and `test-cases.write`.
+         * @description Records the screenshots of the shard, up to 5000, each naming an uploaded file by `sha256`. `trace` names an uploaded ZIP file the same way. A build holds one screenshot per test (`test.automationKey`), `name`, `kind`, `browser`, `viewport`, `colorMode` and `repeat`; without a test the others identify it. Each repeat is compared with repeat 0 of the baseline. `kind` says what the file is: an `image`; a `text` or an `aria` snapshot, compared by digest; or a `failure`, the image of a failed test (one per `test.retry`), which is stored but never compared. `diff` says how the image is compared, over the setting of the project: a preset (`strict`, `sensitive`, `standard`, `tolerant` or `relaxed`, from the one that reports most to the one that reports least) or an object with 1 to 8 `detectors` and an `antialiasing` mode. Each detector counts the pixels whose color differs by more than `colorThreshold` and reports a change when they cover `minDiffArea` or more. An `aria` snapshot whose `parentName` names an image of the same test, browser, viewport, color mode and repeat in the same request hangs from it and is not charged; every other screenshot is. A shard with no screenshots is finalized too: it charges nothing and counts toward the shard total. `testReport` says how the tests of the shard ended: a build whose tests did not pass is still compared, but is never a baseline. The whole shard is charged against the plan’s monthly Snap screenshot allowance (calendar month, UTC): it is stored entirely or not at all. A build without a nonce is finalized by its single shard; a build with a shard total, once that many shards are finalized; a build with a nonce and no total, only by `POST …/builds/{buildUlid}:finalize`. Finalizing a shard again with the same screenshots and test report answers the build unchanged and charges nothing. Records `snap_build.finalized` when the build is finalized and `snap_build.limit_reached` when the allowance refuses it. Requires `runs.execute` and `test-cases.write`.
          */
         post: operations["finalizeSnapShard"];
         delete?: never;
@@ -254,7 +274,7 @@ export interface paths {
         };
         /**
          * Read the Snap settings of a project
-         * @description The default base branch and the auto-approved branches of the project as stored (null when not set), whether auto-approval is on, and `effective`, the values Probara uses: an unset `defaultBaseBranch` follows the default branch of the linked GitHub repository, or `main`, and unset `autoApprovedBranches` follow the default base branch. Readable by whoever can read the project, and by a CI app token.
+         * @description The default base branch and the auto-approved branches of the project as stored (null when not set), whether auto-approval is on, and `effective`, the values Probara uses: an unset `defaultBaseBranch` follows the default branch of the linked GitHub repository, or `main`, and unset `autoApprovedBranches` follow the default base branch. `diff` is how the images of the project are compared, null for `standard`. Readable by whoever can read the project, and by a CI app token.
          */
         get: operations["getSnapSettings"];
         put?: never;
@@ -339,6 +359,46 @@ export interface paths {
          * @description Stores each file under `staging/<orgUlid>/` and returns one staged ref per file; creates no database rows and charges no storage. Up to 20 `file` parts per request. Any type is accepted except executables and scripts (`application/x-msdownload`, `application/x-msdos-program`, `application/x-sh`, `application/x-bat`, `application/x-msi`, `application/x-executable`, `application/vnd.microsoft.portable-executable`), checked against each part's declared content type. Empty files are refused. PNG and WebP images are stored as sent and JPEG images are re-encoded at full size without their EXIF metadata, GPS location included, except a copyright notice; each gets a WebP thumbnail and comes back with `disposition: inline`; they are limited to 10 MiB and 8192 px per side. Every other file is stored as sent, up to 32 MiB, with `disposition: attachment`. The first invalid part refuses the whole request with `422 validation_failed` and returns no refs, not even for the parts before it: validate files before uploading, or retry the remaining files one per request. Attach the refs by committing them with `PATCH /api/v1/runs/{runUlid}/results/{resultUlid}/attachments`, each with a `position`. Retrying is safe: unreferenced staged files expire. Keep the whole request body at most 64 MiB per request and split larger batches across requests: Cloudflare refuses a request body over 100 MB with `413` before it reaches the API, whatever the per-file and per-request limits allow.
          */
         post: operations["stageResultAttachments"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/snap/ci-tokens/github-oidc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Exchange a GitHub Actions ID token for an upload token
+         * @description Answers a token of 10 minutes for the project that uses the repository as its default one and has `githubOidcEnabled`. Ask GitHub for the ID token with the origin of Probara as audience. The token makes and reads Snap builds and reads the Snap settings; it only uploads to builds of the commit, branch, pull request and run of the ID token. `commit` is `GITHUB_SHA`; on a `pull_request` event, `headCommit` is the head commit of the pull request. `token` goes as `Authorization: Bearer` in the upload calls of the project `projectCode` until `expiresAt`. Turning the setting off revokes it. Send no credential here.
+         */
+        post: operations["createSnapGithubOidcToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/snap/ci-tokens/github-tokenless": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get an upload token for the pull request of a fork
+         * @description For a `pull_request` run of a fork, which GitHub gives no secret and no ID token. Probara asks GitHub whether the run is in progress in `owner`/`repository` for that commit, branch and open pull request, and answers a token of 10 minutes. It only creates, uploads and finalizes builds of that commit: it reads nothing, and its builds become a baseline only once a person accepts them. `commit` is the head commit of the pull request, and the `ciNonce` of its builds starts with the run id and a hyphen. Needs `tokenlessEnabled` and the repository as the default one of the project. `token` goes as `Authorization: Bearer` in the upload calls of the project `projectCode` until `expiresAt`. Turning the setting off revokes it. Send no credential here.
+         */
+        post: operations["createSnapTokenlessToken"];
         delete?: never;
         options?: never;
         head?: never;
@@ -481,6 +541,37 @@ export interface components {
             shardUlid: string | null;
             /** @description Digests that no build of a project you can open holds yet; upload each before finalizing the shard. */
             missingFiles: string[];
+        };
+        CreateSnapGithubOidcTokenRequest: {
+            /** @description The GitHub Actions ID token, requested with the origin of Probara as audience. */
+            token: string;
+            /** @description The commit of the build: GITHUB_SHA. */
+            commit: string;
+            /** @description The head commit of the pull request, when commit is its merge commit. */
+            headCommit?: string;
+            /** @description The open pull request of a pushed commit. A pull_request or merge_group run already names it. */
+            pullRequestNumber?: number;
+            /** @description The project code. Needed when several projects use the repository. */
+            project?: string;
+        };
+        CreateSnapTokenlessTokenRequest: {
+            /** @description The owner of the repository of the run. */
+            owner: string;
+            /** @description The name, without the owner. */
+            repository: string;
+            /** @description GITHUB_RUN_ID. */
+            runId: number;
+            /** @description GITHUB_RUN_ATTEMPT. */
+            runAttempt: number;
+            /** @description GITHUB_JOB. */
+            job: string;
+            /** @description The head commit of the pull request, not its merge commit. */
+            commit: string;
+            /** @description The head branch of the pull request in the fork. */
+            branch: string;
+            pullRequestNumber: number;
+            /** @description The project code. Needed when several projects use the repository. */
+            project?: string;
         };
         ErrorResponse: {
             error: {
@@ -1005,8 +1096,9 @@ export interface components {
             shardsFinalized: number;
             /** @description The finalized shards that did not run in this attempt of the GitHub Actions run and come from an earlier attempt. They are not charged. */
             reusedShards: number;
+            /** @description The charged screenshots: images, texts, failure screenshots, and ARIA snapshots without a parent. */
             screenshotCount: number;
-            /** @description Screenshots of the build by comparison status. */
+            /** @description Screenshots of the build by comparison status. failure and retried-failure count the screenshots of failed tests, which are no changes. */
             diffCounts: {
                 pending: number;
                 added: number;
@@ -1015,6 +1107,8 @@ export interface components {
                 changed: number;
                 error: number;
                 skipped: number;
+                failure: number;
+                "retried-failure": number;
             };
             runUlid: string | null;
             /** @description The test run the build belongs to. A run with status failed, or an aborted run, keeps the build from being a baseline. */
@@ -1222,8 +1316,9 @@ export interface components {
             shardsFinalized: number;
             /** @description The finalized shards that did not run in this attempt of the GitHub Actions run and come from an earlier attempt. They are not charged. */
             reusedShards: number;
+            /** @description The charged screenshots: images, texts, failure screenshots, and ARIA snapshots without a parent. */
             screenshotCount: number;
-            /** @description Screenshots of the build by comparison status. */
+            /** @description Screenshots of the build by comparison status. failure and retried-failure count the screenshots of failed tests, which are no changes. */
             diffCounts: {
                 pending: number;
                 added: number;
@@ -1232,6 +1327,8 @@ export interface components {
                 changed: number;
                 error: number;
                 skipped: number;
+                failure: number;
+                "retried-failure": number;
             };
             runUlid: string | null;
             /** @description The test run the build belongs to. A run with status failed, or an aborted run, keeps the build from being a baseline. */
@@ -1252,8 +1349,28 @@ export interface components {
             createdAt: number;
             finalizedAt: number | null;
         };
+        SnapCiTokenResponse: {
+            /** @description The bearer token, valid for 10 minutes. */
+            token: string;
+            expiresAt: number;
+            projectCode: string;
+        };
         /** @enum {string} */
         SnapColorMode: "light" | "dark";
+        /** @description How screenshots are compared: a preset, from the most sensitive to the least (strict, sensitive, standard, tolerant, relaxed), or 1 to 8 detectors. The screenshot changed when any detector finds a change. */
+        SnapDiffConfig: ("strict" | "sensitive" | "standard" | "tolerant" | "relaxed") | {
+            detectors: {
+                /** @description How much the color of a pixel must change to count, from 0 (any change) to 1. */
+                colorThreshold: number;
+                /** @description How much of the image must change: pixels (20px), a share (0.5%), or the smaller of both (min(20px, 0.02%)). A change of exactly this size is reported. */
+                minDiffArea: string;
+            }[];
+            /**
+             * @description classic (default) leaves out the pixels that differ by anti-aliasing; subpixel also leaves out text drawn again less than a pixel away, but reports recolored edges; off counts every pixel.
+             * @enum {string}
+             */
+            antialiasing?: "classic" | "subpixel" | "off";
+        };
         SnapDiffItem: {
             ulid: string;
             status: components["schemas"]["SnapDiffStatus"];
@@ -1267,10 +1384,20 @@ export interface components {
             reviewedAt: number | null;
             /** @description True when the approval was carried forward from the latest earlier diff of this screenshot with the same status, branch and build name, accepted either with the same image or, for a changed one, with a change of the same fingerprint, place, size and new pixels. It follows the decision on that earlier diff until someone reviews this one. */
             carriedForward: boolean;
-            /** @description True when the diff mask of a changed screenshot can be downloaded. */
+            /** @description True when the diff mask of a changed screenshot can be downloaded. A changed text, or a pair of images too large to compare, has none. */
             maskAvailable: boolean;
+            /** @description True when the mask of layoutShift.alignment can be downloaded. */
+            alignedMaskAvailable: boolean;
             /** @description Identifies the change of a changed screenshot; changes that look alike share it. */
             fingerprint: string | null;
+            /** @description The settings that compared the two images, and whether the screenshot or the project set them; null when no pixels were compared. */
+            comparedWith: {
+                diff: components["schemas"]["SnapDiffConfig"];
+                /** @enum {string} */
+                source: "screenshot" | "project";
+            } | null;
+            /** @description For the screenshot of a failure: true when the last allowed attempt of its test sent no failure. Null for any other. */
+            retryPassed: boolean | null;
             /** @description Content that moved rather than changed, in image pixels; null when nothing moved. */
             layoutShift: {
                 moves: {
@@ -1289,12 +1416,44 @@ export interface components {
                     width: number;
                     height: number;
                 }[];
+                /** @description Both images lined up: each is cut where the other has rows it lacks, and the rows it does not fill are blank. Its mask is the aligned mask of the comparison. Null when whole rows cannot line them up. */
+                alignment: {
+                    /** @description Rows of the aligned view. */
+                    height: number;
+                    base: {
+                        /** @description First of the rows in the image. */
+                        sourceY: number;
+                        /** @description First of the rows in the aligned view. */
+                        y: number;
+                        height: number;
+                    }[];
+                    head: {
+                        /** @description First of the rows in the image. */
+                        sourceY: number;
+                        /** @description First of the rows in the aligned view. */
+                        y: number;
+                        height: number;
+                    }[];
+                } | null;
             } | null;
             /** @description The name among the baseName values of the screenshot that found the baseline; null when none was sent or found. */
             baseName: string | null;
             /** @description The baseline screenshot; null when added. */
             base: {
                 ulid: string;
+                /** @enum {string} */
+                kind: "image" | "text" | "aria" | "failure";
+                /**
+                 * @description The type of the stored file, read from its content.
+                 * @enum {string}
+                 */
+                contentType: "image/png" | "image/jpeg" | "image/webp" | "image/avif" | "image/gif" | "text/plain" | "application/json" | "application/yaml" | "text/yaml" | "application/xml" | "text/xml" | "text/html" | "text/markdown" | "text/css" | "application/javascript" | "text/javascript" | "application/zip";
+                /** @description The image an ARIA snapshot was taken with; null for any other. */
+                parent: {
+                    ulid: string;
+                    name: string;
+                } | null;
+                repeat: number;
                 /** @description The build that took the screenshot; read its image under this build. A merge queue build compares with screenshots of several builds. */
                 buildUlid: string;
                 name: string;
@@ -1305,12 +1464,44 @@ export interface components {
                 } | null;
                 /** @enum {string|null} */
                 colorMode: "light" | "dark" | null;
-                /** @description Width of the stored image in pixels. */
-                width: number;
-                /** @description Height of the stored image in pixels. */
-                height: number;
-                /** @description The comparison threshold the reporter set. */
-                threshold: number | null;
+                /** @description Width of the stored image in pixels; null for a text. */
+                width: number | null;
+                /** @description Height of the stored image in pixels; null for a text. */
+                height: number | null;
+                /** @description How the reporter asked to compare it; null when it follows the project. */
+                diff: ("strict" | "sensitive" | "standard" | "tolerant" | "relaxed") | {
+                    detectors: {
+                        /** @description How much the color of a pixel must change to count, from 0 (any change) to 1. */
+                        colorThreshold: number;
+                        /** @description How much of the image must change: pixels (20px), a share (0.5%), or the smaller of both (min(20px, 0.02%)). A change of exactly this size is reported. */
+                        minDiffArea: string;
+                    }[];
+                    /**
+                     * @description classic (default) leaves out the pixels that differ by anti-aliasing; subpixel also leaves out text drawn again less than a pixel away, but reports recolored edges; off counts every pixel.
+                     * @enum {string}
+                     */
+                    antialiasing?: "classic" | "subpixel" | "off";
+                } | null;
+                /** @description True when the trace of its attempt can be downloaded. */
+                traceAvailable: boolean;
+                description: string | null;
+                tags: string[];
+                locale: string | null;
+                /** @enum {string|null} */
+                mediaType: "screen" | "print" | null;
+                document: {
+                    width: number;
+                    height: number;
+                } | null;
+                story: {
+                    id: string;
+                    title: string | null;
+                    name: string | null;
+                    componentFile: string | null;
+                    tags: string[];
+                    play: boolean | null;
+                    mode: string | null;
+                } | null;
                 browserVersion: string | null;
                 /** @description The page the screenshot was taken of. */
                 url: string | null;
@@ -1351,6 +1542,19 @@ export interface components {
             /** @description The screenshot of this build; null when removed or skipped (a baseline screenshot a subset build did not send). */
             compare: {
                 ulid: string;
+                /** @enum {string} */
+                kind: "image" | "text" | "aria" | "failure";
+                /**
+                 * @description The type of the stored file, read from its content.
+                 * @enum {string}
+                 */
+                contentType: "image/png" | "image/jpeg" | "image/webp" | "image/avif" | "image/gif" | "text/plain" | "application/json" | "application/yaml" | "text/yaml" | "application/xml" | "text/xml" | "text/html" | "text/markdown" | "text/css" | "application/javascript" | "text/javascript" | "application/zip";
+                /** @description The image an ARIA snapshot was taken with; null for any other. */
+                parent: {
+                    ulid: string;
+                    name: string;
+                } | null;
+                repeat: number;
                 /** @description The build that took the screenshot; read its image under this build. A merge queue build compares with screenshots of several builds. */
                 buildUlid: string;
                 name: string;
@@ -1361,12 +1565,44 @@ export interface components {
                 } | null;
                 /** @enum {string|null} */
                 colorMode: "light" | "dark" | null;
-                /** @description Width of the stored image in pixels. */
-                width: number;
-                /** @description Height of the stored image in pixels. */
-                height: number;
-                /** @description The comparison threshold the reporter set. */
-                threshold: number | null;
+                /** @description Width of the stored image in pixels; null for a text. */
+                width: number | null;
+                /** @description Height of the stored image in pixels; null for a text. */
+                height: number | null;
+                /** @description How the reporter asked to compare it; null when it follows the project. */
+                diff: ("strict" | "sensitive" | "standard" | "tolerant" | "relaxed") | {
+                    detectors: {
+                        /** @description How much the color of a pixel must change to count, from 0 (any change) to 1. */
+                        colorThreshold: number;
+                        /** @description How much of the image must change: pixels (20px), a share (0.5%), or the smaller of both (min(20px, 0.02%)). A change of exactly this size is reported. */
+                        minDiffArea: string;
+                    }[];
+                    /**
+                     * @description classic (default) leaves out the pixels that differ by anti-aliasing; subpixel also leaves out text drawn again less than a pixel away, but reports recolored edges; off counts every pixel.
+                     * @enum {string}
+                     */
+                    antialiasing?: "classic" | "subpixel" | "off";
+                } | null;
+                /** @description True when the trace of its attempt can be downloaded. */
+                traceAvailable: boolean;
+                description: string | null;
+                tags: string[];
+                locale: string | null;
+                /** @enum {string|null} */
+                mediaType: "screen" | "print" | null;
+                document: {
+                    width: number;
+                    height: number;
+                } | null;
+                story: {
+                    id: string;
+                    title: string | null;
+                    name: string | null;
+                    componentFile: string | null;
+                    tags: string[];
+                    play: boolean | null;
+                    mode: string | null;
+                } | null;
                 browserVersion: string | null;
                 /** @description The page the screenshot was taken of. */
                 url: string | null;
@@ -1410,7 +1646,7 @@ export interface components {
             nextCursor: string | null;
         };
         /** @enum {string} */
-        SnapDiffStatus: "pending" | "added" | "removed" | "unchanged" | "changed" | "error" | "skipped";
+        SnapDiffStatus: "pending" | "added" | "removed" | "unchanged" | "changed" | "error" | "skipped" | "failure" | "retried-failure";
         SnapFileUploadResponse: {
             sha256: string;
             /** @description False when a build of a project you can open already held this digest and the body was not read. */
@@ -1418,16 +1654,71 @@ export interface components {
         };
         SnapScreenshotInput: {
             name: string;
+            /**
+             * @description image; text (a text file, compared by its digest); aria (an ARIA snapshot, compared by its digest); failure (the screenshot of a failed test: stored and shown, never compared, reviewed or a baseline).
+             * @default image
+             * @enum {string}
+             */
+            kind?: "image" | "text" | "aria" | "failure";
+            /** @description For an ARIA snapshot: the name of the image of the same request, test, browser, viewport, color mode and repeat it was taken with. An ARIA snapshot with a parent is not charged. */
+            parentName?: string;
+            /**
+             * @description Which repetition of the test took the screenshot, from 0. Every repetition compares with repetition 0 of the baseline and shares the history of the test; only repetition 0 is a baseline.
+             * @default 0
+             */
+            repeat?: number;
             /** @description The name, or the names in order, to look for in the baseline instead of name. The first one the baseline holds with the same browser, viewport, color mode and test is compared. Include name in the list to look for it too. */
             baseName?: string | string[];
             sha256: string;
+            /** @description The digest of the Playwright trace (a ZIP file) of the attempt that took the screenshot. Declare and upload it like a screenshot file; it is not charged. */
+            trace?: string;
             browser?: string;
             viewport?: {
                 width: number;
                 height: number;
             };
             colorMode?: components["schemas"]["SnapColorMode"];
-            threshold?: number;
+            /** @description How this image is compared, instead of the setting of the project: a preset or detectors. */
+            diff?: ("strict" | "sensitive" | "standard" | "tolerant" | "relaxed") | {
+                detectors: {
+                    /** @description How much the color of a pixel must change to count, from 0 (any change) to 1. */
+                    colorThreshold: number;
+                    /** @description How much of the image must change: pixels (20px), a share (0.5%), or the smaller of both (min(20px, 0.02%)). A change of exactly this size is reported. */
+                    minDiffArea: string;
+                }[];
+                /**
+                 * @description classic (default) leaves out the pixels that differ by anti-aliasing; subpixel also leaves out text drawn again less than a pixel away, but reports recolored edges; off counts every pixel.
+                 * @enum {string}
+                 */
+                antialiasing?: "classic" | "subpixel" | "off";
+            };
+            description?: string;
+            /** @description Tags of the screenshot; those of its test go in test. */
+            tags?: string[];
+            /** @description The language of the page. */
+            locale?: string;
+            /**
+             * @description The CSS media type the page was drawn for.
+             * @enum {string}
+             */
+            mediaType?: "screen" | "print";
+            /** @description The size of the whole page in CSS pixels. */
+            document?: {
+                width: number;
+                height: number;
+            };
+            /** @description The Storybook story the screenshot shows. */
+            story?: {
+                id: string;
+                title?: string;
+                name?: string;
+                componentFile?: string;
+                tags?: string[];
+                /** @description Whether the story has a play function. */
+                play?: boolean;
+                /** @description The mode the story was rendered in. */
+                mode?: string;
+            };
             test?: {
                 automationKey?: string;
                 caseDisplayIds?: string[];
@@ -1466,11 +1757,28 @@ export interface components {
             /** @description The stored pattern; null when not set. */
             autoApprovedBranches: string | null;
             autoApprovalEnabled: boolean;
+            /** @description The stored diff settings; null when not set. */
+            diff: ("strict" | "sensitive" | "standard" | "tolerant" | "relaxed") | {
+                detectors: {
+                    /** @description How much the color of a pixel must change to count, from 0 (any change) to 1. */
+                    colorThreshold: number;
+                    /** @description How much of the image must change: pixels (20px), a share (0.5%), or the smaller of both (min(20px, 0.02%)). A change of exactly this size is reported. */
+                    minDiffArea: string;
+                }[];
+                /**
+                 * @description classic (default) leaves out the pixels that differ by anti-aliasing; subpixel also leaves out text drawn again less than a pixel away, but reports recolored edges; off counts every pixel.
+                 * @enum {string}
+                 */
+                antialiasing?: "classic" | "subpixel" | "off";
+            } | null;
             /** @description The values Probara uses, with the unset ones resolved. autoApprovedBranches is null when auto-approval is off. */
             effective: {
                 defaultBaseBranch: string;
                 autoApprovedBranches: string | null;
+                diff: components["schemas"]["SnapDiffConfig"];
             };
+            githubOidcEnabled?: boolean;
+            tokenlessEnabled?: boolean;
         };
         SnapShardDeclaration: {
             index: number;
@@ -2061,8 +2369,8 @@ export interface operations {
             query?: {
                 limit?: number;
                 cursor?: string;
-                /** @description Only the diffs with this status. Without it, every diff of the build in review order: error, changed, added, removed, pending, unchanged, skipped, then the highest score first, then by name. */
-                status?: "pending" | "added" | "removed" | "unchanged" | "changed" | "error" | "skipped";
+                /** @description Only the diffs with this status. Without it, every diff of the build in review order: error, failure, changed, added, removed, pending, unchanged, retried-failure, skipped, then the highest score first, then by name. */
+                status?: "pending" | "added" | "removed" | "unchanged" | "changed" | "error" | "skipped" | "failure" | "retried-failure";
             };
             header?: never;
             path: {
@@ -2217,6 +2525,22 @@ export interface operations {
         requestBody: {
             content: {
                 "image/png": string;
+                "image/jpeg": string;
+                "image/webp": string;
+                "image/avif": string;
+                "image/gif": string;
+                "text/plain": string;
+                "application/json": string;
+                "application/yaml": string;
+                "text/yaml": string;
+                "application/xml": string;
+                "text/xml": string;
+                "text/html": string;
+                "text/markdown": string;
+                "text/css": string;
+                "application/javascript": string;
+                "text/javascript": string;
+                "application/zip": string;
             };
         };
         responses: {
@@ -2265,7 +2589,88 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description The body is not the PNG the path names (`validation_failed`); `details.reason` is one of `content_type_not_png`, `content_length_required`, `file_too_large`, `content_signature_mismatch`, `image_side_too_large`, `image_too_many_pixels`, `content_length_mismatch`, `sha256_mismatch` */
+            /** @description The body is not a file Snap takes, or not the one the path names (`validation_failed`); `details.reason` is one of `content_length_required`, `file_too_large`, `content_signature_mismatch`, `image_empty`, `content_length_mismatch`, `sha256_mismatch` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    downloadSnapScreenshotFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project code, for example `SHOP`. */
+                projectId: string;
+                buildUlid: string;
+                screenshotUlid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/jpeg": string;
+                    "image/webp": string;
+                    "image/avif": string;
+                    "image/gif": string;
+                    "text/plain": string;
+                };
+            };
+            /** @description The requested byte range (`Content-Range`) */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The caller cannot access the project (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No project with this code, or no build with this ULID in it (`not_found`); or no screenshot with this ULID in the build */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The range selects no byte; `Content-Range: bytes *\/<size>` */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation failed */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2298,6 +2703,10 @@ export interface operations {
                 };
                 content: {
                     "image/png": string;
+                    "image/jpeg": string;
+                    "image/webp": string;
+                    "image/avif": string;
+                    "image/gif": string;
                 };
             };
             /** @description The requested byte range (`Content-Range`) */
@@ -2325,7 +2734,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description No project with this code, or no build with this ULID in it (`not_found`); or no screenshot with this ULID in the build */
+            /** @description No project with this code, or no build with this ULID in it (`not_found`); or no screenshot with this ULID in the build, or it is a text */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2419,7 +2828,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description A field is invalid, or two screenshots of the build share one test, name, browser, viewport and color mode (`validation_failed`) */
+            /** @description A field is invalid, a file is not what its `kind` or `trace` takes, or two screenshots of the build share one test, name, kind, browser, viewport, color mode and repeat (`validation_failed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2953,6 +3362,168 @@ export interface operations {
             };
             429: components["responses"]["TooManyRequests"];
             /** @description The image service could not process an uploaded image (`image_processing_unavailable`); retry the upload later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createSnapGithubOidcToken: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional. Makes this request safely retryable: identical retries within the 24-hour retention window replay the original response (with an `Idempotency-Replayed: true` response header) instead of re-executing the mutation. A duplicate received while the first request is still in flight responds `409` with a `Retry-After` header. A retry of a request whose response could not be recorded (neither JSON nor UTF-8 text, or a body over 64 KB) responds `409` without `Retry-After`: the request never runs again. Reusing the key with a different request (different method, path, or body) responds `422`. The value must be non-empty and no longer than 255 visible ASCII characters, or the request responds `400`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSnapGithubOidcTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description The upload token */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapCiTokenResponse"];
+                };
+            };
+            /** @description GitHub did not sign the ID token for Probara, or it expired (`snap_oidc_token_invalid`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The owner of the repository has no connected GitHub App (`github_app_not_installed`), no project uses the repository (`github_repository_not_linked`), the setting is off (`snap_oidc_not_enabled`), or the ID token is of another commit, branch or pull request (`snap_commit_mismatch`, `snap_branch_mismatch`, `snap_pull_request_mismatch`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Several projects use the repository and accept these uploads: send the code of one as `project` (`snap_project_ambiguous`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The body is not valid (`validation_failed`), or the workflow event is not push, pull_request, merge_group, schedule or workflow_dispatch on a branch (`snap_oidc_event_unsupported`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests from this address, or too many failed lookups for this repository owner; `Retry-After` tells when to try again (`too_many_requests`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description GitHub did not answer (`github_unavailable`), or this environment has no GitHub App (`github_app_not_configured`) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createSnapTokenlessToken: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional. Makes this request safely retryable: identical retries within the 24-hour retention window replay the original response (with an `Idempotency-Replayed: true` response header) instead of re-executing the mutation. A duplicate received while the first request is still in flight responds `409` with a `Retry-After` header. A retry of a request whose response could not be recorded (neither JSON nor UTF-8 text, or a body over 64 KB) responds `409` without `Retry-After`: the request never runs again. Reusing the key with a different request (different method, path, or body) responds `422`. The value must be non-empty and no longer than 255 visible ASCII characters, or the request responds `400`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSnapTokenlessTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description The upload token */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapCiTokenResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not available for this repository, without telling why (`snap_tokenless_unavailable`), or GitHub says otherwise: `snap_github_run_not_found`, `snap_github_run_not_active`, `snap_commit_mismatch`, `snap_branch_mismatch` or `snap_pull_request_mismatch` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Several projects use the repository and accept these uploads: send the code of one as `project` (`snap_project_ambiguous`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The body is not valid (`validation_failed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests from this address, or too many failed lookups for this repository owner; `Retry-After` tells when to try again (`too_many_requests`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description GitHub did not answer (`github_unavailable`), or this environment has no GitHub App (`github_app_not_configured`) */
             503: {
                 headers: {
                     [name: string]: unknown;

@@ -5,7 +5,7 @@
 import type { SnapBuild } from './api.js';
 import { envReader } from './ci.js';
 import { createIdempotencyKey, ProbaraApiError } from './client.js';
-import { resolveConfig, type ProbaraOptions } from './config.js';
+import type { ProbaraOptions } from './config.js';
 import { createConsoleLogger, redact, type Logger } from './logger.js';
 import {
   clientOf,
@@ -17,11 +17,19 @@ import {
   secretsOf,
   type RuntimeOptions,
 } from './runtime.js';
+import {
+  explainSnapRefusal,
+  resolveSnapConnection,
+  signInForCommit,
+  snapForkNonce,
+  snapSecretsOf,
+} from './snap-credentials.js';
 import { snapNonceOf } from './snap-settings.js';
 
 /**
  * Options of {@link finalizeSnapBuildByNonce}. The connection falls back to the `PROBARA_*`
- * variables like a reporter's (`PROBARA_API_TOKEN`, `PROBARA_PROJECT`, `PROBARA_BASE_URL`).
+ * variables like a reporter's (`PROBARA_API_TOKEN`, `PROBARA_PROJECT`, `PROBARA_BASE_URL`), then to the sign-in of the
+ * job on GitHub Actions, as for {@link uploadSnapScreenshots}.
  */
 export interface FinalizeSnapOptions
   extends
@@ -81,10 +89,11 @@ export async function finalizeSnapBuildByNonce(
     const logger = safeLogger(createConsoleLogger({ debug: false }), secretsOf({}, process.env));
     return failed(logger, OPTIONS_NOT_AN_OBJECT);
   }
-  const secrets = secretsOf(options, options.env ?? process.env);
+  const secrets = snapSecretsOf(options, options.env ?? process.env);
   try {
-    return await finalize(options);
-  } catch (error) {
+    return await finalize(options, secrets);
+  } catch (thrown) {
+    const error = explainSnapRefusal(thrown);
     const message = redact(messageOf(error), secrets);
     const logger = safeLogger(options.logger ?? createConsoleLogger({ debug: false }), secrets);
     logger.error(`${FAILURE}: ${message}`);
@@ -98,9 +107,12 @@ export async function finalizeSnapBuildByNonce(
   }
 }
 
-async function finalize(options: FinalizeSnapOptions): Promise<SnapFinalizeSummary> {
+async function finalize(
+  options: FinalizeSnapOptions,
+  secrets: string[],
+): Promise<SnapFinalizeSummary> {
   const env = options.env ?? process.env;
-  const resolution = resolveConfig(
+  const connection = resolveSnapConnection(
     {
       enabled: options.enabled,
       apiToken: options.apiToken,
@@ -117,19 +129,27 @@ async function finalize(options: FinalizeSnapOptions): Promise<SnapFinalizeSumma
     },
     env,
   );
-  const logger = loggerOf(resolution, options, env);
+  const { resolution, login } = connection;
+  const logger = safeLogger(loggerOf(resolution, options, env), secrets);
   if (!resolution.ok && resolution.disabled) {
     logger.debug(resolution.reason);
     return { status: 'disabled' };
   }
   if (!resolution.ok) return failed(logger, resolution.problems.join('; '));
   const { config } = resolution;
-  const ciNonce = snapNonceOf(options.nonce, env);
-  if (ciNonce === undefined) return failed(logger, NONCE_MISSING);
+  const nonce = snapNonceOf(options.nonce, env);
+  if (nonce === undefined) return failed(logger, NONCE_MISSING);
+  const ciNonce = login === 'github-tokenless' ? snapForkNonce(nonce, env) : nonce;
+  const session = await signInForCommit({ login, config, options, logger, secrets });
 
   const name = options.buildName ?? envReader(env)('PROBARA_SNAP_BUILD_NAME');
-  const build = await clientOf(config, options, logger).finalizeSnapBuildByNonce(
-    config.projectId,
+  const build = await clientOf(
+    session.config,
+    options,
+    logger,
+    session.apiToken,
+  ).finalizeSnapBuildByNonce(
+    session.config.projectId,
     { ...(name === undefined ? {} : { name }), ciNonce },
     { idempotencyKey: createIdempotencyKey() },
   );

@@ -6,6 +6,7 @@ import {
   resolveAdapterSetup,
 } from './adapter.js';
 import type { Logger } from './logger.js';
+import { createReporter } from './reporter.js';
 import type { TestResultInput } from './result.js';
 
 const TOKEN = 'probara_app_secret-token';
@@ -93,6 +94,40 @@ describe('resolveAdapterSetup', () => {
     const stderr = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     setup.core.logger?.debug('shown');
     expect(stderr.mock.calls).toEqual([['[probara] shown']]);
+  });
+
+  it('lets a job without a token that can sign in to Snap send its screenshots, and only them', async () => {
+    const { lines, logger } = recordingLogger();
+    const env = {
+      GITHUB_ACTIONS: 'true',
+      GITHUB_EVENT_NAME: 'push',
+      ACTIONS_ID_TOKEN_REQUEST_URL: 'https://pipelines.actions.test/oidc',
+      ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'gh-request-token',
+      PROBARA_PROJECT: 'SHOP',
+    };
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    const setup = resolveAdapterSetup({ env, logger, fetch }, { ...context, snap: true });
+
+    expect(setup.snapOnly).toBe(true);
+    const reporter = createReporter(setup.core);
+    expect(reporter).toMatchObject({ enabled: false, acceptsResults: true });
+    reporter.addResult(result('passed'));
+    expect(await reporter.complete()).toMatchObject({ status: 'disabled', errors: [] });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(lines).toEqual([
+      'info: The API token is not set: this job sends only its Snap screenshots, not its test results',
+    ]);
+
+    const snapless = resolveAdapterSetup({ env, logger }, context);
+    expect(snapless.snapOnly).toBe(false);
+    expect(createReporter(snapless.core).enabled).toBe(false);
+    expect(lines.at(-1)).toContain('error: Probara reporting is off: The API token is not set');
+    for (const change of [{ PROBARA_API_TOKEN: TOKEN }, { PROBARA_ENABLED: 'false' }]) {
+      const other = { env: { ...env, ...change }, logger };
+      expect(resolveAdapterSetup(other, { ...context, snap: true }).snapOnly).toBe(false);
+    }
+    const faulty = { ...context, snap: true, adapterProblems: ['snapMode must be ci'] };
+    expect(resolveAdapterSetup({ env, logger }, faulty).snapOnly).toBe(false);
   });
 
   it('still reads the project codes while reporting is off, for the results file', () => {

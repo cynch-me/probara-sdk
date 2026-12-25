@@ -54,6 +54,7 @@ import {
   runUrlOf,
   safeLogger,
   secretsOf,
+  SNAP_ONLY,
   sourceFieldOf,
   type RuntimeOptions,
 } from './runtime.js';
@@ -562,6 +563,13 @@ function startReporter(options: ReporterOptions): ProbaraReporter {
   const resolution = resolveConfig(options, env, now === undefined ? {} : { now });
   const logger = loggerOf(resolution, options, env);
 
+  if ((options as { [SNAP_ONLY]?: unknown })[SNAP_ONLY] === true) {
+    logger.info(
+      'The API token is not set: this job sends only its Snap screenshots, not its test results',
+    );
+    const reporter = inactiveReporter(() => emptySummary('disabled'), sinkOf(options, logger));
+    return { ...reporter, acceptsResults: true };
+  }
   if (!resolution.ok && resolution.disabled) {
     logger.debug(resolution.reason);
     for (const warning of resolution.warnings) logger.debug(warning);

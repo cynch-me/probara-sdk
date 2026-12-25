@@ -230,6 +230,7 @@ export interface ResolveConfigContext {
 type Env = Readonly<Record<string, string | undefined>>;
 
 const DEFAULT_BASE_URL = 'https://app.probara.net';
+export const TOKEN_MISSING = 'The API token is not set: pass apiToken or set PROBARA_API_TOKEN';
 const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_RETRIES = 4;
 const DEFAULT_ATTACHMENT_CONCURRENCY = 2;
@@ -1011,7 +1012,7 @@ export function resolveConfig(
     };
   }
   if (apiToken === undefined && !settings.invalid.has('apiToken')) {
-    problems.push('The API token is not set: pass apiToken or set PROBARA_API_TOKEN');
+    problems.push(TOKEN_MISSING);
   }
   if (projectId === undefined && !settings.invalid.has('projectId')) {
     problems.push('The project is not set: pass projectId or set PROBARA_PROJECT');

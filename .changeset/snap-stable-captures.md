@@ -12,7 +12,6 @@ differences against baselines taken before.
 
 New options: `viewports`, `padding`, `clip`, `maskColor`, `css`, `animations`, `diff`, `tag`, `description`,
 `locale` and `baseName`, and the attribute `data-probara-snap` (`transparent`, `removed`, `blackout`).
-Probara Snap does not take `diff`, `tag` and `description` yet: they are left out with a warning.
 
 `@probara/core` exports `createSnapPage`, `settleSnapPage` and `checkSnapOptions` for adapters, in place of
 `checkSnapThreshold`, `snapStabilizingCss`, `SNAP_HIDE_ATTRIBUTE` and `SNAP_MASK_ATTRIBUTE`.

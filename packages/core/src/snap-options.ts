@@ -196,11 +196,6 @@ export interface SnapStory {
 
 /** What is said of a screenshot, and how it is compared: the same in every framework. */
 export interface SnapDetails {
-  /**
-   * How different two pixels must be to count as a change, from 0 (any difference) to 1. Probara's
-   * default when unset.
-   */
-  threshold?: number | undefined;
   /** How this screenshot is compared: a preset or detectors, instead of the setting of the project. */
   diff?: SnapDiff | undefined;
   /** Tags of the screenshot. */
@@ -219,6 +214,14 @@ export interface SnapOrigin {
   story?: SnapStory | undefined;
   /** The Probara package that took it, when not the one that uploads it. */
   sdk?: SnapTool | undefined;
+}
+
+/** The file format of a screenshot, where the framework takes more than one. */
+export interface SnapImageFormat {
+  /** `jpeg` makes smaller files of pages full of photos, at the cost of exact pixels. Defaults to `png`. */
+  type?: 'png' | 'jpeg' | undefined;
+  /** The quality of a `jpeg`, from 0 to 100. */
+  quality?: number | undefined;
 }
 
 /** How the page is held still. */
@@ -382,6 +385,16 @@ function checkDiff(diff: unknown): void {
   }
 }
 
+/** Whether `diff` is a comparison Probara takes. */
+export function isSnapDiff(diff: unknown): diff is SnapDiff {
+  try {
+    checkDiff(diff);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function isText(value: unknown): value is string {
   return typeof value === 'string' && value.trim() !== '';
 }
@@ -407,30 +420,23 @@ function checkStabilize(stabilize: unknown): void {
   if (unknown !== undefined) fail(`"${unknown}" is no stabilization step`);
 }
 
+function checkImageFormat({ type, quality }: Record<string, unknown>): void {
+  if (type !== undefined && type !== 'png' && type !== 'jpeg') fail('type must be png or jpeg');
+  if (quality === undefined) return;
+  if (!Number.isInteger(quality) || (quality as number) < 0 || (quality as number) > 100) {
+    fail('quality must be a whole number from 0 to 100');
+  }
+  if (type !== 'jpeg') fail('quality is for the type jpeg alone');
+}
+
 /** Refuses a wrong value of the options every framework shares, before anything is captured. */
-export function checkSnapOptions(options: SnapDetails & SnapSettling): void {
-  const {
-    threshold,
-    diff,
-    tag,
-    description,
-    locale,
-    baseName,
-    stabilize,
-    animations,
-    timeout,
-    css,
-  } = options as Record<string, unknown>;
-  if (
-    threshold !== undefined &&
-    !(typeof threshold === 'number' && threshold >= 0 && threshold <= 1)
-  ) {
-    fail('threshold must be a number from 0 to 1');
+export function checkSnapOptions(options: SnapDetails & SnapSettling & SnapImageFormat): void {
+  const { diff, tag, description, locale, baseName, stabilize, animations, timeout, css } =
+    options as Record<string, unknown>;
+  if ('threshold' in options) {
+    fail('threshold is no option any more: use diff, such as "tolerant" or { detectors }');
   }
   if (diff !== undefined) checkDiff(diff);
-  if (diff !== undefined && threshold !== undefined) {
-    fail('diff and threshold cannot be used together');
-  }
   if (tag !== undefined && !isTextOrTexts(tag))
     fail('tag must be a non-blank text, or a list of them');
   if (description !== undefined && typeof description !== 'string')
@@ -447,4 +453,5 @@ export function checkSnapOptions(options: SnapDetails & SnapSettling): void {
     fail('timeout must be a number of milliseconds');
   }
   if (css !== undefined && typeof css !== 'string') fail('css must be a text');
+  checkImageFormat(options as Record<string, unknown>);
 }

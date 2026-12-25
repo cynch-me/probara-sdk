@@ -65,13 +65,14 @@ export interface ProbaraSnapOptions extends SnapCommonOptions {
 export interface SnapFacts {
   /** What was taken; a screenshot when unset. */
   kind?: 'aria' | 'text';
+  /** For an ARIA snapshot taken with a screenshot: the name of that screenshot. */
+  parentName?: string;
   /** The extension of the file of a text snapshot, such as `json`. */
   extension?: string;
   /** Such as `chromium`. */
   browser?: string;
   viewport?: SnapSize;
   colorMode?: 'light' | 'dark';
-  threshold?: number;
   /** The page the screenshot was taken of, when it is an http or https URL. */
   url?: string;
   browserVersion?: string;
@@ -103,7 +104,7 @@ export function snapFactsOf(
   options: SnapDetails & SnapOrigin,
   page: SnapPageFacts | undefined,
 ): SnapFacts {
-  const { threshold, diff, tag, description, baseName, story, sdk } = options;
+  const { diff, tag, description, baseName, story, sdk } = options;
   const locale = options.locale ?? page?.locale;
   const url = snapPageUrl(page?.url);
   return {
@@ -117,7 +118,6 @@ export function snapFactsOf(
         }),
     ...(url === undefined ? {} : { url }),
     ...(locale === undefined ? {} : { locale }),
-    ...(threshold === undefined ? {} : { threshold }),
     ...(diff === undefined ? {} : { diff }),
     ...(tag === undefined ? {} : { tags: typeof tag === 'string' ? [tag] : [...tag] }),
     ...(description === undefined ? {} : { description }),

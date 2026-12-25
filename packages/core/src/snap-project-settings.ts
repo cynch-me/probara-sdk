@@ -4,9 +4,9 @@
  * nothing: the repository names its own default branch.
  */
 import type { SnapSettingsResponse } from './api.js';
-import type { ResolvedConfig } from './config.js';
 import type { Logger } from './logger.js';
 import { clientOf, messageOf, type RuntimeOptions } from './runtime.js';
+import type { SnapSession } from './snap-credentials.js';
 
 /** What the Snap settings of a project say of the branch its builds are compared with. */
 export interface SnapProjectBranches {
@@ -27,7 +27,7 @@ function branchesOf({ defaultBaseBranch, effective }: SnapSettingsResponse): Sna
 
 /** Reads the branches once per project in a process. Never rejects, and never warns. */
 export function snapProjectBranches(
-  config: ResolvedConfig,
+  { config, apiToken }: SnapSession,
   options: RuntimeOptions,
   logger: Logger,
 ): Promise<SnapProjectBranches> {
@@ -42,6 +42,7 @@ export function snapProjectBranches(
     { ...config, maxRetries: Math.min(config.maxRetries, 1) },
     options,
     quiet,
+    apiToken,
   );
   const read = client
     .getSnapSettings(config.projectId)

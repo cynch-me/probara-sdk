@@ -774,7 +774,7 @@
           "Snap"
         ],
         "summary": "List the screenshot comparisons of a build",
-        "description": "One item per screenshot pair of the build: its `status` (`added`, `removed`, `unchanged`, `changed`, `pending`, `error` or `skipped`, a baseline screenshot a subset build did not send), `score`, review status, whether a diff mask can be downloaded, the change `fingerprint` and `layoutShift`, and the baseline and compared screenshots with their stored size, capture metadata and the test the reporter linked. Without `status`, every comparison in review order: `error`, `changed`, `added`, `removed`, `pending`, `unchanged`, `skipped`, then the highest score first, then by name; with `status`, those comparisons in comparison order. `limit` goes up to 500. Pass the returned `nextCursor` as `cursor` for the next page. Read the image of each screenshot under its own `buildUlid`: a baseline screenshot belongs to the base build or, in a merge queue build, to the pull request build that approved it. Readable by whoever can read the project.",
+        "description": "One item per screenshot pair of the build: its `status` (`added`, `removed`, `unchanged`, `changed`, `pending`, `error`, `skipped`, a baseline screenshot a subset build did not send, and `failure` or `retried-failure`, the image of a failed test, with a later attempt of it or not), `score`, `comparedWith` (the diff settings used and whether the screenshot or the project set them), `retryPassed` (whether a later attempt of the failed test passed), review status, whether a diff mask can be downloaded, the change `fingerprint` and `layoutShift` (its `alignment` lists the vertical bands of each image and the row each one goes to when both are lined up), and the baseline and compared screenshots with their stored size, capture metadata and the test the reporter linked. Without `status`, every comparison in review order: `error`, `failure`, `changed`, `added`, `removed`, `pending`, `unchanged`, `retried-failure`, `skipped`, then the highest score first, then by name; with `status`, those comparisons in comparison order. `limit` goes up to 500. Pass the returned `nextCursor` as `cursor` for the next page. Read the image of each screenshot under its own `buildUlid`: a baseline screenshot belongs to the base build or, in a merge queue build, to the pull request build that approved it. Readable by whoever can read the project.",
         "security": [
           {
             "bearerAuth": []
@@ -831,12 +831,14 @@
                 "unchanged",
                 "changed",
                 "error",
-                "skipped"
+                "skipped",
+                "failure",
+                "retried-failure"
               ],
-              "description": "Only the diffs with this status. Without it, every diff of the build in review order: error, changed, added, removed, pending, unchanged, skipped, then the highest score first, then by name."
+              "description": "Only the diffs with this status. Without it, every diff of the build in review order: error, failure, changed, added, removed, pending, unchanged, retried-failure, skipped, then the highest score first, then by name."
             },
             "required": false,
-            "description": "Only the diffs with this status. Without it, every diff of the build in review order: error, changed, added, removed, pending, unchanged, skipped, then the highest score first, then by name.",
+            "description": "Only the diffs with this status. Without it, every diff of the build in review order: error, failure, changed, added, removed, pending, unchanged, retried-failure, skipped, then the highest score first, then by name.",
             "name": "status",
             "in": "query"
           }
@@ -905,7 +907,7 @@
           "Snap"
         ],
         "summary": "Read the diff mask of a changed screenshot",
-        "description": "Streams the PNG mask of the changed pixels of a comparison whose `maskAvailable` is true. The response is `image/png` with `X-Content-Type-Options: nosniff`. A single byte range (`Range: bytes=start-end`, with `If-Range`) answers `206`; a range past the end answers `416`. Readable by whoever can read the project.",
+        "description": "Streams the PNG mask of the changed pixels of a comparison whose `maskAvailable` is true. The response carries `X-Content-Type-Options: nosniff` and a `Content-Security-Policy` that runs nothing. A single byte range (`Range: bytes=start-end`, with `If-Range`) answers `206`; a range past the end answers `416`. Readable by whoever can read the project.",
         "security": [
           {
             "bearerAuth": []
@@ -1012,8 +1014,8 @@
         "tags": [
           "Snap"
         ],
-        "summary": "Upload a screenshot file",
-        "description": "Stores the raw request body, a PNG image, under its SHA-256. `Content-Type: image/png` and `Content-Length` are required. The body must hash to `sha256`, start with a PNG header, weigh at most 33554432 bytes and measure at most 20000 pixels per side and 40000000 pixels in total. A digest a build of a project the caller can open already holds answers `stored: false`; the organization keeps one copy of each file. A file a pending build declared is kept until that build ends. Files do not count against the organization storage. A file no screenshot references is deleted after 24 hours. Binary uploads are HTTP only, not MCP operations. Requires `runs.execute` and `test-cases.write`.",
+        "summary": "Upload a file of a screenshot",
+        "description": "Stores the raw request body under its SHA-256: an image (PNG, JPEG, WebP, AVIF or GIF, whose first frame is compared), a text (`text/plain`, `application/json`, `application/yaml`, `text/yaml`, `application/xml`, `text/xml`, `text/html`, `text/markdown`, `text/css`, `application/javascript`, `text/javascript`) or a ZIP trace. `Content-Length` is required. Images and traces are told by their content, whatever `Content-Type` says; a text needs its `Content-Type` and must be UTF-8. The body must hash to `sha256` and weigh at most 52428800 bytes. SVG is refused. A digest a build of a project the caller can open already holds answers `stored: false`; the organization keeps one copy of each file. A file a pending build declared is kept until that build ends. Files do not count against the organization storage. A file no screenshot references is deleted after 24 hours. Binary uploads are HTTP only, not MCP operations. Requires `runs.execute` and `test-cases.write`.",
         "security": [
           {
             "bearerAuth": []
@@ -1059,6 +1061,102 @@
           "required": true,
           "content": {
             "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/avif": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/gif": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "text/plain": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "application/yaml": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "text/yaml": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "application/xml": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "text/xml": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "text/html": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "text/markdown": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "text/css": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "application/javascript": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "text/javascript": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "application/zip": {
               "schema": {
                 "type": "string",
                 "format": "binary"
@@ -1118,7 +1216,7 @@
             }
           },
           "422": {
-            "description": "The body is not the PNG the path names (`validation_failed`); `details.reason` is one of `content_type_not_png`, `content_length_required`, `file_too_large`, `content_signature_mismatch`, `image_side_too_large`, `image_too_many_pixels`, `content_length_mismatch`, `sha256_mismatch`",
+            "description": "The body is not a file Snap takes, or not the one the path names (`validation_failed`); `details.reason` is one of `content_length_required`, `file_too_large`, `content_signature_mismatch`, `image_empty`, `content_length_mismatch`, `sha256_mismatch`",
             "content": {
               "application/json": {
                 "schema": {
@@ -1133,14 +1231,14 @@
         }
       }
     },
-    "/api/v1/projects/{projectId}/snap/builds/{buildUlid}/screenshots/{screenshotUlid}/image": {
+    "/api/v1/projects/{projectId}/snap/builds/{buildUlid}/screenshots/{screenshotUlid}/file": {
       "get": {
-        "operationId": "getSnapScreenshotImage",
+        "operationId": "downloadSnapScreenshotFile",
         "tags": [
           "Snap"
         ],
-        "summary": "Read the image of a screenshot",
-        "description": "Streams the PNG of a screenshot of this build. The response is `image/png` with `X-Content-Type-Options: nosniff`. A single byte range (`Range: bytes=start-end`, with `If-Range`) answers `206`; a range past the end answers `416`. Readable by whoever can read the project.",
+        "summary": "Download the file of a screenshot",
+        "description": "Streams the whole file of a screenshot as an attachment: an image in its own type, and any text, HTML too, as `text/plain`. The response carries `X-Content-Type-Options: nosniff` and a `Content-Security-Policy` that runs nothing. A single byte range (`Range: bytes=start-end`, with `If-Range`) answers `206`; a range past the end answers `416`. Readable by whoever can read the project.",
         "security": [
           {
             "bearerAuth": []
@@ -1179,9 +1277,39 @@
         ],
         "responses": {
           "200": {
-            "description": "The image",
+            "description": "The file",
             "content": {
               "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/avif": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/gif": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "text/plain": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
@@ -1241,6 +1369,138 @@
         }
       }
     },
+    "/api/v1/projects/{projectId}/snap/builds/{buildUlid}/screenshots/{screenshotUlid}/image": {
+      "get": {
+        "operationId": "getSnapScreenshotImage",
+        "tags": [
+          "Snap"
+        ],
+        "summary": "Read the image of a screenshot",
+        "description": "Streams the image of a screenshot of this build, in the type it was uploaded. The response carries `X-Content-Type-Options: nosniff` and a `Content-Security-Policy` that runs nothing. A single byte range (`Range: bytes=start-end`, with `If-Range`) answers `206`; a range past the end answers `416`. Readable by whoever can read the project.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The project code, for example `SHOP`.",
+              "example": "SHOP"
+            },
+            "required": true,
+            "description": "The project code, for example `SHOP`.",
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "required": true,
+            "name": "buildUlid",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "required": true,
+            "name": "screenshotUlid",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/avif": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/gif": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The requested byte range (`Content-Range`)"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller cannot access the project (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No project with this code, or no build with this ULID in it (`not_found`); or no screenshot with this ULID in the build, or it is a text",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "The range selects no byte; `Content-Range: bytes */<size>`"
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
     "/api/v1/projects/{projectId}/snap/builds/{buildUlid}/shards/{shardUlid}:finalize": {
       "post": {
         "operationId": "finalizeSnapShard",
@@ -1248,7 +1508,7 @@
           "Snap"
         ],
         "summary": "Finalize a shard",
-        "description": "Records the screenshots of the shard, up to 5000, each naming an uploaded file by `sha256`. A build holds one screenshot per test (`test.automationKey`), `name`, `browser`, `viewport` and `colorMode`; without a test the other four identify it. A shard with no screenshots is finalized too: it charges nothing and counts toward the shard total. `testReport` says how the tests of the shard ended: a build whose tests did not pass is still compared, but is never a baseline. The whole shard is charged against the plan’s monthly Snap screenshot allowance (calendar month, UTC): it is stored entirely or not at all. A build without a nonce is finalized by its single shard; a build with a shard total, once that many shards are finalized; a build with a nonce and no total, only by `POST …/builds/{buildUlid}:finalize`. Finalizing a shard again with the same screenshots and test report answers the build unchanged and charges nothing. Records `snap_build.finalized` when the build is finalized and `snap_build.limit_reached` when the allowance refuses it. Requires `runs.execute` and `test-cases.write`.",
+        "description": "Records the screenshots of the shard, up to 5000, each naming an uploaded file by `sha256`. `trace` names an uploaded ZIP file the same way. A build holds one screenshot per test (`test.automationKey`), `name`, `kind`, `browser`, `viewport`, `colorMode` and `repeat`; without a test the others identify it. Each repeat is compared with repeat 0 of the baseline. `kind` says what the file is: an `image`; a `text` or an `aria` snapshot, compared by digest; or a `failure`, the image of a failed test (one per `test.retry`), which is stored but never compared. `diff` says how the image is compared, over the setting of the project: a preset (`strict`, `sensitive`, `standard`, `tolerant` or `relaxed`, from the one that reports most to the one that reports least) or an object with 1 to 8 `detectors` and an `antialiasing` mode. Each detector counts the pixels whose color differs by more than `colorThreshold` and reports a change when they cover `minDiffArea` or more. An `aria` snapshot whose `parentName` names an image of the same test, browser, viewport, color mode and repeat in the same request hangs from it and is not charged; every other screenshot is. A shard with no screenshots is finalized too: it charges nothing and counts toward the shard total. `testReport` says how the tests of the shard ended: a build whose tests did not pass is still compared, but is never a baseline. The whole shard is charged against the plan’s monthly Snap screenshot allowance (calendar month, UTC): it is stored entirely or not at all. A build without a nonce is finalized by its single shard; a build with a shard total, once that many shards are finalized; a build with a nonce and no total, only by `POST …/builds/{buildUlid}:finalize`. Finalizing a shard again with the same screenshots and test report answers the build unchanged and charges nothing. Records `snap_build.finalized` when the build is finalized and `snap_build.limit_reached` when the allowance refuses it. Requires `runs.execute` and `test-cases.write`.",
         "security": [
           {
             "bearerAuth": []
@@ -1350,7 +1610,7 @@
             }
           },
           "422": {
-            "description": "A field is invalid, or two screenshots of the build share one test, name, browser, viewport and color mode (`validation_failed`)",
+            "description": "A field is invalid, a file is not what its `kind` or `trace` takes, or two screenshots of the build share one test, name, kind, browser, viewport, color mode and repeat (`validation_failed`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1583,7 +1843,7 @@
           "Snap"
         ],
         "summary": "Read the Snap settings of a project",
-        "description": "The default base branch and the auto-approved branches of the project as stored (null when not set), whether auto-approval is on, and `effective`, the values Probara uses: an unset `defaultBaseBranch` follows the default branch of the linked GitHub repository, or `main`, and unset `autoApprovedBranches` follow the default base branch. Readable by whoever can read the project, and by a CI app token.",
+        "description": "The default base branch and the auto-approved branches of the project as stored (null when not set), whether auto-approval is on, and `effective`, the values Probara uses: an unset `defaultBaseBranch` follows the default branch of the linked GitHub repository, or `main`, and unset `autoApprovedBranches` follow the default base branch. `diff` is how the images of the project are compared, null for `standard`. Readable by whoever can read the project, and by a CI app token.",
         "security": [
           {
             "bearerAuth": []
@@ -2135,6 +2395,202 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/snap/ci-tokens/github-oidc": {
+      "post": {
+        "operationId": "createSnapGithubOidcToken",
+        "tags": [
+          "Snap"
+        ],
+        "summary": "Exchange a GitHub Actions ID token for an upload token",
+        "description": "Answers a token of 10 minutes for the project that uses the repository as its default one and has `githubOidcEnabled`. Ask GitHub for the ID token with the origin of Probara as audience. The token makes and reads Snap builds and reads the Snap settings; it only uploads to builds of the commit, branch, pull request and run of the ID token. `commit` is `GITHUB_SHA`; on a `pull_request` event, `headCommit` is the head commit of the pull request. `token` goes as `Authorization: Bearer` in the upload calls of the project `projectCode` until `expiresAt`. Turning the setting off revokes it. Send no credential here.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSnapGithubOidcTokenRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The upload token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnapCiTokenResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "GitHub did not sign the ID token for Probara, or it expired (`snap_oidc_token_invalid`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The owner of the repository has no connected GitHub App (`github_app_not_installed`), no project uses the repository (`github_repository_not_linked`), the setting is off (`snap_oidc_not_enabled`), or the ID token is of another commit, branch or pull request (`snap_commit_mismatch`, `snap_branch_mismatch`, `snap_pull_request_mismatch`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Several projects use the repository and accept these uploads: send the code of one as `project` (`snap_project_ambiguous`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is not valid (`validation_failed`), or the workflow event is not push, pull_request, merge_group, schedule or workflow_dispatch on a branch (`snap_oidc_event_unsupported`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests from this address, or too many failed lookups for this repository owner; `Retry-After` tells when to try again (`too_many_requests`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "GitHub did not answer (`github_unavailable`), or this environment has no GitHub App (`github_app_not_configured`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
+      }
+    },
+    "/api/v1/snap/ci-tokens/github-tokenless": {
+      "post": {
+        "operationId": "createSnapTokenlessToken",
+        "tags": [
+          "Snap"
+        ],
+        "summary": "Get an upload token for the pull request of a fork",
+        "description": "For a `pull_request` run of a fork, which GitHub gives no secret and no ID token. Probara asks GitHub whether the run is in progress in `owner`/`repository` for that commit, branch and open pull request, and answers a token of 10 minutes. It only creates, uploads and finalizes builds of that commit: it reads nothing, and its builds become a baseline only once a person accepts them. `commit` is the head commit of the pull request, and the `ciNonce` of its builds starts with the run id and a hyphen. Needs `tokenlessEnabled` and the repository as the default one of the project. `token` goes as `Authorization: Bearer` in the upload calls of the project `projectCode` until `expiresAt`. Turning the setting off revokes it. Send no credential here.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSnapTokenlessTokenRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The upload token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnapCiTokenResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not available for this repository, without telling why (`snap_tokenless_unavailable`), or GitHub says otherwise: `snap_github_run_not_found`, `snap_github_run_not_active`, `snap_commit_mismatch`, `snap_branch_mismatch` or `snap_pull_request_mismatch`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Several projects use the repository and accept these uploads: send the code of one as `project` (`snap_project_ambiguous`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is not valid (`validation_failed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests from this address, or too many failed lookups for this repository owner; `Retry-After` tells when to try again (`too_many_requests`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "GitHub did not answer (`github_unavailable`), or this environment has no GitHub App (`github_app_not_configured`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
       }
     }
   },
@@ -2878,6 +3334,108 @@
           "shardUlid",
           "missingFiles"
         ]
+      },
+      "CreateSnapGithubOidcTokenRequest": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16384,
+            "description": "The GitHub Actions ID token, requested with the origin of Probara as audience."
+          },
+          "commit": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$",
+            "description": "The commit of the build: GITHUB_SHA."
+          },
+          "headCommit": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$",
+            "description": "The head commit of the pull request, when commit is its merge commit."
+          },
+          "pullRequestNumber": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "description": "The open pull request of a pushed commit. A pull_request or merge_group run already names it."
+          },
+          "project": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32,
+            "description": "The project code. Needed when several projects use the repository."
+          }
+        },
+        "required": [
+          "token",
+          "commit"
+        ],
+        "additionalProperties": false
+      },
+      "CreateSnapTokenlessTokenRequest": {
+        "type": "object",
+        "properties": {
+          "owner": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The owner of the repository of the run."
+          },
+          "repository": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The name, without the owner."
+          },
+          "runId": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "description": "GITHUB_RUN_ID."
+          },
+          "runAttempt": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "description": "GITHUB_RUN_ATTEMPT."
+          },
+          "job": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "GITHUB_JOB."
+          },
+          "commit": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{40}$",
+            "description": "The head commit of the pull request, not its merge commit."
+          },
+          "branch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "The head branch of the pull request in the fork."
+          },
+          "pullRequestNumber": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "project": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32,
+            "description": "The project code. Needed when several projects use the repository."
+          }
+        },
+        "required": [
+          "owner",
+          "repository",
+          "runId",
+          "runAttempt",
+          "job",
+          "commit",
+          "branch",
+          "pullRequestNumber"
+        ],
+        "additionalProperties": false
       },
       "ErrorResponse": {
         "type": "object",
@@ -5096,7 +5654,8 @@
           },
           "screenshotCount": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "description": "The charged screenshots: images, texts, failure screenshots, and ARIA snapshots without a parent."
           },
           "diffCounts": {
             "type": "object",
@@ -5128,6 +5687,14 @@
               "skipped": {
                 "type": "integer",
                 "minimum": 0
+              },
+              "failure": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "retried-failure": {
+                "type": "integer",
+                "minimum": 0
               }
             },
             "required": [
@@ -5137,9 +5704,11 @@
               "unchanged",
               "changed",
               "error",
-              "skipped"
+              "skipped",
+              "failure",
+              "retried-failure"
             ],
-            "description": "Screenshots of the build by comparison status."
+            "description": "Screenshots of the build by comparison status. failure and retried-failure count the screenshots of failed tests, which are no changes."
           },
           "runUlid": {
             "type": [
@@ -5962,7 +6531,8 @@
           },
           "screenshotCount": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "description": "The charged screenshots: images, texts, failure screenshots, and ARIA snapshots without a parent."
           },
           "diffCounts": {
             "type": "object",
@@ -5994,6 +6564,14 @@
               "skipped": {
                 "type": "integer",
                 "minimum": 0
+              },
+              "failure": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "retried-failure": {
+                "type": "integer",
+                "minimum": 0
               }
             },
             "required": [
@@ -6003,9 +6581,11 @@
               "unchanged",
               "changed",
               "error",
-              "skipped"
+              "skipped",
+              "failure",
+              "retried-failure"
             ],
-            "description": "Screenshots of the build by comparison status."
+            "description": "Screenshots of the build by comparison status. failure and retried-failure count the screenshots of failed tests, which are no changes."
           },
           "runUlid": {
             "type": [
@@ -6129,12 +6709,93 @@
           "finalizedAt"
         ]
       },
+      "SnapCiTokenResponse": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The bearer token, valid for 10 minutes."
+          },
+          "expiresAt": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "projectCode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "expiresAt",
+          "projectCode"
+        ]
+      },
       "SnapColorMode": {
         "type": "string",
         "enum": [
           "light",
           "dark"
         ]
+      },
+      "SnapDiffConfig": {
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "strict",
+              "sensitive",
+              "standard",
+              "tolerant",
+              "relaxed"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "detectors": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "colorThreshold": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1,
+                      "description": "How much the color of a pixel must change to count, from 0 (any change) to 1."
+                    },
+                    "minDiffArea": {
+                      "type": "string",
+                      "maxLength": 64,
+                      "description": "How much of the image must change: pixels (20px), a share (0.5%), or the smaller of both (min(20px, 0.02%)). A change of exactly this size is reported."
+                    }
+                  },
+                  "required": [
+                    "colorThreshold",
+                    "minDiffArea"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 1,
+                "maxItems": 8
+              },
+              "antialiasing": {
+                "type": "string",
+                "enum": [
+                  "classic",
+                  "subpixel",
+                  "off"
+                ],
+                "description": "classic (default) leaves out the pixels that differ by anti-aliasing; subpixel also leaves out text drawn again less than a pixel away, but reports recolored edges; off counts every pixel."
+              }
+            },
+            "required": [
+              "detectors"
+            ],
+            "additionalProperties": false
+          }
+        ],
+        "description": "How screenshots are compared: a preset, from the most sensitive to the least (strict, sensitive, standard, tolerant, relaxed), or 1 to 8 detectors. The screenshot changed when any detector finds a change."
       },
       "SnapDiffItem": {
         "type": "object",
@@ -6179,7 +6840,11 @@
           },
           "maskAvailable": {
             "type": "boolean",
-            "description": "True when the diff mask of a changed screenshot can be downloaded."
+            "description": "True when the diff mask of a changed screenshot can be downloaded. A changed text, or a pair of images too large to compare, has none."
+          },
+          "alignedMaskAvailable": {
+            "type": "boolean",
+            "description": "True when the mask of layoutShift.alignment can be downloaded."
           },
           "fingerprint": {
             "type": [
@@ -6187,6 +6852,36 @@
               "null"
             ],
             "description": "Identifies the change of a changed screenshot; changes that look alike share it."
+          },
+          "comparedWith": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "diff": {
+                "$ref": "#/components/schemas/SnapDiffConfig"
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "screenshot",
+                  "project"
+                ]
+              }
+            },
+            "required": [
+              "diff",
+              "source"
+            ],
+            "description": "The settings that compared the two images, and whether the screenshot or the project set them; null when no pixels were compared."
+          },
+          "retryPassed": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "For the screenshot of a failure: true when the last allowed attempt of its test sent no failure. Null for any other."
           },
           "layoutShift": {
             "type": [
@@ -6267,11 +6962,85 @@
                   ]
                 },
                 "description": "Areas of the mask that differ only because content moved."
+              },
+              "alignment": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "height": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "description": "Rows of the aligned view."
+                  },
+                  "base": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "sourceY": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "First of the rows in the image."
+                        },
+                        "y": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "First of the rows in the aligned view."
+                        },
+                        "height": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0
+                        }
+                      },
+                      "required": [
+                        "sourceY",
+                        "y",
+                        "height"
+                      ]
+                    }
+                  },
+                  "head": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "sourceY": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "First of the rows in the image."
+                        },
+                        "y": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "First of the rows in the aligned view."
+                        },
+                        "height": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0
+                        }
+                      },
+                      "required": [
+                        "sourceY",
+                        "y",
+                        "height"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "height",
+                  "base",
+                  "head"
+                ],
+                "description": "Both images lined up: each is cut where the other has rows it lacks, and the rows it does not fill are blank. Its mask is the aligned mask of the comparison. Null when whole rows cannot line them up."
               }
             },
             "required": [
               "moves",
-              "hidden"
+              "hidden",
+              "alignment"
             ],
             "description": "Content that moved rather than changed, in image pixels; null when nothing moved."
           },
@@ -6292,6 +7061,62 @@
                 "type": "string",
                 "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
               },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "image",
+                  "text",
+                  "aria",
+                  "failure"
+                ]
+              },
+              "contentType": {
+                "type": "string",
+                "enum": [
+                  "image/png",
+                  "image/jpeg",
+                  "image/webp",
+                  "image/avif",
+                  "image/gif",
+                  "text/plain",
+                  "application/json",
+                  "application/yaml",
+                  "text/yaml",
+                  "application/xml",
+                  "text/xml",
+                  "text/html",
+                  "text/markdown",
+                  "text/css",
+                  "application/javascript",
+                  "text/javascript",
+                  "application/zip"
+                ],
+                "description": "The type of the stored file, read from its content."
+              },
+              "parent": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "ulid": {
+                    "type": "string",
+                    "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "ulid",
+                  "name"
+                ],
+                "description": "The image an ARIA snapshot was taken with; null for any other."
+              },
+              "repeat": {
+                "type": "integer",
+                "minimum": 0
+              },
               "buildUlid": {
                 "type": "string",
                 "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
@@ -6340,23 +7165,193 @@
                 ]
               },
               "width": {
-                "type": "integer",
-                "exclusiveMinimum": 0,
-                "description": "Width of the stored image in pixels."
-              },
-              "height": {
-                "type": "integer",
-                "exclusiveMinimum": 0,
-                "description": "Height of the stored image in pixels."
-              },
-              "threshold": {
                 "type": [
-                  "number",
+                  "integer",
                   "null"
                 ],
-                "minimum": 0,
-                "maximum": 1,
-                "description": "The comparison threshold the reporter set."
+                "exclusiveMinimum": 0,
+                "description": "Width of the stored image in pixels; null for a text."
+              },
+              "height": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "exclusiveMinimum": 0,
+                "description": "Height of the stored image in pixels; null for a text."
+              },
+              "diff": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "strict",
+                      "sensitive",
+                      "standard",
+                      "tolerant",
+                      "relaxed"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "detectors": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "colorThreshold": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1,
+                              "description": "How much the color of a pixel must change to count, from 0 (any change) to 1."
+                            },
+                            "minDiffArea": {
+                              "type": "string",
+                              "maxLength": 64,
+                              "description": "How much of the image must change: pixels (20px), a share (0.5%), or the smaller of both (min(20px, 0.02%)). A change of exactly this size is reported."
+                            }
+                          },
+                          "required": [
+                            "colorThreshold",
+                            "minDiffArea"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "minItems": 1,
+                        "maxItems": 8
+                      },
+                      "antialiasing": {
+                        "type": "string",
+                        "enum": [
+                          "classic",
+                          "subpixel",
+                          "off"
+                        ],
+                        "description": "classic (default) leaves out the pixels that differ by anti-aliasing; subpixel also leaves out text drawn again less than a pixel away, but reports recolored edges; off counts every pixel."
+                      }
+                    },
+                    "required": [
+                      "detectors"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "How the reporter asked to compare it; null when it follows the project."
+              },
+              "traceAvailable": {
+                "type": "boolean",
+                "description": "True when the trace of its attempt can be downloaded."
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "locale": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "mediaType": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "screen",
+                  "print",
+                  null
+                ]
+              },
+              "document": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "width": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1000000
+                  },
+                  "height": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1000000
+                  }
+                },
+                "required": [
+                  "width",
+                  "height"
+                ]
+              },
+              "story": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "componentFile": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "play": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "mode": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "name",
+                  "componentFile",
+                  "tags",
+                  "play",
+                  "mode"
+                ]
               },
               "browserVersion": {
                 "type": [
@@ -6557,6 +7552,10 @@
             },
             "required": [
               "ulid",
+              "kind",
+              "contentType",
+              "parent",
+              "repeat",
               "buildUlid",
               "name",
               "browser",
@@ -6564,7 +7563,14 @@
               "colorMode",
               "width",
               "height",
-              "threshold",
+              "diff",
+              "traceAvailable",
+              "description",
+              "tags",
+              "locale",
+              "mediaType",
+              "document",
+              "story",
               "browserVersion",
               "url",
               "sdk",
@@ -6585,6 +7591,62 @@
                 "type": "string",
                 "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
               },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "image",
+                  "text",
+                  "aria",
+                  "failure"
+                ]
+              },
+              "contentType": {
+                "type": "string",
+                "enum": [
+                  "image/png",
+                  "image/jpeg",
+                  "image/webp",
+                  "image/avif",
+                  "image/gif",
+                  "text/plain",
+                  "application/json",
+                  "application/yaml",
+                  "text/yaml",
+                  "application/xml",
+                  "text/xml",
+                  "text/html",
+                  "text/markdown",
+                  "text/css",
+                  "application/javascript",
+                  "text/javascript",
+                  "application/zip"
+                ],
+                "description": "The type of the stored file, read from its content."
+              },
+              "parent": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "ulid": {
+                    "type": "string",
+                    "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "ulid",
+                  "name"
+                ],
+                "description": "The image an ARIA snapshot was taken with; null for any other."
+              },
+              "repeat": {
+                "type": "integer",
+                "minimum": 0
+              },
               "buildUlid": {
                 "type": "string",
                 "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
@@ -6633,23 +7695,193 @@
                 ]
               },
               "width": {
-                "type": "integer",
-                "exclusiveMinimum": 0,
-                "description": "Width of the stored image in pixels."
-              },
-              "height": {
-                "type": "integer",
-                "exclusiveMinimum": 0,
-                "description": "Height of the stored image in pixels."
-              },
-              "threshold": {
                 "type": [
-                  "number",
+                  "integer",
                   "null"
                 ],
-                "minimum": 0,
-                "maximum": 1,
-                "description": "The comparison threshold the reporter set."
+                "exclusiveMinimum": 0,
+                "description": "Width of the stored image in pixels; null for a text."
+              },
+              "height": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "exclusiveMinimum": 0,
+                "description": "Height of the stored image in pixels; null for a text."
+              },
+              "diff": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "strict",
+                      "sensitive",
+                      "standard",
+                      "tolerant",
+                      "relaxed"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "detectors": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "colorThreshold": {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1,
+                              "description": "How much the color of a pixel must change to count, from 0 (any change) to 1."
+                            },
+                            "minDiffArea": {
+                              "type": "string",
+                              "maxLength": 64,
+                              "description": "How much of the image must change: pixels (20px), a share (0.5%), or the smaller of both (min(20px, 0.02%)). A change of exactly this size is reported."
+                            }
+                          },
+                          "required": [
+                            "colorThreshold",
+                            "minDiffArea"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "minItems": 1,
+                        "maxItems": 8
+                      },
+                      "antialiasing": {
+                        "type": "string",
+                        "enum": [
+                          "classic",
+                          "subpixel",
+                          "off"
+                        ],
+                        "description": "classic (default) leaves out the pixels that differ by anti-aliasing; subpixel also leaves out text drawn again less than a pixel away, but reports recolored edges; off counts every pixel."
+                      }
+                    },
+                    "required": [
+                      "detectors"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "How the reporter asked to compare it; null when it follows the project."
+              },
+              "traceAvailable": {
+                "type": "boolean",
+                "description": "True when the trace of its attempt can be downloaded."
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "locale": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "mediaType": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "screen",
+                  "print",
+                  null
+                ]
+              },
+              "document": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "width": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1000000
+                  },
+                  "height": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1000000
+                  }
+                },
+                "required": [
+                  "width",
+                  "height"
+                ]
+              },
+              "story": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "componentFile": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "play": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "mode": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "name",
+                  "componentFile",
+                  "tags",
+                  "play",
+                  "mode"
+                ]
               },
               "browserVersion": {
                 "type": [
@@ -6850,6 +8082,10 @@
             },
             "required": [
               "ulid",
+              "kind",
+              "contentType",
+              "parent",
+              "repeat",
               "buildUlid",
               "name",
               "browser",
@@ -6857,7 +8093,14 @@
               "colorMode",
               "width",
               "height",
-              "threshold",
+              "diff",
+              "traceAvailable",
+              "description",
+              "tags",
+              "locale",
+              "mediaType",
+              "document",
+              "story",
               "browserVersion",
               "url",
               "sdk",
@@ -6877,7 +8120,10 @@
           "reviewedAt",
           "carriedForward",
           "maskAvailable",
+          "alignedMaskAvailable",
           "fingerprint",
+          "comparedWith",
+          "retryPassed",
           "layoutShift",
           "baseName",
           "base",
@@ -6915,7 +8161,9 @@
           "unchanged",
           "changed",
           "error",
-          "skipped"
+          "skipped",
+          "failure",
+          "retried-failure"
         ]
       },
       "SnapFileUploadResponse": {
@@ -6943,6 +8191,30 @@
             "minLength": 1,
             "maxLength": 255
           },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "image",
+              "text",
+              "aria",
+              "failure"
+            ],
+            "default": "image",
+            "description": "image; text (a text file, compared by its digest); aria (an ARIA snapshot, compared by its digest); failure (the screenshot of a failed test: stored and shown, never compared, reviewed or a baseline)."
+          },
+          "parentName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "For an ARIA snapshot: the name of the image of the same request, test, browser, viewport, color mode and repeat it was taken with. An ARIA snapshot with a parent is not charged."
+          },
+          "repeat": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000,
+            "default": 0,
+            "description": "Which repetition of the test took the screenshot, from 0. Every repetition compares with repetition 0 of the baseline and shares the history of the test; only repetition 0 is a baseline."
+          },
           "baseName": {
             "anyOf": [
               {
@@ -6966,6 +8238,11 @@
           "sha256": {
             "type": "string",
             "pattern": "^[0-9a-f]{64}$"
+          },
+          "trace": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "The digest of the Playwright trace (a ZIP file) of the attempt that took the screenshot. Declare and upload it like a screenshot file; it is not charged."
           },
           "browser": {
             "type": "string",
@@ -6994,10 +8271,157 @@
           "colorMode": {
             "$ref": "#/components/schemas/SnapColorMode"
           },
-          "threshold": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 1
+          "diff": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "strict",
+                  "sensitive",
+                  "standard",
+                  "tolerant",
+                  "relaxed"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "detectors": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "colorThreshold": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1,
+                          "description": "How much the color of a pixel must change to count, from 0 (any change) to 1."
+                        },
+                        "minDiffArea": {
+                          "type": "string",
+                          "maxLength": 64,
+                          "description": "How much of the image must change: pixels (20px), a share (0.5%), or the smaller of both (min(20px, 0.02%)). A change of exactly this size is reported."
+                        }
+                      },
+                      "required": [
+                        "colorThreshold",
+                        "minDiffArea"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 1,
+                    "maxItems": 8
+                  },
+                  "antialiasing": {
+                    "type": "string",
+                    "enum": [
+                      "classic",
+                      "subpixel",
+                      "off"
+                    ],
+                    "description": "classic (default) leaves out the pixels that differ by anti-aliasing; subpixel also leaves out text drawn again less than a pixel away, but reports recolored edges; off counts every pixel."
+                  }
+                },
+                "required": [
+                  "detectors"
+                ],
+                "additionalProperties": false
+              }
+            ],
+            "description": "How this image is compared, instead of the setting of the project: a preset or detectors."
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "maxItems": 50,
+            "description": "Tags of the screenshot; those of its test go in test."
+          },
+          "locale": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "The language of the page."
+          },
+          "mediaType": {
+            "type": "string",
+            "enum": [
+              "screen",
+              "print"
+            ],
+            "description": "The CSS media type the page was drawn for."
+          },
+          "document": {
+            "type": "object",
+            "properties": {
+              "width": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 1000000
+              },
+              "height": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 1000000
+              }
+            },
+            "required": [
+              "width",
+              "height"
+            ],
+            "description": "The size of the whole page in CSS pixels."
+          },
+          "story": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 512
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "componentFile": {
+                "type": "string",
+                "maxLength": 1024
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "maxItems": 50
+              },
+              "play": {
+                "type": "boolean",
+                "description": "Whether the story has a play function."
+              },
+              "mode": {
+                "type": "string",
+                "maxLength": 128,
+                "description": "The mode the story was rendered in."
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "description": "The Storybook story the screenshot shows."
           },
           "test": {
             "type": "object",
@@ -7161,6 +8585,68 @@
           "autoApprovalEnabled": {
             "type": "boolean"
           },
+          "diff": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "strict",
+                  "sensitive",
+                  "standard",
+                  "tolerant",
+                  "relaxed"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "detectors": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "colorThreshold": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1,
+                          "description": "How much the color of a pixel must change to count, from 0 (any change) to 1."
+                        },
+                        "minDiffArea": {
+                          "type": "string",
+                          "maxLength": 64,
+                          "description": "How much of the image must change: pixels (20px), a share (0.5%), or the smaller of both (min(20px, 0.02%)). A change of exactly this size is reported."
+                        }
+                      },
+                      "required": [
+                        "colorThreshold",
+                        "minDiffArea"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "minItems": 1,
+                    "maxItems": 8
+                  },
+                  "antialiasing": {
+                    "type": "string",
+                    "enum": [
+                      "classic",
+                      "subpixel",
+                      "off"
+                    ],
+                    "description": "classic (default) leaves out the pixels that differ by anti-aliasing; subpixel also leaves out text drawn again less than a pixel away, but reports recolored edges; off counts every pixel."
+                  }
+                },
+                "required": [
+                  "detectors"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stored diff settings; null when not set."
+          },
           "effective": {
             "type": "object",
             "properties": {
@@ -7172,19 +8658,30 @@
                   "string",
                   "null"
                 ]
+              },
+              "diff": {
+                "$ref": "#/components/schemas/SnapDiffConfig"
               }
             },
             "required": [
               "defaultBaseBranch",
-              "autoApprovedBranches"
+              "autoApprovedBranches",
+              "diff"
             ],
             "description": "The values Probara uses, with the unset ones resolved. autoApprovedBranches is null when auto-approval is off."
+          },
+          "githubOidcEnabled": {
+            "type": "boolean"
+          },
+          "tokenlessEnabled": {
+            "type": "boolean"
           }
         },
         "required": [
           "defaultBaseBranch",
           "autoApprovedBranches",
           "autoApprovalEnabled",
+          "diff",
           "effective"
         ]
       },

@@ -23,6 +23,9 @@ export interface RuntimeOptions {
   now?: (() => Date) | undefined;
 }
 
+/** Marks the options of a reporter whose job sends only its Snap screenshots: it has no API token. */
+export const SNAP_ONLY = Symbol('probara.snapOnly');
+
 type Env = NonNullable<RuntimeOptions['env']>;
 
 const TRUE_VALUES = /^(?:true|1|yes|on)$/i;
@@ -79,11 +82,12 @@ export function clientOf(
   config: ResolvedConfig,
   options: RuntimeOptions,
   logger: Logger,
+  apiToken: ClientOptions['apiToken'] = config.apiToken,
 ): ProbaraClient {
   const { now } = options;
   return createClient({
     baseUrl: config.baseUrl,
-    apiToken: config.apiToken,
+    apiToken,
     timeoutMs: config.timeoutMs,
     maxRetries: config.maxRetries,
     logger,

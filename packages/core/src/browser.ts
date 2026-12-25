@@ -81,6 +81,7 @@ export {
   type SnapDetails,
   type SnapDiff,
   type SnapDiffDetector,
+  type SnapImageFormat,
   type SnapHookTools,
   type SnapOrigin,
   type SnapPadding,

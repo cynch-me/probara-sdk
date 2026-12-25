@@ -208,7 +208,11 @@ async function judgeReports(
 ): Promise<Finished> {
   const { io, logger } = context;
   const dryRun = values.get('dry-run') === true;
-  const setup = resolveSetup(options, io.env, { requireCredentials: !dryRun, now: io.now });
+  const setup = resolveSetup(options, io.env, {
+    requireCredentials: !dryRun,
+    forkReports: true,
+    now: io.now,
+  });
   logger.debugEnabled = setup.kind === 'ready' ? setup.config.debug : values.get('debug') === true;
   const { written, problems } = await writtenSince(before, patterns, io.cwd);
   const reports: TestReport[] = [];
@@ -281,7 +285,10 @@ async function judgeReports(
     logger.warn(`The exit code stays ${code}`);
   }
   const failed = reportingFailures(summary);
-  if (failed.length > 0) logger.warn(`Reporting to Probara failed (${failed.join(', ')})`);
+  // Why a fork could not report was already logged.
+  const isFork = setup.kind === 'ready' && setup.config.fork !== undefined;
+  if (failed.length > 0 && !isFork)
+    logger.warn(`Reporting to Probara failed (${failed.join(', ')})`);
   const excused = code !== EXIT_OK && decision?.status === 'excused';
   return { exitCode: excused ? EXIT_OK : code, files, tests, summary };
 }

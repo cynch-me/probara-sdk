@@ -321,10 +321,14 @@ async function readSelection(
     };
   } catch (error) {
     // Only a guard: core refuses a malformed run.ulid, and listRunCaseKeys never rejects.
-    const { apiToken, env } = setup.core;
-    const secrets = [apiToken, (env ?? process.env).PROBARA_API_TOKEN].filter(
-      (secret): secret is string => typeof secret === 'string' && secret !== '',
-    );
+    const { apiToken, githubToken, env = process.env } = setup.core;
+    const secrets = [
+      apiToken,
+      githubToken,
+      env.PROBARA_API_TOKEN,
+      env.PROBARA_GITHUB_TOKEN,
+      env.GITHUB_TOKEN,
+    ].filter((secret): secret is string => typeof secret === 'string' && secret !== '');
     logger?.warn(
       selectionFailed(
         ulid,

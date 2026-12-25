@@ -11,6 +11,7 @@ export const API_OPERATIONS: readonly OperationSelector[] = [
   { path: '/api/v1/runs/{runUlid}/case-keys', method: 'get' },
   { path: '/api/v1/projects/{projectId}/stability/ci-policy', method: 'post' },
   { path: '/api/v1/projects/{projectId}/stability/ci-known-tests', method: 'get' },
+  { path: '/api/v1/public/stability/fork-credentials', method: 'post' },
   { path: '/api/v1/projects/{projectId}/gherkin-sync', method: 'post' },
   { path: '/api/v1/projects/{projectId}/snap/builds', method: 'post' },
   { path: '/api/v1/projects/{projectId}/snap/builds', method: 'get' },

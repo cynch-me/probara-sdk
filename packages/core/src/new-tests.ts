@@ -5,6 +5,7 @@
  * or its tests less trusted, by a list that could not be read.
  */
 import { resolveConfig, type ProbaraOptions } from './config.js';
+import { ForkCredentialError } from './fork-credential.js';
 import { redact } from './logger.js';
 import { createRepeatRules, type RepeatPlan, type RepeatRules } from './repeat-rules.js';
 import { fanOutByCase, toReportEntry, type TestResultInput } from './result.js';
@@ -27,7 +28,7 @@ export async function loadRepeatPlan(
 ): Promise<RepeatPlan | undefined> {
   const env = options.env ?? process.env;
   try {
-    const resolution = resolveConfig(options, env);
+    const resolution = resolveConfig(options, env, { forkReports: true });
     if (!resolution.ok) return undefined;
     const { config } = resolution;
     const logger = loggerOf(resolution, options, env);
@@ -54,7 +55,8 @@ export async function loadRepeatPlan(
         faultyPercent,
       };
     } catch (error) {
-      logger.warn(
+      // A refused credential was already logged.
+      logger[error instanceof ForkCredentialError ? 'debug' : 'warn'](
         `Could not read the known tests of ${config.projectId}, so new tests are not repeated: ${redact(messageOf(error), [config.apiToken])}`,
       );
       return undefined;

@@ -209,3 +209,13 @@ export type StabilityKnownTestsPage =
 
 /** A test a project knows. */
 export type StabilityKnownTest = StabilityKnownTestsPage['items'][number];
+
+type CreateForkCredential = paths['/api/v1/public/stability/fork-credentials']['post'];
+
+/** The body of {@link ProbaraClient.createForkCredential}. */
+export type ForkCredentialRequest = NonNullable<
+  CreateForkCredential['requestBody']
+>['content']['application/json'];
+
+/** A short credential for the reports of a pull request from a fork. */
+export type ForkCredential = CreateForkCredential['responses'][201]['content']['application/json'];

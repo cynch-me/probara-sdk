@@ -342,3 +342,37 @@ process.exit(${code});`,
     expect(JSON.parse(readFileSync(join(dir, 'args.json'), 'utf8'))).toEqual(args);
   });
 });
+
+describe('a pull request from a fork', () => {
+  const FORK = {
+    PROBARA_API_TOKEN: '',
+    GITHUB_ACTIONS: 'true',
+    GITHUB_EVENT_NAME: 'pull_request',
+    GITHUB_RUN_ID: '4242',
+    GITHUB_TOKEN: 'ghs_job_token',
+  };
+  const both = async () => {
+    const files = { 'a.xml': ONLY_QUARANTINED };
+    const wrapped = await cli(['run', '--junit', 'a.xml', '--', ...command(files, 1)], FORK);
+    const imported = await cli(['import', 'junit', 'a.xml', '--fail-on-failed-tests'], FORK);
+    for (const run of [wrapped, imported]) {
+      expect(run.stdout + run.stderr).not.toContain(FORK.GITHUB_TOKEN);
+    }
+    return { wrapped, imported };
+  };
+
+  it('reports with the credential Probara gives the job', async () => {
+    fake.acceptForks('PRB');
+    const { wrapped, imported } = await both();
+    expect([wrapped.exitCode, imported.exitCode]).toEqual([0, 0]);
+    expect(sent()).toHaveLength(4);
+  });
+
+  it('keeps the exit code of the tests when Probara refuses, and says so once', async () => {
+    const { wrapped, imported } = await both();
+    expect([wrapped.exitCode, imported.exitCode]).toEqual([1, 3]);
+    expect(wrapped.stderr.match(/fork/g)).toHaveLength(1 + 1);
+    writeFileSync(join(dir, 'a.xml'), report(passing('adds')));
+    expect((await cli(['import', 'junit', 'a.xml'], FORK)).exitCode).toBe(0);
+  });
+});

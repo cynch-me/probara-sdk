@@ -162,7 +162,8 @@ export async function preview(
   { io, logger }: Pick<CommandContext, 'io' | 'logger'>,
 ): Promise<QuarantineSummary | undefined> {
   const token = io.env.PROBARA_API_TOKEN?.trim() ?? '';
-  if (setup.kind !== 'ready' || setup.projectCode === undefined || token === '') {
+  const credentials = token !== '' || (setup.kind === 'ready' && setup.config.fork !== undefined);
+  if (setup.kind !== 'ready' || setup.projectCode === undefined || !credentials) {
     logger.info('Quarantine was not read: it needs PROBARA_API_TOKEN and a project');
     return undefined;
   }
@@ -216,7 +217,11 @@ export function importReports(format: ReportFormat) {
     const gate = values.get('fail-on-failed-tests') === true;
     const options = reportOptionsOf(command, values, context, clientName);
 
-    const setup = resolveSetup(options, io.env, { requireCredentials: !dryRun, now: io.now });
+    const setup = resolveSetup(options, io.env, {
+      requireCredentials: !dryRun,
+      forkReports: true,
+      now: io.now,
+    });
     logger.debugEnabled =
       setup.kind === 'ready' ? setup.config.debug : values.get('debug') === true;
     // Core's reporter resolves the same options and logs these warnings itself, but only when it
@@ -308,7 +313,9 @@ export function importReports(format: ReportFormat) {
     const summary = await sendReports(reports, gathered, outcome, { options, setup }, context);
     const problems = reportingFailures(summary);
     let exitCode = EXIT_OK;
-    if (problems.length > 0) {
+    // The author of a fork can do nothing about it: the log says why, and the tests decide.
+    const isFork = setup.kind === 'ready' && setup.config.fork !== undefined;
+    if (problems.length > 0 && !isFork) {
       exitCode = EXIT_REPORTING_FAILED;
       logger.error(`Exit 1: reporting to Probara failed (${problems.join(', ')})`);
       logRunLeftOpen(summary, setup.kind === 'ready' && 'ulid' in setup.config.run, logger);

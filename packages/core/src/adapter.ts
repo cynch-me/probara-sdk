@@ -92,7 +92,7 @@ export function resolveAdapterSetup(
     rootDir: options.rootDir ?? context.rootDir,
     clientName: context.clientName,
   };
-  const resolution = resolveConfig(resolved, env);
+  const resolution = resolveConfig(resolved, env, { forkReports: true });
   const debug = resolution.ok
     ? resolution.config.debug
     : (resolveBooleanSetting(options.debug, 'debug', 'PROBARA_DEBUG', env).value ?? false);

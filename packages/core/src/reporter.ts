@@ -56,6 +56,7 @@ import {
 } from './result.js';
 import {
   clientOf,
+  configSecrets,
   isOptionsObject,
   loggerOf,
   messageOf,
@@ -69,6 +70,7 @@ import {
 } from './runtime.js';
 import { headerOf, writeResultsFile, type ResultsFileHeader } from './results-file.js';
 import { policyClientOf } from './stability-policy.js';
+import { ForkCredentialError } from './fork-credential.js';
 import { toSingleLine, truncate } from './text.js';
 import { uploadFactsOf, type UploadFacts, type UploadOptions } from './upload.js';
 
@@ -593,7 +595,10 @@ function adapterProblemsOf(options: ReporterOptions): string[] {
 function startReporter(options: ReporterOptions): ProbaraReporter {
   const env = options.env ?? process.env;
   const now = options.now;
-  const resolution = resolveConfig(options, env, now === undefined ? {} : { now });
+  const resolution = resolveConfig(options, env, {
+    forkReports: true,
+    ...(now === undefined ? {} : { now }),
+  });
   const logger = loggerOf(resolution, options, env);
 
   if (!resolution.ok && resolution.disabled) {
@@ -612,7 +617,7 @@ function startReporter(options: ReporterOptions): ProbaraReporter {
       client = clientOf(config, options, logger);
       problems = [];
     } catch (error) {
-      problems = [redact(messageOf(error), [config.apiToken])];
+      problems = [redact(messageOf(error), configSecrets(config))];
     }
   } else {
     for (const warning of resolution.warnings) logger.warn(warning);
@@ -654,7 +659,7 @@ export async function previewQuarantine(
   outcome: RunOutcome,
   options: RuntimeOptions = {},
 ): Promise<QuarantineSummary | undefined> {
-  const secrets = [config.apiToken];
+  const secrets = configSecrets(config);
   const logger = safeLogger(
     options.logger ?? createConsoleLogger({ debug: config.debug }),
     secrets,
@@ -669,21 +674,29 @@ export async function previewQuarantine(
       return [];
     }
   };
+  let refused = false;
   const decision = await createQuarantineDecider({
     config: { ...config, quarantine: config.quarantine === 'off' ? 'off' : 'dry-run' },
     policyClient: policyClientOf(config, options, logger),
     entriesOf,
     titleOf,
     projectOf: (entry) => projectOfCase(entry.caseDisplayId, config),
-    describeError: (error) => redact(messageOf(error), secrets),
+    describeError: (error) => {
+      refused ||= error instanceof ForkCredentialError;
+      return redact(messageOf(error), secrets);
+    },
   }).decide(outcome);
-  if (decision !== undefined) logDecision(decision, logger);
+  if (decision !== undefined) logDecision(decision, logger, refused);
   return decision;
 }
 
-function logDecision(quarantine: QuarantineSummary, logger: Logger): void {
-  const level =
-    quarantine.status === 'unavailable' || quarantine.reason !== undefined ? 'warn' : 'info';
+/** Logs a decision; `refused` when the reason was already logged: a fork without a credential. */
+function logDecision(quarantine: QuarantineSummary, logger: Logger, refused: boolean): void {
+  const level = refused
+    ? 'debug'
+    : quarantine.status === 'unavailable' || quarantine.reason !== undefined
+      ? 'warn'
+      : 'info';
   for (const line of quarantineLines(quarantine)) logger[level](line);
 }
 
@@ -769,14 +782,19 @@ function activeReporter(
   /** The failures Probara recorded, and those of them recorded as quarantined, by identity. */
   const recordedFailures = new Set<string>();
   const recordedQuarantined = new Set<string>();
-  const clean = (text: string) => redact(text, [config.apiToken]);
+  const clean = (text: string) => redact(text, configSecrets(config));
+  /** Whether Probara gave the job of a fork no credential, which was logged when it happened. */
+  let refused = false;
   const { quarantinedIn, decide } = createQuarantineDecider({
     config,
     policyClient: policyClientOf(config, options, logger),
     entriesOf: (input) => (convert(input) ?? []).map(({ conversion }) => conversion.entry),
     titleOf,
     projectOf: (entry) => projectOfCase(entry.caseDisplayId, config),
-    describeError: (error) => clean(messageOf(error)),
+    describeError: (error) => {
+      refused ||= error instanceof ForkCredentialError;
+      return clean(messageOf(error));
+    },
   });
   const summary = emptySummary('empty');
   const warned = new Set<string>();
@@ -1110,6 +1128,7 @@ function activeReporter(
       session.reportsRecorded += 1;
     } catch (error) {
       session.failed = true;
+      refused ||= error instanceof ForkCredentialError;
       notSent(session, batch);
       addError(session, errorOf(clean(reportFailureOf(error)), error));
     }
@@ -1325,7 +1344,7 @@ function activeReporter(
           : `The run ${run.displayId} was left open: ${run.url}`;
       const reasons = errors.map((error) => error.message).join('; ');
       const to = multi ? ` to ${session.projectId}` : '';
-      logger.error(
+      logger[refused ? 'debug' : 'error'](
         `${plural(count, 'result was', 'results were')} not sent${to}: ${reasons}. ${where}`,
       );
     }
@@ -1347,7 +1366,7 @@ function activeReporter(
       {
         path,
         header: async () => headerOf(config, runs, await facts),
-        secrets: [config.apiToken],
+        secrets: configSecrets(config),
         logger,
         replace: replaceResultsFile,
       },
@@ -1408,7 +1427,7 @@ function activeReporter(
   }
 
   function logQuarantine(): void {
-    if (summary.quarantine !== undefined) logDecision(summary.quarantine, logger);
+    if (summary.quarantine !== undefined) logDecision(summary.quarantine, logger, refused);
   }
 
   async function finish(outcome: RunOutcome | undefined): Promise<ReportSummary> {

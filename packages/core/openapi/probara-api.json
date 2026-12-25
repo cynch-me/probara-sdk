@@ -1390,6 +1390,94 @@
         }
       }
     },
+    "/api/v1/public/stability/fork-credentials": {
+      "post": {
+        "operationId": "createStabilityForkCredential",
+        "tags": [
+          "Test stability"
+        ],
+        "summary": "Exchange the GitHub token of a forked pull request",
+        "description": "Lets a GitHub Actions job of a pull request from a fork, which has no secrets, report its results. Probara asks GitHub whether the `GITHUB_TOKEN` belongs to one repository connected to the project and whether the workflow run is running now for a pull request from another repository. The credential lasts at most six hours and only reads the quarantine policy and the known tests and sends reports, for this project and this workflow run attempt. Its reports never change the state of a test nor create test cases. Needs no Probara key and the project setting `acceptForkUploads`.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateStabilityForkCredentialInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StabilityForkCredential"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused (`not_found`). The answer never says which check failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid body (`validation_failed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (`too_many_requests`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
+      }
+    },
     "/api/v1/runs/{runUlid}/case-keys": {
       "get": {
         "operationId": "listRunCaseKeys",
@@ -2551,6 +2639,35 @@
           "shardUlid",
           "missingFiles"
         ]
+      },
+      "CreateStabilityForkCredentialInput": {
+        "type": "object",
+        "properties": {
+          "projectCode": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "The code of the project, such as `SHOP`."
+          },
+          "workflowRunId": {
+            "type": "string",
+            "pattern": "^[1-9]\\d{0,18}$",
+            "description": "The `GITHUB_RUN_ID` of the job."
+          },
+          "githubToken": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "^[\\x21-\\x7E]+$",
+            "description": "The `GITHUB_TOKEN` of the job. Probara checks it with GitHub and never stores it."
+          }
+        },
+        "required": [
+          "projectCode",
+          "workflowRunId",
+          "githubToken"
+        ],
+        "additionalProperties": false
       },
       "ErrorResponse": {
         "type": "object",
@@ -5384,6 +5501,22 @@
           "parameters",
           "status",
           "source"
+        ]
+      },
+      "StabilityForkCredential": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "Send it as `Authorization: Bearer` in the calls of this workflow run."
+          },
+          "expiresAt": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "token",
+          "expiresAt"
         ]
       },
       "StageResultAttachmentsResponse": {

@@ -24,6 +24,7 @@ import {
 import { isIssueUrlTemplate } from './links.js';
 import { isResultStatus, RESULT_STATUSES } from './result.js';
 import { sanitizeRunSource, type CiSource, type RunSource } from './source.js';
+import { forkJobOf, isPullRequestJob, type ForkJob } from './fork-credential.js';
 import { toMultiline, toSingleLine, truncate } from './text.js';
 
 /** A configuration value of a run by name: the value `name` of the configuration group `group`. */
@@ -77,6 +78,12 @@ export interface ProbaraOptions {
   enabled?: boolean | undefined;
   /** `PROBARA_API_TOKEN`. */
   apiToken?: string | undefined;
+  /**
+   * `PROBARA_GITHUB_TOKEN`, else `GITHUB_TOKEN`. For a pull request from a fork in GitHub Actions,
+   * which gets no API token: the token of the job, exchanged at Probara for a short credential that
+   * only reports this workflow run. Never used when there is an API token.
+   */
+  githubToken?: string | undefined;
   /** `PROBARA_PROJECT`: the project code (capital letters and digits), such as `SHOP`. */
   projectId?: string | undefined;
   /** `PROBARA_BASE_URL`. Defaults to `https://app.probara.net`. */
@@ -232,7 +239,10 @@ export interface ResolvedPolicyContext {
 export type QuarantineMode = 'on' | 'dry-run' | 'off';
 
 export interface ResolvedConfig {
+  /** Empty for the job of a fork (`fork`), which has none. */
   readonly apiToken: string;
+  /** The pull request job of a fork that reports with a credential of its own. */
+  readonly fork?: ForkJob;
   readonly projectId: string;
   readonly baseUrl: string;
   readonly run: ResolvedRun;
@@ -280,6 +290,11 @@ export type ConfigResolution =
 export interface ResolveConfigContext {
   /** The clock of the default run name. Defaults to the current time. */
   now?: () => Date;
+  /**
+   * Whether a pull request from a fork may use a credential of its own (`fork`): for what only
+   * reads the stability of the project and sends reports.
+   */
+  forkReports?: boolean;
 }
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -1115,9 +1130,6 @@ export function resolveConfig(
       warnings,
     };
   }
-  if (apiToken === undefined && !settings.invalid.has('apiToken')) {
-    problems.push('The API token is not set: pass apiToken or set PROBARA_API_TOKEN');
-  }
   if (projectId === undefined && !settings.invalid.has('projectId')) {
     problems.push('The project is not set: pass projectId or set PROBARA_PROJECT');
   }
@@ -1128,6 +1140,20 @@ export function resolveConfig(
     if (isHttpBaseUrl(baseUrlSetting.value)) baseUrl = baseUrlSetting.value.replace(/\/+$/, '');
     else
       problems.push(`${baseUrlSetting.label} must be an http(s) URL without a query or fragment`);
+  }
+
+  const githubToken =
+    settings.string(options.githubToken, 'githubToken', 'PROBARA_GITHUB_TOKEN')?.value ??
+    settings.read('GITHUB_TOKEN');
+  let fork: ForkJob | undefined;
+  if (apiToken === undefined && !settings.invalid.has('apiToken')) {
+    const missing = 'The API token is not set: pass apiToken or set PROBARA_API_TOKEN';
+    if (context.forkReports !== true || !isPullRequestJob(env)) problems.push(missing);
+    else {
+      const job = forkJobOf(githubToken, env, baseUrl);
+      if (typeof job === 'string') problems.push(`${missing}. Or ${job}`);
+      else fork = job;
+    }
   }
 
   const runOptions = options.run ?? {};
@@ -1266,13 +1292,14 @@ export function resolveConfig(
   const statusFilter = resolveStatusFilter(settings, options.statusFilter);
   const assignFailedTo = resolveAssignFailedTo(settings, options.assignFailedTo);
 
-  if (problems.length > 0 || apiToken === undefined || projectId === undefined) {
+  if (problems.length > 0 || projectId === undefined) {
     return { ok: false, disabled: false, problems, warnings };
   }
 
   const clientNameLine = clientName === undefined ? '' : toSingleLine(clientName);
   const config: ResolvedConfig = {
-    apiToken: apiToken.value,
+    apiToken: apiToken?.value ?? '',
+    ...(fork === undefined ? {} : { fork }),
     projectId: projectId.value,
     baseUrl,
     run,
@@ -1292,7 +1319,8 @@ export function resolveConfig(
     chunkSize,
     timeoutMs,
     maxRetries,
-    uploadAttachments,
+    // The credential of a fork cannot upload files.
+    uploadAttachments: uploadAttachments && fork === undefined,
     attachmentConcurrency,
     statusMapping,
     statusFilter,
@@ -1356,7 +1384,7 @@ export function reuseRuns<T extends ProbaraOptions & { env?: Env | undefined }>(
   runs: Readonly<Record<string, string>>,
 ): T {
   const env = options.env ?? process.env;
-  const resolution = resolveConfig(options, env);
+  const resolution = resolveConfig(options, env, { forkReports: true });
   if (!resolution.ok) return options;
   const { config } = resolution;
   const ulids: Record<string, string> = {};

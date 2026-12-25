@@ -46,6 +46,9 @@ export function policyClientOf(
     },
     options,
     debugOnly(logger),
+    (message) => {
+      logger.warn(message);
+    },
   );
 }
 

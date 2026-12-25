@@ -259,7 +259,7 @@ export default class ProbaraPlaywrightReporter implements Reporter {
         statusRules: setup.statusRules,
         projectCodes: setup.projectCodes,
       });
-      if (testContextRequested() && resolveConfig(setup.core, setup.core.env ?? process.env).ok) {
+      if (testContextRequested() && resolveConfig(setup.core, setup.core.env ?? process.env, { forkReports: true }).ok) {
         this.openTestContextRun(setup);
       } else {
         this.probara = createReporter(setup.core);

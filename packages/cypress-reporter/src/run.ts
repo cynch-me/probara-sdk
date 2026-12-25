@@ -526,7 +526,7 @@ export function testContextRun(): Promise<string | undefined> {
 /** The run the options reuse (`run.ulid`, `PROBARA_RUN_ULID`), which needs no opening. */
 function reusedRun(run: RunState): string | undefined {
   const { core } = run.setup;
-  const resolution = resolveConfig(core, core.env ?? process.env);
+  const resolution = resolveConfig(core, core.env ?? process.env, { forkReports: true });
   return resolution.ok && 'ulid' in resolution.config.run ? resolution.config.run.ulid : undefined;
 }
 

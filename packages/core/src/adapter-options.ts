@@ -10,6 +10,7 @@ import type { RuntimeOptions } from './runtime.js';
 const CORE_OPTIONS = {
   enabled: true,
   apiToken: true,
+  githubToken: true,
   projectId: true,
   baseUrl: true,
   run: true,

@@ -39,10 +39,11 @@ export interface CliLogger extends Logger {
   debugEnabled: boolean;
 }
 
-/** The secrets to keep out of every output: the token of the environment. */
+/** The secrets to keep out of every output: the tokens of the environment. */
 export function secretsOf(env: CliIO['env']): string[] {
-  const token = env.PROBARA_API_TOKEN?.trim();
-  return token === undefined || token === '' ? [] : [token];
+  return [env.PROBARA_API_TOKEN, env.PROBARA_GITHUB_TOKEN, env.GITHUB_TOKEN]
+    .map((token) => token?.trim() ?? '')
+    .filter((token) => token !== '');
 }
 
 export function createCliLogger(stderr: Writable, secrets: readonly string[]): CliLogger {

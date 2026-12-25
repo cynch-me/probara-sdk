@@ -50,6 +50,7 @@ export type FakeRoute =
   | 'gherkinSync'
   | 'stabilityPolicy'
   | 'knownTests'
+  | 'forkCredential'
   | 'snapCreateBuild'
   | 'snapGetBuild'
   | 'snapListBuilds'
@@ -235,6 +236,12 @@ export interface FakeProbara {
    * a time (100 by default).
    */
   setStability(projectId: string, stability: FakeStability): void;
+  /**
+   * Makes the project accept the reports of forks: a job gets the credential `probara_fork_<code>`,
+   * which reads the stability of that project and sends its reports, and nothing else. Any other
+   * exchange answers 404.
+   */
+  acceptForks(projectId: string): void;
   /** The run cases the reports assigned with `options.assignFailedTo`, in order. */
   assignments(): FakeAssignment[];
   /**
@@ -315,6 +322,9 @@ interface Script {
   from: number;
   until: number;
 }
+
+/** What the credential of a fork may call. */
+const FORK_ROUTES: ReadonlySet<FakeRoute> = new Set(['report', 'stabilityPolicy', 'knownTests']);
 
 const DEFAULT_CODES: Readonly<Record<number, string>> = {
   400: 'validation_failed',
@@ -503,6 +513,7 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
   let resultCount = 0;
   let uploadCount = 0;
   const stability = new Map<string, FakeStability>();
+  const forkProjects = new Set<string>();
   let caseCount = 0;
   let refCount = 0;
   const createdCases: FakeCase[] = [];
@@ -1257,6 +1268,8 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
         body: json(),
         projectId: policyPath[1],
       };
+    } else if (method === 'POST' && url.pathname === '/api/v1/public/stability/fork-credentials') {
+      entry = { route: 'forkCredential', method, path, headers, body: json() };
     } else if (method === 'GET' && knownTestsPath !== null) {
       entry = {
         route: 'knownTests',
@@ -1378,9 +1391,19 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
       return;
     }
     const bearer = headers.authorization?.startsWith('Bearer ') === true;
-    if (
-      (options.token !== undefined && headers.authorization !== `Bearer ${options.token}`) ||
-      (entry.route === 'caseKeys' && !bearer)
+    const forkProject = [...forkProjects].find(
+      (code) => headers.authorization === `Bearer probara_fork_${code}`,
+    );
+    if (forkProject !== undefined) {
+      const allowed = FORK_ROUTES.has(entry.route) && entry.projectId === forkProject;
+      if (!allowed) {
+        send(response, { status: 403 });
+        return;
+      }
+    } else if (
+      entry.route !== 'forkCredential' &&
+      ((options.token !== undefined && headers.authorization !== `Bearer ${options.token}`) ||
+        (entry.route === 'caseKeys' && !bearer))
     ) {
       send(response, { status: 401 });
       return;
@@ -1418,6 +1441,22 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
           stabilityPolicy(entry.projectId ?? '', entry.body as StabilityPolicyRequest),
         );
         return;
+      case 'forkCredential': {
+        const { projectCode } = entry.body as { projectCode?: string };
+        send(
+          response,
+          forkProjects.has(projectCode ?? '')
+            ? {
+                status: 201,
+                body: {
+                  token: `probara_fork_${projectCode ?? ''}`,
+                  expiresAt: Date.now() + 6 * 60 * 60 * 1000,
+                },
+              }
+            : { status: 404 },
+        );
+        return;
+      }
       case 'knownTests':
         send(response, knownTests(entry.projectId ?? '', url.searchParams));
         return;
@@ -1494,6 +1533,9 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
         .flatMap((request) => request.body as FakeStagedFile[]),
     run: (ulid) => runs.get(ulid),
     createdCases: () => [...createdCases],
+    acceptForks(projectId) {
+      forkProjects.add(projectId);
+    },
     setStability(projectId, project) {
       stability.set(projectId, project);
     },

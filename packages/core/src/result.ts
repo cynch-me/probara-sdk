@@ -94,6 +94,8 @@ export interface TestResultInput {
    * relative to the root of the repository; never part of the key.
    */
   file?: string;
+  /** The line of `file` the test begins at, from 1. Only the summary has it: it is never sent. */
+  line?: number;
   /**
    * The path the code owners are looked up by when it is not the file, absolute or relative to the
    * root directory: `shop/cart/cart_test` for the Bazel target `//shop/cart:cart_test`.

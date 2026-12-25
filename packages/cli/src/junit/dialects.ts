@@ -36,6 +36,8 @@ export interface LeftOut {
 export interface DialectMapping {
   /** Whether the tool writes a test it runs again as one more testcase with the same name. */
   repeatsTestcases?: true;
+  /** Whether the `line` of a testcase counts from 0. */
+  linesFromZero?: true;
   /** The testcases that are tests of their own, in document order. */
   testcases(suite: JUnitSuite): JUnitTestCase[];
   /**
@@ -242,6 +244,7 @@ const jest: DialectMapping = {
 
 const pytest: DialectMapping = {
   ...base,
+  linesFromZero: true,
   // The classname is the module path: the `file` attribute of xunit1 would change every key.
   identity(testcase) {
     const parts = classAndName(testcase);

@@ -216,6 +216,10 @@ function convertTestCase(
   const attachments = attachmentsOf(testcase, label, context);
   const startedAt = startedAtOf(context.mapping, testcase, suite, context.document);
   const file = [testcase.file, suite.attributes.file].find((path) => path?.trim());
+  const line =
+    testcase.line === undefined
+      ? undefined
+      : testcase.line + (context.mapping.linesFromZero === true ? 1 : 0);
   const identity: TestResultInput['identity'] = {
     ...(parts.file === undefined ? {} : { file: parts.file }),
     titlePath,
@@ -234,6 +238,7 @@ function convertTestCase(
       ...execution,
       ...(executions.length === 1 ? {} : { attempt: index + 1 }),
       ...(file === undefined || parts.file !== undefined ? {} : { file: file.trim() }),
+      ...(line === undefined ? {} : { line }),
       ...(parts.suitePath === undefined ? {} : { suitePath: parts.suitePath }),
       ...(testcase.time === undefined || index !== main
         ? {}

@@ -356,6 +356,7 @@ export async function resultsOfCucumber(
           titlePath: [featureTitle, match === undefined ? elementName : match.scenario.name],
         },
         status,
+        ...(line === undefined ? {} : { line }),
         title: match === undefined ? elementName : match.scenario.name,
         suitePath: [
           ...directoriesOf(path),

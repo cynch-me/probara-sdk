@@ -38,6 +38,9 @@ export interface RunOutcome {
 /** A failure of a {@link QuarantineSummary}. */
 export interface QuarantineFailure {
   title: string;
+  /** The test file, from the root of the repository, and the line the test begins at, when known. */
+  file?: string;
+  line?: number;
   automationKey?: string;
   /** The case of the test, when it is known, and its page in Probara. */
   caseDisplayId?: string;
@@ -94,6 +97,7 @@ export function identityOf(entry: ReportResultEntry): string {
 /** One failure, as the entries it was reported with (one per linked case). */
 export interface JudgedFailure {
   title: string;
+  line?: number | undefined;
   /** Each entry with the quarantined test it matched, if any, and its case when it is known. */
   entries: readonly {
     entry: ReportResultEntry;
@@ -112,12 +116,22 @@ export interface Judgement {
   originalExitCode: number;
 }
 
+/** Where a failed test is: a line says nothing without its file. */
+export function placeOf(
+  { file }: ReportResultEntry,
+  line: number | undefined,
+): Pick<QuarantineFailure, 'file' | 'line'> {
+  if (file === undefined) return {};
+  return line !== undefined && Number.isSafeInteger(line) && line > 0 ? { file, line } : { file };
+}
+
 function labelOf(failure: JudgedFailure): QuarantineFailure {
   const [first] = failure.entries;
   const { automationKey, error } = first?.entry ?? {};
   const caseDisplayId = first?.caseDisplayId;
   return {
     title: failure.title,
+    ...(first === undefined ? {} : placeOf(first.entry, failure.line)),
     ...(automationKey === undefined ? {} : { automationKey }),
     ...(caseDisplayId === undefined ? {} : { caseDisplayId }),
     ...(first?.url === undefined ? {} : { url: first.url }),

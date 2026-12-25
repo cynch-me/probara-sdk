@@ -129,6 +129,44 @@ describe('probara import junit --fail-on-failed-tests', () => {
     expect(JSON.parse(readFileSync(join(dir, 'summary.json'), 'utf8'))).toEqual(document);
   });
 
+  it('gives the file and the line of each failed test, as its tool counts them', async () => {
+    const located = (name: string, attributes: string) =>
+      failing(name).replace('<testcase', `<testcase ${attributes}`);
+    const phpunit = report(
+      located('pays', 'file="tests/CartTest.php" line="14"'),
+      located('ships', 'file="tests/CartTest.php" line="soon"'),
+      located('adds', 'line="3"'),
+    );
+    const files = [
+      { title: 'Cart > pays', file: 'tests/CartTest.php', line: 14 },
+      { title: 'Cart > ships', file: 'tests/CartTest.php' },
+      { title: 'Cart > adds' },
+    ];
+    const placeOf = ({ title, file, line }: { title: string; file?: string; line?: number }) => ({
+      title,
+      ...(file === undefined ? {} : { file }),
+      ...(line === undefined ? {} : { line }),
+    });
+    interface Failed {
+      failedTests: { title: string; file?: string; line?: number }[];
+    }
+    const run = await importReport(phpunit, ['--json']);
+    const { summary } = JSON.parse(run.stdout) as { summary: Failed };
+    expect(summary.failedTests.map(placeOf)).toEqual(files);
+    const dry = await importReport(phpunit, ['--dry-run', '--json']);
+    const { failedTests } = JSON.parse(dry.stdout) as Failed;
+    expect(failedTests.map(placeOf)).toEqual(files);
+    // pytest counts lines from 0.
+    const pytest = phpunit.replace('name="unit"', 'name="pytest"');
+    const counted = JSON.parse((await importReport(pytest, ['--json'])).stdout) as {
+      summary: Failed;
+    };
+    expect(counted.summary.failedTests[0]).toMatchObject({ line: 15 });
+    const sent = fake.requestsTo('report').map(({ body }) => JSON.stringify(body));
+    expect(sent).toHaveLength(2);
+    expect(sent.join('')).not.toContain('"line"');
+  });
+
   it('reads the cases of the run only for a summary somebody asked for', async () => {
     await importReport(ANOTHER_FAILURE);
     expect(fake.requestsTo('caseKeys')).toHaveLength(0);

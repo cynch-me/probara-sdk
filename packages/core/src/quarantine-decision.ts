@@ -100,7 +100,7 @@ export function createQuarantineDecider({
             : caseUrlOf(config, projectId, caseDisplayId);
         entries.push({ entry, test, caseDisplayId, url });
       }
-      return { title: titleOf(input), entries };
+      return { title: titleOf(input), line: input.line, entries };
     };
     const judgedAll = (useQuarantine: boolean) =>
       Promise.all(failures.map((input) => judged(input, useQuarantine)));

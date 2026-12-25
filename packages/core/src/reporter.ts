@@ -42,6 +42,7 @@ import {
 } from './limits.js';
 import {
   identityOf,
+  placeOf,
   quarantineLines,
   type QuarantineFailure,
   type QuarantineSummary,
@@ -817,7 +818,13 @@ function activeReporter(
   /** Each test with a recorded failure: its last one, and whether its last result is that one. */
   const failedOnce = new Map<
     string,
-    { projectId: string; title: string; entry: ReportResultEntry; ended: boolean }
+    {
+      projectId: string;
+      title: string;
+      line: number | undefined;
+      entry: ReportResultEntry;
+      ended: boolean;
+    }
   >();
   const clean = (text: string) => redact(text, configSecrets(config));
   /** Whether Probara gave the job of a fork no credential, which was logged when it happened. */
@@ -981,7 +988,13 @@ function activeReporter(
           recordedFailures.add(identity);
           if (entry.quarantined === true) recordedQuarantined.add(identity);
           const { projectId } = session;
-          failedOnce.set(identity, { projectId, title: titleOf(input), entry, ended: true });
+          failedOnce.set(identity, {
+            projectId,
+            title: titleOf(input),
+            line: input.line,
+            entry,
+            ended: true,
+          });
         } else {
           const failure = failedOnce.get(identity);
           if (failure !== undefined) failure.ended = false;
@@ -1494,11 +1507,12 @@ function activeReporter(
             ),
           );
     const unnamed: QuarantineFailure[] = [];
-    for (const [identity, { projectId, title, entry, ended }] of failedOnce) {
+    for (const [identity, { projectId, title, line, entry, ended }] of failedOnce) {
       if (!(failures?.has(identity) ?? ended)) continue;
       const { automationKey, caseDisplayId, error } = entry;
       const test: FailedTest = {
         title,
+        ...placeOf(entry, line),
         ...(automationKey === undefined ? {} : { automationKey }),
         ...(caseDisplayId === undefined
           ? {}

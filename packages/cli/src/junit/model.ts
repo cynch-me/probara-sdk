@@ -30,6 +30,8 @@ export interface JUnitTestCase {
   name?: string;
   classname?: string;
   file?: string;
+  /** The `line` attribute, when it is a number: PHPUnit, GoogleTest and pytest's xunit1 write it. */
+  line?: number;
   /** The `status` attribute: GoogleTest writes `notrun` for a disabled test. */
   status?: string;
   /** When the test started: GoogleTest writes it on every test. */

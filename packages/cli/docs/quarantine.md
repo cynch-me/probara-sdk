@@ -116,8 +116,9 @@ A project can repeat the tests it does not know yet, so a flaky one shows before
 
 `summary.quarantine.status` is `excused`, `blocked`, `dry_run`, `off` or `unavailable`, next to the
 `quarantined` and `blocking` tests, the `otherFailures`, and `originalExitCode` and `exitCode`. Each test
-has its `title`, its `automationKey`, the message of its `error`, and the `caseDisplayId` of its case with
-the `url` of its page in Probara.
+has its `title`, its `automationKey`, the message of its `error`, the `caseDisplayId` of its case with the
+`url` of its page in Probara, and its `file`, with the `line` when the report has it (PHPUnit, GoogleTest,
+pytest's `xunit1`, Cucumber).
 
 `summary.failedTests` lists every test that failed in the end and that Probara recorded, whether or not
 the job uses quarantine. It has the same fields, and `quarantined`:
@@ -125,6 +126,8 @@ the job uses quarantine. It has the same fields, and `quarantined`:
 ```json
 {
   "title": "Cart > ships",
+  "file": "tests/CartTest.php",
+  "line": 14,
   "automationKey": "Cart > ships",
   "caseDisplayId": "SHOP-42",
   "url": "https://app.probara.net/projects/SHOP?case=SHOP-42",

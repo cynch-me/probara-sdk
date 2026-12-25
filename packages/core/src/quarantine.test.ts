@@ -12,6 +12,8 @@ const ENV = {
 };
 const RUN = '01J9Z3K4M5N6P7Q8R9S0T1V2W3';
 
+/** The file of the tests from the root of the repository: they run in this package. */
+const FILE = 'packages/core/cart.test.ts';
 const failed = (title: string, extra: Partial<TestResultInput> = {}): TestResultInput => ({
   identity: { file: 'cart.test.ts', titlePath: ['Cart', title] },
   status: 'failed',
@@ -151,6 +153,7 @@ describe('quarantine', () => {
       quarantined: [
         {
           title: 'Cart > pays',
+          file: FILE,
           automationKey: 'cart.test.ts > Cart > pays',
           caseDisplayId: 'SHOP-1',
           status: 'flaky',
@@ -557,7 +560,7 @@ describe('quarantine', () => {
 describe('the failed tests of the summary', () => {
   const key = (title: string) => `cart.test.ts > Cart > ${title}`;
   const link = (id: string) => `https://app.probara.test/projects/SHOP?case=${id}`;
-  const other = failed('ships');
+  const other = failed('ships', { line: 12 });
   const linked = failed('refunds', { caseDisplayId: 'SHOP-9' });
 
   it('has the case of each one Probara recorded, and its link', async () => {
@@ -572,6 +575,8 @@ describe('the failed tests of the summary', () => {
     );
     const ships = {
       title: 'Cart > ships',
+      file: FILE,
+      line: 12,
       automationKey: key('ships'),
       caseDisplayId: 'SHOP-4',
       url: link('SHOP-4'),
@@ -580,6 +585,7 @@ describe('the failed tests of the summary', () => {
     expect(failedTests).toEqual([
       {
         title: 'Cart > pays',
+        file: FILE,
         automationKey: key('pays'),
         caseDisplayId: 'SHOP-1',
         url: link('SHOP-1'),
@@ -609,6 +615,8 @@ describe('the failed tests of the summary', () => {
     expect(untold.failedTests).toEqual([
       {
         title: 'Cart > ships',
+        file: FILE,
+        line: 12,
         automationKey: key('ships'),
         error: 'ships failed',
         quarantined: false,
@@ -644,6 +652,8 @@ describe('the failed tests of the summary', () => {
     expect(failedTests).toEqual([
       {
         title: 'Cart > ships',
+        file: FILE,
+        line: 12,
         automationKey: key('ships'),
         error: 'ships failed',
         quarantined: false,

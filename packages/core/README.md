@@ -89,6 +89,7 @@ The reporter API:
 | `caseDisplayIds` | no       | More links: the result is sent once per case (see [several cases](#one-test-several-cases)) |
 | `automationKey`  | no       | Replaces the built key (see below)                                                          |
 | `title`          | no       | Title of a created case. Defaults to the last title segment.                                |
+| `line`           | no       | The line of the file the test begins at: only the summary has it, it is never sent          |
 | `suitePath`      | no       | Suites of a created case. Defaults to the file, then the describes.                         |
 | `durationMs`     | no       | Rounded, never negative                                                                     |
 | `startedAt`      | no       | `Date`, ISO string or epoch ms, sent as `executedAt` (see below)                            |
@@ -375,7 +376,7 @@ never two views of shared state. Only `instanceof` differs across the copies: co
 | `attachments`      | `{ uploaded, skipped, failed }`: files of the results (see [Attachments](#attachments))                                                                                                            |
 | `attachmentErrors` | `{ message, code?, status?, retryable? }` for failed stage and commit requests                                                                                                                     |
 | `warnings`         | What Probara skipped without failing a report, such as a case field it could not resolve (`Unknown field "Sevrity" was skipped`): once each, logged as they arrive                                 |
-| `failedTests`      | The tests that failed in the end: `{ title, automationKey?, caseDisplayId?, url?, error?, quarantined }` ([quarantine](#quarantine))                                                               |
+| `failedTests`      | The tests that failed in the end: `{ title, file?, line?, automationKey?, caseDisplayId?, url?, error?, quarantined }` ([quarantine](#quarantine))                                                 |
 | `projects`         | One entry per project results went to, the configured one first: `{ projectId, status, run?, recorded, created, unmatched, notSent, errors, attachments }` ([several projects](#several-projects)) |
 | `resultsFile`      | `{ path, results, error? }` once a results file was written ([results file](#results-file))                                                                                                        |
 
@@ -648,7 +649,8 @@ quarantined test, `otherFailures` is empty and Probara recorded those results. O
 `unavailable` (Probara could not say what is quarantined), `off` or `dry_run`, and the exit code is the
 original one. An adapter must list whatever it cannot explain in `otherFailures`: a failure is never
 excused by omission. Core logs the decision with the names, the reasons and the links; each test of the
-summary has the message of its `error`, and its `caseDisplayId` and `url` when its case is known.
+summary has its `file`, the `line` you gave with it, the message of its `error`, and its `caseDisplayId`
+and `url` when its case is known.
 
 `summary.failedTests` lists the tests that failed in the end, of those Probara recorded, with the same
 fields and `quarantined`. With `linkFailedTests: true`, core reads the cases of the run at the end to name

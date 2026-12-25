@@ -1,0 +1,103 @@
+{
+  "name": "@probara/storybook",
+  "version": "0.0.0",
+  "description": "Probara Snap for Storybook: a screenshot of every story, in every mode, without writing tests.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./vitest": {
+      "types": "./dist/vitest.d.ts",
+      "default": "./dist/vitest.js"
+    },
+    "./test-runner": {
+      "require": {
+        "types": "./dist/test-runner.d.cts",
+        "default": "./dist/test-runner.cjs"
+      },
+      "types": "./dist/test-runner.d.ts",
+      "default": "./dist/test-runner.js"
+    },
+    "./test-runner-reporter": {
+      "types": "./dist/test-runner-reporter.d.ts",
+      "default": "./dist/test-runner-reporter.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "docs",
+    "CHANGELOG.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "sideEffects": [
+    "./dist/vitest-prepare.js",
+    "./dist/vitest-capture.js"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cynch-me/probara-sdk.git",
+    "directory": "packages/storybook"
+  },
+  "keywords": [
+    "probara",
+    "storybook",
+    "visual-testing",
+    "visual-regression",
+    "vitest",
+    "storybook-test-runner"
+  ],
+  "scripts": {
+    "sync-version": "node --experimental-strip-types scripts/sync-version.mts",
+    "prebuild": "pnpm run sync-version",
+    "build": "tsdown",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@probara/core": "workspace:*",
+    "@probara/vitest-reporter": "workspace:*"
+  },
+  "peerDependencies": {
+    "@storybook/addon-vitest": "^10.0.0 || ^11.0.0",
+    "@storybook/test-runner": ">=0.24.0 <1.0.0",
+    "storybook": "^10.0.0 || ^11.0.0",
+    "vitest": "^4.0.0 || ^5.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@storybook/addon-vitest": {
+      "optional": true
+    },
+    "@storybook/test-runner": {
+      "optional": true
+    },
+    "vitest": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@probara/playwright-reporter": "workspace:*",
+    "@probara/test-support": "workspace:*",
+    "@storybook/addon-vitest": "^10.6.11",
+    "@storybook/html-vite": "^10.6.11",
+    "@storybook/test-runner": "^0.26.1",
+    "@vitest/browser-playwright": "5.0.2",
+    "playwright": "1.63.0",
+    "storybook": "^10.6.11",
+    "tsdown": "^0.23.7",
+    "typescript": "~5.9.3",
+    "vite": "^8.3.1",
+    "vitest": "^5.0.2"
+  }
+}

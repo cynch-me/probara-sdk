@@ -413,6 +413,12 @@ const CLI_DIR = join(PACKAGES_DIR, 'cli');
 /** The built `probara` bin, `dist/cli.js`: what {@link CLI_BUILD} builds, and what the tests run. */
 export const CLI_BIN = join(CLI_DIR, 'dist', 'cli.js');
 
+/** Runs the `tsdown` of a package in it. */
+function tsdown(dir: string): Promise<void> {
+  const bin = createRequire(join(dir, 'package.json')).resolve('tsdown/package.json');
+  return node(dir, [join(dirname(bin), 'dist', 'run.mjs')]);
+}
+
 /** `@probara/vis-capture`, by its own `tsdown` build: its ES modules, scripts and types. */
 export const VIS_CAPTURE_BUILD: PackageBuild = {
   dir: join(PACKAGES_DIR, 'vis-capture'),
@@ -425,11 +431,31 @@ export const VIS_CAPTURE_BUILD: PackageBuild = {
     'dist/vis-capture.iife.js',
     'dist/vis-capture-replay.iife.js',
   ],
-  build: () => {
-    const dir = join(PACKAGES_DIR, 'vis-capture');
-    const tsdown = createRequire(join(dir, 'package.json')).resolve('tsdown/package.json');
-    return node(dir, [join(dirname(tsdown), 'dist', 'run.mjs')]);
-  },
+  build: () => tsdown(join(PACKAGES_DIR, 'vis-capture')),
+};
+
+/** `@probara/storybook`, which bundles the capture code of the Playwright reporter and loads the Vitest one. */
+export const STORYBOOK_BUILD: PackageBuild = {
+  dir: join(PACKAGES_DIR, 'storybook'),
+  inputs: [
+    'src',
+    'tsdown.config.ts',
+    'tsconfig.build.json',
+    'package.json',
+    '../playwright-reporter/src/snap-capture.ts',
+  ],
+  outputs: [
+    'dist/index.js',
+    'dist/vitest.js',
+    'dist/test-runner.cjs',
+    'dist/test-runner-reporter.js',
+  ],
+  needs: [
+    CORE_BUILD,
+    tscBuild(join(PACKAGES_DIR, 'vitest-reporter')),
+    tscBuild(join(PACKAGES_DIR, 'playwright-reporter')),
+  ],
+  build: () => tsdown(join(PACKAGES_DIR, 'storybook')),
 };
 
 /**

@@ -1,0 +1,156 @@
+/**
+ * What the test runner evaluates in the page of Storybook. Playwright sends the source of each function, so none of them
+ * refers to anything outside of it.
+ */
+
+/** What the page says of a story: its own parameters without their functions, which cannot leave it. */
+export interface PageStory {
+  title?: string;
+  name?: string;
+  tags?: string[];
+  play: boolean;
+  file?: string;
+  componentFile?: string;
+  globals: Record<string, unknown>;
+  parameters: Record<string, unknown>;
+}
+
+interface StorybookChannel {
+  on(event: string, listener: (data: unknown) => void): void;
+  off(event: string, listener: (data: unknown) => void): void;
+  emit(event: string, data: unknown): void;
+}
+
+interface PreparedStory {
+  title?: string;
+  name?: string;
+  tags?: string[];
+  playFunction?: unknown;
+  parameters: Record<string, unknown>;
+}
+
+interface StorybookPreview {
+  channel: StorybookChannel;
+  storyStoreValue: {
+    storyIndex: { entries: Record<string, { importPath?: string; componentPath?: string }> };
+    userGlobals: { globals: Record<string, unknown> };
+    loadStory(request: { storyId: string }): Promise<PreparedStory>;
+    getStoryContext(story: PreparedStory): { globals: Record<string, unknown> };
+  };
+}
+
+/** Marks the page as captured, and sends what the play functions ask for to `binding`. */
+export function markPage({ slot, binding }: { slot: string; binding: string }): void {
+  Reflect.set(globalThis, slot, {
+    snap: ({ id }: { id: string }, name: string, options: unknown) =>
+      (Reflect.get(globalThis, binding) as (request: unknown) => Promise<void>)({
+        id,
+        name,
+        options,
+      }),
+  });
+}
+
+export async function readStory(storyId: string): Promise<PageStory> {
+  const { __STORYBOOK_PREVIEW__: preview } = globalThis as unknown as {
+    __STORYBOOK_PREVIEW__: StorybookPreview;
+  };
+  const store = preview.storyStoreValue;
+  const story = await store.loadStory({ storyId });
+  const entry = store.storyIndex.entries[storyId];
+  const { title, name, tags, parameters } = story;
+  return JSON.parse(
+    JSON.stringify({
+      title,
+      name,
+      tags,
+      play: typeof story.playFunction === 'function',
+      file: entry?.importPath,
+      componentFile: entry?.componentPath,
+      globals: store.getStoryContext(story).globals,
+      parameters: {
+        docsOnly: parameters.docsOnly,
+        viewport: parameters.viewport,
+        probara: parameters.probara,
+      },
+    }),
+  ) as PageStory;
+}
+
+/**
+ * Sets globals and waits until the story rendered with them. With `play`, the story then renders from the start, play
+ * function included. Answers the globals there were, for the ones it set.
+ */
+export async function renderStory({
+  storyId,
+  globals,
+  play,
+}: {
+  storyId: string;
+  globals: Record<string, unknown>;
+  play: boolean;
+}): Promise<{ before: Record<string, unknown> }> {
+  const { __STORYBOOK_PREVIEW__: preview } = globalThis as unknown as {
+    __STORYBOOK_PREVIEW__: StorybookPreview;
+  };
+  const { channel, storyStoreValue } = preview;
+  const FAILURES = [
+    'storyErrored',
+    'storyThrewException',
+    'playFunctionThrewException',
+    'unhandledErrorsWhilePlaying',
+  ];
+  const rendered = (event: string, data: unknown) =>
+    new Promise<void>((resolve, reject) => {
+      let failure: string | undefined;
+      const fail = (error: unknown) => {
+        const first = (Array.isArray(error) ? error[0] : error) as
+          { message?: string; description?: string } | undefined;
+        failure ??= first?.message ?? first?.description ?? 'the story failed';
+      };
+      const finish = (finished: unknown) => {
+        if ((finished as { storyId?: string }).storyId !== storyId) return;
+        for (const name of FAILURES) channel.off(name, fail);
+        channel.off('storyFinished', finish);
+        if (failure === undefined) resolve();
+        else reject(new Error(failure));
+      };
+      for (const name of FAILURES) channel.on(name, fail);
+      channel.on('storyFinished', finish);
+      channel.emit(event, data);
+    });
+  const kept = storyStoreValue.userGlobals.globals;
+  const before = Object.fromEntries(Object.keys(globals).map((name) => [name, kept[name]]));
+  await rendered('updateGlobals', { globals });
+  if (play) await rendered('forceRemount', { storyId });
+  return { before };
+}
+
+/** Calls a hook of the story, the one of its mode first. */
+export async function callHook({
+  storyId,
+  mode,
+  hook,
+}: {
+  storyId: string;
+  mode: string | undefined;
+  hook: 'before' | 'after';
+}): Promise<void> {
+  const { __STORYBOOK_PREVIEW__: preview } = globalThis as unknown as {
+    __STORYBOOK_PREVIEW__: StorybookPreview;
+  };
+  const store = preview.storyStoreValue;
+  const story = await store.loadStory({ storyId });
+  type Hooked = Record<string, unknown> & {
+    modes?: Record<string, { probara?: Record<string, unknown> }>;
+  };
+  const own = (story.parameters.probara ?? {}) as Hooked;
+  const found = (mode === undefined ? undefined : own.modes?.[mode]?.probara?.[hook]) ?? own[hook];
+  if (typeof found !== 'function') return;
+  await (found as (context: unknown) => unknown)({
+    storyId,
+    ...(mode === undefined ? {} : { mode }),
+    globals: store.getStoryContext(story).globals,
+    canvasElement: document.getElementById('storybook-root') ?? document.body,
+  });
+}

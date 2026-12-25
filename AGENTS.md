@@ -15,6 +15,7 @@ It is a pnpm workspace:
 | `@probara/cypress-reporter`    | `packages/cypress-reporter/`    | The Cypress reporter                                           |
 | `@probara/cucumber-reporter`   | `packages/cucumber-reporter/`   | The Cucumber formatter                                         |
 | `@probara/vitest-reporter`     | `packages/vitest-reporter/`     | The Vitest reporter                                            |
+| `@probara/storybook`           | `packages/storybook/`           | Probara Snap for Storybook: every story, in every mode         |
 | `@probara/vis-capture`         | `packages/vis-capture/`         | Probara Vis browser capture: console, redaction, sanitizers    |
 | `@probara/vis`                 | `packages/vis/`                 | Probara Vis browser SDK: recorder, metadata API, auto-blur     |
 | `@probara/browser`             | `packages/browser/`             | Error monitoring for the browser, on the capture Vis shares    |

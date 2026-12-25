@@ -1,0 +1,50 @@
+import type { FakeProbara } from '@probara/test-support/fake-probara';
+
+export interface Screenshot {
+  name: string;
+  sha256: string;
+  viewport?: { width: number; height: number };
+  colorMode?: string;
+  threshold?: number;
+  sdk?: { name: string; version: string };
+  test: { automationKey: string };
+}
+
+/** The screenshots of the `stories` fixture, whatever ran it: every story but the disabled, the excluded and the broken one. */
+export const EXPECTED = [
+  'button--captured',
+  'button--clicked',
+  'button--clicked-in-modes [dark]',
+  'button--clicked-in-modes/open [dark]',
+  'button--clicked/open',
+  'button--hooks',
+  'button--media [day]',
+  'button--media [night]',
+  'button--phone [phone]',
+  'button--phone [turned]',
+  'button--primary',
+  'button--themes [dark]',
+  'button--themes [light]',
+  'button--whole',
+  'button--wide',
+];
+
+export function screenshotsOf(fake: FakeProbara): Screenshot[] {
+  return (fake.snapBuilds()[0]?.screenshots ?? []) as unknown as Screenshot[];
+}
+
+/** One screenshot of the button stories, by what follows `button--` in its name. */
+export function screenshotOf(fake: FakeProbara, name: string): Screenshot | undefined {
+  return screenshotsOf(fake).find((screenshot) => screenshot.name === `button--${name}`);
+}
+
+/** The width and the height of its PNG. */
+export function sizeOf(fake: FakeProbara, name: string): (number | undefined)[] {
+  const taken = screenshotOf(fake, name);
+  const { width, height } =
+    fake
+      .requestsTo('snapUploadFile')
+      .map(({ body }) => body as { sha256: string; width: number; height: number })
+      .find(({ sha256 }) => sha256 === taken?.sha256) ?? {};
+  return [width, height];
+}

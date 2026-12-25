@@ -229,6 +229,7 @@ cases.
 | [`@probara/cypress-reporter`](packages/cypress-reporter/README.md)       | [![cypress][cypress-v]][cypress-n]                      | A Cypress reporter that sends every attempt of a run to Probara             |
 | [`@probara/cucumber-reporter`](packages/cucumber-reporter/README.md)     | [![cucumber][cucumber-v]][cucumber-n]                   | A Cucumber formatter that sends every scenario and step of a run to Probara |
 | [`@probara/vitest-reporter`](packages/vitest-reporter/README.md)         | [![vitest][vitest-v]][vitest-n]                         | A Vitest reporter that sends every attempt of a run to Probara              |
+| [`@probara/storybook`](packages/storybook/README.md)                     | [![storybook][storybook-v]][storybook-n]                | Probara Snap for Storybook: a screenshot of every story, in every mode      |
 | [`@probara/core`](packages/core/README.md)                               | [![core][core-v]][core-n]                               | Config, automation keys, input limits, HTTP with retries, report session    |
 | [`@probara/vis-capture`](packages/vis-capture/README.md)                 | [![vis][vis-v]][vis-n]                                  | The browser capture engine of Probara Vis: console, redaction, sanitizers   |
 | [`@probara/vis`](packages/vis/README.md)                                 | [![vis-sdk][vis-sdk-v]][vis-sdk-n]                      | The Probara Vis browser SDK: in-page recorder, auto-blur, custom metadata   |
@@ -288,6 +289,8 @@ before you upgrade.
 [cypress-n]: https://www.npmjs.com/package/@probara/cypress-reporter
 [vitest-v]: https://img.shields.io/npm/v/@probara/vitest-reporter?style=flat-square&color=5b3fd6&label=npm
 [vitest-n]: https://www.npmjs.com/package/@probara/vitest-reporter
+[storybook-v]: https://img.shields.io/npm/v/@probara/storybook?style=flat-square&color=5b3fd6&label=npm
+[storybook-n]: https://www.npmjs.com/package/@probara/storybook
 [core-v]: https://img.shields.io/npm/v/@probara/core?style=flat-square&color=5b3fd6&label=npm
 [core-n]: https://www.npmjs.com/package/@probara/core
 

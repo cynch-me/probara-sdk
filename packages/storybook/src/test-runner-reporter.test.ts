@@ -1,0 +1,138 @@
+import { existsSync } from 'node:fs';
+import type { Logger } from '@probara/core';
+import { startFakeProbara, type FakeProbara } from '@probara/test-support/fake-probara';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { CAPTURES_DIR_VARIABLE, writeCaptures } from './captures-dir.js';
+import ProbaraTestRunnerReporter, {
+  type ProbaraTestRunnerReporterOptions,
+} from './test-runner-reporter.js';
+import { probaraTestRunner } from './test-runner.js';
+
+const TOKEN = 'prb_test_T0KEN_must_never_leak_42';
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+let fake: FakeProbara;
+const lines: string[] = [];
+const say = (message: string) => lines.push(message);
+const logger: Logger = { debug: () => undefined, info: say, warn: say, error: say };
+
+beforeEach(async () => {
+  lines.length = 0;
+  fake = await startFakeProbara({ token: TOKEN });
+});
+
+afterEach(async () => {
+  await fake.close();
+  Reflect.deleteProperty(process.env, CAPTURES_DIR_VARIABLE);
+});
+
+function reporterOf(config = {}, options: ProbaraTestRunnerReporterOptions = {}) {
+  return new ProbaraTestRunnerReporter(config, {
+    apiToken: TOKEN,
+    projectId: 'SHOP',
+    baseUrl: fake.baseUrl,
+    source: { commit: 'a'.repeat(40), branch: 'main' },
+    env: {},
+    logger,
+    ...options,
+  });
+}
+
+function capture(id: string): string {
+  const dir = process.env[CAPTURES_DIR_VARIABLE] ?? '';
+  const description = { name: id, captureIndex: 0, browser: 'chromium' };
+  writeCaptures(dir, [id, 'chromium'], {
+    file: 'stories/button.stories.js',
+    titlePath: ['Button', id],
+    attachments: [
+      {
+        name: '_probara_snap',
+        contentType: 'application/vnd.probara.snap+json',
+        body: Buffer.from(JSON.stringify(description)),
+      },
+      { name: '_probara_snap', contentType: 'application/vnd.probara.snap+png', body: PNG },
+    ],
+  });
+  return dir;
+}
+
+describe('the reporter of the test runner', () => {
+  it('uploads what the workers captured, once per story however often it was retried, and removes it', async () => {
+    const reporter = reporterOf();
+    capture('button--primary');
+    capture('button--primary');
+    const dir = capture('button--wide');
+
+    await reporter.onRunComplete();
+
+    expect(fake.snapBuilds()[0]?.screenshots).toMatchObject([
+      { name: 'button--primary', browser: 'chromium' },
+      { name: 'button--wide' },
+    ]);
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  it('sends each shard of a run, also one without stories to capture', async () => {
+    for (const shardIndex of [1, 2]) {
+      const reporter = reporterOf(
+        { shard: { shardIndex, shardCount: 2 } },
+        { snapNonce: 'run-1', snapBuildName: 'ui' },
+      );
+      if (shardIndex === 1) capture('button--primary');
+      await reporter.onRunComplete();
+    }
+
+    expect(fake.snapBuilds()).toMatchObject([{ name: 'ui', jobStatus: 'progress' }]);
+    expect(fake.requestsTo('snapFinalizeShard')).toHaveLength(2);
+  });
+
+  it('captures nothing while the run watches', async () => {
+    const reporter = reporterOf({ watchAll: true });
+    expect(process.env[CAPTURES_DIR_VARIABLE]).toBe('');
+
+    await reporter.onRunComplete();
+
+    expect(fake.requests).toEqual([]);
+  });
+
+  it('logs a wrong setting or a refused upload, and never throws into Jest', async () => {
+    const wrong = reporterOf({}, { snapPullRequest: 'x' as unknown as number });
+    capture('button--primary');
+    await expect(wrong.onRunComplete()).resolves.toBeUndefined();
+    const refused = reporterOf({}, { apiToken: 'prb_wrong' });
+    capture('button--primary');
+    await expect(refused.onRunComplete()).resolves.toBeUndefined();
+
+    expect(lines.join('\n')).toContain('snapPullRequest must be the number of a pull request');
+    expect(lines.join('\n')).toContain('Could not send the Snap screenshots');
+    expect(lines.join('\n')).not.toContain('prb_wrong');
+    expect(fake.snapBuilds()).toEqual([]);
+  });
+});
+
+describe('the hooks of the test runner', () => {
+  const page = {
+    evaluate: () => {
+      throw new Error('the page is not to be touched');
+    },
+  };
+  const story = { id: 'button--primary', title: 'Button', name: 'Primary' };
+
+  it('leave the page alone without the reporter, and for a story that failed', async () => {
+    const hooks = probaraTestRunner();
+    await expect(hooks.preVisit(page, story)).resolves.toBeUndefined();
+    await expect(hooks.postVisit(page, story)).resolves.toBeUndefined();
+
+    const reporter = reporterOf();
+    await expect(hooks.postVisit(page, { ...story, hasFailure: true })).resolves.toBeUndefined();
+    await reporter.onRunComplete();
+  });
+
+  it('refuse a wrong default when the config loads', () => {
+    const wrong = { parameters: { theme: 'dark' } } as never;
+    expect(() => probaraTestRunner(wrong)).toThrow('"theme" is no option');
+  });
+});

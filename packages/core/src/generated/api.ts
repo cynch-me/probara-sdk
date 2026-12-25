@@ -216,7 +216,7 @@ export interface paths {
         put?: never;
         /**
          * Read which failures must not block CI
-         * @description Answers the tests quarantined for this environment, variant and configurations, and the settings for repeating new tests. Page with `cursor` until `nextCursor` is null. A caller that cannot read it must keep the original result. Needs `runs.execute`.
+         * @description Answers the tests quarantined for this repository, environment, variant and configurations, and the settings for repeating new tests. Page with `cursor` until `nextCursor` is null. A caller that cannot read it must keep the original result. Needs `runs.execute`.
          */
         post: operations["readStabilityCiPolicy"];
         delete?: never;
@@ -1085,6 +1085,8 @@ export interface components {
             /** @description The run the results will be added to. Its environment and configurations replace the others. */
             runUlid?: string | null;
             variant?: string | null;
+            /** @description The repository the results come from, such as `acme/shop`. */
+            repository?: string | null;
             configurations?: {
                 group: string;
                 name: string;

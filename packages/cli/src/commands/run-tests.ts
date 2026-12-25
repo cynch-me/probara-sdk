@@ -14,10 +14,8 @@ import {
   type ProbaraOptions,
   type QuarantineSummary,
   type ReportSummary,
-  type RunOutcome,
   type RunVerdict,
 } from '@probara/core';
-import { BAZEL_TESTS_FAILED } from '../bazel/reports.js';
 import { resolveSetup } from '../configuration.js';
 import { EXIT_COMMAND_NOT_STARTED, EXIT_OK } from '../exit-codes.js';
 import { displayPath } from '../files.js';
@@ -32,6 +30,7 @@ import {
 } from '../reports.js';
 import { runChild, type Ended } from './child.js';
 import type { CommandContext } from './context.js';
+import { commandOutcome, emptyReports, unexpectedCode } from './exit-code.js';
 import {
   filesOf,
   logReports,
@@ -51,24 +50,6 @@ import {
 
 const HELP = 'probara run';
 const EXAMPLE = 'probara run --junit "reports/*.xml" -- npm test';
-/** From here on, shells say a command could not run or was ended by a signal. */
-const FIRST_RESERVED_CODE = 126;
-
-/**
- * The exit codes a tool ends with when tests failed: another one says something else went wrong. A
- * tool that is not here may use any.
- */
-const FAILED_TESTS_CODES: Readonly<Record<string, readonly number[]>> = {
-  jest: [1],
-  vitest: [1],
-  playwright: [1],
-  pytest: [1],
-  gotestsum: [1],
-  surefire: [1],
-  bazel: [BAZEL_TESTS_FAILED],
-  xcresult: [65],
-};
-
 type Patterns = readonly (readonly [ReportFormat, readonly string[]])[];
 /** What each report file was before the command: its time and size. */
 type Snapshot = ReadonlyMap<string, string>;
@@ -123,32 +104,6 @@ async function writtenSince(
     written.push([format, fresh]);
   }
   return { written, problems };
-}
-
-/** Why the exit code cannot come from failed tests alone; `undefined` when it can. */
-function unexpectedCode(
-  code: number,
-  signal: string | undefined,
-  reports: readonly TestReport[],
-  given: number | undefined,
-): string | undefined {
-  if (signal !== undefined) return `the command was ended by ${signal}`;
-  if (code >= FIRST_RESERVED_CODE || code < 0) {
-    return `the exit code ${code} says the command crashed or was stopped`;
-  }
-  if (given !== undefined) {
-    return code === given
-      ? undefined
-      : `the command exits ${given} when tests fail, not ${code} (--failed-tests-exit-code)`;
-  }
-  for (const { format, dialect } of reports) {
-    const tool = dialect ?? format;
-    const codes = FAILED_TESTS_CODES[tool];
-    if (codes !== undefined && !codes.includes(code)) {
-      return `${tool} exits ${codes.join(' or ')} when tests fail, not ${code} (--failed-tests-exit-code changes it)`;
-    }
-  }
-  return undefined;
 }
 
 /** The verdicts that speak against excusing the run, one line each. */
@@ -221,38 +176,24 @@ async function judgeReports(
     reports.push(...reading.reports);
     problems.push(...reading.errors);
   }
-  problems.push(
-    ...reports
-      .filter(({ results }) => results.length === 0)
-      .map(({ path }) => `${path} holds no test`),
-  );
+  problems.push(...emptyReports(reports));
   const gathered = gatherReports(reports);
-  const { failures, otherFailures, finals, results } = gathered;
+  const { finals, results } = gathered;
   const tests = countTests(finals);
   const files = filesOf(reports);
   if (reports.length > 0) logReports(reports, gathered, tests, logger);
 
-  /** Why the reports do not explain the exit code. */
-  const reasons: string[] = [];
-  let outcome: RunOutcome = { failures: [], originalExitCode: code };
-  if (code !== EXIT_OK) {
-    const given = values.get('failed-tests-exit-code');
-    const unexpected = unexpectedCode(
+  const { outcome, reasons } = commandOutcome(
+    {
       code,
-      signal,
-      reports,
-      typeof given === 'number' ? given : undefined,
-    );
-    if (unexpected !== undefined) reasons.push(unexpected);
-    reasons.push(...problems, ...objectionsOf(verdicts));
-    if (reports.length > 0 && failures.length + otherFailures.length === 0) {
-      reasons.push('no test of the reports failed');
-    }
-    outcome = { failures, otherFailures: [...reasons, ...otherFailures], originalExitCode: code };
-  } else {
-    for (const problem of problems) logger.warn(problem);
-  }
-
+      ...(signal === undefined ? {} : { signal }),
+      failedTestsCode: values.get('failed-tests-exit-code'),
+    },
+    reports,
+    gathered,
+    [...problems, ...objectionsOf(verdicts)],
+  );
+  if (code === EXIT_OK) for (const problem of problems) logger.warn(problem);
   const logReasons = (decision: QuarantineSummary | undefined) => {
     // With a quarantined failure, the decision was logged with every reason against it.
     if (reasons.length === 0 || (decision?.quarantined.length ?? 0) > 0) return;

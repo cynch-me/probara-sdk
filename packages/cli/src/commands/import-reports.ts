@@ -31,6 +31,7 @@ import {
 } from '../reports.js';
 import { xcresultTool } from '../xcresult/tool.js';
 import type { CommandContext } from './context.js';
+import { commandOutcome, emptyReports } from './exit-code.js';
 import {
   countTests,
   describeTests,
@@ -157,6 +158,29 @@ export function logReports(
   );
 }
 
+/** The code of `--test-exit-code`, else of its variable. */
+function testExitCodeOf(
+  values: Values,
+  env: CommandContext['io']['env'],
+  helpCommand: string,
+): number | undefined {
+  const flag = values.get('test-exit-code');
+  if (typeof flag === 'number') return flag;
+  const text = env.PROBARA_TEST_EXIT_CODE?.trim() ?? '';
+  if (text === '') return undefined;
+  if (!/^\d+$/.test(text)) {
+    throw new UsageError('PROBARA_TEST_EXIT_CODE must be a whole number', helpCommand);
+  }
+  return Number(text);
+}
+
+/** The code a failed test command makes an import exit with; `undefined` when it did not fail. */
+function failureCodeOf(testCode: number | undefined): number | undefined {
+  if (testCode === undefined || testCode === EXIT_OK) return undefined;
+  // A shell keeps the last byte alone: 256 would read as a success.
+  return testCode % 256 === 0 ? 1 : testCode;
+}
+
 /** What quarantine decides, when Probara can be asked: nothing is sent. */
 export async function preview(
   setup: Setup,
@@ -217,6 +241,8 @@ export function importReports(format: ReportFormat) {
     }
     const dryRun = isDryRun(values, io);
     const gate = values.get('fail-on-failed-tests') === true;
+    /** What the test command exited with, when the import is told. */
+    const testCode = testExitCodeOf(values, io.env, helpCommand);
     const options = reportOptionsOf(command, values, context, clientName);
 
     const setup = resolveSetup(options, io.env, {
@@ -248,12 +274,14 @@ export function importReports(format: ReportFormat) {
       if (values.get('allow-empty') !== true) throw new UsageError(message, helpCommand);
       logger.info(`${message}: nothing to send (--allow-empty)`);
       const files: unknown[] = [];
+      const exitCode = failureCodeOf(testCode) ?? EXIT_OK;
+      if (exitCode !== EXIT_OK) logger.error(`Exit ${exitCode}: no report (--test-exit-code)`);
       await writeSummary(
-        { status: 'empty', exitCode: EXIT_OK, files, tests: countTests([]) },
+        { status: 'empty', exitCode, files, tests: countTests([]) },
         values,
         context,
       );
-      return EXIT_OK;
+      return exitCode;
     }
     // Only when some file matched: otherwise the error above names every pattern, and a warning per
     // pattern would only repeat it.
@@ -285,22 +313,40 @@ export function importReports(format: ReportFormat) {
         `No ${words.test} found in ${plural(reports.length, 'file')}: there is nothing to send`,
       );
     }
-    const outcome: RunOutcome | undefined =
-      gate && failures.length + otherFailures.length > 0
-        ? { failures, otherFailures, originalExitCode: EXIT_TESTS_FAILED }
-        : undefined;
-    /** Whether the tests fail the command, and why: quarantine did not excuse them. */
-    const failed = (quarantine: QuarantineSummary | undefined): boolean => {
-      if (outcome === undefined || quarantine?.status === 'excused') return false;
+    const gated = gate && failures.length + otherFailures.length > 0;
+    const { outcome, reasons: doubts }: { outcome: RunOutcome | undefined; reasons: string[] } =
+      testCode === undefined || (testCode === EXIT_OK && gated)
+        ? {
+            outcome: gated
+              ? { failures, otherFailures, originalExitCode: EXIT_TESTS_FAILED }
+              : undefined,
+            reasons: [],
+          }
+        : commandOutcome(
+            { code: testCode, failedTestsCode: values.get('failed-tests-exit-code') },
+            reports,
+            gathered,
+            [
+              ...matched.unmatched.map((pattern) => `no file matched ${pattern}`),
+              ...emptyReports(reports),
+            ],
+          );
+    /** What the tests make the command exit with, 0 when quarantine excused them; it says why. */
+    const testsCode = (quarantine: QuarantineSummary | undefined): number => {
+      const code = failureCodeOf(testCode) ?? (gated ? EXIT_TESTS_FAILED : EXIT_OK);
+      if (code === EXIT_OK || quarantine?.status === 'excused') return EXIT_OK;
       const count = tests.failed + tests.blocked;
       // An error that is no test fails the gate like a failed result: dropping it never passes.
       const reasons = [
+        ...doubts,
         ...(count > 0 ? [`${plural(count, 'result')} failed or blocked`] : []),
         ...(leftOut > 0 ? [`${plural(leftOut, 'unhandled error')} left out`] : []),
         ...(unseenFailures > 0 ? [`${plural(unseenFailures, 'failure')} outside the tests`] : []),
       ];
-      logger.error(`Exit 3: ${reasons.join(' and ')} (--fail-on-failed-tests)`);
-      return true;
+      const flag =
+        failureCodeOf(testCode) === undefined ? 'fail-on-failed-tests' : 'test-exit-code';
+      logger.error(`Exit ${code}: ${reasons.join(' and ')} (--${flag})`);
+      return code;
     };
 
     if (dryRun) {
@@ -319,8 +365,7 @@ export function importReports(format: ReportFormat) {
           tests,
           quarantine,
           values,
-          exitCodeOf: (invalid) =>
-            endDryRun(invalid, logger) || (failed(quarantine) ? EXIT_TESTS_FAILED : EXIT_OK),
+          exitCodeOf: (invalid) => endDryRun(invalid, logger) || testsCode(quarantine),
           routed: setup.projectCode !== undefined,
         },
         context,
@@ -329,15 +374,20 @@ export function importReports(format: ReportFormat) {
 
     const summary = await sendReports(reports, gathered, outcome, { options, setup }, context);
     const problems = reportingFailures(summary);
-    let exitCode = EXIT_OK;
+    let exitCode: number = EXIT_OK;
     // The author of a fork can do nothing about it: the log says why, and the tests decide.
     const isFork = setup.kind === 'ready' && setup.config.fork !== undefined;
-    if (problems.length > 0 && !isFork) {
-      exitCode = EXIT_REPORTING_FAILED;
-      logger.error(`Exit 1: reporting to Probara failed (${problems.join(', ')})`);
+    const reportingFailed = problems.length > 0 && !isFork;
+    // Reporting may fail too, and the code of the tests is not lost for that.
+    const keepsCode = failureCodeOf(testCode) !== undefined;
+    if (!reportingFailed || keepsCode) exitCode = testsCode(summary.quarantine);
+    if (reportingFailed) {
+      const reason = `eporting to Probara failed (${problems.join(', ')})`;
+      if (exitCode === EXIT_OK) {
+        exitCode = EXIT_REPORTING_FAILED;
+        logger.error(`Exit 1: r${reason}`);
+      } else logger.error(`R${reason}`);
       logRunLeftOpen(summary, setup.kind === 'ready' && 'ulid' in setup.config.run, logger);
-    } else if (failed(summary.quarantine)) {
-      exitCode = EXIT_TESTS_FAILED;
     }
     await writeSummary(
       { status: summary.status, exitCode, files, tests, summary },

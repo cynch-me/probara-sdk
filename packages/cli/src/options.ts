@@ -763,8 +763,17 @@ export const OPTIONS: readonly OptionSpec[] = [
     value: '<code>',
     default: 'what the tool of the reports exits with',
     description:
-      'Exit code the command ends with when tests fail, such as 2 for make: any other one is never excused',
-    commands: ['run'],
+      'Exit code the test command ends with when tests fail, such as 2 for make: any other one is never excused',
+    commands: REPORTS,
+  },
+  {
+    name: 'test-exit-code',
+    type: 'integer',
+    value: '<code>',
+    env: 'PROBARA_TEST_EXIT_CODE',
+    description:
+      'What the test command exited with: exit with it, unless only tests quarantined in Probara explain it',
+    commands: REPORT_IMPORTS,
   },
   {
     name: 'dry-run',

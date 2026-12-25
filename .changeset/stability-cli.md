@@ -10,8 +10,9 @@ exit code of the command. The imports apply the same rules with `--fail-on-faile
 New commands: `probara import bazel` (build event files, JSON or binary), `probara import xcresult`
 (Xcode result bundles, or the JSON of `xcresulttool`) and `probara validate junit`. New flags:
 `--quarantine`, `--variant`, `--codeowners`, `--machine`, `--repository`, `--commit-author`,
-`--pull-request-number`, `--pull-request-url`, `--workflow`, `--job`, `--job-url`, `--allow-empty` and
-`--summary-file`.
+`--pull-request-number`, `--pull-request-url`, `--workflow`, `--job`, `--job-url`, `--allow-empty`,
+`--summary-file` and, for the imports, `--test-exit-code`: the exit code of the test command, so that a
+crash its report does not show still fails the job.
 
 `--dry-run` now exits as quarantine says, in `probara run` and in the imports with
 `--fail-on-failed-tests`, and still sends nothing. The Probara reporters of a command under

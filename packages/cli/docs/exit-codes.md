@@ -166,6 +166,13 @@ a run: the log says so and links the project's runs.
   3 with `PROBARA_ENABLED=false`, for the same reasons, and in a dry run when the
   real import would.
 
+**The code of `--test-exit-code`**
+
+- The same imports with `--test-exit-code` (or `PROBARA_TEST_EXIT_CODE`) and a code that is not 0:
+  something besides quarantined tests explains it, or nothing in the reports does. It wins over 1 and 3,
+  since the tests failed whether or not Probara could be reached; and with `--allow-empty` it is kept
+  when no file matched.
+
 **4**
 
 - `snap wait --fail-on-changes`, the build is complete, and it has changes its review did not

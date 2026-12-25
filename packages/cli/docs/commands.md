@@ -367,8 +367,8 @@ Options:
                                    --build_event_binary_file) (repeatable)
   --xcresult <path>                Xcode result bundle the command writes (macOS), or its tests as
                                    JSON (repeatable)
-  --failed-tests-exit-code <code>  Exit code the command ends with when tests fail, such as 2 for
-                                   make: any other one is never excused
+  --failed-tests-exit-code <code>  Exit code the test command ends with when tests fail, such as 2
+                                   for make: any other one is never excused
                                    default: what the tool of the reports exits with
   --dry-run                        Run the command, print what would be sent and exit as quarantine
                                    says; send nothing, not even from the Probara reporters of the
@@ -456,146 +456,154 @@ match by automation key, and missing cases are created.
 
 With --fail-on-failed-tests, a test quarantined in Probara does not fail the command: the exit code
 is 0 when every failure is quarantined, nothing else failed and Probara recorded them.
+--test-exit-code does the same with the exit code of the test command, so a crash its report does
+not show still fails the job.
 
 Options:
-  --project <code>                Project code, such as SHOP; case ids in test names use it
-                                  env: PROBARA_PROJECT
-  --projects <code>               Another project whose cases results may go to, each in its own run
-                                  (repeatable, or comma-separated)
-                                  env: PROBARA_PROJECTS
-  --base-url <url>                Probara URL
-                                  env: PROBARA_BASE_URL
-                                  default: https://app.probara.net
-  --run-ulid <ulid>               An existing run: import into it instead of creating one, or close
-                                  it
-                                  env: PROBARA_RUN_ULID
-  --run-ulids <code=ulid>         An existing run of a project to import into, such as WEB=<ulid>
-                                  (repeatable, or comma-separated)
-                                  env: PROBARA_RUN_ULIDS
-  --run-name <name>               Name of a new run
-                                  env: PROBARA_RUN_NAME
-                                  default: the CI build name, else "Automated run <date> UTC"
-  --run-description <text>        Description of a new run
-                                  env: PROBARA_RUN_DESCRIPTION
-  --environment-id <ulid>         Environment of a new run
-                                  env: PROBARA_ENVIRONMENT_ID
-  --environment <name>            Environment of a new run by name
-                                  env: PROBARA_ENVIRONMENT
-  --milestone-id <ulid>           Milestone of a new run
-                                  env: PROBARA_MILESTONE_ID
-  --milestone <ref>               Milestone of a new run by display id (M-3) or name
-                                  env: PROBARA_MILESTONE
-  --plan <ref>                    Test plan of a new run by display id (PLAN-2) or name
-                                  env: PROBARA_PLAN
-  --configuration <ulid>          Configuration of a new run (repeatable, or comma-separated)
-                                  env: PROBARA_CONFIGURATION_ULIDS
-  --configuration-value <pair>    Configuration of a new run by name, such as Browser=Chrome
-                                  (repeatable, or comma-separated)
-                                  env: PROBARA_CONFIGURATIONS
-  --tag <tag>                     Tag of a new run (repeatable, or comma-separated)
-                                  env: PROBARA_RUN_TAGS
-  --branch <name>                 Branch of the run source
-                                  env: PROBARA_BRANCH
-                                  default: detected from the CI
-  --commit <sha>                  Commit of the run source
-                                  env: PROBARA_COMMIT
-                                  default: detected from the CI
-  --build-url <url>               CI build URL of the run source
-                                  env: PROBARA_BUILD_URL
-                                  default: detected from the CI
-  --repository <owner/name>       Repository of the run source
-                                  env: PROBARA_REPOSITORY
-                                  default: detected from the CI, then from git
-  --commit-author <name>          Author of the commit
-                                  env: PROBARA_COMMIT_AUTHOR
-                                  default: detected from the CI, then from git
-  --pull-request-number <number>  Pull request the results are for
-                                  env: PROBARA_PULL_REQUEST_NUMBER
-                                  default: detected from the CI
-  --pull-request-url <url>        Page of the pull request
-                                  env: PROBARA_PULL_REQUEST_URL
-                                  default: detected from the CI
-  --workflow <name>               CI workflow (pipeline) of the results
-                                  env: PROBARA_WORKFLOW
-                                  default: detected from the CI
-  --job <name>                    CI job of the results
-                                  env: PROBARA_CI_JOB
-                                  default: detected from the CI
-  --job-url <url>                 Page of the CI job
-                                  env: PROBARA_CI_JOB_URL
-                                  default: detected from the CI
-  --machine <id>                  What tells this execution of the job from the others of the same
-                                  CI run, such as the legs of a matrix
-                                  env: PROBARA_MACHINE
-                                  default: detected from the CI
-  --variant <name>                What tells these executions from others of the same tests, such as
-                                  linux or node-24: they are never compared with each other
-                                  env: PROBARA_VARIANT
-  --codeowners <path>             CODEOWNERS file the owners of each test file come from
-                                  env: PROBARA_CODEOWNERS
-                                  default: the CODEOWNERS file GitHub or GitLab reads
-  --no-source                     Send no run source (branch, commit, build URL)
-  --[no-]create-missing-cases     Create a case for a test that matches none
-                                  env: PROBARA_CREATE_MISSING_CASES
-                                  default: true
-  --suite-ulid <ulid>             Suite that created cases go under
-                                  env: PROBARA_SUITE_ULID
-                                  default: the project root
-  --[no-]close-run                Close the run after the import
-                                  env: PROBARA_CLOSE_RUN
-                                  default: true for a new run, false for an existing one
-                                  (--run-ulid)
-  --[no-]attachments              Upload the files the reports reference
-                                  env: PROBARA_UPLOAD_ATTACHMENTS
-                                  default: true
-  --attach-output                 Also attach each testcase's system-out and system-err as text
-                                  files
-  --dialect <name>                JUnit dialect of every file, instead of detecting it per file
-                                  values: auto, jest, pytest, playwright, surefire, gotestsum,
-                                  cypress-junit, vitest, generic
-                                  default: auto
-  --error-status <status>         Status of a testcase with an <error>
-                                  values: failed, blocked
-                                  default: failed
-  --status-mapping <from=to>      Send the results of one status with another, such as
-                                  failed=blocked (repeatable, or comma-separated)
-                                  env: PROBARA_STATUS_MAPPING
-  --status-filter <status>        Send no result with this status, after --status-mapping
-                                  (repeatable, or comma-separated)
-                                  env: PROBARA_STATUS_FILTER
-  --assign-failed-to <email>      Assign failed results without an assignee to this member, in turn
-                                  (repeatable, or comma-separated)
-                                  env: PROBARA_ASSIGN_FAILED_TO
-  --root-dir <dir>                Directory the file paths of automation keys are relative to
-                                  default: the current directory
-  --fail-on-failed-tests          Exit 3 for a failed or blocked test, or an unhandled error left
-                                  out
-  --quarantine <mode>             Whether the failure of a test quarantined in Probara leaves the
-                                  exit code alone; dry-run only says what it would do
-                                  values: on, off, dry-run
-                                  env: PROBARA_QUARANTINE
-                                  default: on, when the project uses it
-  --allow-empty                   Exit 0 when no file matches, instead of 2
-  --dry-run                       Print what would be sent, and send nothing (no token needed); with
-                                  --fail-on-failed-tests, exit as quarantine says, which needs the
-                                  token to read it
-  --results-file <path>           JSON file the results that were not sent are written to
-                                  env: PROBARA_RESULTS_FILE
-  --summary-file <path>           JSON file the summary of the command is written to, the same as
-                                  --json
-  --timeout <ms>                  Timeout of one HTTP attempt, in milliseconds
-                                  default: 30000
-  --max-retries <n>               Retries of a failed request, 0 to 10
-                                  default: 4
-  --chunk-size <n>                Results per report request, 1 to 500
-                                  default: 500
-  --attachment-concurrency <n>    Results whose attachments upload at the same time, 1 to 8
-                                  default: 2
-  --json                          Print a JSON summary on stdout
-  --debug                         Log every request
-                                  env: PROBARA_DEBUG
-                                  default: false
-  -h, --help                      Show this help
+  --project <code>                 Project code, such as SHOP; case ids in test names use it
+                                   env: PROBARA_PROJECT
+  --projects <code>                Another project whose cases results may go to, each in its own
+                                   run (repeatable, or comma-separated)
+                                   env: PROBARA_PROJECTS
+  --base-url <url>                 Probara URL
+                                   env: PROBARA_BASE_URL
+                                   default: https://app.probara.net
+  --run-ulid <ulid>                An existing run: import into it instead of creating one, or close
+                                   it
+                                   env: PROBARA_RUN_ULID
+  --run-ulids <code=ulid>          An existing run of a project to import into, such as WEB=<ulid>
+                                   (repeatable, or comma-separated)
+                                   env: PROBARA_RUN_ULIDS
+  --run-name <name>                Name of a new run
+                                   env: PROBARA_RUN_NAME
+                                   default: the CI build name, else "Automated run <date> UTC"
+  --run-description <text>         Description of a new run
+                                   env: PROBARA_RUN_DESCRIPTION
+  --environment-id <ulid>          Environment of a new run
+                                   env: PROBARA_ENVIRONMENT_ID
+  --environment <name>             Environment of a new run by name
+                                   env: PROBARA_ENVIRONMENT
+  --milestone-id <ulid>            Milestone of a new run
+                                   env: PROBARA_MILESTONE_ID
+  --milestone <ref>                Milestone of a new run by display id (M-3) or name
+                                   env: PROBARA_MILESTONE
+  --plan <ref>                     Test plan of a new run by display id (PLAN-2) or name
+                                   env: PROBARA_PLAN
+  --configuration <ulid>           Configuration of a new run (repeatable, or comma-separated)
+                                   env: PROBARA_CONFIGURATION_ULIDS
+  --configuration-value <pair>     Configuration of a new run by name, such as Browser=Chrome
+                                   (repeatable, or comma-separated)
+                                   env: PROBARA_CONFIGURATIONS
+  --tag <tag>                      Tag of a new run (repeatable, or comma-separated)
+                                   env: PROBARA_RUN_TAGS
+  --branch <name>                  Branch of the run source
+                                   env: PROBARA_BRANCH
+                                   default: detected from the CI
+  --commit <sha>                   Commit of the run source
+                                   env: PROBARA_COMMIT
+                                   default: detected from the CI
+  --build-url <url>                CI build URL of the run source
+                                   env: PROBARA_BUILD_URL
+                                   default: detected from the CI
+  --repository <owner/name>        Repository of the run source
+                                   env: PROBARA_REPOSITORY
+                                   default: detected from the CI, then from git
+  --commit-author <name>           Author of the commit
+                                   env: PROBARA_COMMIT_AUTHOR
+                                   default: detected from the CI, then from git
+  --pull-request-number <number>   Pull request the results are for
+                                   env: PROBARA_PULL_REQUEST_NUMBER
+                                   default: detected from the CI
+  --pull-request-url <url>         Page of the pull request
+                                   env: PROBARA_PULL_REQUEST_URL
+                                   default: detected from the CI
+  --workflow <name>                CI workflow (pipeline) of the results
+                                   env: PROBARA_WORKFLOW
+                                   default: detected from the CI
+  --job <name>                     CI job of the results
+                                   env: PROBARA_CI_JOB
+                                   default: detected from the CI
+  --job-url <url>                  Page of the CI job
+                                   env: PROBARA_CI_JOB_URL
+                                   default: detected from the CI
+  --machine <id>                   What tells this execution of the job from the others of the same
+                                   CI run, such as the legs of a matrix
+                                   env: PROBARA_MACHINE
+                                   default: detected from the CI
+  --variant <name>                 What tells these executions from others of the same tests, such
+                                   as linux or node-24: they are never compared with each other
+                                   env: PROBARA_VARIANT
+  --codeowners <path>              CODEOWNERS file the owners of each test file come from
+                                   env: PROBARA_CODEOWNERS
+                                   default: the CODEOWNERS file GitHub or GitLab reads
+  --no-source                      Send no run source (branch, commit, build URL)
+  --[no-]create-missing-cases      Create a case for a test that matches none
+                                   env: PROBARA_CREATE_MISSING_CASES
+                                   default: true
+  --suite-ulid <ulid>              Suite that created cases go under
+                                   env: PROBARA_SUITE_ULID
+                                   default: the project root
+  --[no-]close-run                 Close the run after the import
+                                   env: PROBARA_CLOSE_RUN
+                                   default: true for a new run, false for an existing one
+                                   (--run-ulid)
+  --[no-]attachments               Upload the files the reports reference
+                                   env: PROBARA_UPLOAD_ATTACHMENTS
+                                   default: true
+  --attach-output                  Also attach each testcase's system-out and system-err as text
+                                   files
+  --dialect <name>                 JUnit dialect of every file, instead of detecting it per file
+                                   values: auto, jest, pytest, playwright, surefire, gotestsum,
+                                   cypress-junit, vitest, generic
+                                   default: auto
+  --error-status <status>          Status of a testcase with an <error>
+                                   values: failed, blocked
+                                   default: failed
+  --status-mapping <from=to>       Send the results of one status with another, such as
+                                   failed=blocked (repeatable, or comma-separated)
+                                   env: PROBARA_STATUS_MAPPING
+  --status-filter <status>         Send no result with this status, after --status-mapping
+                                   (repeatable, or comma-separated)
+                                   env: PROBARA_STATUS_FILTER
+  --assign-failed-to <email>       Assign failed results without an assignee to this member, in turn
+                                   (repeatable, or comma-separated)
+                                   env: PROBARA_ASSIGN_FAILED_TO
+  --root-dir <dir>                 Directory the file paths of automation keys are relative to
+                                   default: the current directory
+  --fail-on-failed-tests           Exit 3 for a failed or blocked test, or an unhandled error left
+                                   out
+  --quarantine <mode>              Whether the failure of a test quarantined in Probara leaves the
+                                   exit code alone; dry-run only says what it would do
+                                   values: on, off, dry-run
+                                   env: PROBARA_QUARANTINE
+                                   default: on, when the project uses it
+  --allow-empty                    Exit 0 when no file matches, instead of 2
+  --failed-tests-exit-code <code>  Exit code the test command ends with when tests fail, such as 2
+                                   for make: any other one is never excused
+                                   default: what the tool of the reports exits with
+  --test-exit-code <code>          What the test command exited with: exit with it, unless only
+                                   tests quarantined in Probara explain it
+                                   env: PROBARA_TEST_EXIT_CODE
+  --dry-run                        Print what would be sent, and send nothing (no token needed);
+                                   with --fail-on-failed-tests, exit as quarantine says, which needs
+                                   the token to read it
+  --results-file <path>            JSON file the results that were not sent are written to
+                                   env: PROBARA_RESULTS_FILE
+  --summary-file <path>            JSON file the summary of the command is written to, the same as
+                                   --json
+  --timeout <ms>                   Timeout of one HTTP attempt, in milliseconds
+                                   default: 30000
+  --max-retries <n>                Retries of a failed request, 0 to 10
+                                   default: 4
+  --chunk-size <n>                 Results per report request, 1 to 500
+                                   default: 500
+  --attachment-concurrency <n>     Results whose attachments upload at the same time, 1 to 8
+                                   default: 2
+  --json                           Print a JSON summary on stdout
+  --debug                          Log every request
+                                   env: PROBARA_DEBUG
+                                   default: false
+  -h, --help                       Show this help
 
 Environment:
   PROBARA_API_TOKEN     The API token (required). There is no flag for it: a command line leaks.
@@ -606,18 +614,26 @@ Environment:
                         when a test failed or an unhandled error was left out.
 
 Exit codes:
-  0  Done (reported, created or closed); or disabled by PROBARA_ENABLED=false; or a dry run. With
-     --fail-on-failed-tests, dry run included: no test failed, or only tests quarantined in Probara
-     did.
-  1  Reporting to Probara failed (a failed or partial report, invalid results, failed uploads, a
-     failed close). Read the log before re-running: a re-run creates a new run unless --run-ulid is
-     given, and results sent again into the same run are recorded again (each run case keeps the
-     last outcome).
-  2  Usage, configuration or input error (unknown option, invalid value, not configured, no file
-     matched, invalid XML). Nothing was sent.
-  3  A test that is not quarantined failed or was blocked, or something failed outside the tests (an
-     unhandled error, a hook, a file that could not run), or Probara could not say which tests are
-     quarantined; and --fail-on-failed-tests was given. Codes 1 and 2 win.
+  0                             Done (reported, created or closed); or disabled by
+                                PROBARA_ENABLED=false; or a dry run. With --fail-on-failed-tests,
+                                dry run included: no test failed, or only tests quarantined in
+                                Probara did.
+  1                             Reporting to Probara failed (a failed or partial report, invalid
+                                results, failed uploads, a failed close). Read the log before
+                                re-running: a re-run creates a new run unless --run-ulid is given,
+                                and results sent again into the same run are recorded again (each
+                                run case keeps the last outcome).
+  2                             Usage, configuration or input error (unknown option, invalid value,
+                                not configured, no file matched, invalid XML). Nothing was sent.
+  3                             A test that is not quarantined failed or was blocked, or something
+                                failed outside the tests (an unhandled error, a hook, a file that
+                                could not run), or Probara could not say which tests are
+                                quarantined; and --fail-on-failed-tests was given. Codes 1 and 2
+                                win.
+  the code of --test-exit-code  The test command failed, and quarantined tests alone do not explain
+                                it: another test failed, no test of the reports did, the code is not
+                                the one its tool has for failed tests, or a report is missing. Code
+                                2 wins.
 ```
 
 ### What it does
@@ -919,132 +935,140 @@ in the report.
 
 With --fail-on-failed-tests, a test quarantined in Probara does not fail the command: the exit code
 is 0 when every failure is quarantined, nothing else failed and Probara recorded them.
+--test-exit-code does the same with the exit code of the test command, so a crash its report does
+not show still fails the job.
 
 Options:
-  --project <code>                Project code, such as SHOP
-                                  env: PROBARA_PROJECT
-  --projects <code>               Another project whose cases results may go to, each in its own run
-                                  (repeatable, or comma-separated)
-                                  env: PROBARA_PROJECTS
-  --base-url <url>                Probara URL
-                                  env: PROBARA_BASE_URL
-                                  default: https://app.probara.net
-  --run-ulid <ulid>               An existing run: import into it instead of creating one, or close
-                                  it
-                                  env: PROBARA_RUN_ULID
-  --run-ulids <code=ulid>         An existing run of a project to import into, such as WEB=<ulid>
-                                  (repeatable, or comma-separated)
-                                  env: PROBARA_RUN_ULIDS
-  --run-name <name>               Name of a new run
-                                  env: PROBARA_RUN_NAME
-                                  default: the CI build name, else "Automated run <date> UTC"
-  --run-description <text>        Description of a new run
-                                  env: PROBARA_RUN_DESCRIPTION
-  --environment-id <ulid>         Environment of a new run
-                                  env: PROBARA_ENVIRONMENT_ID
-  --environment <name>            Environment of a new run by name
-                                  env: PROBARA_ENVIRONMENT
-  --milestone-id <ulid>           Milestone of a new run
-                                  env: PROBARA_MILESTONE_ID
-  --milestone <ref>               Milestone of a new run by display id (M-3) or name
-                                  env: PROBARA_MILESTONE
-  --plan <ref>                    Test plan of a new run by display id (PLAN-2) or name
-                                  env: PROBARA_PLAN
-  --configuration <ulid>          Configuration of a new run (repeatable, or comma-separated)
-                                  env: PROBARA_CONFIGURATION_ULIDS
-  --configuration-value <pair>    Configuration of a new run by name, such as Browser=Chrome
-                                  (repeatable, or comma-separated)
-                                  env: PROBARA_CONFIGURATIONS
-  --tag <tag>                     Tag of a new run (repeatable, or comma-separated)
-                                  env: PROBARA_RUN_TAGS
-  --branch <name>                 Branch of the run source
-                                  env: PROBARA_BRANCH
-                                  default: detected from the CI
-  --commit <sha>                  Commit of the run source
-                                  env: PROBARA_COMMIT
-                                  default: detected from the CI
-  --build-url <url>               CI build URL of the run source
-                                  env: PROBARA_BUILD_URL
-                                  default: detected from the CI
-  --repository <owner/name>       Repository of the run source
-                                  env: PROBARA_REPOSITORY
-                                  default: detected from the CI, then from git
-  --commit-author <name>          Author of the commit
-                                  env: PROBARA_COMMIT_AUTHOR
-                                  default: detected from the CI, then from git
-  --pull-request-number <number>  Pull request the results are for
-                                  env: PROBARA_PULL_REQUEST_NUMBER
-                                  default: detected from the CI
-  --pull-request-url <url>        Page of the pull request
-                                  env: PROBARA_PULL_REQUEST_URL
-                                  default: detected from the CI
-  --workflow <name>               CI workflow (pipeline) of the results
-                                  env: PROBARA_WORKFLOW
-                                  default: detected from the CI
-  --job <name>                    CI job of the results
-                                  env: PROBARA_CI_JOB
-                                  default: detected from the CI
-  --job-url <url>                 Page of the CI job
-                                  env: PROBARA_CI_JOB_URL
-                                  default: detected from the CI
-  --machine <id>                  What tells this execution of the job from the others of the same
-                                  CI run, such as the legs of a matrix
-                                  env: PROBARA_MACHINE
-                                  default: detected from the CI
-  --variant <name>                What tells these executions from others of the same tests, such as
-                                  linux or node-24: they are never compared with each other
-                                  env: PROBARA_VARIANT
-  --codeowners <path>             CODEOWNERS file the owners of each test file come from
-                                  env: PROBARA_CODEOWNERS
-                                  default: the CODEOWNERS file GitHub or GitLab reads
-  --no-source                     Send no run source (branch, commit, build URL)
-  --[no-]create-missing-cases     Create a case for a test that matches none
-                                  env: PROBARA_CREATE_MISSING_CASES
-                                  default: true
-  --suite-ulid <ulid>             Suite that created cases go under
-                                  env: PROBARA_SUITE_ULID
-                                  default: the project root
-  --[no-]close-run                Close the run after the import
-                                  env: PROBARA_CLOSE_RUN
-                                  default: true for a new run, false for an existing one
-                                  (--run-ulid)
-  --status-mapping <from=to>      Send the results of one status with another, such as
-                                  failed=blocked (repeatable, or comma-separated)
-                                  env: PROBARA_STATUS_MAPPING
-  --status-filter <status>        Send no result with this status, after --status-mapping
-                                  (repeatable, or comma-separated)
-                                  env: PROBARA_STATUS_FILTER
-  --assign-failed-to <email>      Assign failed results without an assignee to this member, in turn
-                                  (repeatable, or comma-separated)
-                                  env: PROBARA_ASSIGN_FAILED_TO
-  --root-dir <dir>                Directory the file paths of automation keys are relative to
-                                  default: the current directory
-  --fail-on-failed-tests          Exit 3 for a failed or blocked test, or an unhandled error left
-                                  out
-  --quarantine <mode>             Whether the failure of a test quarantined in Probara leaves the
-                                  exit code alone; dry-run only says what it would do
-                                  values: on, off, dry-run
-                                  env: PROBARA_QUARANTINE
-                                  default: on, when the project uses it
-  --allow-empty                   Exit 0 when no file matches, instead of 2
-  --dry-run                       Print what would be sent, and send nothing (no token needed); with
-                                  --fail-on-failed-tests, exit as quarantine says, which needs the
-                                  token to read it
-  --results-file <path>           JSON file the results that were not sent are written to
-                                  env: PROBARA_RESULTS_FILE
-  --summary-file <path>           JSON file the summary of the command is written to, the same as
-                                  --json
-  --timeout <ms>                  Timeout of one HTTP attempt, in milliseconds
-                                  default: 30000
-  --max-retries <n>               Retries of a failed request, 0 to 10
-                                  default: 4
-  --chunk-size <n>                Results per report request, 1 to 500
-                                  default: 500
-  --json                          Print a JSON summary on stdout
-  --debug                         Log every request
-                                  env: PROBARA_DEBUG
-                                  default: false
-  -h, --help                      Show this help
+  --project <code>                 Project code, such as SHOP
+                                   env: PROBARA_PROJECT
+  --projects <code>                Another project whose cases results may go to, each in its own
+                                   run (repeatable, or comma-separated)
+                                   env: PROBARA_PROJECTS
+  --base-url <url>                 Probara URL
+                                   env: PROBARA_BASE_URL
+                                   default: https://app.probara.net
+  --run-ulid <ulid>                An existing run: import into it instead of creating one, or close
+                                   it
+                                   env: PROBARA_RUN_ULID
+  --run-ulids <code=ulid>          An existing run of a project to import into, such as WEB=<ulid>
+                                   (repeatable, or comma-separated)
+                                   env: PROBARA_RUN_ULIDS
+  --run-name <name>                Name of a new run
+                                   env: PROBARA_RUN_NAME
+                                   default: the CI build name, else "Automated run <date> UTC"
+  --run-description <text>         Description of a new run
+                                   env: PROBARA_RUN_DESCRIPTION
+  --environment-id <ulid>          Environment of a new run
+                                   env: PROBARA_ENVIRONMENT_ID
+  --environment <name>             Environment of a new run by name
+                                   env: PROBARA_ENVIRONMENT
+  --milestone-id <ulid>            Milestone of a new run
+                                   env: PROBARA_MILESTONE_ID
+  --milestone <ref>                Milestone of a new run by display id (M-3) or name
+                                   env: PROBARA_MILESTONE
+  --plan <ref>                     Test plan of a new run by display id (PLAN-2) or name
+                                   env: PROBARA_PLAN
+  --configuration <ulid>           Configuration of a new run (repeatable, or comma-separated)
+                                   env: PROBARA_CONFIGURATION_ULIDS
+  --configuration-value <pair>     Configuration of a new run by name, such as Browser=Chrome
+                                   (repeatable, or comma-separated)
+                                   env: PROBARA_CONFIGURATIONS
+  --tag <tag>                      Tag of a new run (repeatable, or comma-separated)
+                                   env: PROBARA_RUN_TAGS
+  --branch <name>                  Branch of the run source
+                                   env: PROBARA_BRANCH
+                                   default: detected from the CI
+  --commit <sha>                   Commit of the run source
+                                   env: PROBARA_COMMIT
+                                   default: detected from the CI
+  --build-url <url>                CI build URL of the run source
+                                   env: PROBARA_BUILD_URL
+                                   default: detected from the CI
+  --repository <owner/name>        Repository of the run source
+                                   env: PROBARA_REPOSITORY
+                                   default: detected from the CI, then from git
+  --commit-author <name>           Author of the commit
+                                   env: PROBARA_COMMIT_AUTHOR
+                                   default: detected from the CI, then from git
+  --pull-request-number <number>   Pull request the results are for
+                                   env: PROBARA_PULL_REQUEST_NUMBER
+                                   default: detected from the CI
+  --pull-request-url <url>         Page of the pull request
+                                   env: PROBARA_PULL_REQUEST_URL
+                                   default: detected from the CI
+  --workflow <name>                CI workflow (pipeline) of the results
+                                   env: PROBARA_WORKFLOW
+                                   default: detected from the CI
+  --job <name>                     CI job of the results
+                                   env: PROBARA_CI_JOB
+                                   default: detected from the CI
+  --job-url <url>                  Page of the CI job
+                                   env: PROBARA_CI_JOB_URL
+                                   default: detected from the CI
+  --machine <id>                   What tells this execution of the job from the others of the same
+                                   CI run, such as the legs of a matrix
+                                   env: PROBARA_MACHINE
+                                   default: detected from the CI
+  --variant <name>                 What tells these executions from others of the same tests, such
+                                   as linux or node-24: they are never compared with each other
+                                   env: PROBARA_VARIANT
+  --codeowners <path>              CODEOWNERS file the owners of each test file come from
+                                   env: PROBARA_CODEOWNERS
+                                   default: the CODEOWNERS file GitHub or GitLab reads
+  --no-source                      Send no run source (branch, commit, build URL)
+  --[no-]create-missing-cases      Create a case for a test that matches none
+                                   env: PROBARA_CREATE_MISSING_CASES
+                                   default: true
+  --suite-ulid <ulid>              Suite that created cases go under
+                                   env: PROBARA_SUITE_ULID
+                                   default: the project root
+  --[no-]close-run                 Close the run after the import
+                                   env: PROBARA_CLOSE_RUN
+                                   default: true for a new run, false for an existing one
+                                   (--run-ulid)
+  --status-mapping <from=to>       Send the results of one status with another, such as
+                                   failed=blocked (repeatable, or comma-separated)
+                                   env: PROBARA_STATUS_MAPPING
+  --status-filter <status>         Send no result with this status, after --status-mapping
+                                   (repeatable, or comma-separated)
+                                   env: PROBARA_STATUS_FILTER
+  --assign-failed-to <email>       Assign failed results without an assignee to this member, in turn
+                                   (repeatable, or comma-separated)
+                                   env: PROBARA_ASSIGN_FAILED_TO
+  --root-dir <dir>                 Directory the file paths of automation keys are relative to
+                                   default: the current directory
+  --fail-on-failed-tests           Exit 3 for a failed or blocked test, or an unhandled error left
+                                   out
+  --quarantine <mode>              Whether the failure of a test quarantined in Probara leaves the
+                                   exit code alone; dry-run only says what it would do
+                                   values: on, off, dry-run
+                                   env: PROBARA_QUARANTINE
+                                   default: on, when the project uses it
+  --allow-empty                    Exit 0 when no file matches, instead of 2
+  --failed-tests-exit-code <code>  Exit code the test command ends with when tests fail, such as 2
+                                   for make: any other one is never excused
+                                   default: what the tool of the reports exits with
+  --test-exit-code <code>          What the test command exited with: exit with it, unless only
+                                   tests quarantined in Probara explain it
+                                   env: PROBARA_TEST_EXIT_CODE
+  --dry-run                        Print what would be sent, and send nothing (no token needed);
+                                   with --fail-on-failed-tests, exit as quarantine says, which needs
+                                   the token to read it
+  --results-file <path>            JSON file the results that were not sent are written to
+                                   env: PROBARA_RESULTS_FILE
+  --summary-file <path>            JSON file the summary of the command is written to, the same as
+                                   --json
+  --timeout <ms>                   Timeout of one HTTP attempt, in milliseconds
+                                   default: 30000
+  --max-retries <n>                Retries of a failed request, 0 to 10
+                                   default: 4
+  --chunk-size <n>                 Results per report request, 1 to 500
+                                   default: 500
+  --json                           Print a JSON summary on stdout
+  --debug                          Log every request
+                                   env: PROBARA_DEBUG
+                                   default: false
+  -h, --help                       Show this help
 
 Environment:
   PROBARA_API_TOKEN     The API token (required). There is no flag for it: a command line leaks.
@@ -1055,19 +1079,27 @@ Environment:
                         when a test failed or an unhandled error was left out.
 
 Exit codes:
-  0  Done (reported, created or closed); or disabled by PROBARA_ENABLED=false; or a dry run. With
-     --fail-on-failed-tests, dry run included: no test failed, or only tests quarantined in Probara
-     did.
-  1  Reporting to Probara failed (a failed or partial report, invalid results, failed uploads, a
-     failed close). Read the log before re-running: a re-run creates a new run unless --run-ulid is
-     given, and results sent again into the same run are recorded again (each run case keeps the
-     last outcome).
-  2  Usage, configuration or input error (unknown option, invalid value, not configured, no file
-     matched, a file that is not valid Cucumber JSON, a feature file that does not parse). Nothing
-     was sent.
-  3  A test that is not quarantined failed or was blocked, or something failed outside the tests (an
-     unhandled error, a hook, a file that could not run), or Probara could not say which tests are
-     quarantined; and --fail-on-failed-tests was given. Codes 1 and 2 win.
+  0                             Done (reported, created or closed); or disabled by
+                                PROBARA_ENABLED=false; or a dry run. With --fail-on-failed-tests,
+                                dry run included: no test failed, or only tests quarantined in
+                                Probara did.
+  1                             Reporting to Probara failed (a failed or partial report, invalid
+                                results, failed uploads, a failed close). Read the log before
+                                re-running: a re-run creates a new run unless --run-ulid is given,
+                                and results sent again into the same run are recorded again (each
+                                run case keeps the last outcome).
+  2                             Usage, configuration or input error (unknown option, invalid value,
+                                not configured, no file matched, a file that is not valid Cucumber
+                                JSON, a feature file that does not parse). Nothing was sent.
+  3                             A test that is not quarantined failed or was blocked, or something
+                                failed outside the tests (an unhandled error, a hook, a file that
+                                could not run), or Probara could not say which tests are
+                                quarantined; and --fail-on-failed-tests was given. Codes 1 and 2
+                                win.
+  the code of --test-exit-code  The test command failed, and quarantined tests alone do not explain
+                                it: another test failed, no test of the reports did, the code is not
+                                the one its tool has for failed tests, or a report is missing. Code
+                                2 wins.
 ```
 
 ### What it does
@@ -1133,150 +1165,158 @@ target as the file, and a target without a test.xml is one test.
 
 With --fail-on-failed-tests, a test quarantined in Probara does not fail the command: the exit code
 is 0 when every failure is quarantined, nothing else failed and Probara recorded them.
+--test-exit-code does the same with the exit code of the test command, so a crash its report does
+not show still fails the job.
 
 Example:
   bazel test //... --build_event_json_file=bep.json || true
   probara import bazel bep.json --fail-on-failed-tests
 
 Options:
-  --project <code>                Project code, such as SHOP
-                                  env: PROBARA_PROJECT
-  --projects <code>               Another project whose cases results may go to, each in its own run
-                                  (repeatable, or comma-separated)
-                                  env: PROBARA_PROJECTS
-  --base-url <url>                Probara URL
-                                  env: PROBARA_BASE_URL
-                                  default: https://app.probara.net
-  --run-ulid <ulid>               An existing run: import into it instead of creating one, or close
-                                  it
-                                  env: PROBARA_RUN_ULID
-  --run-ulids <code=ulid>         An existing run of a project to import into, such as WEB=<ulid>
-                                  (repeatable, or comma-separated)
-                                  env: PROBARA_RUN_ULIDS
-  --run-name <name>               Name of a new run
-                                  env: PROBARA_RUN_NAME
-                                  default: the CI build name, else "Automated run <date> UTC"
-  --run-description <text>        Description of a new run
-                                  env: PROBARA_RUN_DESCRIPTION
-  --environment-id <ulid>         Environment of a new run
-                                  env: PROBARA_ENVIRONMENT_ID
-  --environment <name>            Environment of a new run by name
-                                  env: PROBARA_ENVIRONMENT
-  --milestone-id <ulid>           Milestone of a new run
-                                  env: PROBARA_MILESTONE_ID
-  --milestone <ref>               Milestone of a new run by display id (M-3) or name
-                                  env: PROBARA_MILESTONE
-  --plan <ref>                    Test plan of a new run by display id (PLAN-2) or name
-                                  env: PROBARA_PLAN
-  --configuration <ulid>          Configuration of a new run (repeatable, or comma-separated)
-                                  env: PROBARA_CONFIGURATION_ULIDS
-  --configuration-value <pair>    Configuration of a new run by name, such as Browser=Chrome
-                                  (repeatable, or comma-separated)
-                                  env: PROBARA_CONFIGURATIONS
-  --tag <tag>                     Tag of a new run (repeatable, or comma-separated)
-                                  env: PROBARA_RUN_TAGS
-  --branch <name>                 Branch of the run source
-                                  env: PROBARA_BRANCH
-                                  default: detected from the CI
-  --commit <sha>                  Commit of the run source
-                                  env: PROBARA_COMMIT
-                                  default: detected from the CI
-  --build-url <url>               CI build URL of the run source
-                                  env: PROBARA_BUILD_URL
-                                  default: detected from the CI
-  --repository <owner/name>       Repository of the run source
-                                  env: PROBARA_REPOSITORY
-                                  default: detected from the CI, then from git
-  --commit-author <name>          Author of the commit
-                                  env: PROBARA_COMMIT_AUTHOR
-                                  default: detected from the CI, then from git
-  --pull-request-number <number>  Pull request the results are for
-                                  env: PROBARA_PULL_REQUEST_NUMBER
-                                  default: detected from the CI
-  --pull-request-url <url>        Page of the pull request
-                                  env: PROBARA_PULL_REQUEST_URL
-                                  default: detected from the CI
-  --workflow <name>               CI workflow (pipeline) of the results
-                                  env: PROBARA_WORKFLOW
-                                  default: detected from the CI
-  --job <name>                    CI job of the results
-                                  env: PROBARA_CI_JOB
-                                  default: detected from the CI
-  --job-url <url>                 Page of the CI job
-                                  env: PROBARA_CI_JOB_URL
-                                  default: detected from the CI
-  --machine <id>                  What tells this execution of the job from the others of the same
-                                  CI run, such as the legs of a matrix
-                                  env: PROBARA_MACHINE
-                                  default: detected from the CI
-  --variant <name>                What tells these executions from others of the same tests, such as
-                                  linux or node-24: they are never compared with each other
-                                  env: PROBARA_VARIANT
-  --codeowners <path>             CODEOWNERS file the owners of each test file come from
-                                  env: PROBARA_CODEOWNERS
-                                  default: the CODEOWNERS file GitHub or GitLab reads
-  --no-source                     Send no run source (branch, commit, build URL)
-  --[no-]create-missing-cases     Create a case for a test that matches none
-                                  env: PROBARA_CREATE_MISSING_CASES
-                                  default: true
-  --suite-ulid <ulid>             Suite that created cases go under
-                                  env: PROBARA_SUITE_ULID
-                                  default: the project root
-  --[no-]close-run                Close the run after the import
-                                  env: PROBARA_CLOSE_RUN
-                                  default: true for a new run, false for an existing one
-                                  (--run-ulid)
-  --[no-]attachments              Upload the files the reports reference
-                                  env: PROBARA_UPLOAD_ATTACHMENTS
-                                  default: true
-  --attach-output                 Also attach each testcase's system-out and system-err as text
-                                  files
-  --dialect <name>                JUnit dialect of every file, instead of detecting it per file
-                                  values: auto, jest, pytest, playwright, surefire, gotestsum,
-                                  cypress-junit, vitest, generic
-                                  default: auto
-  --error-status <status>         Status of a testcase with an <error>
-                                  values: failed, blocked
-                                  default: failed
-  --status-mapping <from=to>      Send the results of one status with another, such as
-                                  failed=blocked (repeatable, or comma-separated)
-                                  env: PROBARA_STATUS_MAPPING
-  --status-filter <status>        Send no result with this status, after --status-mapping
-                                  (repeatable, or comma-separated)
-                                  env: PROBARA_STATUS_FILTER
-  --assign-failed-to <email>      Assign failed results without an assignee to this member, in turn
-                                  (repeatable, or comma-separated)
-                                  env: PROBARA_ASSIGN_FAILED_TO
-  --root-dir <dir>                Directory the file paths of automation keys are relative to
-                                  default: the current directory
-  --fail-on-failed-tests          Exit 3 for a failed or blocked test, or an unhandled error left
-                                  out
-  --quarantine <mode>             Whether the failure of a test quarantined in Probara leaves the
-                                  exit code alone; dry-run only says what it would do
-                                  values: on, off, dry-run
-                                  env: PROBARA_QUARANTINE
-                                  default: on, when the project uses it
-  --allow-empty                   Exit 0 when no file matches, instead of 2
-  --dry-run                       Print what would be sent, and send nothing (no token needed); with
-                                  --fail-on-failed-tests, exit as quarantine says, which needs the
-                                  token to read it
-  --results-file <path>           JSON file the results that were not sent are written to
-                                  env: PROBARA_RESULTS_FILE
-  --summary-file <path>           JSON file the summary of the command is written to, the same as
-                                  --json
-  --timeout <ms>                  Timeout of one HTTP attempt, in milliseconds
-                                  default: 30000
-  --max-retries <n>               Retries of a failed request, 0 to 10
-                                  default: 4
-  --chunk-size <n>                Results per report request, 1 to 500
-                                  default: 500
-  --attachment-concurrency <n>    Results whose attachments upload at the same time, 1 to 8
-                                  default: 2
-  --json                          Print a JSON summary on stdout
-  --debug                         Log every request
-                                  env: PROBARA_DEBUG
-                                  default: false
-  -h, --help                      Show this help
+  --project <code>                 Project code, such as SHOP
+                                   env: PROBARA_PROJECT
+  --projects <code>                Another project whose cases results may go to, each in its own
+                                   run (repeatable, or comma-separated)
+                                   env: PROBARA_PROJECTS
+  --base-url <url>                 Probara URL
+                                   env: PROBARA_BASE_URL
+                                   default: https://app.probara.net
+  --run-ulid <ulid>                An existing run: import into it instead of creating one, or close
+                                   it
+                                   env: PROBARA_RUN_ULID
+  --run-ulids <code=ulid>          An existing run of a project to import into, such as WEB=<ulid>
+                                   (repeatable, or comma-separated)
+                                   env: PROBARA_RUN_ULIDS
+  --run-name <name>                Name of a new run
+                                   env: PROBARA_RUN_NAME
+                                   default: the CI build name, else "Automated run <date> UTC"
+  --run-description <text>         Description of a new run
+                                   env: PROBARA_RUN_DESCRIPTION
+  --environment-id <ulid>          Environment of a new run
+                                   env: PROBARA_ENVIRONMENT_ID
+  --environment <name>             Environment of a new run by name
+                                   env: PROBARA_ENVIRONMENT
+  --milestone-id <ulid>            Milestone of a new run
+                                   env: PROBARA_MILESTONE_ID
+  --milestone <ref>                Milestone of a new run by display id (M-3) or name
+                                   env: PROBARA_MILESTONE
+  --plan <ref>                     Test plan of a new run by display id (PLAN-2) or name
+                                   env: PROBARA_PLAN
+  --configuration <ulid>           Configuration of a new run (repeatable, or comma-separated)
+                                   env: PROBARA_CONFIGURATION_ULIDS
+  --configuration-value <pair>     Configuration of a new run by name, such as Browser=Chrome
+                                   (repeatable, or comma-separated)
+                                   env: PROBARA_CONFIGURATIONS
+  --tag <tag>                      Tag of a new run (repeatable, or comma-separated)
+                                   env: PROBARA_RUN_TAGS
+  --branch <name>                  Branch of the run source
+                                   env: PROBARA_BRANCH
+                                   default: detected from the CI
+  --commit <sha>                   Commit of the run source
+                                   env: PROBARA_COMMIT
+                                   default: detected from the CI
+  --build-url <url>                CI build URL of the run source
+                                   env: PROBARA_BUILD_URL
+                                   default: detected from the CI
+  --repository <owner/name>        Repository of the run source
+                                   env: PROBARA_REPOSITORY
+                                   default: detected from the CI, then from git
+  --commit-author <name>           Author of the commit
+                                   env: PROBARA_COMMIT_AUTHOR
+                                   default: detected from the CI, then from git
+  --pull-request-number <number>   Pull request the results are for
+                                   env: PROBARA_PULL_REQUEST_NUMBER
+                                   default: detected from the CI
+  --pull-request-url <url>         Page of the pull request
+                                   env: PROBARA_PULL_REQUEST_URL
+                                   default: detected from the CI
+  --workflow <name>                CI workflow (pipeline) of the results
+                                   env: PROBARA_WORKFLOW
+                                   default: detected from the CI
+  --job <name>                     CI job of the results
+                                   env: PROBARA_CI_JOB
+                                   default: detected from the CI
+  --job-url <url>                  Page of the CI job
+                                   env: PROBARA_CI_JOB_URL
+                                   default: detected from the CI
+  --machine <id>                   What tells this execution of the job from the others of the same
+                                   CI run, such as the legs of a matrix
+                                   env: PROBARA_MACHINE
+                                   default: detected from the CI
+  --variant <name>                 What tells these executions from others of the same tests, such
+                                   as linux or node-24: they are never compared with each other
+                                   env: PROBARA_VARIANT
+  --codeowners <path>              CODEOWNERS file the owners of each test file come from
+                                   env: PROBARA_CODEOWNERS
+                                   default: the CODEOWNERS file GitHub or GitLab reads
+  --no-source                      Send no run source (branch, commit, build URL)
+  --[no-]create-missing-cases      Create a case for a test that matches none
+                                   env: PROBARA_CREATE_MISSING_CASES
+                                   default: true
+  --suite-ulid <ulid>              Suite that created cases go under
+                                   env: PROBARA_SUITE_ULID
+                                   default: the project root
+  --[no-]close-run                 Close the run after the import
+                                   env: PROBARA_CLOSE_RUN
+                                   default: true for a new run, false for an existing one
+                                   (--run-ulid)
+  --[no-]attachments               Upload the files the reports reference
+                                   env: PROBARA_UPLOAD_ATTACHMENTS
+                                   default: true
+  --attach-output                  Also attach each testcase's system-out and system-err as text
+                                   files
+  --dialect <name>                 JUnit dialect of every file, instead of detecting it per file
+                                   values: auto, jest, pytest, playwright, surefire, gotestsum,
+                                   cypress-junit, vitest, generic
+                                   default: auto
+  --error-status <status>          Status of a testcase with an <error>
+                                   values: failed, blocked
+                                   default: failed
+  --status-mapping <from=to>       Send the results of one status with another, such as
+                                   failed=blocked (repeatable, or comma-separated)
+                                   env: PROBARA_STATUS_MAPPING
+  --status-filter <status>         Send no result with this status, after --status-mapping
+                                   (repeatable, or comma-separated)
+                                   env: PROBARA_STATUS_FILTER
+  --assign-failed-to <email>       Assign failed results without an assignee to this member, in turn
+                                   (repeatable, or comma-separated)
+                                   env: PROBARA_ASSIGN_FAILED_TO
+  --root-dir <dir>                 Directory the file paths of automation keys are relative to
+                                   default: the current directory
+  --fail-on-failed-tests           Exit 3 for a failed or blocked test, or an unhandled error left
+                                   out
+  --quarantine <mode>              Whether the failure of a test quarantined in Probara leaves the
+                                   exit code alone; dry-run only says what it would do
+                                   values: on, off, dry-run
+                                   env: PROBARA_QUARANTINE
+                                   default: on, when the project uses it
+  --allow-empty                    Exit 0 when no file matches, instead of 2
+  --failed-tests-exit-code <code>  Exit code the test command ends with when tests fail, such as 2
+                                   for make: any other one is never excused
+                                   default: what the tool of the reports exits with
+  --test-exit-code <code>          What the test command exited with: exit with it, unless only
+                                   tests quarantined in Probara explain it
+                                   env: PROBARA_TEST_EXIT_CODE
+  --dry-run                        Print what would be sent, and send nothing (no token needed);
+                                   with --fail-on-failed-tests, exit as quarantine says, which needs
+                                   the token to read it
+  --results-file <path>            JSON file the results that were not sent are written to
+                                   env: PROBARA_RESULTS_FILE
+  --summary-file <path>            JSON file the summary of the command is written to, the same as
+                                   --json
+  --timeout <ms>                   Timeout of one HTTP attempt, in milliseconds
+                                   default: 30000
+  --max-retries <n>                Retries of a failed request, 0 to 10
+                                   default: 4
+  --chunk-size <n>                 Results per report request, 1 to 500
+                                   default: 500
+  --attachment-concurrency <n>     Results whose attachments upload at the same time, 1 to 8
+                                   default: 2
+  --json                           Print a JSON summary on stdout
+  --debug                          Log every request
+                                   env: PROBARA_DEBUG
+                                   default: false
+  -h, --help                       Show this help
 
 Environment:
   PROBARA_API_TOKEN     The API token (required). There is no flag for it: a command line leaks.
@@ -1287,18 +1327,27 @@ Environment:
                         when a test failed or an unhandled error was left out.
 
 Exit codes:
-  0  Done (reported, created or closed); or disabled by PROBARA_ENABLED=false; or a dry run. With
-     --fail-on-failed-tests, dry run included: no test failed, or only tests quarantined in Probara
-     did.
-  1  Reporting to Probara failed (a failed or partial report, invalid results, failed uploads, a
-     failed close). Read the log before re-running: a re-run creates a new run unless --run-ulid is
-     given, and results sent again into the same run are recorded again (each run case keeps the
-     last outcome).
-  2  Usage, configuration or input error (unknown option, invalid value, not configured, no file
-     matched, a file that is not a build event file). Nothing was sent.
-  3  A test that is not quarantined failed or was blocked, or something failed outside the tests (an
-     unhandled error, a hook, a file that could not run), or Probara could not say which tests are
-     quarantined; and --fail-on-failed-tests was given. Codes 1 and 2 win.
+  0                             Done (reported, created or closed); or disabled by
+                                PROBARA_ENABLED=false; or a dry run. With --fail-on-failed-tests,
+                                dry run included: no test failed, or only tests quarantined in
+                                Probara did.
+  1                             Reporting to Probara failed (a failed or partial report, invalid
+                                results, failed uploads, a failed close). Read the log before
+                                re-running: a re-run creates a new run unless --run-ulid is given,
+                                and results sent again into the same run are recorded again (each
+                                run case keeps the last outcome).
+  2                             Usage, configuration or input error (unknown option, invalid value,
+                                not configured, no file matched, a file that is not a build event
+                                file). Nothing was sent.
+  3                             A test that is not quarantined failed or was blocked, or something
+                                failed outside the tests (an unhandled error, a hook, a file that
+                                could not run), or Probara could not say which tests are
+                                quarantined; and --fail-on-failed-tests was given. Codes 1 and 2
+                                win.
+  the code of --test-exit-code  The test command failed, and quarantined tests alone do not explain
+                                it: another test failed, no test of the reports did, the code is not
+                                the one its tool has for failed tests, or a report is missing. Code
+                                2 wins.
 ```
 
 ### What it does
@@ -1342,135 +1391,143 @@ the same names.
 
 With --fail-on-failed-tests, a test quarantined in Probara does not fail the command: the exit code
 is 0 when every failure is quarantined, nothing else failed and Probara recorded them.
+--test-exit-code does the same with the exit code of the test command, so a crash its report does
+not show still fails the job.
 
 Example:
   probara import xcresult build/App.xcresult --fail-on-failed-tests
 
 Options:
-  --project <code>                Project code, such as SHOP
-                                  env: PROBARA_PROJECT
-  --projects <code>               Another project whose cases results may go to, each in its own run
-                                  (repeatable, or comma-separated)
-                                  env: PROBARA_PROJECTS
-  --base-url <url>                Probara URL
-                                  env: PROBARA_BASE_URL
-                                  default: https://app.probara.net
-  --run-ulid <ulid>               An existing run: import into it instead of creating one, or close
-                                  it
-                                  env: PROBARA_RUN_ULID
-  --run-ulids <code=ulid>         An existing run of a project to import into, such as WEB=<ulid>
-                                  (repeatable, or comma-separated)
-                                  env: PROBARA_RUN_ULIDS
-  --run-name <name>               Name of a new run
-                                  env: PROBARA_RUN_NAME
-                                  default: the CI build name, else "Automated run <date> UTC"
-  --run-description <text>        Description of a new run
-                                  env: PROBARA_RUN_DESCRIPTION
-  --environment-id <ulid>         Environment of a new run
-                                  env: PROBARA_ENVIRONMENT_ID
-  --environment <name>            Environment of a new run by name
-                                  env: PROBARA_ENVIRONMENT
-  --milestone-id <ulid>           Milestone of a new run
-                                  env: PROBARA_MILESTONE_ID
-  --milestone <ref>               Milestone of a new run by display id (M-3) or name
-                                  env: PROBARA_MILESTONE
-  --plan <ref>                    Test plan of a new run by display id (PLAN-2) or name
-                                  env: PROBARA_PLAN
-  --configuration <ulid>          Configuration of a new run (repeatable, or comma-separated)
-                                  env: PROBARA_CONFIGURATION_ULIDS
-  --configuration-value <pair>    Configuration of a new run by name, such as Browser=Chrome
-                                  (repeatable, or comma-separated)
-                                  env: PROBARA_CONFIGURATIONS
-  --tag <tag>                     Tag of a new run (repeatable, or comma-separated)
-                                  env: PROBARA_RUN_TAGS
-  --branch <name>                 Branch of the run source
-                                  env: PROBARA_BRANCH
-                                  default: detected from the CI
-  --commit <sha>                  Commit of the run source
-                                  env: PROBARA_COMMIT
-                                  default: detected from the CI
-  --build-url <url>               CI build URL of the run source
-                                  env: PROBARA_BUILD_URL
-                                  default: detected from the CI
-  --repository <owner/name>       Repository of the run source
-                                  env: PROBARA_REPOSITORY
-                                  default: detected from the CI, then from git
-  --commit-author <name>          Author of the commit
-                                  env: PROBARA_COMMIT_AUTHOR
-                                  default: detected from the CI, then from git
-  --pull-request-number <number>  Pull request the results are for
-                                  env: PROBARA_PULL_REQUEST_NUMBER
-                                  default: detected from the CI
-  --pull-request-url <url>        Page of the pull request
-                                  env: PROBARA_PULL_REQUEST_URL
-                                  default: detected from the CI
-  --workflow <name>               CI workflow (pipeline) of the results
-                                  env: PROBARA_WORKFLOW
-                                  default: detected from the CI
-  --job <name>                    CI job of the results
-                                  env: PROBARA_CI_JOB
-                                  default: detected from the CI
-  --job-url <url>                 Page of the CI job
-                                  env: PROBARA_CI_JOB_URL
-                                  default: detected from the CI
-  --machine <id>                  What tells this execution of the job from the others of the same
-                                  CI run, such as the legs of a matrix
-                                  env: PROBARA_MACHINE
-                                  default: detected from the CI
-  --variant <name>                What tells these executions from others of the same tests, such as
-                                  linux or node-24: they are never compared with each other
-                                  env: PROBARA_VARIANT
-  --codeowners <path>             CODEOWNERS file the owners of each test file come from
-                                  env: PROBARA_CODEOWNERS
-                                  default: the CODEOWNERS file GitHub or GitLab reads
-  --no-source                     Send no run source (branch, commit, build URL)
-  --[no-]create-missing-cases     Create a case for a test that matches none
-                                  env: PROBARA_CREATE_MISSING_CASES
-                                  default: true
-  --suite-ulid <ulid>             Suite that created cases go under
-                                  env: PROBARA_SUITE_ULID
-                                  default: the project root
-  --[no-]close-run                Close the run after the import
-                                  env: PROBARA_CLOSE_RUN
-                                  default: true for a new run, false for an existing one
-                                  (--run-ulid)
-  --status-mapping <from=to>      Send the results of one status with another, such as
-                                  failed=blocked (repeatable, or comma-separated)
-                                  env: PROBARA_STATUS_MAPPING
-  --status-filter <status>        Send no result with this status, after --status-mapping
-                                  (repeatable, or comma-separated)
-                                  env: PROBARA_STATUS_FILTER
-  --assign-failed-to <email>      Assign failed results without an assignee to this member, in turn
-                                  (repeatable, or comma-separated)
-                                  env: PROBARA_ASSIGN_FAILED_TO
-  --root-dir <dir>                Directory the file paths of automation keys are relative to
-                                  default: the current directory
-  --fail-on-failed-tests          Exit 3 for a failed or blocked test, or an unhandled error left
-                                  out
-  --quarantine <mode>             Whether the failure of a test quarantined in Probara leaves the
-                                  exit code alone; dry-run only says what it would do
-                                  values: on, off, dry-run
-                                  env: PROBARA_QUARANTINE
-                                  default: on, when the project uses it
-  --allow-empty                   Exit 0 when no file matches, instead of 2
-  --dry-run                       Print what would be sent, and send nothing (no token needed); with
-                                  --fail-on-failed-tests, exit as quarantine says, which needs the
-                                  token to read it
-  --results-file <path>           JSON file the results that were not sent are written to
-                                  env: PROBARA_RESULTS_FILE
-  --summary-file <path>           JSON file the summary of the command is written to, the same as
-                                  --json
-  --timeout <ms>                  Timeout of one HTTP attempt, in milliseconds
-                                  default: 30000
-  --max-retries <n>               Retries of a failed request, 0 to 10
-                                  default: 4
-  --chunk-size <n>                Results per report request, 1 to 500
-                                  default: 500
-  --json                          Print a JSON summary on stdout
-  --debug                         Log every request
-                                  env: PROBARA_DEBUG
-                                  default: false
-  -h, --help                      Show this help
+  --project <code>                 Project code, such as SHOP
+                                   env: PROBARA_PROJECT
+  --projects <code>                Another project whose cases results may go to, each in its own
+                                   run (repeatable, or comma-separated)
+                                   env: PROBARA_PROJECTS
+  --base-url <url>                 Probara URL
+                                   env: PROBARA_BASE_URL
+                                   default: https://app.probara.net
+  --run-ulid <ulid>                An existing run: import into it instead of creating one, or close
+                                   it
+                                   env: PROBARA_RUN_ULID
+  --run-ulids <code=ulid>          An existing run of a project to import into, such as WEB=<ulid>
+                                   (repeatable, or comma-separated)
+                                   env: PROBARA_RUN_ULIDS
+  --run-name <name>                Name of a new run
+                                   env: PROBARA_RUN_NAME
+                                   default: the CI build name, else "Automated run <date> UTC"
+  --run-description <text>         Description of a new run
+                                   env: PROBARA_RUN_DESCRIPTION
+  --environment-id <ulid>          Environment of a new run
+                                   env: PROBARA_ENVIRONMENT_ID
+  --environment <name>             Environment of a new run by name
+                                   env: PROBARA_ENVIRONMENT
+  --milestone-id <ulid>            Milestone of a new run
+                                   env: PROBARA_MILESTONE_ID
+  --milestone <ref>                Milestone of a new run by display id (M-3) or name
+                                   env: PROBARA_MILESTONE
+  --plan <ref>                     Test plan of a new run by display id (PLAN-2) or name
+                                   env: PROBARA_PLAN
+  --configuration <ulid>           Configuration of a new run (repeatable, or comma-separated)
+                                   env: PROBARA_CONFIGURATION_ULIDS
+  --configuration-value <pair>     Configuration of a new run by name, such as Browser=Chrome
+                                   (repeatable, or comma-separated)
+                                   env: PROBARA_CONFIGURATIONS
+  --tag <tag>                      Tag of a new run (repeatable, or comma-separated)
+                                   env: PROBARA_RUN_TAGS
+  --branch <name>                  Branch of the run source
+                                   env: PROBARA_BRANCH
+                                   default: detected from the CI
+  --commit <sha>                   Commit of the run source
+                                   env: PROBARA_COMMIT
+                                   default: detected from the CI
+  --build-url <url>                CI build URL of the run source
+                                   env: PROBARA_BUILD_URL
+                                   default: detected from the CI
+  --repository <owner/name>        Repository of the run source
+                                   env: PROBARA_REPOSITORY
+                                   default: detected from the CI, then from git
+  --commit-author <name>           Author of the commit
+                                   env: PROBARA_COMMIT_AUTHOR
+                                   default: detected from the CI, then from git
+  --pull-request-number <number>   Pull request the results are for
+                                   env: PROBARA_PULL_REQUEST_NUMBER
+                                   default: detected from the CI
+  --pull-request-url <url>         Page of the pull request
+                                   env: PROBARA_PULL_REQUEST_URL
+                                   default: detected from the CI
+  --workflow <name>                CI workflow (pipeline) of the results
+                                   env: PROBARA_WORKFLOW
+                                   default: detected from the CI
+  --job <name>                     CI job of the results
+                                   env: PROBARA_CI_JOB
+                                   default: detected from the CI
+  --job-url <url>                  Page of the CI job
+                                   env: PROBARA_CI_JOB_URL
+                                   default: detected from the CI
+  --machine <id>                   What tells this execution of the job from the others of the same
+                                   CI run, such as the legs of a matrix
+                                   env: PROBARA_MACHINE
+                                   default: detected from the CI
+  --variant <name>                 What tells these executions from others of the same tests, such
+                                   as linux or node-24: they are never compared with each other
+                                   env: PROBARA_VARIANT
+  --codeowners <path>              CODEOWNERS file the owners of each test file come from
+                                   env: PROBARA_CODEOWNERS
+                                   default: the CODEOWNERS file GitHub or GitLab reads
+  --no-source                      Send no run source (branch, commit, build URL)
+  --[no-]create-missing-cases      Create a case for a test that matches none
+                                   env: PROBARA_CREATE_MISSING_CASES
+                                   default: true
+  --suite-ulid <ulid>              Suite that created cases go under
+                                   env: PROBARA_SUITE_ULID
+                                   default: the project root
+  --[no-]close-run                 Close the run after the import
+                                   env: PROBARA_CLOSE_RUN
+                                   default: true for a new run, false for an existing one
+                                   (--run-ulid)
+  --status-mapping <from=to>       Send the results of one status with another, such as
+                                   failed=blocked (repeatable, or comma-separated)
+                                   env: PROBARA_STATUS_MAPPING
+  --status-filter <status>         Send no result with this status, after --status-mapping
+                                   (repeatable, or comma-separated)
+                                   env: PROBARA_STATUS_FILTER
+  --assign-failed-to <email>       Assign failed results without an assignee to this member, in turn
+                                   (repeatable, or comma-separated)
+                                   env: PROBARA_ASSIGN_FAILED_TO
+  --root-dir <dir>                 Directory the file paths of automation keys are relative to
+                                   default: the current directory
+  --fail-on-failed-tests           Exit 3 for a failed or blocked test, or an unhandled error left
+                                   out
+  --quarantine <mode>              Whether the failure of a test quarantined in Probara leaves the
+                                   exit code alone; dry-run only says what it would do
+                                   values: on, off, dry-run
+                                   env: PROBARA_QUARANTINE
+                                   default: on, when the project uses it
+  --allow-empty                    Exit 0 when no file matches, instead of 2
+  --failed-tests-exit-code <code>  Exit code the test command ends with when tests fail, such as 2
+                                   for make: any other one is never excused
+                                   default: what the tool of the reports exits with
+  --test-exit-code <code>          What the test command exited with: exit with it, unless only
+                                   tests quarantined in Probara explain it
+                                   env: PROBARA_TEST_EXIT_CODE
+  --dry-run                        Print what would be sent, and send nothing (no token needed);
+                                   with --fail-on-failed-tests, exit as quarantine says, which needs
+                                   the token to read it
+  --results-file <path>            JSON file the results that were not sent are written to
+                                   env: PROBARA_RESULTS_FILE
+  --summary-file <path>            JSON file the summary of the command is written to, the same as
+                                   --json
+  --timeout <ms>                   Timeout of one HTTP attempt, in milliseconds
+                                   default: 30000
+  --max-retries <n>                Retries of a failed request, 0 to 10
+                                   default: 4
+  --chunk-size <n>                 Results per report request, 1 to 500
+                                   default: 500
+  --json                           Print a JSON summary on stdout
+  --debug                          Log every request
+                                   env: PROBARA_DEBUG
+                                   default: false
+  -h, --help                       Show this help
 
 Environment:
   PROBARA_API_TOKEN     The API token (required). There is no flag for it: a command line leaks.
@@ -1481,18 +1538,27 @@ Environment:
                         when a test failed or an unhandled error was left out.
 
 Exit codes:
-  0  Done (reported, created or closed); or disabled by PROBARA_ENABLED=false; or a dry run. With
-     --fail-on-failed-tests, dry run included: no test failed, or only tests quarantined in Probara
-     did.
-  1  Reporting to Probara failed (a failed or partial report, invalid results, failed uploads, a
-     failed close). Read the log before re-running: a re-run creates a new run unless --run-ulid is
-     given, and results sent again into the same run are recorded again (each run case keeps the
-     last outcome).
-  2  Usage, configuration or input error (unknown option, invalid value, not configured, no bundle
-     matched, a bundle xcresulttool cannot read, a bundle anywhere but on macOS). Nothing was sent.
-  3  A test that is not quarantined failed or was blocked, or something failed outside the tests (an
-     unhandled error, a hook, a file that could not run), or Probara could not say which tests are
-     quarantined; and --fail-on-failed-tests was given. Codes 1 and 2 win.
+  0                             Done (reported, created or closed); or disabled by
+                                PROBARA_ENABLED=false; or a dry run. With --fail-on-failed-tests,
+                                dry run included: no test failed, or only tests quarantined in
+                                Probara did.
+  1                             Reporting to Probara failed (a failed or partial report, invalid
+                                results, failed uploads, a failed close). Read the log before
+                                re-running: a re-run creates a new run unless --run-ulid is given,
+                                and results sent again into the same run are recorded again (each
+                                run case keeps the last outcome).
+  2                             Usage, configuration or input error (unknown option, invalid value,
+                                not configured, no bundle matched, a bundle xcresulttool cannot
+                                read, a bundle anywhere but on macOS). Nothing was sent.
+  3                             A test that is not quarantined failed or was blocked, or something
+                                failed outside the tests (an unhandled error, a hook, a file that
+                                could not run), or Probara could not say which tests are
+                                quarantined; and --fail-on-failed-tests was given. Codes 1 and 2
+                                win.
+  the code of --test-exit-code  The test command failed, and quarantined tests alone do not explain
+                                it: another test failed, no test of the reports did, the code is not
+                                the one its tool has for failed tests, or a report is missing. Code
+                                2 wins.
 ```
 
 ### What it does

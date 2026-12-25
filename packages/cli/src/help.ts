@@ -47,7 +47,7 @@ const ENABLED_VARIABLE = [
 
 /** What every import that takes `--fail-on-failed-tests` says of quarantine. */
 const QUARANTINE_GATE =
-  'With --fail-on-failed-tests, a test quarantined in Probara does not fail the command: the exit code is 0 when every failure is quarantined, nothing else failed and Probara recorded them.';
+  'With --fail-on-failed-tests, a test quarantined in Probara does not fail the command: the exit code is 0 when every failure is quarantined, nothing else failed and Probara recorded them. --test-exit-code does the same with the exit code of the test command, so a crash its report does not show still fails the job.';
 
 export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
   run: {

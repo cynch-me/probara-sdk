@@ -184,6 +184,12 @@ export const EXIT_CODES: readonly ExitCode[] = [
       'A test that is not quarantined failed or was blocked, or something failed outside the tests (an unhandled error, a hook, a file that could not run), or Probara could not say which tests are quarantined; and --fail-on-failed-tests was given. Codes 1 and 2 win.',
   },
   {
+    code: 'the code of --test-exit-code',
+    commands: FAILS_ON_TESTS,
+    meaning:
+      'The test command failed, and quarantined tests alone do not explain it: another test failed, no test of the reports did, the code is not the one its tool has for failed tests, or a report is missing. Code 2 wins.',
+  },
+  {
     code: EXIT_OK,
     commands: ['sync gherkin'],
     meaning:

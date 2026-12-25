@@ -149,6 +149,61 @@ describe('probara import junit --fail-on-failed-tests', () => {
     fake = await startFakeProbara({ token: TOKEN });
   });
 
+  it('decides the exit code of the tests as probara run does with --test-exit-code', async () => {
+    const after = async (xml: string, code: number | string, ...args: string[]) => {
+      writeFileSync(join(dir, 'report.xml'), xml);
+      return cli(['import', 'junit', 'report.xml', '--test-exit-code', String(code), ...args]);
+    };
+    const excused = await after(ONLY_QUARANTINED, 1);
+    expect(excused.stderr).toContain('Exit code 0 instead of 1: only quarantined tests failed');
+    expect(excused.exitCode).toBe(0);
+    expect(uploads().at(-1)).toMatchObject({ finished: true, originalExitCode: 1, exitCode: 0 });
+
+    const blocked = await after(ANOTHER_FAILURE, 7);
+    expect(blocked.stderr).toContain('Exit 7: 2 results failed or blocked');
+    expect(blocked.exitCode).toBe(7);
+
+    const crashed = await after(report(passing('adds')), 5);
+    expect(crashed.stderr).toContain('Exit 5: no test of the reports failed (--test-exit-code)');
+    expect(crashed.exitCode).toBe(5);
+    expect(uploads().at(-1)).toMatchObject({ originalExitCode: 5, exitCode: 5 });
+
+    const killed = await after(ONLY_QUARANTINED, 137);
+    expect(killed.stderr).toContain('the exit code 137 says the command crashed');
+    expect(killed.exitCode).toBe(137);
+    const pytest = ONLY_QUARANTINED.replace('<testsuites>', '<testsuites name="pytest tests">');
+    expect((await after(pytest, 2)).exitCode).toBe(2);
+    expect((await after(pytest, 2, '--failed-tests-exit-code', '2')).exitCode).toBe(0);
+
+    expect((await after(ONLY_QUARANTINED, 1, 'none/*.xml')).exitCode).toBe(1);
+    expect((await after(NOT_QUARANTINED, 0)).exitCode).toBe(0);
+    expect((await after(NOT_QUARANTINED, 0, '--fail-on-failed-tests')).exitCode).toBe(3);
+    expect((await after(ANOTHER_FAILURE, 256)).exitCode).toBe(1);
+    expect((await after(ONLY_QUARANTINED, 1, '--dry-run')).exitCode).toBe(0);
+    expect((await after(report(passing('adds')), 5, '--dry-run')).exitCode).toBe(5);
+    expect((await after(ONLY_QUARANTINED, 'one')).exitCode).toBe(2);
+  });
+
+  it('keeps the exit code of the tests without a report, without Probara and from the variable', async () => {
+    writeFileSync(join(dir, 'report.xml'), ONLY_QUARANTINED);
+    const variable = { PROBARA_TEST_EXIT_CODE: '4' };
+    const none = ['import', 'junit', 'none/*.xml', '--allow-empty'];
+    expect((await cli(none, variable)).exitCode).toBe(4);
+    expect((await cli(none, { PROBARA_TEST_EXIT_CODE: ' ' })).exitCode).toBe(0);
+    const wrong = await cli(none, { PROBARA_TEST_EXIT_CODE: 'x' });
+    expect(wrong.stderr).toContain('PROBARA_TEST_EXIT_CODE must be a whole number');
+    expect(wrong.exitCode).toBe(2);
+    const imported = ['import', 'junit', 'report.xml'];
+    const off = await cli(imported, { ...variable, PROBARA_ENABLED: 'false' });
+    expect(off.exitCode).toBe(4);
+    expect((await cli([...imported, '--test-exit-code', '6'], variable)).exitCode).toBe(0);
+    await fake.close();
+    const offline = await cli(imported, variable);
+    expect(offline.stderr).toContain('Reporting to Probara failed');
+    expect(offline.exitCode).toBe(4);
+    fake = await startFakeProbara({ token: TOKEN });
+  });
+
   it('judges a test by its last attempt', async () => {
     const xml = report(
       '<testcase classname="Cart" name="ships"><flakyFailure message="late"/></testcase>',

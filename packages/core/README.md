@@ -119,7 +119,7 @@ result's (see [Attachments](#attachments)).
 
 `case` is what a case starts with when the report creates it: a `description`, `tags` (unknown
 ones are added to the organization's tags), `fields` by name (`priority`, `severity`, `type`,
-`layer`, `behavior`, `status`, `preconditions`, `postconditions`, `is_flaky`, or the title of a
+`layer`, `behavior`, `status`, `preconditions`, `postconditions`, or the title of a
 custom field; option values by name) and `steps` (`{ action, expected?, data? }`). Probara applies
 it only when the entry creates the case: an existing case is never changed. A field or value it
 cannot resolve is skipped, and listed in the summary's `warnings`.

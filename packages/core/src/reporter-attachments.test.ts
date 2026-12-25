@@ -99,6 +99,7 @@ function fakeServer(options: ServerOptions = {}) {
       if (failure !== undefined) return reply(failure);
       const ulid = 'ulid' in body.run ? body.run.ulid : CREATED_RUN;
       const response: ReportResponse = {
+        upload: null,
         run: { ulid, displayId: 'R-12', state: body.options?.close === true ? 'closed' : 'open' },
         results: body.results.map((entry) => {
           if (options.unmatched?.includes(entry.automationKey ?? '') === true) {
@@ -195,6 +196,7 @@ function setup(options: ReporterOptions & { server?: ServerOptions } = {}) {
     error: (message) => lines.push(`error: ${message}`),
   };
   const reporter = createReporter({
+    git: () => Promise.resolve({}),
     env: ENV,
     fetch: server.fetch,
     sleep: () => Promise.resolve(),

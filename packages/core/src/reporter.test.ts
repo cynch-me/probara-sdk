@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ReportRequest, ReportResponse, UnmatchedReason } from './api.js';
+import type { ReportRequest, ReportResponse, StabilityPolicyPage, UnmatchedReason } from './api.js';
 import { buildAutomationKey } from './automation-key.js';
 import { IDEMPOTENCY_KEY_PATTERN } from './limits.js';
 import type { Logger } from './logger.js';
@@ -18,6 +18,20 @@ const GITHUB_ENV = {
   GITHUB_SERVER_URL: 'https://github.com',
   GITHUB_REPOSITORY: 'acme/shop',
   GITHUB_RUN_ID: '42',
+};
+
+/** The policy of a project that does not use quarantine. */
+const NO_QUARANTINE: StabilityPolicyPage = {
+  quarantineEnabled: false,
+  quarantined: [],
+  repeatNewTests: {
+    enabled: false,
+    failOnFlaky: false,
+    steps: [],
+    faultyMinTests: 30,
+    faultyPercent: 30,
+  },
+  nextCursor: null,
 };
 
 interface Failure {
@@ -49,6 +63,7 @@ function fakeServer(options: ServerOptions = {}) {
   const keys: string[] = [];
   const fetchImpl: typeof fetch = (input, init = {}) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (url.endsWith('/stability/ci-policy')) return Promise.resolve(json(200, NO_QUARANTINE));
     const headers = new Headers(init.headers);
     const body = JSON.parse(init.body as string) as ReportRequest;
     requests.push({ url, headers, body });
@@ -61,6 +76,7 @@ function fakeServer(options: ServerOptions = {}) {
 
     const ulid = 'ulid' in body.run ? body.run.ulid : CREATED_RUN;
     const response: ReportResponse = {
+      upload: null,
       run: {
         ulid,
         displayId: ulid === CREATED_RUN ? 'R-12' : 'R-7',
@@ -140,6 +156,7 @@ function setup(options: ReporterOptions & { server?: ServerOptions } = {}) {
   const server = fakeServer(serverOptions);
   const log = capturingLogger();
   const reporter = createReporter({
+    git: () => Promise.resolve({}),
     env: ENV,
     fetch: server.fetch,
     sleep: () => Promise.resolve(),

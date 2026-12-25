@@ -11,6 +11,7 @@ import {
   type ProbaraOptions,
   type ReportSummary,
   type RunSource,
+  type StoredUpload,
   type TestResultInput,
 } from '@probara/core';
 import { resolveSetup, type Setup } from '../configuration.js';
@@ -125,6 +126,8 @@ interface LoadedFile {
   results: TestResultInput[];
   tests: Tests;
   options: ProbaraOptions;
+  /** The upload of the process that wrote the file: the results are sent as part of it. */
+  upload: StoredUpload | undefined;
   setup: Exclude<Setup, { kind: 'invalid' }>;
 }
 
@@ -154,6 +157,9 @@ async function sendFile(
   );
   const reporter = createReporter({
     ...file.options,
+    // The run these results come from ended long ago: its exit code is not decided here.
+    quarantine: false,
+    ...(file.upload === undefined ? {} : { upload: { stored: file.upload } }),
     ...runtimeOf(io, logger),
     env,
     ...(setup.kind === 'ready' ? { resultsFile: path, replaceResultsFile: true } : {}),
@@ -330,7 +336,8 @@ export async function importResults(
       continue;
     }
     const { results } = reading;
-    files.push({ path, shown, results, tests: countTests(results), options, setup });
+    const tests = countTests(results);
+    files.push({ path, shown, results, tests, options, upload: reading.upload, setup });
   }
   if (errors.length > 0) {
     for (const error of errors) logger.error(error);

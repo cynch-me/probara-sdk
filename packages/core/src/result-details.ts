@@ -25,7 +25,14 @@ import {
 import { stripAnsi, toMultiline, toSingleLine, truncate } from './text.js';
 
 /** An error of a test: a message, or a message and a stack (the stack usually repeats it). */
-export type TestError = string | { message?: string; stack?: string };
+export type TestError =
+  | string
+  | {
+      message?: string;
+      stack?: string;
+      /** The class of the error, such as `AssertionError`. Read from the message when left out. */
+      type?: string;
+    };
 
 /** One step of a result, as an adapter hands it to core. */
 export interface TestStepInput {
@@ -64,7 +71,7 @@ export interface TestCaseInput {
   tags?: readonly string[];
   /**
    * Field values by field name: a system field (`priority`, `severity`, `type`, `layer`,
-   * `behavior`, `status`, `preconditions`, `postconditions`, `is_flaky`) or a custom field title,
+   * `behavior`, `status`, `preconditions`, `postconditions`) or a custom field title,
    * matched ignoring case. What Probara cannot resolve is skipped and listed in its warnings.
    */
   fields?: Readonly<Record<string, string>>;

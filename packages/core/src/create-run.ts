@@ -8,6 +8,7 @@ import {
   type ResolvedConfig,
 } from './config.js';
 import { createConsoleLogger, redact, type Logger } from './logger.js';
+import { uploadFactsOf } from './upload.js';
 import {
   clientOf,
   isOptionsObject,
@@ -198,7 +199,7 @@ async function create(options: CreateRunOptions): Promise<CreateRunSummary> {
     // Automated: the run starts without cases; the shards report them into it later.
     const body = {
       ...newRunFieldsOf(config.run),
-      ...sourceFieldOf(config.source),
+      ...sourceFieldOf((await uploadFactsOf(config, { git: options.git })).source),
       automated: true,
     };
     const created = await client.createRun(config.projectId, body, {

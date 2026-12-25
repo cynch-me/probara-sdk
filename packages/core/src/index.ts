@@ -23,6 +23,12 @@ export type {
   ReportResponse,
   ReportResultEntry,
   ReportRunInput,
+  ReportUpload,
+  QuarantinedTest,
+  StabilityKnownTest,
+  StabilityKnownTestsPage,
+  StabilityPolicyPage,
+  StabilityPolicyRequest,
   ResultStatus,
   RunCaseKey,
   ListSnapBuildsQuery,
@@ -119,6 +125,22 @@ export {
   type ReadTextFile,
   type SnapCiInfo,
 } from './ci.js';
+export { detectCiContext, type CiContext } from './ci-context.js';
+export type { GitFacts, GitReader } from './git.js';
+export type {
+  QuarantinedFailure,
+  QuarantineFailure,
+  QuarantineSummary,
+  RunOutcome,
+} from './quarantine.js';
+export {
+  createNewTestRepeater,
+  loadRepeatPlan,
+  type NewTestRepeater,
+  type RepeatableTest,
+  type RepeatPlan,
+} from './new-tests.js';
+export type { StoredUpload, UploadOptions } from './upload.js';
 export { closeRun, type CloseRunOptions, type CloseRunSummary } from './close-run.js';
 export {
   createRun,
@@ -164,6 +186,7 @@ export {
   type DisabledCause,
   type ProbaraOptions,
   type ProbaraRunOptions,
+  type QuarantineMode,
   type RunConfiguration,
   type ResolveConfigContext,
   type ResolvedConfig,
@@ -267,6 +290,8 @@ export {
 export {
   groupsCiRun,
   sanitizeRunSource,
+  RUN_SOURCE_PROVIDERS,
+  type CiSource,
   type RunSource,
   type RunSourceProvider,
 } from './source.js';

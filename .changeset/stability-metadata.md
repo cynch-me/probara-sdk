@@ -1,0 +1,21 @@
+---
+'@probara/core': minor
+'@probara/cli': minor
+'@probara/playwright-reporter': minor
+'@probara/jest-reporter': minor
+'@probara/vitest-reporter': minor
+'@probara/cypress-reporter': minor
+'@probara/cucumber-reporter': minor
+---
+
+Every report now says where it comes from, so Probara can tell a flaky test from a change that
+broke it: the CI provider (GitHub Actions, GitLab CI, CircleCI, Azure Pipelines, Jenkins, Bitbucket
+Pipelines, Buildkite, Travis CI, TeamCity, AWS CodeBuild, Google Cloud Build, Drone and Semaphore),
+the repository, branch, commit and author, the pull request, the workflow, the job and the shard. A
+pull request build reports the head commit of the pull request, not the temporary merge commit.
+Outside a CI, the branch and the commit come from git. Each result carries its attempt, its error,
+its file relative to the repository and the code owners of that file (`CODEOWNERS`).
+
+New options: `variant` (`PROBARA_VARIANT`), `codeowners` (`PROBARA_CODEOWNERS`), and in `source`
+`ci`, `pullRequestUrl`, `ciJobUrl` and `shard`. Each field of `source` has a `PROBARA_*` variable.
+The `is_flaky` case field is gone: Probara works it out from the results.

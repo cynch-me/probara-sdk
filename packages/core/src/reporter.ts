@@ -4,6 +4,7 @@ import type {
   ReportRequest,
   ReportResponse,
   ReportResultEntry,
+  ReportUpload,
   StagedAttachment,
   UnmatchedReason,
 } from './api.js';
@@ -21,6 +22,7 @@ import {
   type ProbaraClient,
 } from './client.js';
 import { parseCaseDisplayId } from './case-ids.js';
+import { readCodeowners } from './codeowners.js';
 import { resolve } from 'node:path';
 import {
   applyStatusRules,
@@ -29,6 +31,7 @@ import {
   type ResolvedConfig,
   type ResolvedRun,
 } from './config.js';
+import { findRepositoryRoot } from './git.js';
 import { createConsoleLogger, redact, type Logger } from './logger.js';
 import {
   MAX_ATTACHMENTS_PER_RESULT,
@@ -36,6 +39,14 @@ import {
   MAX_CASE_TAGS_PER_REPORT,
   MAX_RESULT_STEPS_PER_REPORT,
 } from './limits.js';
+import {
+  identityOf,
+  judge,
+  quarantineLines,
+  type JudgedFailure,
+  type QuarantineSummary,
+  type RunOutcome,
+} from './quarantine.js';
 import {
   entryTotals,
   fanOutByCase,
@@ -45,6 +56,7 @@ import {
   type TestResultInput,
 } from './result.js';
 import {
+  caseUrlOf,
   clientOf,
   isOptionsObject,
   loggerOf,
@@ -58,7 +70,14 @@ import {
   type RuntimeOptions,
 } from './runtime.js';
 import { headerOf, writeResultsFile, type ResultsFileHeader } from './results-file.js';
+import {
+  policyClientOf,
+  quarantineMatcher,
+  readStabilityPolicy,
+  type QuarantineMatcher,
+} from './stability-policy.js';
 import { toSingleLine, truncate } from './text.js';
+import { uploadFactsOf, type UploadFacts, type UploadOptions } from './upload.js';
 
 /** Options of {@link createReporter}: {@link ProbaraOptions} plus seams for adapters and tests. */
 export interface ReporterOptions extends ProbaraOptions, RuntimeOptions {
@@ -74,6 +93,8 @@ export interface ReporterOptions extends ProbaraOptions, RuntimeOptions {
    * and the results go to its first free sibling (`<name>-2.json`, ...).
    */
   replaceResultsFile?: boolean | undefined;
+  /** What the adapter tells about its upload: the framework and its shard. */
+  upload?: UploadOptions | undefined;
 }
 
 /** A result that recorded nothing, with what identifies its test. */
@@ -149,6 +170,11 @@ export interface ReportSummary {
    * (`results` is then 0, and `path` is `resultsFile`).
    */
   resultsFile?: { path: string; results: number; error?: string };
+  /**
+   * What quarantine decided, when `complete` was told of a run that failed. The exit code may be 0
+   * only when its `status` is `excused`.
+   */
+  quarantine?: QuarantineSummary;
 }
 
 /** What a session did in one project (see {@link ReportSummary.projects}). */
@@ -192,8 +218,12 @@ export interface ProbaraReporter {
   readonly acceptsResults: boolean;
   /** Queues one finished test. Never throws; an invalid result is counted and logged. */
   addResult(input: TestResultInput): void;
-  /** Sends what is left and waits for every report. Never rejects; returns the same promise. */
-  complete(): Promise<ReportSummary>;
+  /**
+   * Sends what is left and waits for every report. Never rejects; returns the same promise. With
+   * the `outcome` of a run that failed, the summary says whether quarantine excuses it: an adapter
+   * changes its exit code only when `summary.quarantine?.status` is `excused`.
+   */
+  complete(outcome?: RunOutcome): Promise<ReportSummary>;
   /**
    * Once `complete()` settled: the results of `projectId` that did not reach Probara (its
    * `notSent`), as the adapter gave them, one per case, each with its own status, in order (what a
@@ -232,16 +262,22 @@ function plural(count: number, one: string, many: string): string {
 }
 
 /** The test's title path for a log line, or a placeholder when the input is too broken to tell. */
-function describeInput(input: unknown): string {
+function titleOf(input: unknown): string {
   try {
     const { identity, title } = input as TestResultInput;
     const text = toSingleLine(
       typeof title === 'string' && title.trim() !== '' ? title : identity.titlePath.join(' > '),
     );
-    return text === '' ? 'an untitled test' : `"${truncate(text, MAX_LOGGED_TITLE_LENGTH)}"`;
+    return text === '' ? 'an untitled test' : truncate(text, MAX_LOGGED_TITLE_LENGTH);
   } catch {
     return 'an unidentifiable test';
   }
+}
+
+/** {@link titleOf}, quoted when it is one. */
+function describeInput(input: unknown): string {
+  const title = titleOf(input);
+  return title.startsWith('an un') ? title : `"${title}"`;
 }
 
 function labelOf(entry: ReportResultEntry): Label {
@@ -359,7 +395,7 @@ function commitItemOf(
 /** Where a reporter that sends nothing writes every result: the results file and its settings. */
 interface ResultsSink {
   path: string;
-  header: () => ResultsFileHeader;
+  header: () => ResultsFileHeader | Promise<ResultsFileHeader>;
   secrets: readonly string[];
   logger: Logger;
   /** `replaceResultsFile`: the file at `path` is replaced, rather than left for a sibling. */
@@ -378,7 +414,7 @@ async function writeResults(
 ): Promise<NonNullable<ReportSummary['resultsFile']>> {
   const { path, logger } = sink;
   try {
-    const written = await writeResultsFile(path, sink.header(), results, sink.secrets, {
+    const written = await writeResultsFile(path, await sink.header(), results, sink.secrets, {
       replace: sink.replace,
       warn: (message) => {
         logger.warn(redact(message, sink.secrets));
@@ -451,7 +487,7 @@ const PLACEHOLDER = 'PROBARA-RESULTS-FILE-PLACEHOLDER';
  * The settings of a results file written while reporting is off or unusable: those of the
  * options, read as if reporting were on (never with the token), else only the project.
  */
-function fallbackHeader(options: ReporterOptions): ResultsFileHeader {
+async function fallbackHeader(options: ReporterOptions): Promise<ResultsFileHeader> {
   const env = options.env ?? process.env;
   const project =
     typeof options.projectId === 'string' && options.projectId.trim() !== ''
@@ -464,7 +500,12 @@ function fallbackHeader(options: ReporterOptions): ResultsFileHeader {
       options.now === undefined ? {} : { now: options.now },
     );
     if (probe.ok) {
-      const header = headerOf(probe.config);
+      const facts = await uploadFactsOf(probe.config, {
+        ...options.upload,
+        git: options.git,
+        now: options.now,
+      });
+      const header = headerOf(probe.config, new Map(), facts);
       if (project === undefined) delete header.project;
       return header;
     }
@@ -591,7 +632,7 @@ function startReporter(options: ReporterOptions): ProbaraReporter {
     return failedReporter(problems, logger, sinkOf(options, logger));
   }
 
-  return activeReporter(config, client, logger, options.replaceResultsFile === true);
+  return activeReporter(config, client, logger, options);
 }
 
 /**
@@ -631,6 +672,18 @@ interface Session {
   readonly summary: ProjectReportSummary;
 }
 
+/** What only the last report of an upload carries. */
+type LastReport = Pick<ReportUpload, 'originalExitCode' | 'exitCode'>;
+
+/** An exit code as Probara takes it: a tool may exit with a signal or a negative number. */
+function exitCodeOf(code: number): number {
+  return Number.isInteger(code) ? code & 0xff || (code === 0 ? 0 : 1) : 1;
+}
+
+function isFailure(status: ReportResultEntry['status']): boolean {
+  return status === 'failed' || status === 'blocked';
+}
+
 type AttachmentCount = keyof ReportSummary['attachments'];
 
 function noTotals(): EntryTotals {
@@ -662,8 +715,26 @@ function activeReporter(
   config: ResolvedConfig,
   client: ProbaraClient,
   logger: Logger,
-  replaceResultsFile: boolean,
+  options: ReporterOptions,
 ): ProbaraReporter {
+  const replaceResultsFile = options.replaceResultsFile === true;
+  const facts: Promise<UploadFacts> = uploadFactsOf(config, {
+    ...options.upload,
+    git: options.git,
+    now: options.now,
+    onError: (message) => {
+      logger.debug(message);
+    },
+  });
+  const repositoryRoot = findRepositoryRoot(config.rootDir) ?? config.rootDir;
+  const ownersOf = readCodeowners(repositoryRoot, config.codeowners, (message) => {
+    logger.warn(message);
+  });
+  const policyClient = policyClientOf(config, options, logger);
+  /** The quarantined tests of each project, read once: when its first failure is sent. */
+  const matchers = new Map<string, Promise<QuarantineMatcher | undefined>>();
+  /** The failures Probara recorded as quarantined, by identity. */
+  const recordedQuarantined = new Set<string>();
   const clean = (text: string) => redact(text, [config.apiToken]);
   const summary = emptySummary('empty');
   const warned = new Set<string>();
@@ -682,8 +753,99 @@ function activeReporter(
   /** The results of every report that was not sent, in order: what a results file keeps. */
   const unsent: TestResultInput[] = [];
 
-  function withSource(input: ReportRequest['run']): ReportRequest['run'] {
-    return { ...input, ...sourceFieldOf(config.source) };
+  /**
+   * The quarantined tests of a project; `undefined` when the project does not use quarantine.
+   * Rejects, every time, when Probara could not say.
+   */
+  function quarantinedIn(projectId: string): Promise<QuarantineMatcher | undefined> {
+    const known = matchers.get(projectId);
+    if (known !== undefined) return known;
+    const reading = readStabilityPolicy(policyClient, projectId, config).then((policy) =>
+      policy.quarantineEnabled ? quarantineMatcher(policy.quarantined) : undefined,
+    );
+    // Whoever needs it handles the failure: a report goes without the mark, the decision warns.
+    reading.catch(() => undefined);
+    matchers.set(projectId, reading);
+    return reading;
+  }
+
+  /** Marks the failures of `batch` that do not block because their test is quarantined. */
+  async function markQuarantined(session: Session, batch: readonly Pending[]): Promise<void> {
+    if (config.quarantine !== 'on') return;
+    const failed = batch.filter(({ entry }) => isFailure(entry.status));
+    if (failed.length === 0) return;
+    const matcher = await quarantinedIn(session.projectId).catch(() => undefined);
+    if (matcher === undefined) return;
+    for (const { entry } of failed) if (matcher(entry) !== undefined) entry.quarantined = true;
+  }
+
+  /**
+   * What quarantine decides about `outcome`, before the last reports are sent: an `excused` run
+   * still has to be recorded. `undefined` for a run that did not fail.
+   */
+  async function decide(outcome: RunOutcome | undefined): Promise<QuarantineSummary | undefined> {
+    if (outcome === undefined) return undefined;
+    const { failures, otherFailures = [], originalExitCode } = outcome;
+    if (failures.length === 0 && otherFailures.length === 0 && !((originalExitCode ?? 0) > 0)) {
+      return undefined;
+    }
+    const code = originalExitCode === undefined || originalExitCode === 0 ? 1 : originalExitCode;
+    const undecided = (status: 'off' | 'unavailable', reason?: string): QuarantineSummary => ({
+      status,
+      quarantined: [],
+      blocking: failures.map((input) => ({ title: titleOf(input) })),
+      otherFailures: [...otherFailures],
+      originalExitCode: code,
+      exitCode: code,
+      ...(reason === undefined ? {} : { reason }),
+    });
+    if (config.quarantine === 'off') return undecided('off');
+    try {
+      const judged: JudgedFailure[] = [];
+      let enabled = false;
+      for (const input of failures) {
+        const entries = [];
+        for (const { conversion } of convert(input) ?? []) {
+          const { entry } = conversion;
+          const projectId = projectOfCase(entry.caseDisplayId, config);
+          const matcher = projectId === undefined ? undefined : await quarantinedIn(projectId);
+          enabled ||= matcher !== undefined;
+          const test = matcher?.(entry);
+          entries.push({
+            entry,
+            test,
+            url:
+              test === undefined || projectId === undefined
+                ? undefined
+                : caseUrlOf(config, projectId, test.caseDisplayId),
+          });
+        }
+        judged.push({ title: titleOf(input), entries });
+      }
+      if (failures.length > 0 && !enabled) return undecided('off');
+      return judge({
+        mode: config.quarantine,
+        failures: judged,
+        otherFailures,
+        originalExitCode: code,
+      });
+    } catch (error) {
+      return undecided('unavailable', clean(messageOf(error)));
+    }
+  }
+
+  /** Why an excused run must keep its exit code after all: a failure nobody can see in Probara. */
+  function unrecorded(outcome: RunOutcome, ordered: readonly Session[]): string | undefined {
+    if (ordered.length === 0 || ordered.some((session) => session.failed)) {
+      return 'the results did not reach Probara';
+    }
+    for (const input of outcome.failures) {
+      const entries = (convert(input) ?? []).map(({ conversion }) => conversion.entry);
+      if (entries.some((entry) => !recordedQuarantined.has(identityOf(entry)))) {
+        return `Probara did not record the failure of ${describeInput(input)}`;
+      }
+    }
+    return undefined;
   }
 
   function newSession(
@@ -779,6 +941,9 @@ function activeReporter(
       if (outcome?.outcome === 'unmatched') {
         summary.unmatched.push({ reason: outcome.reason, ...pending.label });
         session.summary.unmatched += 1;
+      }
+      if (outcome?.outcome === 'recorded' && pending.entry.quarantined === true) {
+        recordedQuarantined.add(identityOf(pending.entry));
       }
       if (pending.attachments.length === 0) return;
       if (outcome?.outcome === 'recorded') {
@@ -935,21 +1100,27 @@ function activeReporter(
     }
   }
 
-  async function send(session: Session, batch: readonly Pending[], last: boolean): Promise<void> {
+  async function send(
+    session: Session,
+    batch: readonly Pending[],
+    last: LastReport | undefined,
+  ): Promise<void> {
     if (session.failed) {
       notSent(session, batch);
       return;
     }
     session.reportsSent += 1;
     try {
+      const [{ source, upload }] = await Promise.all([facts, markQuarantined(session, batch)]);
       const body: ReportRequest = {
-        run: withSource(session.run),
+        run: { ...session.run, ...sourceFieldOf(source) },
+        upload: { ...upload, finished: last !== undefined, ...last },
         results: batch.map((pending) => pending.entry),
         options: {
           createMissingCases: session.createMissingCases,
           ...(session.suiteUlid === undefined ? {} : { suiteUlid: session.suiteUlid }),
           // With attachments, the run closes on its own once they are uploaded.
-          close: last && session.closeRun && !session.attachmentsQueued,
+          close: last !== undefined && session.closeRun && !session.attachmentsQueued,
           // Every report assigns the failed results it records: each chunk carries the members.
           ...(config.assignFailedTo === undefined
             ? {}
@@ -968,7 +1139,7 @@ function activeReporter(
     }
   }
 
-  function enqueue(session: Session, batch: readonly Pending[], last: boolean): void {
+  function enqueue(session: Session, batch: readonly Pending[], last?: LastReport): void {
     reportQueued();
     // `send` never rejects, so the chain never holds an unhandled rejection.
     chain = chain.then(() => send(session, batch, last)).then(reportSettled);
@@ -1000,7 +1171,11 @@ function activeReporter(
       const { status, filtered } = applyStatusRules(input.status, config);
       const warnings: string[] = [];
       return fanOutByCase({ ...input, status }, warnings).map((copy) => {
-        const conversion = toReportEntry(copy, { rootDir: config.rootDir });
+        const conversion = toReportEntry(copy, {
+          rootDir: config.rootDir,
+          repositoryRoot,
+          ownersOf,
+        });
         conversion.warnings.unshift(...warnings);
         return { copy, original: { ...copy, status: input.status }, conversion, filtered };
       });
@@ -1070,7 +1245,7 @@ function activeReporter(
         const totals = entryTotals(conversion.entry);
         // One entry never exceeds a total alone: its own limits are far below them.
         if (session.buffer.length > 0 && exceedsTotals(session.bufferTotals, totals)) {
-          enqueue(session, session.buffer.splice(0), false);
+          enqueue(session, session.buffer.splice(0));
           session.bufferTotals = noTotals();
         }
         session.buffer.push({
@@ -1083,7 +1258,7 @@ function activeReporter(
         });
         addTotals(session.bufferTotals, totals);
         if (session.buffer.length > config.chunkSize) {
-          enqueue(session, session.buffer.splice(0, config.chunkSize), false);
+          enqueue(session, session.buffer.splice(0, config.chunkSize));
           session.bufferTotals = session.buffer.reduce(
             (sum, pending) => addTotals(sum, pending.totals),
             noTotals(),
@@ -1195,7 +1370,7 @@ function activeReporter(
     summary.resultsFile = await writeResults(
       {
         path,
-        header: () => headerOf(config, runs),
+        header: async () => headerOf(config, runs, await facts),
         secrets: [config.apiToken],
         logger,
         replace: replaceResultsFile,
@@ -1206,15 +1381,68 @@ function activeReporter(
     );
   }
 
-  async function finish(): Promise<ReportSummary> {
+  /**
+   * Sends what is left. A run quarantine excuses first records its failures, and only then says how
+   * it ended, in a last report of no results: until Probara has them, the exit code is not decided.
+   */
+  async function sendRest(
+    ordered: readonly Session[],
+    outcome: RunOutcome | undefined,
+  ): Promise<void> {
+    const decision = await decide(outcome);
+    const excused = outcome !== undefined && decision?.status === 'excused';
+    const exitCodes = (): LastReport =>
+      decision === undefined
+        ? { ...(outcome === undefined ? {} : { originalExitCode: 0, exitCode: 0 }) }
+        : {
+            originalExitCode: exitCodeOf(decision.originalExitCode),
+            exitCode: exitCodeOf(decision.exitCode),
+          };
+    for (const session of ordered) {
+      if (session.buffer.length > 0) {
+        enqueue(session, session.buffer, excused ? undefined : exitCodes());
+      }
+      session.buffer = [];
+      session.bufferTotals = noTotals();
+    }
+    await chain;
+    if (decision === undefined) return;
+    if (excused) {
+      const reason = unrecorded(outcome, ordered);
+      if (reason === undefined) {
+        for (const session of ordered) enqueue(session, [], exitCodes());
+        await chain;
+      }
+      const failure =
+        reason ??
+        (ordered.some((session) => session.failed)
+          ? 'Probara did not record how the run ended'
+          : undefined);
+      if (failure !== undefined) {
+        decision.status = 'blocked';
+        decision.reason = failure;
+        decision.exitCode = decision.originalExitCode;
+        if (reason !== undefined) {
+          for (const session of ordered) enqueue(session, [], exitCodes());
+          await chain;
+        }
+      }
+    }
+    summary.quarantine = decision;
+  }
+
+  function logQuarantine(): void {
+    const { quarantine } = summary;
+    if (quarantine === undefined) return;
+    const level =
+      quarantine.status === 'unavailable' || quarantine.reason !== undefined ? 'warn' : 'info';
+    for (const line of quarantineLines(quarantine)) logger[level](line);
+  }
+
+  async function finish(outcome: RunOutcome | undefined): Promise<ReportSummary> {
     const ordered = orderedSessions();
     try {
-      for (const session of ordered) {
-        if (session.buffer.length > 0) enqueue(session, session.buffer, true);
-        session.buffer = [];
-        session.bufferTotals = noTotals();
-      }
-      await chain;
+      await sendRest(ordered, outcome);
       // Uploads are only added while reports are recorded, so the list is complete now.
       await Promise.all(uploads);
       for (const session of ordered) {
@@ -1257,6 +1485,7 @@ function activeReporter(
     }
     // Whatever failed above, the results that were not sent are kept (this never throws).
     await writeUnsent(ordered);
+    logQuarantine();
     return summary;
   }
 
@@ -1265,8 +1494,8 @@ function activeReporter(
     enabled: true,
     acceptsResults: true,
     addResult,
-    complete() {
-      completion ??= finish().then((done) => {
+    complete(outcome) {
+      completion ??= finish(outcome).then((done) => {
         finished = true;
         return done;
       });

@@ -8,12 +8,33 @@ import {
   MAX_CI_TEXT_LENGTH,
   MAX_COMMIT_LENGTH,
   MAX_PULL_REQUEST_NUMBER,
+  MAX_REPOSITORY_LENGTH,
+  MAX_UPLOAD_LABEL_LENGTH,
+  REPOSITORY_PATH_PATTERN,
   REPOSITORY_PATTERN,
 } from './limits.js';
 import { removeControlCharacters, toWellFormed } from './text.js';
 
-/** The CI provider of a run source: GitHub Actions, or another one. */
-export type RunSourceProvider = 'github_actions' | 'other';
+/** The CI providers Probara names; `other` is any other one. */
+export const RUN_SOURCE_PROVIDERS = [
+  'github_actions',
+  'gitlab_ci',
+  'circleci',
+  'azure_pipelines',
+  'jenkins',
+  'bitbucket_pipelines',
+  'buildkite',
+  'travis_ci',
+  'teamcity',
+  'aws_codebuild',
+  'google_cloud_build',
+  'drone',
+  'semaphore',
+  'other',
+] as const;
+
+/** The CI provider of a run source. */
+export type RunSourceProvider = (typeof RUN_SOURCE_PROVIDERS)[number];
 
 /**
  * The CI source of a run: where its results were built. A GitHub Actions source with a
@@ -24,11 +45,11 @@ export interface RunSource {
   branch?: string;
   commit?: string;
   buildUrl?: string;
-  /** `github_actions` or `other`. With `github_actions`, `commit` is a 7 to 40 character hex SHA. */
+  /** The CI provider. With `github_actions`, `commit` is a 7 to 40 character hex SHA. */
   provider?: RunSourceProvider;
-  /** `owner/name`. */
+  /** `owner/name`, with the nested groups of its host (`platform/web/shop`). */
   repository?: string;
-  /** Who triggered the build. */
+  /** Who made the commit or triggered the build, as the CI says. */
   commitAuthor?: string;
   /** The pull request the build is for. */
   pullRequestNumber?: number;
@@ -42,7 +63,22 @@ export interface RunSource {
   ciJob?: string;
 }
 
-const PROVIDERS: readonly string[] = ['github_actions', 'other'];
+/**
+ * What a reporter knows of the CI job it runs in: the source of its run, and what only its upload
+ * carries.
+ */
+export interface CiSource extends RunSource {
+  /** Whether this is a CI at all; `false` for a run on a developer machine. */
+  ci?: boolean;
+  /** The page of the pull request. */
+  pullRequestUrl?: string;
+  /** The page of the CI job, or of its build. */
+  ciJobUrl?: string;
+  /** The part of the tests this job runs, such as `2/5`. */
+  shard?: string;
+}
+
+const PROVIDERS: readonly string[] = RUN_SOURCE_PROVIDERS;
 
 /**
  * Whether `source` names one GitHub Actions workflow run attempt (`provider: github_actions`, a
@@ -74,11 +110,11 @@ function isIntegerIn(value: unknown, max: number): value is number {
  * Keeps the fields of `source` the server accepts. An invalid field is dropped, never cut (a
  * truncated branch or URL is wrong data), and `warn` names it without echoing its value.
  */
-export function sanitizeRunSource(source: RunSource, warn: (message: string) => void): RunSource {
-  const sanitized: RunSource = {};
+export function sanitizeRunSource(source: CiSource, warn: (message: string) => void): CiSource {
+  const sanitized: CiSource = {};
 
   /** A one-line text field of 1..`max` characters, without control characters. */
-  const text = (field: 'branch' | 'commitAuthor' | 'workflow' | 'ciJob', max: number) => {
+  const text = (field: 'branch' | 'commitAuthor' | 'workflow' | 'ciJob' | 'shard', max: number) => {
     const raw = source[field];
     if (raw === undefined) return;
     const value = removeControlCharacters(raw).trim();
@@ -107,26 +143,32 @@ export function sanitizeRunSource(source: RunSource, warn: (message: string) => 
     }
   }
 
-  if (source.buildUrl !== undefined) {
-    const buildUrl = toWellFormed(source.buildUrl).trim();
-    if (buildUrl.length <= MAX_BUILD_URL_LENGTH && isHttpUrl(buildUrl)) {
-      sanitized.buildUrl = buildUrl;
-    } else {
+  const url = (field: 'buildUrl' | 'pullRequestUrl' | 'ciJobUrl') => {
+    const raw = source[field];
+    if (raw === undefined) return;
+    const value = toWellFormed(raw).trim();
+    if (value.length <= MAX_BUILD_URL_LENGTH && isHttpUrl(value)) sanitized[field] = value;
+    else {
       warn(
-        `Ignored a source buildUrl that is not an http(s) URL of at most ${MAX_BUILD_URL_LENGTH} characters`,
+        `Ignored a source ${field} that is not an http(s) URL of at most ${MAX_BUILD_URL_LENGTH} characters`,
       );
     }
-  }
+  };
+
+  url('buildUrl');
 
   if (source.provider !== undefined) {
     if (PROVIDERS.includes(source.provider)) sanitized.provider = source.provider;
-    else warn('Ignored a source provider that is not github_actions or other');
+    else warn(`Ignored a source provider that is not one of ${PROVIDERS.join(', ')}`);
   }
 
   if (source.repository !== undefined) {
     const repository = source.repository.trim();
-    if (REPOSITORY_PATTERN.test(repository)) sanitized.repository = repository;
-    else warn('Ignored a source repository that is not owner/name');
+    const pattern =
+      source.provider === 'github_actions' ? REPOSITORY_PATTERN : REPOSITORY_PATH_PATTERN;
+    if (repository.length <= MAX_REPOSITORY_LENGTH && pattern.test(repository)) {
+      sanitized.repository = repository;
+    } else warn('Ignored a source repository that is not owner/name');
   }
 
   text('commitAuthor', MAX_CI_TEXT_LENGTH);
@@ -163,6 +205,10 @@ export function sanitizeRunSource(source: RunSource, warn: (message: string) => 
   }
 
   text('ciJob', MAX_CI_TEXT_LENGTH);
+  url('pullRequestUrl');
+  url('ciJobUrl');
+  text('shard', MAX_UPLOAD_LABEL_LENGTH);
+  if (source.ci !== undefined) sanitized.ci = source.ci;
 
   return sanitized;
 }

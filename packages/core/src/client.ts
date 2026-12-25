@@ -21,6 +21,9 @@ import type {
   RunCaseKeysPage,
   SnapBuild,
   SnapBuildPage,
+  StabilityKnownTestsPage,
+  StabilityPolicyPage,
+  StabilityPolicyRequest,
   StageAttachmentsResponse,
   UploadSnapFileResponse,
 } from './api.js';
@@ -224,6 +227,31 @@ export interface ProbaraClient {
    * @throws ProbaraNetworkError when every attempt failed to get a response.
    */
   listRunCaseKeys(runUlid: string, options?: ListRunCaseKeysPageOptions): Promise<RunCaseKeysPage>;
+
+  /**
+   * Reads one page of the stability policy of a project
+   * (`POST /api/v1/projects/{projectId}/stability/ci-policy`): the tests quarantined where the
+   * results belong, and how new tests are repeated. It changes nothing, so it takes no idempotency
+   * key; transient failures are retried like {@link submitReport}.
+   *
+   * @throws ProbaraApiError on an error response or a `200` body that is not a policy.
+   * @throws ProbaraNetworkError when every attempt failed to get a response.
+   */
+  readStabilityPolicy(
+    projectId: string,
+    body: StabilityPolicyRequest,
+    options?: SignalOptions,
+  ): Promise<StabilityPolicyPage>;
+
+  /**
+   * Reads one page of the tests a project knows
+   * (`GET /api/v1/projects/{projectId}/stability/ci-known-tests`), like
+   * {@link readStabilityPolicy}.
+   */
+  listStabilityKnownTests(
+    projectId: string,
+    options?: SignalOptions & { cursor?: string },
+  ): Promise<StabilityKnownTestsPage>;
 
   /**
    * Syncs the Gherkin scenarios of a project (`POST /api/v1/projects/{projectId}/gherkin-sync`),
@@ -627,6 +655,67 @@ function isRunCaseKeysPage(value: unknown): value is RunCaseKeysPage {
   );
 }
 
+/** Whether `value` names a test: a case, and its automation key or none. */
+function isKnownTest(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const { caseDisplayId, automationKey } = value as Record<string, unknown>;
+  return (
+    typeof caseDisplayId === 'string' &&
+    (typeof automationKey === 'string' || automationKey === null)
+  );
+}
+
+function isStabilityKnownTestsPage(value: unknown): value is StabilityKnownTestsPage {
+  if (typeof value !== 'object' || value === null) return false;
+  const { items, nextCursor } = value as Record<string, unknown>;
+  return (
+    Array.isArray(items) &&
+    items.every(isKnownTest) &&
+    (typeof nextCursor === 'string' || nextCursor === null)
+  );
+}
+
+function isQuarantinedTest(value: unknown): boolean {
+  if (!isKnownTest(value)) return false;
+  const { parameters } = value as Record<string, unknown>;
+  return typeof parameters === 'object' && !Array.isArray(parameters);
+}
+
+function isRepeatPolicy(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const { enabled, failOnFlaky, steps, faultyMinTests, faultyPercent } = value as Record<
+    string,
+    unknown
+  >;
+  return (
+    typeof enabled === 'boolean' &&
+    typeof failOnFlaky === 'boolean' &&
+    typeof faultyMinTests === 'number' &&
+    typeof faultyPercent === 'number' &&
+    Array.isArray(steps) &&
+    steps.every((step) => {
+      if (typeof step !== 'object' || step === null) return false;
+      const { underMs, repeats } = step as Record<string, unknown>;
+      return typeof underMs === 'number' && typeof repeats === 'number';
+    })
+  );
+}
+
+function isStabilityPolicyPage(value: unknown): value is StabilityPolicyPage {
+  if (typeof value !== 'object' || value === null) return false;
+  const { quarantineEnabled, quarantined, repeatNewTests, nextCursor } = value as Record<
+    string,
+    unknown
+  >;
+  return (
+    typeof quarantineEnabled === 'boolean' &&
+    Array.isArray(quarantined) &&
+    quarantined.every(isQuarantinedTest) &&
+    isRepeatPolicy(repeatNewTests) &&
+    (typeof nextCursor === 'string' || nextCursor === null)
+  );
+}
+
 function isSnapBuild(value: unknown): value is SnapBuild {
   if (typeof value !== 'object' || value === null) return false;
   const { ulid, number, url, jobStatus } = value as Record<string, unknown>;
@@ -815,6 +904,18 @@ const LIST_RUN_CASE_KEYS: Operation<RunCaseKeysPage> = {
   name: 'run case keys request',
   expected: 'a page of run case keys',
   isResponse: isRunCaseKeysPage,
+};
+
+const STABILITY_POLICY: Operation<StabilityPolicyPage> = {
+  name: 'stability policy request',
+  expected: 'a stability policy',
+  isResponse: isStabilityPolicyPage,
+};
+
+const STABILITY_KNOWN_TESTS: Operation<StabilityKnownTestsPage> = {
+  name: 'known tests request',
+  expected: 'a page of known tests',
+  isResponse: isStabilityKnownTestsPage,
 };
 
 const GHERKIN_SYNC: Operation<GherkinSyncResponse> = {
@@ -1098,6 +1199,25 @@ export function createClient(options: ClientOptions): ProbaraClient {
       return send(LIST_RUN_CASE_KEYS, {
         method: 'GET',
         path: `/api/v1/runs/${encodeURIComponent(runUlid)}/case-keys${search}`,
+        signal,
+        timeoutMs,
+      });
+    },
+    async readStabilityPolicy(projectId, body, { signal } = {}) {
+      const text = JSON.stringify(body);
+      return send(STABILITY_POLICY, {
+        method: 'POST',
+        path: `/api/v1/projects/${encodeURIComponent(projectId)}/stability/ci-policy`,
+        body: () => ({ contentType: 'application/json', body: text }),
+        signal,
+        timeoutMs,
+      });
+    },
+    async listStabilityKnownTests(projectId, { cursor, signal } = {}) {
+      const search = cursor === undefined ? '' : `?cursor=${encodeURIComponent(cursor)}`;
+      return send(STABILITY_KNOWN_TESTS, {
+        method: 'GET',
+        path: `/api/v1/projects/${encodeURIComponent(projectId)}/stability/ci-known-tests${search}`,
         signal,
         timeoutMs,
       });

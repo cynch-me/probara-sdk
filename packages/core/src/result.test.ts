@@ -22,6 +22,7 @@ describe('toReportEntry', () => {
         parameters: { browser: 'chromium' },
         contextParameters: ['browser'],
         status: 'passed',
+        file: 'e2e/login.spec.ts',
       },
       warnings: [],
     });
@@ -116,6 +117,76 @@ describe('toReportEntry', () => {
     const unknown = { identity: loginIdentity, status: 'timedOut' } as unknown as TestResultInput;
     expect(() => toReportEntry(unknown)).toThrow(TypeError);
     expect(() => toReportEntry(unknown)).toThrow('Unknown result status "timedOut"');
+  });
+
+  describe('what stability reads', () => {
+    const of = (input: Partial<TestResultInput>) =>
+      entryOf({ identity: loginIdentity, status: 'failed', ...input });
+
+    it('sends the message and the type of the error of a failure, only of a failure', () => {
+      expect(
+        of({ error: { message: "\u001b[31mTypeError: Cannot read 'id'\u001b[0m", stack: 'at x' } })
+          .error,
+      ).toEqual({ message: "TypeError: Cannot read 'id'", type: 'TypeError', timedOut: false });
+      expect(of({ error: 'boom' }).error).toEqual({ message: 'boom', timedOut: false });
+      expect(of({ error: { stack: 'AssertionError: no\n    at a.ts:1:2' } }).error).toEqual({
+        message: 'AssertionError: no',
+        type: 'AssertionError',
+        timedOut: false,
+      });
+      expect(of({ error: [{ message: 'first' }, 'second'] }).error?.message).toBe('first');
+      expect(of({ status: 'passed', error: 'boom' })).not.toHaveProperty('error');
+      expect(of({})).not.toHaveProperty('error');
+      expect(of({ error: 'x'.repeat(5000) }).error?.message.length).toBe(4000);
+    });
+
+    it.each([
+      'Test timeout of 30000ms exceeded.',
+      'Test timed out in 5000ms.',
+      'thrown: "Exceeded timeout of 5000 ms for a test.',
+      'function timed out, ensure the promise resolves within 5000 milliseconds',
+      'Timeout of 2000ms exceeded.',
+    ])('knows a timeout from the message %j', (message) => {
+      expect(of({ error: { message } }).error?.timedOut).toBe(true);
+    });
+
+    it('takes the word of the adapter on a timeout', () => {
+      expect(of({ error: 'boom', timedOut: true }).error?.timedOut).toBe(true);
+    });
+
+    it('sends the attempt and why the test was repeated', () => {
+      expect(of({ attempt: 3, repeat: 'new_test' })).toMatchObject({
+        attempt: 3,
+        repeat: 'new_test',
+      });
+      const { entry, warnings } = toReportEntry({
+        identity: loginIdentity,
+        status: 'passed',
+        attempt: 0,
+      });
+      expect(entry).not.toHaveProperty('attempt');
+      expect(warnings).toEqual(['Ignored an attempt that is not an integer from 1 to 1000']);
+    });
+
+    it('sends the file relative to the repository, with its owners', () => {
+      const context = {
+        rootDir: '/ci/repo/apps/web',
+        repositoryRoot: '/ci/repo',
+        ownersOf: (file: string) => (file.startsWith('apps/web/') ? ['@acme/web'] : []),
+      };
+      const inRepository = toReportEntry({ identity: loginIdentity, status: 'passed' }, context);
+      expect(inRepository.entry.file).toBe('apps/web/e2e/login.spec.ts');
+      expect(inRepository.entry.owners).toEqual(['@acme/web']);
+      expect(inRepository.entry.automationKey).toBe('e2e/login.spec.ts > Login > logs in');
+
+      const own = { identity: { titlePath: ['adds'] }, status: 'passed' as const };
+      const named = toReportEntry({ ...own, file: '/ci/repo/src/a.test.ts' }, context).entry;
+      expect(named).toMatchObject({ file: 'src/a.test.ts', automationKey: 'adds' });
+      expect(named).not.toHaveProperty('owners');
+      expect(toReportEntry({ ...own, file: '/tmp/a.test.ts' }, context).entry).not.toHaveProperty(
+        'file',
+      );
+    });
   });
 
   describe('automationKey override', () => {
@@ -476,6 +547,8 @@ function expectWithinContract(entry: ReportResultEntry): void {
     'executedAt',
     'parameters',
     'contextParameters',
+    'error',
+    'file',
   ];
   for (const key of Object.keys(entry)) expect(allowed).toContain(key);
   const wellFormed = (text: string): void => {

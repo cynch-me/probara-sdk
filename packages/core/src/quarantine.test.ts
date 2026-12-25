@@ -1,0 +1,349 @@
+import { describe, expect, it } from 'vitest';
+import type { QuarantinedTest, ReportRequest, StabilityPolicyPage } from './api.js';
+import { createReporter, type ReporterOptions } from './reporter.js';
+import type { RunOutcome } from './quarantine.js';
+import type { TestResultInput } from './result.js';
+
+const ENV = {
+  PROBARA_API_TOKEN: 'probara_live_S3CRET',
+  PROBARA_PROJECT: 'SHOP',
+  PROBARA_BASE_URL: 'https://app.probara.test',
+};
+const RUN = '01J9Z3K4M5N6P7Q8R9S0T1V2W3';
+
+const failed = (title: string, extra: Partial<TestResultInput> = {}): TestResultInput => ({
+  identity: { file: 'cart.test.ts', titlePath: ['Cart', title] },
+  status: 'failed',
+  error: { message: `${title} failed` },
+  ...extra,
+});
+const test = (title: string, extra: Partial<QuarantinedTest> = {}): QuarantinedTest => ({
+  caseDisplayId: 'SHOP-1',
+  automationKey: `cart.test.ts > Cart > ${title}`,
+  title,
+  parameters: null,
+  status: 'flaky',
+  source: 'automatic',
+  ...extra,
+});
+
+interface Server {
+  quarantined?: QuarantinedTest[];
+  enabled?: boolean;
+  /** Tests per page of the policy. */
+  pageSize?: number;
+  /** The status every policy request gets. */
+  policyStatus?: number;
+  /** Whether nothing answers at all. */
+  offline?: boolean;
+  /** The reports (1-based) that fail. */
+  failReports?: number[];
+  /** Keys the server matches to no case. */
+  unmatched?: string[];
+}
+
+async function run(
+  results: TestResultInput[],
+  outcome: RunOutcome,
+  server: Server = {},
+  options: ReporterOptions = {},
+) {
+  const reports: ReportRequest[] = [];
+  const policies: Record<string, unknown>[] = [];
+  const lines: string[] = [];
+  let sent = 0;
+  const { quarantined = [], pageSize = 100 } = server;
+  const answer = (status: number, body: unknown) =>
+    Promise.resolve(new Response(JSON.stringify(body), { status }));
+  const log = (level: string) => (message: string) => {
+    if (level !== 'debug') lines.push(`${level}: ${message}`);
+  };
+  const reporter = createReporter({
+    env: ENV,
+    git: () => Promise.resolve({}),
+    maxRetries: 0,
+    sleep: () => Promise.resolve(),
+    logger: { debug: log('debug'), info: log('info'), warn: log('warn'), error: log('error') },
+    fetch: (url, init) => {
+      if (server.offline === true) return Promise.reject(new TypeError('fetch failed'));
+      const body = JSON.parse(init?.body as string) as Record<string, unknown>;
+      if ((url as string).endsWith('/stability/ci-policy')) {
+        policies.push(body);
+        if (server.policyStatus !== undefined) {
+          return answer(server.policyStatus, {
+            error: { code: 'forbidden', message: 'No access' },
+          });
+        }
+        const start = body.cursor === undefined ? 0 : Number(body.cursor);
+        const page: StabilityPolicyPage = {
+          quarantineEnabled: server.enabled ?? true,
+          quarantined: quarantined.slice(start, start + pageSize),
+          repeatNewTests: {
+            enabled: false,
+            failOnFlaky: false,
+            steps: [],
+            faultyMinTests: 30,
+            faultyPercent: 30,
+          },
+          nextCursor: start + pageSize < quarantined.length ? String(start + pageSize) : null,
+        };
+        return answer(200, page);
+      }
+      sent += 1;
+      if (server.failReports?.includes(sent) === true) return answer(500, {});
+      const report = body as unknown as ReportRequest;
+      reports.push(report);
+      return answer(201, {
+        run: { ulid: RUN, displayId: 'R-1', state: 'open' },
+        upload: null,
+        results: report.results.map((entry) =>
+          server.unmatched?.includes(entry.automationKey ?? '') === true
+            ? { outcome: 'unmatched', reason: 'case_not_found' }
+            : { outcome: 'recorded', caseUlid: RUN, resultUlid: RUN },
+        ),
+        summary: { recorded: report.results.length, created: 0, unmatched: 0 },
+      });
+    },
+    ...options,
+  });
+  for (const result of results) reporter.addResult(result);
+  const summary = await reporter.complete(outcome);
+  return {
+    quarantine: summary.quarantine,
+    reports,
+    policies,
+    lines,
+    entries: reports.flatMap((r) => r.results),
+  };
+}
+
+const one = failed('pays');
+
+describe('quarantine', () => {
+  it('excuses a run whose only failure is quarantined, once Probara recorded it', async () => {
+    const { quarantine, reports, lines, entries } = await run(
+      [one, failed('adds', { status: 'passed' })],
+      { failures: [one], originalExitCode: 1 },
+      { quarantined: [test('pays')] },
+    );
+    expect(quarantine).toEqual({
+      status: 'excused',
+      quarantined: [
+        {
+          title: 'Cart > pays',
+          automationKey: 'cart.test.ts > Cart > pays',
+          caseDisplayId: 'SHOP-1',
+          status: 'flaky',
+          source: 'automatic',
+          url: 'https://app.probara.test/projects/SHOP?case=SHOP-1',
+        },
+      ],
+      blocking: [],
+      otherFailures: [],
+      originalExitCode: 1,
+      exitCode: 0,
+    });
+    expect(entries.map((entry) => [entry.status, entry.quarantined])).toEqual([
+      ['failed', true],
+      ['passed', undefined],
+    ]);
+    // How the run ended is said last, once its failures are recorded: only then does it close.
+    expect(
+      reports.map(({ results, upload, options }) => [
+        results.length,
+        upload?.finished,
+        upload?.originalExitCode,
+        upload?.exitCode,
+        options?.close,
+      ]),
+    ).toEqual([
+      [2, false, undefined, undefined, false],
+      [0, true, 1, 0, true],
+    ]);
+    expect(lines).toContain(
+      'info:   - Cart > pays (SHOP-1): flaky, quarantined automatically, https://app.probara.test/projects/SHOP?case=SHOP-1',
+    );
+    expect(lines.at(-1)).toBe('info: Exit code 0 instead of 1: only quarantined tests failed');
+  });
+
+  it('blocks when another test failed too', async () => {
+    const other = failed('ships');
+    const { quarantine, reports, entries, lines } = await run(
+      [one, other],
+      { failures: [one, other], originalExitCode: 1 },
+      { quarantined: [test('pays')] },
+    );
+    expect(quarantine).toMatchObject({
+      status: 'blocked',
+      quarantined: [{ title: 'Cart > pays' }],
+      blocking: [{ title: 'Cart > ships' }],
+      exitCode: 1,
+    });
+    expect(entries.map((entry) => entry.quarantined)).toEqual([true, undefined]);
+    expect(reports).toHaveLength(1);
+    expect(reports[0]?.upload).toMatchObject({ finished: true, originalExitCode: 1, exitCode: 1 });
+    expect(lines).toContain('info:   - Cart > ships');
+  });
+
+  it('blocks on anything else that failed, and on an exit code nothing explains', async () => {
+    const server = { quarantined: [test('pays')] };
+    const hook = await run([one], { failures: [one], otherFailures: ['global teardown'] }, server);
+    expect(hook.quarantine).toMatchObject({
+      status: 'blocked',
+      otherFailures: ['global teardown'],
+    });
+    const unexplained = await run([], { failures: [], originalExitCode: 2 }, server);
+    expect(unexplained.quarantine).toMatchObject({ status: 'blocked', exitCode: 2 });
+  });
+
+  it('says nothing of a run that passed', async () => {
+    const { quarantine, policies } = await run([failed('pays', { status: 'passed' })], {
+      failures: [],
+      originalExitCode: 0,
+    });
+    expect(quarantine).toBeUndefined();
+    expect(policies).toEqual([]);
+  });
+
+  it('reads every page, for the place the results belong to', async () => {
+    const { quarantine, policies } = await run(
+      [one],
+      { failures: [one] },
+      { quarantined: [test('a'), test('b'), test('pays')], pageSize: 1 },
+      {
+        variant: 'linux',
+        run: { environment: 'Staging', configurations: [{ group: 'Browser', name: 'Chrome' }] },
+      },
+    );
+    expect(quarantine?.status).toBe('excused');
+    const where = {
+      environment: 'Staging',
+      variant: 'linux',
+      configurations: [{ group: 'Browser', name: 'Chrome' }],
+    };
+    expect(policies).toEqual([where, { ...where, cursor: '1' }, { ...where, cursor: '2' }]);
+  });
+
+  describe('matching', () => {
+    const statusOf = async (result: TestResultInput, quarantined: QuarantinedTest[]) =>
+      (await run([result], { failures: [result] }, { quarantined })).quarantine?.status;
+
+    it('goes by the case of a linked test, whatever its key', async () => {
+      const linked = failed('renamed', { caseDisplayId: 'shop-1' });
+      expect(await statusOf(linked, [test('pays')])).toBe('excused');
+      expect(await statusOf(failed('pays', { caseDisplayId: 'SHOP-2' }), [test('pays')])).toBe(
+        'blocked',
+      );
+    });
+
+    it('needs the parameters the policy names, whatever context the reporter adds', async () => {
+      const withLocale = (locale: string) =>
+        failed('pays', {
+          identity: {
+            file: 'cart.test.ts',
+            titlePath: ['Cart', 'pays'],
+            parameters: { project: 'chromium' },
+          },
+          parameters: { locale },
+        });
+      const spanish = [test('pays', { parameters: { locale: 'es' } })];
+      expect(await statusOf(withLocale('es'), spanish)).toBe('excused');
+      expect(await statusOf(withLocale('en'), spanish)).toBe('blocked');
+    });
+
+    it('needs every case of a test linked to several', async () => {
+      const linked = failed('pays', { caseDisplayIds: ['SHOP-1', 'SHOP-2'] });
+      const first = test('pays');
+      expect(await statusOf(linked, [first])).toBe('blocked');
+      expect(await statusOf(linked, [first, test('x', { caseDisplayId: 'SHOP-2' })])).toBe(
+        'excused',
+      );
+    });
+  });
+
+  describe('keeps the exit code when in doubt', () => {
+    const outcome = { failures: [one], originalExitCode: 3 };
+    const quarantined = [test('pays')];
+
+    it.each([
+      ['Probara refuses the token', { policyStatus: 403 }, /No access/],
+      ['Probara does not answer', { offline: true }, /Could not send the stability policy request/],
+    ])('%s', async (_name, server, reason) => {
+      const { quarantine, lines } = await run([one], outcome, server);
+      expect(quarantine).toMatchObject({ status: 'unavailable', exitCode: 3 });
+      expect(quarantine?.reason).toMatch(reason);
+      const warnings = lines.filter((line) => line.startsWith('warn: Quarantine was not applied'));
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toMatch(/The exit code stays 3$/);
+    });
+
+    it('the results did not reach Probara', async () => {
+      const { quarantine, lines } = await run([one], outcome, { quarantined, failReports: [1] });
+      expect(quarantine).toMatchObject({ status: 'blocked', exitCode: 3 });
+      expect(lines.at(-1)).toBe('warn: The exit code stays 3: the results did not reach Probara');
+    });
+
+    it('Probara did not hear how the run ended', async () => {
+      const { quarantine } = await run([one], outcome, { quarantined, failReports: [2] });
+      expect(quarantine).toMatchObject({
+        status: 'blocked',
+        reason: 'Probara did not record how the run ended',
+      });
+    });
+
+    it('Probara did not record the failure itself', async () => {
+      const unmatched = await run([one], outcome, {
+        quarantined,
+        unmatched: ['cart.test.ts > Cart > pays'],
+      });
+      expect(unmatched.quarantine).toMatchObject({
+        status: 'blocked',
+        reason: 'Probara did not record the failure of "Cart > pays"',
+      });
+      expect(unmatched.reports.at(-1)?.upload).toMatchObject({ finished: true, exitCode: 3 });
+      const hidden = await run([one], outcome, { quarantined }, { statusFilter: ['failed'] });
+      expect(hidden.quarantine?.status).toBe('blocked');
+      const mapped = await run(
+        [one],
+        outcome,
+        { quarantined },
+        { statusMapping: { failed: 'passed' } },
+      );
+      expect(mapped.quarantine?.status).toBe('blocked');
+    });
+  });
+
+  it('is off for a project that does not use it, and for a run that turned it off', async () => {
+    const server = { quarantined: [test('pays')] };
+    const project = await run([one], { failures: [one] }, { ...server, enabled: false });
+    expect(project.quarantine).toMatchObject({ status: 'off', exitCode: 1 });
+    expect(project.entries[0]).not.toHaveProperty('quarantined');
+    for (const options of [{ quarantine: false }, { env: { ...ENV, PROBARA_QUARANTINE: '0' } }]) {
+      const off = await run([one], { failures: [one] }, server, options);
+      expect(off.quarantine?.status).toBe('off');
+      expect(off.policies).toEqual([]);
+    }
+  });
+
+  it('only says what it would do in a dry run', async () => {
+    const { quarantine, entries, lines } = await run(
+      [one],
+      { failures: [one], originalExitCode: 1 },
+      { quarantined: [test('pays', { source: 'override', status: 'broken' })] },
+      { env: { ...ENV, PROBARA_QUARANTINE: 'dry-run' } },
+    );
+    expect(quarantine).toMatchObject({ status: 'dry_run', wouldExcuse: true, exitCode: 1 });
+    expect(entries[0]).not.toHaveProperty('quarantined');
+    expect(lines).toContain(
+      'info:   - Cart > pays (SHOP-1): broken, quarantined by hand, https://app.probara.test/projects/SHOP?case=SHOP-1',
+    );
+    expect(lines.at(-1)).toBe('info: Quarantine dry run: the exit code stays 1 and would be 0');
+  });
+
+  it('refuses a value it does not know', async () => {
+    const { lines } = await run([], { failures: [] }, {}, { quarantine: 'maybe' as never });
+    expect(lines).toEqual([
+      "error: Probara reporting is off: quarantine must be true, false or 'dry-run'",
+    ]);
+  });
+});

@@ -47,6 +47,7 @@ function fakeServer(options: ServerOptions = {}) {
     const method = init.method ?? 'GET';
     const body =
       typeof init.body === 'string' ? (JSON.parse(init.body) as unknown) : (init.body ?? undefined);
+    if (url.pathname.endsWith('/stability/ci-policy')) return json(404, {});
     requests.push({ method, path: url.pathname, body });
     await Promise.resolve();
 
@@ -67,6 +68,7 @@ function fakeServer(options: ServerOptions = {}) {
       runs.set(ulid, run);
       if (request.options?.close === true) run.state = 'closed';
       const response: ReportResponse = {
+        upload: null,
         run: { ulid, displayId: run.displayId, state: run.state },
         results: request.results.map((entry) => {
           if (
@@ -154,6 +156,7 @@ function setup(options: ReporterOptions & { server?: ServerOptions } = {}) {
   const server = fakeServer(serverOptions);
   const log = capturingLogger();
   const reporter = createReporter({
+    git: () => Promise.resolve({}),
     env: ENV,
     fetch: server.fetch,
     sleep: () => Promise.resolve(),

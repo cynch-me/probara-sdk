@@ -1,0 +1,151 @@
+/**
+ * What a CI job asks Probara about the stability of the tests of a project: which ones are
+ * quarantined where its results belong, how often a new test is repeated, and which tests the
+ * project already knows. Every page is read; anything that goes wrong rejects, and the caller keeps
+ * the original result of the tests.
+ */
+import type {
+  QuarantinedTest,
+  StabilityKnownTest,
+  StabilityPolicyPage,
+  StabilityPolicyRequest,
+} from './api.js';
+import { ProbaraApiError, type ProbaraClient } from './client.js';
+import type { ResolvedConfig } from './config.js';
+import { clientOf, type RuntimeOptions } from './runtime.js';
+import type { Logger } from './logger.js';
+
+/** The policy of a project for one environment, variant and set of configurations. */
+export type StabilityPolicy = Omit<StabilityPolicyPage, 'nextCursor'>;
+
+/** More pages than any project has: 5000 tests each. */
+const MAX_PAGES = 200;
+/** A policy that does not answer soon is not worth holding the end of a test run for. */
+const POLICY_TIMEOUT_MS = 10_000;
+const POLICY_RETRIES = 2;
+
+/** `logger` with every level written at debug: what a failure means is the caller's to say. */
+function debugOnly(logger: Logger): Logger {
+  const debug = (message: string) => {
+    logger.debug(message);
+  };
+  return { debug, info: debug, warn: debug, error: debug };
+}
+
+/** The client of the policy reads: quick to give up, its retries logged at debug. */
+export function policyClientOf(
+  config: ResolvedConfig,
+  options: RuntimeOptions,
+  logger: Logger,
+): ProbaraClient {
+  return clientOf(
+    {
+      ...config,
+      timeoutMs: Math.min(config.timeoutMs, POLICY_TIMEOUT_MS),
+      maxRetries: Math.min(config.maxRetries, POLICY_RETRIES),
+    },
+    options,
+    debugOnly(logger),
+  );
+}
+
+async function everyPage<Page extends { nextCursor: string | null }>(
+  read: (cursor: string | undefined) => Promise<Page>,
+): Promise<Page[]> {
+  const pages: Page[] = [];
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  for (;;) {
+    const page = await read(cursor);
+    pages.push(page);
+    if (page.nextCursor === null) return pages;
+    if (seen.has(page.nextCursor) || pages.length >= MAX_PAGES) {
+      throw new ProbaraApiError('Probara answered pages without end', {
+        status: 200,
+        code: 'invalid_response',
+        retryable: false,
+      });
+    }
+    seen.add(page.nextCursor);
+    cursor = page.nextCursor;
+  }
+}
+
+/** The policy of `projectId` where the results of `config` belong. Rejects when it cannot be read. */
+export async function readStabilityPolicy(
+  client: ProbaraClient,
+  projectId: string,
+  config: Pick<ResolvedConfig, 'policy' | 'upload'>,
+): Promise<StabilityPolicy> {
+  const { environment, configurations } = config.policy;
+  const { variant } = config.upload;
+  const where: StabilityPolicyRequest = {
+    ...(environment === undefined ? {} : { environment }),
+    ...(variant === undefined ? {} : { variant }),
+    ...(configurations.length === 0
+      ? {}
+      : { configurations: configurations.map(({ group, name }) => ({ group, name })) }),
+  };
+  const pages = await everyPage((cursor) =>
+    client.readStabilityPolicy(projectId, {
+      ...where,
+      ...(cursor === undefined ? {} : { cursor }),
+    }),
+  );
+  const [first] = pages;
+  if (first === undefined) throw new Error('unreachable: a policy has a first page');
+  return {
+    quarantineEnabled: first.quarantineEnabled,
+    repeatNewTests: first.repeatNewTests,
+    quarantined: pages.flatMap((page) => page.quarantined),
+  };
+}
+
+/** Every test `projectId` knows. Rejects when the list cannot be read whole. */
+export async function readKnownTests(
+  client: ProbaraClient,
+  projectId: string,
+): Promise<StabilityKnownTest[]> {
+  const pages = await everyPage((cursor) =>
+    client.listStabilityKnownTests(projectId, cursor === undefined ? {} : { cursor }),
+  );
+  return pages.flatMap((page) => page.items);
+}
+
+/** What names a test for the policy: a report entry, or anything with the same fields. */
+export interface PolicyTest {
+  caseDisplayId?: string | undefined;
+  automationKey?: string | undefined;
+  parameters?: Readonly<Record<string, string>> | undefined;
+}
+
+/** Finds the quarantined test `test` is, if any. */
+export type QuarantineMatcher = (test: PolicyTest) => QuarantinedTest | undefined;
+
+/**
+ * Matches tests against the quarantined ones: by case when the test names one, else by automation
+ * key, like Probara matches a result. A quarantined combination of parameters matches a test with
+ * at least those values: a reporter adds context of its own (a browser, a project).
+ */
+export function quarantineMatcher(quarantined: readonly QuarantinedTest[]): QuarantineMatcher {
+  const byCase = new Map<string, QuarantinedTest[]>();
+  const byKey = new Map<string, QuarantinedTest[]>();
+  const add = (map: Map<string, QuarantinedTest[]>, key: string, test: QuarantinedTest) => {
+    map.set(key, [...(map.get(key) ?? []), test]);
+  };
+  for (const test of quarantined) {
+    add(byCase, test.caseDisplayId.toUpperCase(), test);
+    if (test.automationKey !== null) add(byKey, test.automationKey, test);
+  }
+  return ({ caseDisplayId, automationKey, parameters = {} }) => {
+    const candidates =
+      caseDisplayId === undefined
+        ? byKey.get(automationKey ?? '')
+        : byCase.get(caseDisplayId.trim().toUpperCase());
+    return candidates?.find(
+      (test) =>
+        test.parameters === null ||
+        Object.entries(test.parameters).every(([name, value]) => parameters[name] === value),
+    );
+  };
+}

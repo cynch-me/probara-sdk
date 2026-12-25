@@ -17,7 +17,9 @@
  * left out) into one run per attempt, takes a report of no results that closes its run, and
  * refuses a report into a closed group with 409 `ci_run_closed`. It implements the Probara Snap
  * ingest too (build creation by nonce and shard, verified PNG uploads, shard and build finalize,
- * the 409 `missingFiles` of a file it does not hold and the screenshot allowance). With `members`, it assigns the failed results of a report to the members its
+ * the 409 `missingFiles` of a file it does not hold and the screenshot allowance). It answers the
+ * stability policy and the known tests each project was given (`stability`), a page at a time; a
+ * project without any does not use quarantine and knows no test. With `members`, it assigns the failed results of a report to the members its
  * `options.assignFailedTo` names, in turn, and counts the others in a warning, like the server.
  */
 import { createHash } from 'node:crypto';
@@ -31,6 +33,9 @@ import type {
   GherkinSyncResponse,
   ReportRequest,
   ReportResponse,
+  StabilityKnownTest,
+  StabilityPolicyPage,
+  StabilityPolicyRequest,
   StagedAttachment,
 } from '@probara/core';
 import { caseFieldWarnings, countSteps, createRunIssues, reportIssues } from './report-contract.js';
@@ -43,6 +48,8 @@ export type FakeRoute =
   | 'commit'
   | 'caseKeys'
   | 'gherkinSync'
+  | 'stabilityPolicy'
+  | 'knownTests'
   | 'snapCreateBuild'
   | 'snapGetBuild'
   | 'snapListBuilds'
@@ -222,6 +229,12 @@ export interface FakeProbara {
   runs(): FakeRun[];
   /** The cases the reports created, in creation order. */
   createdCases(): FakeCase[];
+  /**
+   * What a project answers a CI job about its tests: a policy (the fields left out keep their
+   * defaults: quarantine on, no quarantined test, no repeats) and the tests it knows, `pageSize` at
+   * a time (100 by default).
+   */
+  setStability(projectId: string, stability: FakeStability): void;
   /** The run cases the reports assigned with `options.assignFailedTo`, in order. */
   assignments(): FakeAssignment[];
   /**
@@ -249,6 +262,29 @@ export interface FakeProbara {
   fail(route: FakeRoute, reply: FakeReply, options?: FailOptions): void;
   close(): Promise<void>;
 }
+
+/** The stability of the tests of a project, as {@link FakeProbara.setStability} takes it. */
+export interface FakeStability {
+  quarantineEnabled?: boolean;
+  quarantined?: readonly StabilityPolicyPage['quarantined'][number][];
+  repeatNewTests?: Partial<StabilityPolicyPage['repeatNewTests']>;
+  knownTests?: readonly StabilityKnownTest[];
+  pageSize?: number;
+}
+
+/** How the server repeats new tests once a project turns it on. */
+const REPEAT_DEFAULTS: StabilityPolicyPage['repeatNewTests'] = {
+  enabled: false,
+  failOnFlaky: false,
+  steps: [
+    { underMs: 5000, repeats: 10 },
+    { underMs: 10_000, repeats: 5 },
+    { underMs: 30_000, repeats: 3 },
+    { underMs: 300_000, repeats: 2 },
+  ],
+  faultyMinTests: 30,
+  faultyPercent: 30,
+};
 
 export interface FakeProbaraOptions {
   /** The token every request must carry as `Authorization: Bearer <token>` (401 otherwise). */
@@ -465,6 +501,8 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
   const cases = new Map<string, Set<string>>();
   let runCount = 0;
   let resultCount = 0;
+  let uploadCount = 0;
+  const stability = new Map<string, FakeStability>();
   let caseCount = 0;
   let refCount = 0;
   const createdCases: FakeCase[] = [];
@@ -807,6 +845,35 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
     return JSON.stringify([projectId, repository, ciRunId, attempt]);
   }
 
+  /** The page of `items` after `cursor` (a ULID that holds its position). */
+  function pageOf<T>(projectId: string, items: readonly T[], cursor: string | null | undefined) {
+    const size = stability.get(projectId)?.pageSize ?? 100;
+    const start = cursor === null || cursor === undefined ? 0 : Number(cursor.slice(-10));
+    const next = start + size;
+    return {
+      page: items.slice(start, next),
+      nextCursor: next < items.length ? ulidOf('PG', next) : null,
+    };
+  }
+
+  function stabilityPolicy(projectId: string, body: StabilityPolicyRequest): FakeReply {
+    const project = stability.get(projectId);
+    const { page, nextCursor } = pageOf(projectId, project?.quarantined ?? [], body.cursor);
+    const policy: StabilityPolicyPage = {
+      quarantineEnabled: project !== undefined && project.quarantineEnabled !== false,
+      quarantined: page,
+      repeatNewTests: { ...REPEAT_DEFAULTS, ...project?.repeatNewTests },
+      nextCursor,
+    };
+    return { status: 200, body: policy };
+  }
+
+  function knownTests(projectId: string, query: URLSearchParams): FakeReply {
+    const known = stability.get(projectId)?.knownTests ?? [];
+    const { page, nextCursor } = pageOf(projectId, known, query.get('cursor'));
+    return { status: 200, body: { items: page, nextCursor } };
+  }
+
   function report(projectId: string, body: ReportRequest): FakeReply {
     const [issue] = reportIssues(body);
     if (issue !== undefined) return { status: 422, body: errorBody(422, issue) };
@@ -840,8 +907,10 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
     const keys = cases.get(projectId) ?? new Set<string>();
     cases.set(projectId, keys);
     const createMissing = body.options?.createMissingCases !== false;
+    uploadCount += body.upload === undefined ? 0 : 1;
     const response: ReportResponse = {
       run: { ulid: run.ulid, displayId: run.displayId, state: run.state },
+      upload: body.upload === undefined ? null : { ulid: ulidOf('UP', uploadCount) },
       results: [],
       summary: { recorded: 0, created: 0, unmatched: 0 },
     };
@@ -1136,6 +1205,8 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
     const stagePath = match(/^\/api\/v1\/runs\/([^/]+)\/results\/([^/]+)\/attachments:stage$/);
     const commitPath = match(/^\/api\/v1\/runs\/([^/]+)\/results\/([^/]+)\/attachments$/);
     const caseKeysPath = match(/^\/api\/v1\/runs\/([^/]+)\/case-keys$/);
+    const policyPath = match(/^\/api\/v1\/projects\/([^/]+)\/stability\/ci-policy$/);
+    const knownTestsPath = match(/^\/api\/v1\/projects\/([^/]+)\/stability\/ci-known-tests$/);
     const gherkinSyncPath = match(/^\/api\/v1\/projects\/([^/]+)\/gherkin-sync$/);
     const snapBuildsPath = match(/^\/api\/v1\/projects\/([^/]+)\/snap\/builds$/);
     const snapBuildPath = match(/^\/api\/v1\/projects\/([^/]+)\/snap\/builds\/([^/:]+)$/);
@@ -1176,6 +1247,24 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
         body: json(),
         runUlid: commitPath[1],
         resultUlid: commitPath[2],
+      };
+    } else if (method === 'POST' && policyPath !== null) {
+      entry = {
+        route: 'stabilityPolicy',
+        method,
+        path,
+        headers,
+        body: json(),
+        projectId: policyPath[1],
+      };
+    } else if (method === 'GET' && knownTestsPath !== null) {
+      entry = {
+        route: 'knownTests',
+        method,
+        path,
+        headers,
+        body: undefined,
+        projectId: knownTestsPath[1],
       };
     } else if (method === 'POST' && gherkinSyncPath !== null) {
       entry = {
@@ -1323,6 +1412,15 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
       case 'gherkinSync':
         send(response, gherkinSync(entry.projectId ?? '', entry.body as GherkinSyncRequest));
         return;
+      case 'stabilityPolicy':
+        send(
+          response,
+          stabilityPolicy(entry.projectId ?? '', entry.body as StabilityPolicyRequest),
+        );
+        return;
+      case 'knownTests':
+        send(response, knownTests(entry.projectId ?? '', url.searchParams));
+        return;
       case 'snapCreateBuild':
         send(response, createSnapBuild(entry.projectId ?? '', entry.body));
         return;
@@ -1396,6 +1494,9 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
         .flatMap((request) => request.body as FakeStagedFile[]),
     run: (ulid) => runs.get(ulid),
     createdCases: () => [...createdCases],
+    setStability(projectId, project) {
+      stability.set(projectId, project);
+    },
     assignments: () => [...assignments],
     runs: () => [...runs.values()],
     snapBuilds: () => [...snapBuilds],

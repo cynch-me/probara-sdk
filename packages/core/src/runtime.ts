@@ -4,6 +4,7 @@
  */
 import { createClient, type ClientOptions, type ProbaraClient } from './client.js';
 import type { ConfigResolution, ResolvedConfig, ResolvedRun } from './config.js';
+import type { GitReader } from './git.js';
 import { createConsoleLogger, redact, type Logger } from './logger.js';
 import type { RunSource } from './source.js';
 
@@ -13,6 +14,8 @@ export interface RuntimeOptions {
   logger?: Logger | undefined;
   /** The environment `PROBARA_*` and CI variables are read from. Defaults to `process.env`. */
   env?: Readonly<Record<string, string | undefined>> | undefined;
+  /** Reads the branch, commit, author and repository the CI does not say. Defaults to git itself. */
+  git?: GitReader | undefined;
   /** Defaults to the global `fetch`. */
   fetch?: typeof fetch | undefined;
   /** Waits between retries; see {@link ClientOptions.sleep}. Defaults to `setTimeout`. */
@@ -102,6 +105,11 @@ export function runUrlOf(
   projectId: string = config.projectId,
 ): string {
   return `${config.baseUrl}/projects/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(displayId)}`;
+}
+
+/** The page of a test case in Probara. */
+export function caseUrlOf(config: ResolvedConfig, projectId: string, displayId: string): string {
+  return `${config.baseUrl}/projects/${encodeURIComponent(projectId)}?case=${encodeURIComponent(displayId)}`;
 }
 
 /** The fields of a new run in a request body, only those set: the same in a report and a creation. */

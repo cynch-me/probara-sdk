@@ -81,6 +81,7 @@ function setup(responses: (Response | Error)[], options: CreateRunOptions = {}) 
   };
   const create = () =>
     createRun({
+      git: () => Promise.resolve({}),
       env: ENV,
       fetch: fetchImpl,
       sleep: (ms) => {

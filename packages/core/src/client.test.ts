@@ -36,6 +36,7 @@ const body: ReportRequest = {
 };
 
 const recorded: ReportResponse = {
+  upload: null,
   run: { ulid: '01J9Z3K4M5N6P7Q8R9S0T1V2W3', displayId: 'R-7', state: 'closed' },
   results: [
     {

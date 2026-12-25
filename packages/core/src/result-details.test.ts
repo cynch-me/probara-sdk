@@ -256,7 +256,7 @@ describe('toReportEntry case', () => {
         fields: {
           ' Severity ': 'critical',
           priority: 'high',
-          is_flaky: false as unknown as string,
+          automated: false as unknown as string,
         },
         steps: [
           { action: ' Open the cart ', expected: 'It lists 1 item', data: ' ' },
@@ -267,7 +267,7 @@ describe('toReportEntry case', () => {
     expect(entry.case).toEqual({
       description: 'Pays with a card.',
       tags: ['smoke', 'payments'],
-      fields: { Severity: 'critical', priority: 'high', is_flaky: 'false' },
+      fields: { Severity: 'critical', priority: 'high', automated: 'false' },
       steps: [{ action: 'Open the cart', expected: 'It lists 1 item' }, { action: 'Pay' }],
     });
     expect(warnings).toEqual([]);

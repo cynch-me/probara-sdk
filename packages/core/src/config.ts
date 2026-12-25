@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import type { ResultStatus } from './api.js';
-import { detectCiSource, envReader, type CiInfo } from './ci.js';
+import { detectCiContext } from './ci-context.js';
+import { envReader } from './ci.js';
 import { MAX_RETRIES, MAX_TIMEOUT_MS } from './client.js';
 import {
   EMAIL_PATTERN,
@@ -17,11 +18,12 @@ import {
   MAX_RUN_NAME_LENGTH,
   MAX_TAG_LENGTH,
   MAX_TAGS,
+  MAX_VARIANT_LENGTH,
   ULID_PATTERN,
 } from './limits.js';
 import { isIssueUrlTemplate } from './links.js';
 import { isResultStatus, RESULT_STATUSES } from './result.js';
-import { sanitizeRunSource, type RunSource } from './source.js';
+import { sanitizeRunSource, type CiSource, type RunSource } from './source.js';
 import { toMultiline, toSingleLine, truncate } from './text.js';
 
 /** A configuration value of a run by name: the value `name` of the configuration group `group`. */
@@ -87,9 +89,35 @@ export interface ProbaraOptions {
   /**
    * Overrides the detected CI source field by field (a blank field counts as unset); `false` sends
    * no source. On GitHub Actions the detected source names the workflow run (`provider`,
-   * `repository`, `ciRunId`, `ciRunAttempt`): the jobs of one run report into one run.
+   * `repository`, `ciRunId`, `ciRunAttempt`): the jobs of one run report into one run. What the CI
+   * does not say (always outside a CI) is read from git. Each field has a variable:
+   * `PROBARA_BRANCH`, `PROBARA_COMMIT`, `PROBARA_COMMIT_AUTHOR`, `PROBARA_REPOSITORY`,
+   * `PROBARA_PULL_REQUEST_NUMBER`, `PROBARA_PULL_REQUEST_URL`, `PROBARA_WORKFLOW`,
+   * `PROBARA_CI_RUN_ID`, `PROBARA_CI_RUN_ATTEMPT`, `PROBARA_CI_JOB`, `PROBARA_CI_JOB_URL`,
+   * `PROBARA_SHARD`, `PROBARA_BUILD_URL`, `PROBARA_CI_PROVIDER` and `PROBARA_CI`.
    */
-  source?: RunSource | false | undefined;
+  source?: CiSource | false | undefined;
+  /**
+   * `PROBARA_VARIANT`: separates executions of the same tests that must not be compared with each
+   * other, such as `linux` and `windows`. At most 255 characters.
+   */
+  variant?: string | undefined;
+  /**
+   * `PROBARA_CODEOWNERS`: the CODEOWNERS file the owners of each test file come from, relative to the
+   * repository root. Defaults to the one GitHub (or GitLab) reads.
+   */
+  codeowners?: string | undefined;
+  /**
+   * `PROBARA_QUARANTINE`. Whether the failure of a test quarantined in Probara leaves the exit code
+   * of the run alone. Defaults to `true`: Probara decides which tests are. `false` turns it off, and
+   * `'dry-run'` only says what it would do.
+   */
+  quarantine?: boolean | 'dry-run' | undefined;
+  /**
+   * `PROBARA_REPEAT_NEW_TESTS`. Whether a test the project does not know yet is repeated when the
+   * project asks for it. Defaults to `true`; `false` never repeats.
+   */
+  repeatNewTests?: boolean | undefined;
   /** `PROBARA_CREATE_MISSING_CASES`. Defaults to `true`. */
   createMissingCases?: boolean | undefined;
   /** `PROBARA_SUITE_ULID`: the suite created cases go under. */
@@ -184,12 +212,38 @@ export interface ResolvedProject {
   readonly closeRun: boolean;
 }
 
+/** What the upload of a reporter carries besides the fields of its run source. */
+export interface ResolvedUpload {
+  readonly ci: boolean;
+  readonly pullRequestUrl?: string;
+  readonly jobUrl?: string;
+  readonly shard?: string;
+  readonly variant?: string;
+}
+
+/** What the CI policy of a project is asked for: where the results of this run belong. */
+export interface ResolvedPolicyContext {
+  readonly environment?: string;
+  readonly configurations: readonly Readonly<RunConfiguration>[];
+}
+
+/** Whether quarantine changes the exit code, only says what it would do, or is off. */
+export type QuarantineMode = 'on' | 'dry-run' | 'off';
+
 export interface ResolvedConfig {
   readonly apiToken: string;
   readonly projectId: string;
   readonly baseUrl: string;
   readonly run: ResolvedRun;
   readonly source: Readonly<RunSource>;
+  /** Whether `source` is sent at all (`source: false` turns it off): git then completes it. */
+  readonly sendSource: boolean;
+  readonly upload: ResolvedUpload;
+  readonly policy: ResolvedPolicyContext;
+  readonly quarantine: QuarantineMode;
+  readonly repeatNewTests: boolean;
+  /** `codeowners`, when set. */
+  readonly codeowners?: string;
   readonly createMissingCases: boolean;
   readonly suiteUlid?: string;
   readonly closeRun: boolean;
@@ -817,7 +871,7 @@ function resolveRunUlids(settings: Settings, option: unknown): Setting<Map<strin
 }
 
 /** The fields of a source, each with the type of its value. */
-const SOURCE_FIELDS: readonly (readonly [keyof RunSource, 'string' | 'number'])[] = [
+const SOURCE_FIELDS: readonly (readonly [keyof CiSource, 'string' | 'number' | 'boolean'])[] = [
   ['branch', 'string'],
   ['commit', 'string'],
   ['buildUrl', 'string'],
@@ -829,29 +883,18 @@ const SOURCE_FIELDS: readonly (readonly [keyof RunSource, 'string' | 'number'])[
   ['ciRunId', 'string'],
   ['ciRunAttempt', 'number'],
   ['ciJob', 'string'],
+  ['pullRequestUrl', 'string'],
+  ['ciJobUrl', 'string'],
+  ['shard', 'string'],
+  ['ci', 'boolean'],
 ];
-
-/** The source the CI detected: on GitHub Actions, its provider too. */
-function detectedSourceOf(detected: CiInfo): RunSource {
-  const source: RunSource = {};
-  for (const [field] of SOURCE_FIELDS) {
-    if (field === 'provider') continue;
-    const value = detected[field];
-    if (value !== undefined) Object.assign(source, { [field]: value });
-  }
-  // Only GitHub Actions detects the CI run fields; other providers send none of them.
-  return detected.provider === 'github-actions'
-    ? { provider: 'github_actions', ...source }
-    : source;
-}
 
 function resolveSource(
   settings: Settings,
   option: ProbaraOptions['source'],
-  detected: CiInfo,
-): RunSource {
-  if (option === false) return {};
-  const fromCi = detectedSourceOf(detected);
+  detected: CiSource,
+): CiSource {
+  if (option === false) return detected.ci === undefined ? {} : { ci: detected.ci };
   const merged: Record<string, unknown> = {};
   for (const [field, type] of SOURCE_FIELDS) {
     const explicit: unknown = option?.[field];
@@ -862,10 +905,69 @@ function resolveSource(
     }
     // Like every other option, a blank explicit field counts as unset.
     const value = typeof explicit === 'string' && explicit.trim() === '' ? undefined : explicit;
-    const chosen = value ?? fromCi[field];
+    const chosen = value ?? detected[field];
     if (chosen !== undefined) merged[field] = chosen;
   }
   return sanitizeRunSource(merged, (message) => settings.warnings.push(message));
+}
+
+/** `source` as a run carries it, and what only the upload does. */
+function splitSource(source: CiSource): { source: RunSource; upload: ResolvedUpload } {
+  const { ci = false, pullRequestUrl, ciJobUrl, shard, ...run } = source;
+  return {
+    source: run,
+    upload: {
+      ci,
+      ...(pullRequestUrl === undefined ? {} : { pullRequestUrl }),
+      ...(ciJobUrl === undefined ? {} : { jobUrl: ciJobUrl }),
+      ...(shard === undefined ? {} : { shard }),
+    },
+  };
+}
+
+function resolveVariant(settings: Settings, option: unknown): string | undefined {
+  const setting = settings.string(option, 'variant', 'PROBARA_VARIANT');
+  const variant = toSingleLine(setting?.value ?? '');
+  if (variant.length <= MAX_VARIANT_LENGTH) return variant === '' ? undefined : variant;
+  settings.problems.push(
+    `${setting?.label ?? 'variant'} is longer than ${MAX_VARIANT_LENGTH} characters`,
+  );
+  return undefined;
+}
+
+const DRY_RUN = 'dry-run';
+
+/** `quarantine`, else `PROBARA_QUARANTINE`: `true`, `false` or `dry-run`; on by default. */
+function resolveQuarantine(settings: Settings, option: unknown): QuarantineMode {
+  const fromEnv = settings.read('PROBARA_QUARANTINE')?.toLowerCase();
+  if (option === DRY_RUN || (option === undefined && fromEnv === DRY_RUN)) return DRY_RUN;
+  const allowed = "true, false or 'dry-run'";
+  if (option !== undefined && typeof option !== 'boolean') {
+    settings.problems.push(`quarantine must be ${allowed}`);
+    return 'off';
+  }
+  if (option === undefined && fromEnv !== undefined) {
+    if (!TRUE_VALUES.has(fromEnv) && !FALSE_VALUES.has(fromEnv)) {
+      settings.problems.push(`PROBARA_QUARANTINE must be ${allowed}`);
+      return 'off';
+    }
+    return TRUE_VALUES.has(fromEnv) ? 'on' : 'off';
+  }
+  return option === false ? 'off' : 'on';
+}
+
+/**
+ * The environment and configurations, by name, the results of the run belong to: those of the new
+ * run, or those the settings name for a reused one (which keeps its own, but the tests quarantined
+ * there are still asked by name).
+ */
+function resolvePolicyContext(env: Env, run: ProbaraRunOptions): ResolvedPolicyContext {
+  // Problems and warnings about these settings are the run's own: this only reads them again.
+  const { environment, configurations } = resolveNewRun(new Settings(env), run, () => '');
+  return {
+    ...(environment === undefined ? {} : { environment }),
+    configurations: configurations ?? [],
+  };
 }
 
 /** The status rules of a configuration: `statusMapping`, then `statusFilter`. */
@@ -1056,7 +1158,7 @@ export function resolveConfig(
     );
   }
 
-  const ci = detectCiSource(env);
+  const ci = detectCiContext(env);
   const defaultName = () =>
     ci.buildName ?? defaultRunName(context.now === undefined ? new Date() : context.now());
   const newRun =
@@ -1090,7 +1192,13 @@ export function resolveConfig(
     }
   }
 
-  const source = resolveSource(settings, options.source, ci);
+  const { source, upload } = splitSource(resolveSource(settings, options.source, ci.source));
+  const variant = resolveVariant(settings, options.variant);
+  const codeowners = settings.string(options.codeowners, 'codeowners', 'PROBARA_CODEOWNERS');
+  const quarantine = resolveQuarantine(settings, options.quarantine);
+  const repeatNewTests =
+    settings.boolean(options.repeatNewTests, 'repeatNewTests', 'PROBARA_REPEAT_NEW_TESTS')?.value ??
+    true;
   const createMissingCases =
     settings.boolean(
       options.createMissingCases,
@@ -1166,6 +1274,12 @@ export function resolveConfig(
     baseUrl,
     run,
     source,
+    sendSource: options.source !== false,
+    upload: { ...upload, ...(variant === undefined ? {} : { variant }) },
+    policy: resolvePolicyContext(env, runOptions),
+    quarantine,
+    repeatNewTests,
+    ...(codeowners === undefined ? {} : { codeowners: codeowners.value }),
     createMissingCases,
     ...(suiteUlid === undefined ? {} : { suiteUlid }),
     closeRun,

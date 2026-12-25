@@ -82,12 +82,12 @@ test('pays', () => {
 
 `fields()` takes names and values (numbers and booleans become strings):
 
-| Name                                                                      | What it sets                                         |
-| ------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `description`                                                             | The case description                                 |
-| `severity`, `priority`, `type`, `layer`, `behavior`, `status`, `is_flaky` | The system fields, by the name of an option (`high`) |
-| `preconditions`, `postconditions`                                         | The system text fields                               |
-| Any other name, such as `'Risk area'`                                     | The custom field of that name                        |
+| Name                                                          | What it sets                                         |
+| ------------------------------------------------------------- | ---------------------------------------------------- |
+| `description`                                                 | The case description                                 |
+| `severity`, `priority`, `type`, `layer`, `behavior`, `status` | The system fields, by the name of an option (`high`) |
+| `preconditions`, `postconditions`                             | The system text fields                               |
+| Any other name, such as `'Risk area'`                         | The custom field of that name                        |
 
 Probara resolves names and options when it creates the case. A field or an option it does not know
 is skipped and logged as a warning; the result is recorded all the same. A field with an empty

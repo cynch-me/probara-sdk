@@ -1,31 +1,37 @@
 /**
  * The Probara Snap commands. `probara snap finalize` completes the build the machines of a Cypress
  * run joined by their nonce; `probara snap wait` waits until Probara compared a build; `probara snap
- * upload` sends a directory of PNG files as a build. The name and the nonce are resolved by core, as
- * the reporters resolve them, so every command names the build they sent.
+ * upload` sends a directory of PNG files as a build, and `probara snap skip` one without
+ * screenshots. The name and the nonce are resolved by core, as the reporters resolve them, so every
+ * command names the build they sent.
  */
-import { readdir } from 'node:fs/promises';
-import { join, relative, resolve, sep } from 'node:path';
+import { resolve } from 'node:path';
 import {
   finalizeSnapBuildByNonce,
+  resolveBooleanSetting,
   resolvePullRequestSetting,
+  resolveSnapBuildOptions,
   resolveSnapSettings,
   resolveSnapSource,
   snapNonceOf,
   uploadSnapScreenshots,
   waitForSnapBuild,
+  type Logger,
   type SnapScreenshotInput,
+  type SnapSummary,
 } from '@probara/core';
 import { EXIT_CHANGES, EXIT_OK, EXIT_REPORTING_FAILED, EXIT_USAGE } from '../exit-codes.js';
 import { stringOf, UsageError, type ParsedCommandLine } from '../options.js';
 import type { CommandContext } from './context.js';
 import { prepare, runtimeOf, settle } from './run.js';
+import { screenshotsUnder } from './snap-files.js';
 import { VERSION } from '../version.js';
 
 const NONCE_MISSING =
   'The nonce is not set: pass --nonce or set PROBARA_SNAP_NONCE to the value the machines of the run sent (this CI names none)';
-const BUILD_UNKNOWN =
+export const BUILD_UNKNOWN =
   'The build is not known: pass --build, --nonce or --commit (nothing here names a nonce or a commit)';
+const IGNORE_VARIABLE = 'PROBARA_SNAP_IGNORE_UPLOAD_FAILURES';
 const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 const FULL_COMMIT = /^[0-9a-f]{40}$/i;
 const COMMIT_UNKNOWN =
@@ -33,7 +39,7 @@ const COMMIT_UNKNOWN =
 const BRANCH_UNKNOWN =
   'The branch is not known: set PROBARA_BRANCH to the branch the screenshots are of, or pass --branch';
 
-function snapSettingsOf(parsed: ParsedCommandLine, env: CommandContext['io']['env']) {
+export function snapSettingsOf(parsed: ParsedCommandLine, env: CommandContext['io']['env']) {
   return resolveSnapSettings(
     {
       snapBuildName: stringOf(parsed.values, 'build-name'),
@@ -44,12 +50,126 @@ function snapSettingsOf(parsed: ParsedCommandLine, env: CommandContext['io']['en
   );
 }
 
+/** The ULID of `--build`, or `null` when it is none (already logged). */
+export function buildUlidOf(
+  parsed: ParsedCommandLine,
+  { logger }: CommandContext,
+): string | null | undefined {
+  const ulid = stringOf(parsed.values, 'build')?.trim().toUpperCase();
+  if (ulid === undefined || ULID.test(ulid)) return ulid;
+  logger.error('--build must be the ULID of a build, such as 01J9Z3K4M5N6P7Q8R9S0T1V2W3');
+  return null;
+}
+
+/** What a build is of, and what it is compared with, as core's upload takes them. */
+interface BuildTarget {
+  commit: string;
+  branch: string;
+  baseBranch?: string;
+  pullRequest?: number | false;
+  buildName?: string;
+  nonce?: string;
+  mode?: 'ci' | 'monitoring';
+  subset?: boolean;
+  referenceBranch?: string;
+  referenceCommit?: string;
+}
+
+/** The build the flags, their variables, the CI and git name, or `undefined` (already logged). */
+async function targetOf(
+  parsed: ParsedCommandLine,
+  { io, logger }: CommandContext,
+): Promise<BuildTarget | undefined> {
+  const { values } = parsed;
+  const { buildName, nonce, baseBranch } = snapSettingsOf(parsed, io.env);
+  const pullRequest = resolvePullRequestSetting(
+    stringOf(values, 'pull-request'),
+    '--pull-request',
+    io.env,
+  );
+  const { mode, subset, referenceBranch, referenceCommit, problems } = resolveSnapBuildOptions(
+    {
+      mode: values.get('mode'),
+      subset: values.get('subset'),
+      referenceBranch: values.get('reference-branch'),
+      referenceCommit: values.get('reference-commit'),
+    },
+    io.env,
+    (name) => `--${name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`,
+  );
+  const { commit, branch } = await resolveSnapSource({
+    commit: stringOf(values, 'commit'),
+    branch: stringOf(values, 'branch'),
+    env: io.env,
+    cwd: io.cwd,
+  });
+  const wrong = [pullRequest.problem, ...problems].filter((problem) => problem !== undefined);
+  if (wrong.length > 0) {
+    for (const problem of wrong) logger.error(problem);
+    return undefined;
+  }
+  if (commit === undefined || !FULL_COMMIT.test(commit)) {
+    logger.error(COMMIT_UNKNOWN);
+    return undefined;
+  }
+  if (branch === undefined) {
+    logger.error(BRANCH_UNKNOWN);
+    return undefined;
+  }
+  return {
+    commit,
+    branch,
+    ...(baseBranch === undefined ? {} : { baseBranch }),
+    ...(pullRequest.value === undefined ? {} : { pullRequest: pullRequest.value }),
+    ...(buildName === undefined ? {} : { buildName }),
+    ...(nonce === undefined ? {} : { nonce }),
+    ...(mode === undefined ? {} : { mode }),
+    ...(subset === undefined ? {} : { subset }),
+    ...(referenceBranch === undefined ? {} : { referenceBranch }),
+    ...(referenceCommit === undefined ? {} : { referenceCommit }),
+  };
+}
+
+/** Sends the build that says the run takes no screenshots. */
+async function sendSkipped(
+  target: BuildTarget,
+  { options }: ReturnType<typeof prepare>,
+  context: CommandContext,
+): Promise<SnapSummary> {
+  return uploadSnapScreenshots({
+    ...options,
+    ...runtimeOf(context),
+    ...target,
+    cwd: context.io.cwd,
+    screenshots: [],
+    skipped: true,
+  });
+}
+
+export async function skipSnapCommand(
+  parsed: ParsedCommandLine,
+  context: CommandContext,
+  clientName: string,
+): Promise<number> {
+  const prepared = prepare('snap skip', parsed, context, clientName);
+  const { setup, json } = prepared;
+  for (const warning of setup.warnings) context.logger.debug(warning);
+  const settled = settle(setup, context, json, 'no build was sent');
+  if (!settled.ready) return settled.exitCode;
+  const target = await targetOf(parsed, context);
+  if (target === undefined) return EXIT_USAGE;
+  const summary = await sendSkipped(target, prepared, context);
+  if (json) context.output.json(summary);
+  return summary.status === 'skipped' ? EXIT_OK : EXIT_REPORTING_FAILED;
+}
+
 export async function finalizeSnapCommand(
   parsed: ParsedCommandLine,
   context: CommandContext,
   clientName: string,
 ): Promise<number> {
-  const { options, setup, json } = prepare('snap finalize', parsed, context, clientName);
+  const prepared = prepare('snap finalize', parsed, context, clientName);
+  const { options, setup, json } = prepared;
   const { io, logger, output } = context;
   for (const warning of setup.warnings) logger.debug(warning);
   const settled = settle(setup, context, json, 'no build was finalized');
@@ -61,12 +181,39 @@ export async function finalizeSnapCommand(
     return EXIT_USAGE;
   }
 
+  const skipsEmpty = parsed.values.get('skip-if-empty') === true;
+  const target = skipsEmpty ? await targetOf(parsed, context) : undefined;
+  if (skipsEmpty && target === undefined) return EXIT_USAGE;
+
+  const refusals: string[] = [];
+  const quiet: Logger = {
+    debug: (message) => {
+      logger.debug(message);
+    },
+    info: (message) => {
+      logger.info(message);
+    },
+    warn: (message) => {
+      logger.warn(message);
+    },
+    error: (message) => {
+      refusals.push(message);
+    },
+  };
   const summary = await finalizeSnapBuildByNonce({
     ...options,
     ...runtimeOf(context),
+    logger: quiet,
     nonce,
     ...(settings.buildName === undefined ? {} : { buildName: settings.buildName }),
   });
+  if (target !== undefined && summary.error?.status === 404) {
+    logger.info(`No job sent the build of the nonce "${nonce}": sending a skipped one`);
+    const skipped = await sendSkipped(target, prepared, context);
+    if (json) output.json(skipped);
+    return skipped.status === 'skipped' ? EXIT_OK : EXIT_REPORTING_FAILED;
+  }
+  for (const refusal of refusals) logger.error(refusal);
   if (json) output.json(summary);
   return summary.status === 'finalized' ? EXIT_OK : EXIT_REPORTING_FAILED;
 }
@@ -82,11 +229,8 @@ export async function waitSnapCommand(
   const settled = settle(setup, context, json, 'no build was waited for');
   if (!settled.ready) return settled.exitCode;
   const settings = snapSettingsOf(parsed, io.env);
-  const buildUlid = stringOf(parsed.values, 'build')?.trim().toUpperCase();
-  if (buildUlid !== undefined && !ULID.test(buildUlid)) {
-    logger.error('--build must be the ULID of a build, such as 01J9Z3K4M5N6P7Q8R9S0T1V2W3');
-    return EXIT_USAGE;
-  }
+  const buildUlid = buildUlidOf(parsed, context);
+  if (buildUlid === null) return EXIT_USAGE;
   const { commit } = await resolveSnapSource({
     commit: stringOf(parsed.values, 'commit'),
     env: io.env,
@@ -147,22 +291,18 @@ function viewportOf(text: string | undefined): { width: number; height: number }
   return viewport;
 }
 
-/** The PNG files under `root`, in its folders too, by their path from it with `/`, sorted. */
-async function pngsUnder(root: string, shown: string): Promise<string[]> {
-  let entries;
-  try {
-    entries = await readdir(root, { recursive: true, withFileTypes: true });
-  } catch {
-    throw new UsageError(`${shown} is not a directory`, 'probara snap upload');
-  }
-  const paths = entries
-    .filter((entry) => entry.isFile() && entry.name.endsWith('.png'))
-    .map((entry) => relative(root, join(entry.parentPath, entry.name)).split(sep).join('/'))
-    .sort();
-  if (paths.length === 0) {
-    throw new UsageError(`${shown} holds no .png file`, 'probara snap upload');
-  }
-  return paths;
+/** What turns an upload that failed into exit 0: the flag or the variable that says so. */
+function ignoresFailures(parsed: ParsedCommandLine, { io }: CommandContext): string | undefined {
+  const flag = parsed.values.get('ignore-upload-failures');
+  const { value, problem } = resolveBooleanSetting(
+    flag,
+    '--ignore-upload-failures',
+    IGNORE_VARIABLE,
+    io.env,
+  );
+  if (problem !== undefined) throw new UsageError(problem, 'probara snap upload');
+  if (value !== true) return undefined;
+  return flag === undefined ? IGNORE_VARIABLE : '--ignore-upload-failures';
 }
 
 export async function uploadSnapCommand(
@@ -178,70 +318,53 @@ export async function uploadSnapCommand(
     throw new UsageError('The directory of the screenshots is missing', 'probara snap upload');
   }
   const { values } = parsed;
+  const dryRun = values.get('dry-run') === true;
   const { options, setup, json } = prepare(
     'snap upload',
     { values, positionals: [] },
     context,
     clientName,
+    { dryRun },
   );
   const { io, logger, output } = context;
   const shard = shardOf(stringOf(values, 'shard'));
   const viewport = viewportOf(stringOf(values, 'viewport'));
   const browser = stringOf(values, 'browser');
   const colorMode = stringOf(values, 'color-mode') as SnapScreenshotInput['colorMode'];
-  const root = resolve(io.cwd, dir);
-  const screenshots: SnapScreenshotInput[] = (await pngsUnder(root, dir)).map((path) => ({
-    name: path.slice(0, -'.png'.length),
-    path: join(root, path),
-    ...(browser === undefined ? {} : { browser }),
-    ...(viewport === undefined ? {} : { viewport }),
-    ...(colorMode === undefined ? {} : { colorMode }),
-  }));
+  const ignored = ignoresFailures(parsed, context);
+  const screenshots = await screenshotsUnder(
+    parsed,
+    { root: resolve(io.cwd, dir), shown: dir },
+    {
+      ...(browser === undefined ? {} : { browser }),
+      ...(viewport === undefined ? {} : { viewport }),
+      ...(colorMode === undefined ? {} : { colorMode }),
+    },
+    context,
+  );
   for (const warning of setup.warnings) logger.debug(warning);
   const settled = settle(setup, context, json, 'no screenshot was sent');
   if (!settled.ready) return settled.exitCode;
-  const settings = snapSettingsOf(parsed, io.env);
-  const pullRequest = resolvePullRequestSetting(
-    stringOf(values, 'pull-request'),
-    '--pull-request',
-    io.env,
-  );
-  if (pullRequest.problem !== undefined) {
-    logger.error(pullRequest.problem);
-    return EXIT_USAGE;
-  }
-  const { commit, branch } = await resolveSnapSource({
-    commit: stringOf(values, 'commit'),
-    branch: stringOf(values, 'branch'),
-    env: io.env,
-    cwd: io.cwd,
-  });
-  if (commit === undefined || !FULL_COMMIT.test(commit)) {
-    logger.error(COMMIT_UNKNOWN);
-    return EXIT_USAGE;
-  }
-  if (branch === undefined) {
-    logger.error(BRANCH_UNKNOWN);
-    return EXIT_USAGE;
-  }
+  const target = await targetOf(parsed, context);
+  if (target === undefined) return EXIT_USAGE;
   const { run } = settled.setup.config;
 
   const summary = await uploadSnapScreenshots({
     ...options,
     ...runtimeOf(context),
+    ...target,
     sdk: { name: '@probara/cli', version: VERSION },
     screenshots,
     cwd: io.cwd,
-    commit,
-    branch,
-    ...(settings.baseBranch === undefined ? {} : { baseBranch: settings.baseBranch }),
-    ...(pullRequest.value === undefined ? {} : { pullRequest: pullRequest.value }),
-    ...(settings.buildName === undefined ? {} : { buildName: settings.buildName }),
-    ...(settings.nonce === undefined ? {} : { nonce: settings.nonce }),
     ...(shard === undefined ? {} : { shard }),
     ...(values.get('parallel') === true ? { parallel: true } : {}),
     ...('ulid' in run ? { runUlid: run.ulid } : {}),
+    ...(dryRun ? { dryRun } : {}),
   });
   if (json) output.json(summary);
-  return summary.status === 'uploaded' ? EXIT_OK : EXIT_REPORTING_FAILED;
+  else for (const { name } of summary.dryRun?.screenshots ?? []) output.line(name);
+  if (summary.status !== 'failed') return EXIT_OK;
+  if (ignored === undefined || dryRun) return EXIT_REPORTING_FAILED;
+  logger.warn(`The failure is ignored (${ignored}): exit 0`);
+  return EXIT_OK;
 }

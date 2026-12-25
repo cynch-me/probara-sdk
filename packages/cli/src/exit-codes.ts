@@ -74,7 +74,8 @@ export const EXIT_CODES: readonly ExitCode[] = [
   {
     code: EXIT_OK,
     commands: ['snap upload'],
-    meaning: 'Done: the screenshots are in the build; or disabled by PROBARA_ENABLED=false.',
+    meaning:
+      'Done: the screenshots are in the build; or a dry run; or the upload failed and --ignore-upload-failures was given; or disabled by PROBARA_ENABLED=false.',
   },
   {
     code: EXIT_REPORTING_FAILED,
@@ -86,12 +87,47 @@ export const EXIT_CODES: readonly ExitCode[] = [
     code: EXIT_USAGE,
     commands: ['snap upload'],
     meaning:
-      'Usage, configuration or input error (unknown option, invalid value, not configured, no directory or a directory that is missing or holds no .png file, no full commit or no branch known). Nothing was sent.',
+      'Usage, configuration or input error (unknown option, invalid value, not configured, no directory or a directory that is missing or holds no .png file, a file that is not a .png, a .probara.json that cannot be used, no full commit or no branch known). Nothing was sent.',
+  },
+  {
+    code: EXIT_OK,
+    commands: ['snap skip'],
+    meaning: 'Done: the skipped build passed; or disabled by PROBARA_ENABLED=false.',
+  },
+  {
+    code: EXIT_REPORTING_FAILED,
+    commands: ['snap skip'],
+    meaning:
+      'Probara refused the build (the log says why), or could not be reached after the retries.',
+  },
+  {
+    code: EXIT_USAGE,
+    commands: ['snap skip'],
+    meaning:
+      'Usage or configuration error (unknown option, invalid value, not configured, no full commit or no branch known). Nothing was sent.',
+  },
+  {
+    code: EXIT_OK,
+    commands: ['snap download'],
+    meaning: 'Done: the images are in the directory; or disabled by PROBARA_ENABLED=false.',
+  },
+  {
+    code: EXIT_REPORTING_FAILED,
+    commands: ['snap download'],
+    meaning:
+      'No build matched, or it is not compared; or Probara refused an image (403 for an app token) or could not be reached after the retries. The images read before a failure stay in the directory.',
+  },
+  {
+    code: EXIT_USAGE,
+    commands: ['snap download'],
+    meaning:
+      'Usage or configuration error (unknown option, not configured, a --build that is not a ULID, nothing that names the build, a directory that is not empty). Nothing was written.',
   },
   {
     code: EXIT_OK,
     commands: ['snap finalize'],
-    meaning: 'Done (the build is finalized, or already was); or disabled by PROBARA_ENABLED=false.',
+    meaning:
+      'Done (the build is finalized, or already was; or no job sent it and --skip-if-empty sent a skipped one); or disabled by PROBARA_ENABLED=false.',
   },
   {
     code: EXIT_REPORTING_FAILED,
@@ -103,7 +139,7 @@ export const EXIT_CODES: readonly ExitCode[] = [
     code: EXIT_USAGE,
     commands: ['snap finalize'],
     meaning:
-      'Usage or configuration error (unknown option, not configured, no nonce and none the CI gives). Nothing was sent.',
+      'Usage or configuration error (unknown option, not configured, no nonce and none the CI gives, no full commit or no branch known for --skip-if-empty). Nothing was sent.',
   },
   {
     code: EXIT_OK,

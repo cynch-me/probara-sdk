@@ -25,6 +25,8 @@ export type CommandName =
   | 'snap finalize'
   | 'snap wait'
   | 'snap upload'
+  | 'snap skip'
+  | 'snap download'
   | 'vis list'
   | 'vis get'
   | 'vis create'
@@ -150,7 +152,13 @@ export const VIS_COMMANDS: readonly CommandName[] = [
   'vis recording-links delete',
 ];
 /** The Probara Snap commands: they name a build of a project by its name and its nonce. */
-const SNAP_COMMANDS: readonly CommandName[] = ['snap finalize', 'snap wait', 'snap upload'];
+const SNAP_COMMANDS: readonly CommandName[] = [
+  'snap finalize',
+  'snap wait',
+  'snap upload',
+  'snap skip',
+  'snap download',
+];
 /** The source map commands: `inject` changes local files, `upload` sends them to a project. */
 const SOURCEMAP_COMMANDS: readonly CommandName[] = ['sourcemaps inject', 'sourcemaps upload'];
 /** The commands of the error monitoring that send to a project: they need a release. */
@@ -244,7 +252,10 @@ export const OPTIONS: readonly OptionSpec[] = [
     env: 'PROBARA_SNAP_BUILD_NAME',
     default: 'default',
     description: 'Name of the Snap build, as the machines of the run sent it',
-    commandDescriptions: { 'snap upload': 'Name of the Snap build' },
+    commandDescriptions: {
+      'snap upload': 'Name of the Snap build',
+      'snap skip': 'Name of the Snap build',
+    },
     commands: SNAP_COMMANDS,
   },
   {
@@ -267,7 +278,7 @@ export const OPTIONS: readonly OptionSpec[] = [
     env: 'PROBARA_SNAP_BASE_BRANCH',
     default: 'the base of the pull request, else the default branch',
     description: 'Branch the Snap build is compared with',
-    commands: ['snap upload'],
+    commands: ['snap upload', 'snap skip'],
   },
   {
     name: 'pull-request',
@@ -276,14 +287,100 @@ export const OPTIONS: readonly OptionSpec[] = [
     env: 'PROBARA_SNAP_PULL_REQUEST',
     default: 'detected from the CI',
     description: 'Pull or merge request of the Snap build, or false for none',
+    commands: ['snap upload', 'snap skip'],
+  },
+  {
+    name: 'mode',
+    type: 'string',
+    value: '<mode>',
+    choices: ['ci', 'monitoring'],
+    env: 'PROBARA_SNAP_MODE',
+    default: 'ci',
+    description:
+      'ci compares the build with the git history, monitoring with the latest accepted monitoring build of its name',
+    commands: ['snap upload', 'snap skip'],
+  },
+  {
+    name: 'subset',
+    type: 'boolean',
+    env: 'PROBARA_SNAP_SUBSET',
+    description:
+      'These are a part of the screenshots: the others are skipped, not removed, and the build is never a baseline',
     commands: ['snap upload'],
+  },
+  {
+    name: 'reference-branch',
+    type: 'string',
+    value: '<name>',
+    env: 'PROBARA_SNAP_REFERENCE_BRANCH',
+    description: 'Branch to compare with instead of the base branch',
+    commands: ['snap upload'],
+  },
+  {
+    name: 'reference-commit',
+    type: 'string',
+    value: '<sha>',
+    env: 'PROBARA_SNAP_REFERENCE_COMMIT',
+    description: 'Commit to compare with, a full SHA',
+    commands: ['snap upload'],
+  },
+  {
+    name: 'files',
+    type: 'repeatable',
+    value: '<glob>',
+    default: '**/*.png',
+    description: 'Files to send, as a glob from the directory',
+    commands: ['snap upload'],
+  },
+  {
+    name: 'ignore',
+    type: 'repeatable',
+    value: '<glob>',
+    description: 'Files to leave out, as a glob from the directory',
+    commands: ['snap upload'],
+  },
+  {
+    name: 'base-name',
+    type: 'string',
+    value: '<name>',
+    description:
+      'Name the screenshots had before, to compare them with it; {name} is the name of each one',
+    commands: ['snap upload'],
+  },
+  {
+    name: 'ignore-upload-failures',
+    type: 'boolean',
+    env: 'PROBARA_SNAP_IGNORE_UPLOAD_FAILURES',
+    description: 'Exit 0 when the screenshots could not be sent',
+    commands: ['snap upload'],
+  },
+  {
+    name: 'skip-if-empty',
+    type: 'boolean',
+    description: 'Send a skipped build when no job sent the build of the nonce',
+    commands: ['snap finalize'],
+  },
+  {
+    name: 'output',
+    type: 'string',
+    value: '<dir>',
+    default: 'probara-snap-<number of the build>',
+    description: 'Directory to write the images to, empty or new',
+    commands: ['snap download'],
+  },
+  {
+    name: 'diffs',
+    type: 'boolean',
+    description:
+      'Write only what differs: the baseline, the screenshot and the marked changes of each one',
+    commands: ['snap download'],
   },
   {
     name: 'build',
     type: 'string',
     value: '<ulid>',
     description: 'ULID of the Snap build, instead of its name and nonce or commit',
-    commands: ['snap wait'],
+    commands: ['snap wait', 'snap download'],
   },
   {
     name: 'max-wait',
@@ -454,8 +551,12 @@ export const OPTIONS: readonly OptionSpec[] = [
     env: 'PROBARA_BRANCH',
     default: 'detected from the CI',
     description: 'Branch of the run source',
-    commandDescriptions: { 'snap upload': 'Branch the screenshots are of' },
-    commands: [...NEW_RUN, 'snap upload'],
+    commandDescriptions: {
+      'snap upload': 'Branch the screenshots are of',
+      'snap skip': 'Branch the Snap build is of',
+      'snap finalize': 'Branch of the skipped build of --skip-if-empty',
+    },
+    commands: [...NEW_RUN, 'snap upload', 'snap skip', 'snap finalize'],
   },
   {
     name: 'commit',
@@ -468,8 +569,18 @@ export const OPTIONS: readonly OptionSpec[] = [
     commandDescriptions: {
       'snap wait': 'Commit the Snap build is of',
       'snap upload': 'Commit the screenshots are of, a full SHA',
+      'snap skip': 'Commit the Snap build is of, a full SHA',
+      'snap finalize': 'Commit of the skipped build of --skip-if-empty, a full SHA',
+      'snap download': 'Commit the Snap build is of',
     },
-    commands: [...NEW_RUN, 'snap wait', 'snap upload'],
+    commands: [
+      ...NEW_RUN,
+      'snap wait',
+      'snap upload',
+      'snap skip',
+      'snap finalize',
+      'snap download',
+    ],
   },
   {
     name: 'build-url',
@@ -615,6 +726,8 @@ export const OPTIONS: readonly OptionSpec[] = [
     commandDescriptions: {
       'sync gherkin':
         'Show what the sync would do, and write nothing; Probara computes the outcome, so it needs the token and the project',
+      'snap upload':
+        'Print the name of each screenshot that would be sent, and send nothing (no token needed)',
       'sourcemaps inject': 'Print what would be injected, and write nothing',
       'sourcemaps upload':
         'Print the debug ID, URL and file of each map that would be uploaded, and send nothing (no token needed)',
@@ -632,6 +745,7 @@ export const OPTIONS: readonly OptionSpec[] = [
     },
     commands: [
       ...IMPORTS_AND_SYNC,
+      'snap upload',
       ...SOURCEMAP_COMMANDS,
       'releases set-commits',
       ...LIFECYCLE,

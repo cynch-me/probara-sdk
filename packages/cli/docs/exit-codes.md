@@ -27,8 +27,11 @@ error was left out.
   error still exits 2.
 - `import results` when no file matched: nothing was left unsent.
 - `run close` on a run that is already closed or aborted.
-- `snap finalize`: the build is finalized, or already was.
-- `snap upload`: every screenshot is in the build.
+- `snap finalize`: the build is finalized, or already was; or `--skip-if-empty` sent a skipped one.
+- `snap upload`: every screenshot is in the build; or the upload failed and
+  `--ignore-upload-failures` was given.
+- `snap skip`: the skipped build passed.
+- `snap download`: the images are in the directory.
 - `sourcemaps inject`: every file with a map has a debug ID, or already had one.
 - `sourcemaps upload`: every map with a debug ID was uploaded.
 - `releases new`, `releases finalize`, `releases archive` and `releases restore`: Probara created
@@ -60,6 +63,9 @@ error was left out.
   or retries ran out. Finalizing again is safe.
 - `snap upload`: a `.png` file that is not a PNG (nothing was sent); or Probara refused the build or an upload (409 past the plan's monthly screenshots), or retries
   ran out.
+- `snap skip`: Probara refused the build, or retries ran out.
+- `snap download`: no build matched, or it is not compared yet; Probara refused an image (an app
+  token gets 403), or retries ran out. The images already read stay in the directory.
 - `sourcemaps inject`: a map that is not a source map (not JSON, or an index map with sections);
   its file is left as it was, and the others are injected.
 - `sourcemaps upload`: Probara refused a map (such as one over 25 MB), or retries ran out; the
@@ -110,8 +116,12 @@ a run: the log says so and links the project's runs.
 - `run create` with `PROBARA_RUN_ULID` already set; `run close` without a run.
 - `snap finalize` without a nonce, when the CI names none either.
 - `snap upload` without a directory, or with one that is missing or holds no `.png` file; a
+  file that is not a `.png`, or a `.probara.json` that cannot be used; a
   `--viewport` or `--shard` that does not parse; no full commit or no branch known (set
   `PROBARA_COMMIT` and `PROBARA_BRANCH` outside a CI).
+- `snap skip`, or `snap finalize --skip-if-empty`, without a full commit or a branch.
+- `snap download` with a `--build` that is not a ULID, with nothing that names the build, or into a
+  directory that is not empty.
 - `sourcemaps inject` or `sourcemaps upload` without a directory, or with one that is missing or
   holds no `.js`, `.mjs` or `.cjs` file with a source map; `sourcemaps upload` without `--release`,
   or with no map that has a debug ID.

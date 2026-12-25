@@ -1,0 +1,208 @@
+/**
+ * `probara snap download`: the images of a compared Snap build as files, all of its screenshots or
+ * only what differs from the baseline. The API gives images to a personal token, never to the one
+ * of a CI.
+ */
+import { mkdir, readdir, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import {
+  findSnapBuild,
+  ProbaraApiError,
+  resolveSnapSource,
+  SnapBuildNotFound,
+  snapNonceOf,
+  type ProbaraClient,
+  type SnapBuild,
+  type SnapDiffItem,
+  type SnapDiffPage,
+} from '@probara/core';
+import { EXIT_OK, EXIT_REPORTING_FAILED, EXIT_USAGE } from '../exit-codes.js';
+import { stringOf, UsageError, type ParsedCommandLine } from '../options.js';
+import { clientFor } from './client.js';
+import type { CommandContext } from './context.js';
+import { plural } from './reporting.js';
+import { prepare, settle } from './run.js';
+import { BUILD_UNKNOWN, buildUlidOf, snapSettingsOf } from './snap.js';
+import { isProbaraError } from './vis.js';
+
+const CONCURRENCY = 4;
+const PAGE_SIZE = 100;
+const PERSONAL_TOKEN =
+  'An app token cannot read the images of a Snap build: snap download needs a personal API token in PROBARA_API_TOKEN';
+
+/** An image to write: its path from the directory, and how to read it. */
+interface Image {
+  path: string;
+  read: () => Promise<Uint8Array>;
+}
+
+/** `name` as a path that stays inside a directory, on every system. */
+function pathOf(name: string): string {
+  const parts = name
+    .split(/[\\/]/)
+    // eslint-disable-next-line no-control-regex
+    .map((part) => part.replace(/[\u0000-\u001f<>:"|?*]/g, '-').replace(/[. ]+$/, ''))
+    .filter((part) => part !== '');
+  return parts.length === 0 ? 'screenshot' : parts.join('/');
+}
+
+/** Gives every name its own path: the second `cart` is `cart (2)`, whatever the case. */
+function uniquePaths(): (name: string) => string {
+  const taken = new Set<string>();
+  return (name) => {
+    const path = pathOf(name);
+    let unique = path;
+    for (let count = 2; taken.has(unique.toLowerCase()); count += 1) unique = `${path} (${count})`;
+    taken.add(unique.toLowerCase());
+    return unique;
+  };
+}
+
+async function comparisonsOf(
+  client: ProbaraClient,
+  projectId: string,
+  buildUlid: string,
+): Promise<SnapDiffItem[]> {
+  const items: SnapDiffItem[] = [];
+  let cursor: string | null = null;
+  do {
+    const page: SnapDiffPage = await client.listSnapBuildDiffs(projectId, buildUlid, {
+      limit: PAGE_SIZE,
+      ...(cursor === null ? {} : { cursor }),
+    });
+    items.push(...page.items);
+    cursor = page.nextCursor;
+  } while (cursor !== null);
+  return items;
+}
+
+function imagesOf(
+  client: ProbaraClient,
+  projectId: string,
+  buildUlid: string,
+  { items, diffs }: { items: readonly SnapDiffItem[]; diffs: boolean },
+): Image[] {
+  const pathFor = uniquePaths();
+  const imageOf = (path: string, image: { ulid: string; buildUlid: string }): Image => ({
+    path,
+    read: () => client.getSnapScreenshotImage(projectId, image.buildUlid, image.ulid),
+  });
+  return items.flatMap((item) => {
+    const { base, compare } = item;
+    const name = (compare ?? base)?.name;
+    if (name === undefined) return [];
+    if (!diffs) return compare === null ? [] : [imageOf(`${pathFor(name)}.png`, compare)];
+    if (!['changed', 'added', 'removed'].includes(item.status)) return [];
+    const path = pathFor(name);
+    return [
+      ...(base === null ? [] : [imageOf(`${path}.base.png`, base)]),
+      ...(compare === null ? [] : [imageOf(`${path}.png`, compare)]),
+      ...(item.maskAvailable
+        ? [
+            {
+              path: `${path}.diff.png`,
+              read: () => client.getSnapDiffMask(projectId, buildUlid, item.ulid),
+            },
+          ]
+        : []),
+    ];
+  });
+}
+
+async function writeAll(images: readonly Image[], directory: string): Promise<void> {
+  await mkdir(directory, { recursive: true });
+  const left = [...images];
+  const work = async () => {
+    for (let image = left.shift(); image !== undefined; image = left.shift()) {
+      const file = join(directory, image.path);
+      const bytes = await image.read();
+      await mkdir(dirname(file), { recursive: true });
+      await writeFile(file, bytes, { flag: 'wx' });
+    }
+  };
+  await Promise.all(Array.from({ length: CONCURRENCY }, work));
+}
+
+async function isEmptyOrNew(directory: string): Promise<boolean> {
+  try {
+    return (await readdir(directory)).length === 0;
+  } catch (error) {
+    return (error as { code?: unknown }).code === 'ENOENT';
+  }
+}
+
+export async function downloadSnapCommand(
+  parsed: ParsedCommandLine,
+  context: CommandContext,
+  clientName: string,
+): Promise<number> {
+  const { setup, json } = prepare('snap download', parsed, context, clientName);
+  const { io, logger, output } = context;
+  for (const warning of setup.warnings) logger.debug(warning);
+  const settled = settle(setup, context, json, 'nothing was downloaded');
+  if (!settled.ready) return settled.exitCode;
+  const { config } = settled.setup;
+  const { nonce, buildName } = snapSettingsOf(parsed, io.env);
+  const buildUlid = buildUlidOf(parsed, context);
+  if (buildUlid === null) return EXIT_USAGE;
+  const { commit } = await resolveSnapSource({
+    commit: stringOf(parsed.values, 'commit'),
+    env: io.env,
+    cwd: io.cwd,
+  });
+  if (buildUlid === undefined && snapNonceOf(nonce, io.env) === undefined && commit === undefined) {
+    logger.error(BUILD_UNKNOWN);
+    return EXIT_USAGE;
+  }
+
+  const client = clientFor(config, context, clientName);
+  const { projectId } = config;
+  try {
+    const build = await findSnapBuild(
+      client,
+      projectId,
+      { buildUlid, buildName, nonce, commit, cwd: io.cwd },
+      io.env,
+    );
+    const shown = stringOf(parsed.values, 'output') ?? `probara-snap-${build.number}`;
+    const directory = resolve(io.cwd, shown);
+    if (!(await isEmptyOrNew(directory))) {
+      throw new UsageError(
+        `${shown} is not empty: pass --output an empty directory, or one that does not exist`,
+        'probara snap download',
+      );
+    }
+    if (build.jobStatus !== 'complete') {
+      logger.error(refusalOf(build));
+      return EXIT_REPORTING_FAILED;
+    }
+    const items = await comparisonsOf(client, projectId, build.ulid);
+    const diffs = parsed.values.get('diffs') === true;
+    const images = imagesOf(client, projectId, build.ulid, { items, diffs });
+    await writeAll(images, directory);
+    logger.info(
+      `Downloaded ${plural(images.length, 'file')} of the Snap build #${build.number} to ${shown}`,
+    );
+    if (json) {
+      output.json({
+        status: 'downloaded',
+        build: { ulid: build.ulid, number: build.number, url: build.url },
+        directory,
+        files: images.map(({ path }) => path),
+      });
+    }
+    return EXIT_OK;
+  } catch (error) {
+    if (!isProbaraError(error) && !(error instanceof SnapBuildNotFound)) throw error;
+    logger.error(`Could not download the Snap build: ${error.message}`);
+    if (error instanceof ProbaraApiError && error.status === 403) logger.error(PERSONAL_TOKEN);
+    if (json) output.json({ status: 'failed', error: { message: error.message } });
+    return EXIT_REPORTING_FAILED;
+  }
+}
+
+function refusalOf({ number, jobStatus, url }: SnapBuild): string {
+  return jobStatus === 'pending' || jobStatus === 'progress'
+    ? `The Snap build #${number} is still ${jobStatus}: run probara snap wait first: ${url}`
+    : `The Snap build #${number} was not compared (${jobStatus}): ${url}`;
+}

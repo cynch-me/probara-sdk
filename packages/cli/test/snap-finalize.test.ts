@@ -213,7 +213,8 @@ describe('help of the snap commands', () => {
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toContain('Usage: probara snap finalize [options]');
     for (const option of optionsOf('snap finalize')) {
-      expect(result.stdout).toContain(option.description);
+      const described = option.commandDescriptions?.['snap finalize'] ?? option.description;
+      expect(result.stdout).toContain(described);
       if (option.env !== undefined) expect(result.stdout).toContain(`env: ${option.env}`);
     }
     expect(optionsOf('snap finalize').map((option) => option.name)).toEqual([
@@ -221,6 +222,9 @@ describe('help of the snap commands', () => {
       'base-url',
       'build-name',
       'nonce',
+      'skip-if-empty',
+      'branch',
+      'commit',
       'timeout',
       'max-retries',
       'json',

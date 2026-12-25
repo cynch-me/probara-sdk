@@ -397,8 +397,8 @@ async function seedComparedSnapBuild(
  *
  * A `probara snap finalize` completes the build the machines of the run sent before it, which this
  * does not model either: the build of its name and nonce is seeded, with one finalized shard. A
- * `probara snap wait` gets that build compared, and a `probara snap upload` the commit and the
- * branch a CI gives.
+ * `probara snap wait` or `probara snap download` gets that build compared, and the commands that send a build
+ * the commit and the branch a CI gives, and a split one its nonce. A value of a GitHub matrix is 1.
  *
  * In CI files a run ULID reaches `probara run close` through the pipeline (job outputs,
  * artifacts), which this does not model: a close with no ULID gets a seeded open run.
@@ -421,16 +421,21 @@ export async function runBlock(
         runEnv.PROBARA_RUN_ULID = fake.seedRun({ projectId: runEnv.PROBARA_PROJECT ?? 'SHOP' });
     }
     if (args[0] === 'snap' && args[1] === 'finalize') await seedSnapBuild(args, runEnv, fake);
-    if (args[0] === 'snap' && args[1] === 'wait') await seedComparedSnapBuild(args, runEnv, fake);
-    if (args[0] === 'snap' && args[1] === 'upload') {
+    if (args[0] === 'snap' && (args[1] === 'wait' || args[1] === 'download')) {
+      await seedComparedSnapBuild(args, runEnv, fake);
+    }
+    if (args[0] === 'snap' && ['upload', 'skip', 'finalize'].includes(args[1] ?? '')) {
       runEnv.PROBARA_COMMIT ??= 'a'.repeat(40);
       runEnv.PROBARA_BRANCH ??= 'main';
+      if (args.some((arg) => arg === '--parallel' || arg.startsWith('--shard'))) {
+        runEnv.PROBARA_SNAP_NONCE ??= 'pipeline-7';
+      }
     }
     return runProbara(args, { env: runEnv, cwd, fake });
   }
 
   for (const { line, text } of logicalLines(block)) {
-    const shell = shellLineOf(text);
+    const shell = shellLineOf(text.replace(/\$\{\{ matrix\.\w+ \}\}/g, '1'));
     if (shell === undefined) continue;
     const isAssignment = /^(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*=/.test(shell);
     if (!mentionsProbara(shell) && !isAssignment) continue;

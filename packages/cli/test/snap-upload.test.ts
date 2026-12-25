@@ -330,6 +330,177 @@ describe('probara snap upload', () => {
     expect(fake.requests).toEqual([]);
   });
 
+  it('takes the files of --files and leaves out the ones of --ignore, each repeatable', async () => {
+    const some = await probara([
+      'snap',
+      'upload',
+      'stories',
+      '--files',
+      'checkout/*.png',
+      '--files',
+      '*.png',
+    ]);
+    const rest = await probara(['snap', 'upload', 'stories', '--ignore', '{checkout,button}/**']);
+    const other = await probara(['snap', 'upload', 'stories', '--files', '**/*.txt']);
+    const none = await probara(['snap', 'upload', 'stories', '--files', 'nothing/*.png']);
+
+    expect([some, rest, other, none].map((run) => run.exitCode)).toEqual([0, 0, 2, 2]);
+    expect(
+      fake.snapBuilds().map((build) => build.screenshots.map((screenshot) => screenshot['name'])),
+    ).toEqual([['checkout/cart', 'home'], ['home']]);
+    expect(other.stderr).toContain('[probara] Probara Snap takes PNG files only: notes.txt');
+    expect(none.stderr).toContain('[probara] No file under stories matches nothing/*.png');
+  });
+
+  it('reads what a screenshot is from the .probara.json next to it, over the flags', async () => {
+    writeFiles('described', {
+      'cart.png': png(1),
+      'cart.png.probara.json': JSON.stringify({
+        $schema: 'https://example.com/schema.json',
+        name: 'Cart',
+        browser: 'webkit',
+        viewport: { width: 390, height: 844 },
+        colorMode: 'dark',
+        url: 'https://shop.example/cart',
+        baseName: ['Basket', 'Old cart'],
+        threshold: 0.2,
+        test: { titlePath: ['Cart', 'shows the cart'], file: 'cart.spec.ts' },
+        colour: 'red',
+      }),
+      'home.png': png(2),
+    });
+
+    const result = await probara([
+      'snap',
+      'upload',
+      'described',
+      '--files',
+      '**/*',
+      '--browser',
+      'chromium',
+      '--base-name',
+      'old/{name}',
+    ]);
+
+    expect(result.exitCode).toBe(0);
+    expect(fake.snapBuilds()[0]?.screenshots).toMatchObject([
+      {
+        name: 'Cart',
+        browser: 'webkit',
+        viewport: { width: 390, height: 844 },
+        colorMode: 'dark',
+        url: 'https://shop.example/cart',
+        baseName: ['Basket', 'Old cart'],
+        threshold: 0.2,
+        test: { titlePath: ['Cart', 'shows the cart'], file: 'cart.spec.ts' },
+      },
+      { name: 'home', browser: 'chromium', baseName: 'old/home' },
+    ]);
+    expect(result.stderr).toContain(
+      '[probara] described/cart.png.probara.json: ignored the unknown field colour',
+    );
+  });
+
+  it('is a usage error (2) for a .probara.json that cannot be used: every problem is named, nothing is sent', async () => {
+    writeFiles('misdescribed', {
+      'a.png': png(1),
+      'a.png.probara.json': '{ name: ',
+      'b.png': png(2),
+      'b.png.probara.json':
+        '{"viewport":{"width":"wide"},"colorMode":"dim","name":"","test":{"title":"x"}}',
+      'c.png': png(3),
+      'c.png.probara.json': '[]',
+    });
+    const result = await probara(['snap', 'upload', 'misdescribed']);
+
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr).toContain('misdescribed/a.png.probara.json is not valid JSON');
+    expect(result.stderr).toContain('misdescribed/b.png.probara.json: name must be a text');
+    expect(result.stderr).toContain(
+      'misdescribed/b.png.probara.json: viewport must be { "width": 1280, "height": 720 }, in pixels',
+    );
+    expect(result.stderr).toContain(
+      'misdescribed/b.png.probara.json: colorMode must be light or dark',
+    );
+    expect(result.stderr).toContain(
+      'misdescribed/b.png.probara.json: test must be an object with only automationKey, caseDisplayIds',
+    );
+    expect(result.stderr).toContain('misdescribed/c.png.probara.json must hold a JSON object');
+    expect(fake.requests).toEqual([]);
+  });
+
+  it('sends the mode, the subset and the reference of the flags, over their variables', async () => {
+    const reference = 'C'.repeat(40);
+    const byFlag = await probara(
+      [
+        ...['snap', 'upload', 'stories', '--mode', 'monitoring', '--subset'],
+        ...['--reference-branch', 'release', '--reference-commit', reference],
+      ],
+      env({ PROBARA_SNAP_MODE: 'ci', PROBARA_SNAP_REFERENCE_BRANCH: 'develop' }),
+    );
+    const byVariable = await probara(
+      ['snap', 'upload', 'stories'],
+      env({ PROBARA_SNAP_SUBSET: 'true', PROBARA_SNAP_REFERENCE_BRANCH: 'develop' }),
+    );
+    const wrong = await probara(['snap', 'upload', 'stories', '--reference-commit', 'abc']);
+
+    expect([byFlag, byVariable, wrong].map((run) => run.exitCode)).toEqual([0, 0, 2]);
+    expect(created()).toMatchObject([
+      {
+        mode: 'monitoring',
+        subset: true,
+        referenceBranch: 'release',
+        referenceCommit: reference.toLowerCase(),
+      },
+      { subset: true, referenceBranch: 'develop' },
+    ]);
+    expect(wrong.stderr).toContain('[probara] --reference-commit must be a full 40-character SHA');
+  });
+
+  it('gives --base-name to one screenshot, and asks for {name} with several', async () => {
+    const one = await probara(['snap', 'upload', 'stories/checkout', '--base-name', 'basket']);
+    const several = await probara(['snap', 'upload', 'stories', '--base-name', 'basket']);
+
+    expect([one.exitCode, several.exitCode]).toEqual([0, 2]);
+    expect(fake.snapBuilds()[0]?.screenshots).toMatchObject([{ name: 'cart', baseName: 'basket' }]);
+    expect(several.stderr).toContain(
+      '[probara] --base-name names 3 screenshots the same: write {name} where the name of each one goes, such as old/{name}',
+    );
+  });
+
+  it('prints what it would send with --dry-run, without a token: nothing is sent', async () => {
+    const unset = { PROBARA_API_TOKEN: undefined, PROBARA_PROJECT: undefined };
+    const listed = await probara(['snap', 'upload', 'stories', '--dry-run'], env(unset));
+    const json = await probara(
+      ['snap', 'upload', 'stories/checkout', '--dry-run', '--json'],
+      env({ ...unset, PROBARA_ENABLED: 'false' }),
+    );
+
+    expect([listed.exitCode, json.exitCode]).toEqual([0, 0]);
+    expect(listed.stdout).toBe('button/primary\ncheckout/cart\nhome\n');
+    expect(listed.stderr).toContain('Dry run: 3 screenshots would go to the Snap build "default"');
+    expect(JSON.parse(json.stdout)).toMatchObject({
+      status: 'dry-run',
+      dryRun: { build: { commit: COMMIT }, screenshots: [{ name: 'cart' }] },
+    });
+    expect(fake.requests).toEqual([]);
+  });
+
+  it('exits 0 when Probara refuses the build and --ignore-upload-failures or its variable is set, not on a usage error', async () => {
+    fake.fail('snapCreateBuild', { status: 403, body: { error: { code: 'forbidden' } } });
+    const upload = ['snap', 'upload', 'stories'];
+    const byFlag = await probara([...upload, '--ignore-upload-failures']);
+    const byVariable = await probara(upload, env({ PROBARA_SNAP_IGNORE_UPLOAD_FAILURES: 'true' }));
+    const usage = await probara(['snap', 'upload', 'nowhere', '--ignore-upload-failures']);
+
+    expect([byFlag, byVariable, usage].map((run) => run.exitCode)).toEqual([0, 0, 2]);
+    expect(byFlag.stderr).toContain('[probara] Could not send the Snap screenshots: ');
+    expect(byFlag.stderr).toContain('The failure is ignored (--ignore-upload-failures): exit 0');
+    expect(byVariable.stderr).toContain(
+      'The failure is ignored (PROBARA_SNAP_IGNORE_UPLOAD_FAILURES): exit 0',
+    );
+  });
+
   it('documents its options from the registry', async () => {
     const result = await runCli(['snap', 'upload', '--help']);
 
@@ -342,6 +513,14 @@ describe('probara snap upload', () => {
       'nonce',
       'base-branch',
       'pull-request',
+      'mode',
+      'subset',
+      'reference-branch',
+      'reference-commit',
+      'files',
+      'ignore',
+      'base-name',
+      'ignore-upload-failures',
       'shard',
       'parallel',
       'browser',
@@ -350,6 +529,7 @@ describe('probara snap upload', () => {
       'run-ulid',
       'branch',
       'commit',
+      'dry-run',
       'timeout',
       'max-retries',
       'json',

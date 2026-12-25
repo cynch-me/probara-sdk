@@ -3,7 +3,13 @@ import { importCucumber } from './commands/import-cucumber.js';
 import { importJunit } from './commands/import-junit.js';
 import { importResults } from './commands/import-results.js';
 import { closeRunCommand, createRunCommand } from './commands/run.js';
-import { finalizeSnapCommand, uploadSnapCommand, waitSnapCommand } from './commands/snap.js';
+import { downloadSnapCommand } from './commands/snap-download.js';
+import {
+  finalizeSnapCommand,
+  skipSnapCommand,
+  uploadSnapCommand,
+  waitSnapCommand,
+} from './commands/snap.js';
 import { injectSourceMapsCommand, uploadSourceMapsCommand } from './commands/sourcemaps.js';
 import { monitorsRunCommand } from './commands/monitors-run.js';
 import { newDeployCommand } from './commands/release-deploys.js';
@@ -69,6 +75,8 @@ const COMMANDS: readonly CommandName[] = [
   'snap upload',
   'snap finalize',
   'snap wait',
+  'snap skip',
+  'snap download',
   'vis list',
   'vis get',
   'vis create',
@@ -90,7 +98,7 @@ const GROUPS: Readonly<Record<string, readonly CommandName[]>> = {
   import: ['import junit', 'import results', 'import cucumber'],
   run: ['run create', 'run close'],
   sync: ['sync gherkin'],
-  snap: ['snap upload', 'snap finalize', 'snap wait'],
+  snap: ['snap upload', 'snap finalize', 'snap wait', 'snap skip', 'snap download'],
   vis: ['vis list', 'vis get', 'vis create', 'vis update', 'vis delete', 'vis record'],
   sourcemaps: ['sourcemaps inject', 'sourcemaps upload'],
   releases: [
@@ -140,6 +148,8 @@ const HANDLERS: Readonly<Record<CommandName, CommandHandler>> = {
   'snap finalize': finalizeSnapCommand,
   'snap wait': waitSnapCommand,
   'snap upload': uploadSnapCommand,
+  'snap skip': skipSnapCommand,
+  'snap download': downloadSnapCommand,
   'vis list': listVisesCommand,
   'vis get': getVisCommand,
   'vis create': createVisCommand,

@@ -1,0 +1,162 @@
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { uploadSnapScreenshots } from '@probara/core';
+import { startFakeProbara, type FakeProbara } from '@probara/test-support/fake-probara';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { configuredEnv, runCli, TOKEN, type CliRun } from './support/run-cli.js';
+
+const COMMIT = 'a'.repeat(40);
+
+let fake: FakeProbara;
+let workspace: string;
+
+beforeEach(async () => {
+  fake = await startFakeProbara({ token: TOKEN });
+  workspace = mkdtempSync(join(tmpdir(), 'probara-cli-snap-download-'));
+});
+
+afterEach(async () => {
+  await fake.close();
+  rmSync(workspace, { recursive: true, force: true });
+});
+
+function png(seed: number): Uint8Array<ArrayBuffer> {
+  return new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, seed]);
+}
+
+function env(extra: Record<string, string | undefined> = {}): Record<string, string | undefined> {
+  return configuredEnv(fake.baseUrl, { PROBARA_COMMIT: COMMIT, ...extra });
+}
+
+async function probara(args: readonly string[], variables = env()): Promise<CliRun> {
+  const run = await runCli(args, { env: variables, cwd: workspace });
+  expect(run.stdout + run.stderr).not.toContain(TOKEN);
+  return run;
+}
+
+/** Sends the screenshots as a compared build of `COMMIT`: the first changed, the others did not. */
+async function sendBuild(names: readonly string[]): Promise<string> {
+  const silent = () => undefined;
+  const summary = await uploadSnapScreenshots({
+    env: env({ PROBARA_BRANCH: 'feat/cart' }),
+    logger: { debug: silent, info: silent, warn: silent, error: silent },
+    screenshots: names.map((name, index) => ({ name, body: png(index) })),
+    cwd: workspace,
+  });
+  const ulid = summary.build?.ulid ?? '';
+  fake.concludeSnapBuild(ulid, { jobStatus: 'complete', conclusion: 'changes-detected' });
+  fake.compareSnapBuild(ulid, [
+    ...names.map((name, index) =>
+      index === 0
+        ? { name, status: 'changed' as const, base: png(100), mask: png(200) }
+        : { name, status: 'unchanged' as const, base: png(index) },
+    ),
+    { name: 'gone', status: 'removed', base: png(101) },
+  ]);
+  return ulid;
+}
+
+function filesUnder(dir: string): string[] {
+  return readdirSync(join(workspace, dir), { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name).slice(join(workspace, dir).length + 1))
+    .sort();
+}
+
+describe('probara snap download', () => {
+  it('writes the screenshots of the build of the commit under a directory named by its number', async () => {
+    await sendBuild(['checkout/cart', 'home']);
+    const result = await probara(['snap', 'download']);
+
+    expect(result.exitCode).toBe(0);
+    expect(filesUnder('probara-snap-1')).toEqual(['checkout/cart.png', 'home.png']);
+    expect(readFileSync(join(workspace, 'probara-snap-1/home.png'))).toEqual(Buffer.from(png(1)));
+    expect(result.stderr).toContain(
+      '[probara] Downloaded 2 files of the Snap build #1 to probara-snap-1',
+    );
+  });
+
+  it('writes the baseline, the screenshot and the marked changes of what differs with --diffs', async () => {
+    const ulid = await sendBuild(['checkout/cart', 'home']);
+    const result = await probara([
+      ...['snap', 'download', '--build', ulid, '--diffs', '--output', 'out/diffs', '--json'],
+    ]);
+
+    expect(result.exitCode).toBe(0);
+    expect(filesUnder('out/diffs')).toEqual([
+      'checkout/cart.base.png',
+      'checkout/cart.diff.png',
+      'checkout/cart.png',
+      'gone.base.png',
+    ]);
+    expect(readFileSync(join(workspace, 'out/diffs/checkout/cart.diff.png'))).toEqual(
+      Buffer.from(png(200)),
+    );
+    expect(JSON.parse(result.stdout)).toEqual({
+      status: 'downloaded',
+      build: { ulid, number: 1, url: expect.stringContaining(ulid) as string },
+      directory: join(workspace, 'out/diffs'),
+      files: [
+        'checkout/cart.base.png',
+        'checkout/cart.png',
+        'checkout/cart.diff.png',
+        'gone.base.png',
+      ],
+    });
+  });
+
+  it('keeps every file inside the directory, and each name its own file', async () => {
+    await sendBuild(['../../escape', 'Cart', 'cart', 'a:b?']);
+    const result = await probara(['snap', 'download', '--output', 'out']);
+
+    expect(result.exitCode).toBe(0);
+    expect(filesUnder('out')).toEqual(['Cart.png', 'a-b-.png', 'cart (2).png', 'escape.png']);
+    expect(readdirSync(workspace)).toEqual(['out']);
+  });
+
+  it('reads every page of a large build', async () => {
+    const names = Array.from({ length: 130 }, (_, index) => `page-${index}`);
+    await sendBuild(names);
+    const result = await probara(['snap', 'download', '--output', 'out']);
+
+    expect(result.exitCode).toBe(0);
+    expect(filesUnder('out')).toHaveLength(130);
+  });
+
+  it('is a usage error (2) for a directory that holds files: nothing is written', async () => {
+    await sendBuild(['home']);
+    mkdirSync(join(workspace, 'out/kept'), { recursive: true });
+    const result = await probara(['snap', 'download', '--output', 'out']);
+
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr).toContain('[probara] out is not empty: pass --output an empty directory');
+    expect(filesUnder('out')).toEqual([]);
+  });
+
+  it('exits 1 and says which token it needs when the one of the CI is refused', async () => {
+    await sendBuild(['home']);
+    fake.fail('snapListDiffs', { status: 403, body: { error: { code: 'forbidden' } } });
+    const result = await probara(['snap', 'download']);
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain(
+      'An app token cannot read the images of a Snap build: snap download needs a personal API token in PROBARA_API_TOKEN',
+    );
+    expect(existsSync(join(workspace, 'probara-snap-1'))).toBe(false);
+  });
+
+  it('exits 1 for a build still being compared, or that no lookup finds', async () => {
+    const missing = await probara(['snap', 'download']);
+    const ulid = await sendBuild(['home']);
+    fake.concludeSnapBuild(ulid, { jobStatus: 'progress' });
+    const pending = await probara(['snap', 'download', '--build', ulid]);
+    const wrong = await probara(['snap', 'download', '--build', 'nope']);
+
+    expect([missing, pending, wrong].map((run) => run.exitCode)).toEqual([1, 1, 2]);
+    expect(missing.stderr).toContain(`no Snap build named "default" has the commit ${COMMIT}`);
+    expect(pending.stderr).toContain(
+      'The Snap build #1 is still progress: run probara snap wait first',
+    );
+  });
+});

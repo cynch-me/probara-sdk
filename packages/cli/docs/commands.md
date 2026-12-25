@@ -15,6 +15,8 @@
 | [`probara snap upload`](#probara-snap-upload)                               | Send a directory of PNG files as a Snap build               |
 | [`probara snap finalize`](#probara-snap-finalize)                           | Finalize the Snap build the jobs of a run joined by a nonce |
 | [`probara snap wait`](#probara-snap-wait)                                   | Wait for Probara to compare a Snap build                    |
+| [`probara snap skip`](#probara-snap-skip)                                   | Send a Snap build without screenshots, which passes         |
+| [`probara snap download`](#probara-snap-download)                           | Write the images of a Snap build to a directory             |
 | [`probara vis list`](#probara-vis-list)                                     | List the organization's Vises                               |
 | [`probara vis get`](#probara-vis-get)                                       | Show one Vis                                                |
 | [`probara vis create`](#probara-vis-create)                                 | Upload a recording or a screenshot as a new Vis             |
@@ -64,6 +66,8 @@ Commands:
   snap finalize                        Finalize the Snap build the jobs of a run joined by a nonce
   snap wait                            Wait until Probara has compared a Snap build, and exit with
                                        its outcome
+  snap skip                            Send a Snap build without screenshots, which passes at once
+  snap download                        Write the images of a compared Snap build to a directory
   vis list                             List the organization's Vises, newest first
   vis get <id>                         Show one Vis
   vis create <file>                    Upload a recording or a screenshot as a new Vis
@@ -146,6 +150,8 @@ Commands:
   upload <dir>  Send every PNG under a directory as the screenshots of a Snap build
   finalize      Finalize the Snap build the jobs of a run joined by a nonce
   wait          Wait until Probara has compared a Snap build, and exit with its outcome
+  skip          Send a Snap build without screenshots, which passes at once
+  download      Write the images of a compared Snap build to a directory
 
 Run "probara snap <command> --help" for its options.
 ```
@@ -1099,14 +1105,15 @@ Usage: probara snap upload [options] <dir>
 Send every PNG under a directory as the screenshots of a Snap build.
 
 Every .png file under the directory, in its folders too, is one screenshot, named by its path from
-the directory without .png (checkout/cart.png is checkout/cart). --browser, --viewport and
---color-mode describe them all: upload each set of screenshots of another browser, viewport or color
-mode with its own command. Use it for screenshots another tool took, such as the stories of a
-Storybook.
+the directory without .png (checkout/cart.png is checkout/cart); --files and --ignore pick others.
+--browser, --viewport and --color-mode describe them all; a checkout/cart.png.probara.json next to a
+file describes that one, and wins. Use it for screenshots another tool took, such as the stories of
+a Storybook.
 
 The build is the one of the commit and the branch the CI builds, or git has checked out (--commit
 and --branch win). It is compared with the base branch of the pull request, else with the default
-branch of the repository (--base-branch wins).
+branch of the repository (--base-branch wins), or with --reference-branch or --reference-commit.
+With --mode monitoring, it is compared with the latest accepted monitoring build of its name.
 
 The jobs of a run split with --shard join one build by their nonce, and the last shard completes it.
 The machines of a run split with --parallel, and every job given a --nonce without a --shard, join
@@ -1117,50 +1124,71 @@ Example:
   probara snap upload screenshots --shard 2/3
 
 Options:
-  --project <code>         Project code, such as SHOP
-                           env: PROBARA_PROJECT
-  --base-url <url>         Probara URL
-                           env: PROBARA_BASE_URL
-                           default: https://app.probara.net
-  --build-name <name>      Name of the Snap build
-                           env: PROBARA_SNAP_BUILD_NAME
-                           default: default
-  --nonce <nonce>          What the jobs of a run share, to join one build, which probara snap
-                           finalize completes unless they send a --shard; the CI gives it with
-                           --shard or --parallel
-                           env: PROBARA_SNAP_NONCE
-                           default: detected from the CI
-  --base-branch <name>     Branch the Snap build is compared with
-                           env: PROBARA_SNAP_BASE_BRANCH
-                           default: the base of the pull request, else the default branch
-  --pull-request <number>  Pull or merge request of the Snap build, or false for none
-                           env: PROBARA_SNAP_PULL_REQUEST
-                           default: detected from the CI
-  --shard <index/total>    This job is one shard of a run split in total jobs, from 1, such as 2/3:
-                           the shards join one build by their nonce
-  --parallel               This job is one machine of a run split without a total: it joins the
-                           build of the nonce, which probara snap finalize completes
-  --browser <name>         Browser every screenshot was taken in, such as chromium
-  --viewport <WxH>         Viewport every screenshot was taken at, such as 1280x720
-  --color-mode <mode>      Color mode every screenshot was taken in
-                           values: light, dark
-  --run-ulid <ulid>        The run the build belongs to
-                           env: PROBARA_RUN_ULID
-  --branch <name>          Branch the screenshots are of
-                           env: PROBARA_BRANCH
-                           default: detected from the CI
-  --commit <sha>           Commit the screenshots are of, a full SHA
-                           env: PROBARA_COMMIT
-                           default: detected from the CI
-  --timeout <ms>           Timeout of one HTTP attempt, in milliseconds
-                           default: 30000
-  --max-retries <n>        Retries of a failed request, 0 to 10
-                           default: 4
-  --json                   Print a JSON summary on stdout
-  --debug                  Log every request
-                           env: PROBARA_DEBUG
-                           default: false
-  -h, --help               Show this help
+  --project <code>           Project code, such as SHOP
+                             env: PROBARA_PROJECT
+  --base-url <url>           Probara URL
+                             env: PROBARA_BASE_URL
+                             default: https://app.probara.net
+  --build-name <name>        Name of the Snap build
+                             env: PROBARA_SNAP_BUILD_NAME
+                             default: default
+  --nonce <nonce>            What the jobs of a run share, to join one build, which probara snap
+                             finalize completes unless they send a --shard; the CI gives it with
+                             --shard or --parallel
+                             env: PROBARA_SNAP_NONCE
+                             default: detected from the CI
+  --base-branch <name>       Branch the Snap build is compared with
+                             env: PROBARA_SNAP_BASE_BRANCH
+                             default: the base of the pull request, else the default branch
+  --pull-request <number>    Pull or merge request of the Snap build, or false for none
+                             env: PROBARA_SNAP_PULL_REQUEST
+                             default: detected from the CI
+  --mode <mode>              ci compares the build with the git history, monitoring with the latest
+                             accepted monitoring build of its name
+                             values: ci, monitoring
+                             env: PROBARA_SNAP_MODE
+                             default: ci
+  --subset                   These are a part of the screenshots: the others are skipped, not
+                             removed, and the build is never a baseline
+                             env: PROBARA_SNAP_SUBSET
+  --reference-branch <name>  Branch to compare with instead of the base branch
+                             env: PROBARA_SNAP_REFERENCE_BRANCH
+  --reference-commit <sha>   Commit to compare with, a full SHA
+                             env: PROBARA_SNAP_REFERENCE_COMMIT
+  --files <glob>             Files to send, as a glob from the directory (repeatable)
+                             default: **/*.png
+  --ignore <glob>            Files to leave out, as a glob from the directory (repeatable)
+  --base-name <name>         Name the screenshots had before, to compare them with it; {name} is the
+                             name of each one
+  --ignore-upload-failures   Exit 0 when the screenshots could not be sent
+                             env: PROBARA_SNAP_IGNORE_UPLOAD_FAILURES
+  --shard <index/total>      This job is one shard of a run split in total jobs, from 1, such as
+                             2/3: the shards join one build by their nonce
+  --parallel                 This job is one machine of a run split without a total: it joins the
+                             build of the nonce, which probara snap finalize completes
+  --browser <name>           Browser every screenshot was taken in, such as chromium
+  --viewport <WxH>           Viewport every screenshot was taken at, such as 1280x720
+  --color-mode <mode>        Color mode every screenshot was taken in
+                             values: light, dark
+  --run-ulid <ulid>          The run the build belongs to
+                             env: PROBARA_RUN_ULID
+  --branch <name>            Branch the screenshots are of
+                             env: PROBARA_BRANCH
+                             default: detected from the CI
+  --commit <sha>             Commit the screenshots are of, a full SHA
+                             env: PROBARA_COMMIT
+                             default: detected from the CI
+  --dry-run                  Print the name of each screenshot that would be sent, and send nothing
+                             (no token needed)
+  --timeout <ms>             Timeout of one HTTP attempt, in milliseconds
+                             default: 30000
+  --max-retries <n>          Retries of a failed request, 0 to 10
+                             default: 4
+  --json                     Print a JSON summary on stdout
+  --debug                    Log every request
+                             env: PROBARA_DEBUG
+                             default: false
+  -h, --help                 Show this help
 
 Environment:
   PROBARA_API_TOKEN  The API token (required). There is no flag for it: a command line leaks.
@@ -1168,13 +1196,14 @@ Environment:
                      command line is wrong (exit 2).
 
 Exit codes:
-  0  Done: the screenshots are in the build; or disabled by PROBARA_ENABLED=false.
+  0  Done: the screenshots are in the build; or a dry run; or the upload failed and
+     --ignore-upload-failures was given; or disabled by PROBARA_ENABLED=false.
   1  A .png file is not a PNG (nothing was sent), or Probara refused the build or an upload (such as
      409 past the plan's monthly screenshots), or could not be reached after the retries. The log
      says why.
   2  Usage, configuration or input error (unknown option, invalid value, not configured, no
-     directory or a directory that is missing or holds no .png file, no full commit or no branch
-     known). Nothing was sent.
+     directory or a directory that is missing or holds no .png file, a file that is not a .png, a
+     .probara.json that cannot be used, no full commit or no branch known). Nothing was sent.
 ```
 
 Use it for screenshots a reporter did not take: a tool of its own, a design system, the stories of
@@ -1210,11 +1239,63 @@ probara snap upload screenshots --base-branch develop --pull-request 40
   [`probara snap finalize`](#probara-snap-finalize), and expires without it.
 - `--run-ulid` (`PROBARA_RUN_ULID`) links the build to the run of the same tests.
 - Each screenshot names `@probara/cli` and its version as the tool that sent it.
+- `--mode`, `--subset`, `--reference-branch`, `--reference-commit` and `--parallel` are explained with
+  whole jobs on the [CI page](ci/snap.md).
+- `--ignore-upload-failures` (`PROBARA_SNAP_IGNORE_UPLOAD_FAILURES=true`) keeps the job green when
+  Probara refuses the build or cannot be reached. A command that is wrong still exits 2.
+
+### Pick the files
+
+`--files` and `--ignore` take globs from the directory, and repeat. Quote them. Probara Snap takes
+PNG files only: another file that `--files` matches is an error, not left out.
+
+```bash
+probara snap upload screenshots --ignore "**/*-failed.png" --dry-run
+```
+
+`--dry-run` prints the name of each screenshot and sends nothing; with `--json`, the build and the
+screenshots as they would be sent.
+
+### Describe one screenshot
+
+A JSON file next to a screenshot, named as it with `.probara.json` after (`cart.png.probara.json`),
+says what that one is. Each field is optional, and wins over the flags:
+
+```json
+{
+  "name": "Cart",
+  "browser": "webkit",
+  "viewport": { "width": 390, "height": 844 },
+  "colorMode": "dark",
+  "url": "https://shop.example.com/cart",
+  "baseName": "Basket",
+  "threshold": 0.2,
+  "test": { "titlePath": ["Cart", "shows the items"], "file": "cart.spec.ts", "line": 12 }
+}
+```
+
+- `baseName` is the name the screenshot had before, or a list of them in order: it is compared with
+  the one the baseline holds, instead of counting as added.
+- `threshold` goes from 0 to 1. `browserVersion` and `automationLibrary`
+  (`{ "name", "version" }`) are taken too.
+- `test` takes `automationKey`, `caseDisplayIds`, `titlePath`, `file`, `line`, `column` and `tags`.
+- A value of the wrong type is an error (exit 2) that names the file and the field. An unknown field
+  is ignored, with a warning.
+
+### Rename the screenshots
+
+After you move or rename the files, `--base-name` says what they were called, with `{name}` for the
+name each one has now:
+
+```bash
+probara snap upload screenshots --base-name "old-folder/{name}"
+```
 
 ### Storybook
 
-Probara has no Storybook package: capture the stories of a static Storybook into a directory, then
-upload it. This script, with Playwright, takes one screenshot per story, named
+[`@probara/storybook`](https://github.com/cynch-me/probara-sdk/blob/main/packages/storybook/README.md)
+takes and sends the stories with no script. Where it does not fit, capture the stories of a static
+Storybook into a directory, then upload it. This script, with Playwright, takes one screenshot per story, named
 `<title>/<story>` (`Components/Button/Primary`):
 
 ```js
@@ -1268,6 +1349,9 @@ as the reporter resolves them: without --nonce, the nonce the CI gives. A build 
 finalized counts as finalized: the exit code is 0. A run sharded with --shard (Playwright, Vitest)
 carries its total and needs no finalize: its last shard completes the build.
 
+With --skip-if-empty, a nonce no job sent a build with gets a skipped build, which passes: for a
+pipeline whose visual jobs do not always run.
+
 Example:
   probara snap finalize
   probara snap finalize --build-name mobile --nonce "$PIPELINE_ID"
@@ -1283,6 +1367,13 @@ Options:
                        default: default
   --nonce <nonce>      What the machines of the run share, as they sent it
                        env: PROBARA_SNAP_NONCE
+                       default: detected from the CI
+  --skip-if-empty      Send a skipped build when no job sent the build of the nonce
+  --branch <name>      Branch of the skipped build of --skip-if-empty
+                       env: PROBARA_BRANCH
+                       default: detected from the CI
+  --commit <sha>       Commit of the skipped build of --skip-if-empty, a full SHA
+                       env: PROBARA_COMMIT
                        default: detected from the CI
   --timeout <ms>       Timeout of one HTTP attempt, in milliseconds
                        default: 30000
@@ -1300,12 +1391,13 @@ Environment:
                      command line is wrong (exit 2).
 
 Exit codes:
-  0  Done (the build is finalized, or already was); or disabled by PROBARA_ENABLED=false.
+  0  Done (the build is finalized, or already was; or no job sent it and --skip-if-empty sent a
+     skipped one); or disabled by PROBARA_ENABLED=false.
   1  Probara refused the request (the log says why: 404 when no build has this name and nonce, 409
      when no machine sent its screenshots yet or the build failed or expired, 422 when the build has
      a shard total), or could not be reached after the retries.
-  2  Usage or configuration error (unknown option, not configured, no nonce and none the CI gives).
-     Nothing was sent.
+  2  Usage or configuration error (unknown option, not configured, no nonce and none the CI gives,
+     no full commit or no branch known for --skip-if-empty). Nothing was sent.
 ```
 
 Use it for the machines of a Cypress run: with `snap: true` (`PROBARA_SNAP=true`) in the reporter
@@ -1334,6 +1426,12 @@ PROBARA_SNAP_NONCE=nightly-7 probara snap finalize --json
   fixed number of shards, which its last shard completes. Each one exits 1, with what Probara said.
 - Finalizing twice is harmless: the build stays as it is, and the exit code is 0.
 - A machine that joins after the finalize is refused: run the command once every machine is done.
+- With `--skip-if-empty`, a run whose visual jobs did not run gets a skipped build, which passes:
+
+  ```bash
+  probara snap finalize --skip-if-empty
+  ```
+
 - A run sharded with `--shard` (Playwright, Vitest) carries its total and needs no finalize: its
   last shard completes the build.
 
@@ -1429,6 +1527,170 @@ probara snap wait --fail-on-changes
 ```bash
 probara snap wait --build-name mobile --nonce nightly-7 --max-wait 600 --json
 ```
+
+## `probara snap skip`
+
+<!-- help: snap skip -->
+
+```text
+Usage: probara snap skip [options]
+
+Send a Snap build without screenshots, which passes at once.
+
+For a change that needs no visual test, such as one that only touches the docs, when the status of
+Probara Snap is a required check: the build passes without comparing anything. Give it the
+--build-name of the build it stands for.
+
+The build is the one of the commit and the branch the CI builds, or git has checked out (--commit
+and --branch win).
+
+Example:
+  probara snap skip
+  probara snap skip --build-name storybook
+
+Options:
+  --project <code>         Project code, such as SHOP
+                           env: PROBARA_PROJECT
+  --base-url <url>         Probara URL
+                           env: PROBARA_BASE_URL
+                           default: https://app.probara.net
+  --build-name <name>      Name of the Snap build
+                           env: PROBARA_SNAP_BUILD_NAME
+                           default: default
+  --nonce <nonce>          What the machines of the run share, as they sent it
+                           env: PROBARA_SNAP_NONCE
+                           default: detected from the CI
+  --base-branch <name>     Branch the Snap build is compared with
+                           env: PROBARA_SNAP_BASE_BRANCH
+                           default: the base of the pull request, else the default branch
+  --pull-request <number>  Pull or merge request of the Snap build, or false for none
+                           env: PROBARA_SNAP_PULL_REQUEST
+                           default: detected from the CI
+  --mode <mode>            ci compares the build with the git history, monitoring with the latest
+                           accepted monitoring build of its name
+                           values: ci, monitoring
+                           env: PROBARA_SNAP_MODE
+                           default: ci
+  --branch <name>          Branch the Snap build is of
+                           env: PROBARA_BRANCH
+                           default: detected from the CI
+  --commit <sha>           Commit the Snap build is of, a full SHA
+                           env: PROBARA_COMMIT
+                           default: detected from the CI
+  --timeout <ms>           Timeout of one HTTP attempt, in milliseconds
+                           default: 30000
+  --max-retries <n>        Retries of a failed request, 0 to 10
+                           default: 4
+  --json                   Print a JSON summary on stdout
+  --debug                  Log every request
+                           env: PROBARA_DEBUG
+                           default: false
+  -h, --help               Show this help
+
+Environment:
+  PROBARA_API_TOKEN  The API token (required). There is no flag for it: a command line leaks.
+  PROBARA_ENABLED    false turns reporting off: nothing is sent, and the exit code is 0 unless the
+                     command line is wrong (exit 2).
+
+Exit codes:
+  0  Done: the skipped build passed; or disabled by PROBARA_ENABLED=false.
+  1  Probara refused the build (the log says why), or could not be reached after the retries.
+  2  Usage or configuration error (unknown option, invalid value, not configured, no full commit or
+     no branch known). Nothing was sent.
+```
+
+When the status of Probara Snap is a required check, a pull request that runs no visual test never
+gets it, and cannot be merged. Send a skipped build instead:
+
+```bash
+probara snap skip
+probara snap skip --build-name storybook
+```
+
+- The build has no screenshots, uses none of the plan, passes at once, and is never a baseline.
+- Send one for every build name the pull request misses: a check belongs to a build name.
+- The reporters do the same with `snapSkipped: true` (`PROBARA_SNAP_SKIPPED=true`). The
+  [CI page](ci/snap.md#skip-the-visual-tests) shows a whole job.
+
+## `probara snap download`
+
+<!-- help: snap download -->
+
+```text
+Usage: probara snap download [options]
+
+Write the images of a compared Snap build to a directory.
+
+Writes every screenshot of the build as a PNG named as the screenshot, in folders at each /. With
+--diffs, it writes only what differs: cart.base.png is the baseline, cart.png the screenshot and
+cart.diff.png the marked changes. The directory must be empty or new. Two screenshots of one name,
+such as two browsers, are told apart by a number: cart (2).png.
+
+The build is found as probara snap wait finds it: the one of --build; else the newest with the name
+of --build-name and the nonce of --nonce or of the CI, then of the commit. It must be compared
+already.
+
+Example:
+  probara snap download --build 01J9Z3K4M5N6P7Q8R9S0T1V2W3
+  probara snap download --diffs --output snap-diffs
+
+Options:
+  --project <code>     Project code, such as SHOP
+                       env: PROBARA_PROJECT
+  --base-url <url>     Probara URL
+                       env: PROBARA_BASE_URL
+                       default: https://app.probara.net
+  --build-name <name>  Name of the Snap build, as the machines of the run sent it
+                       env: PROBARA_SNAP_BUILD_NAME
+                       default: default
+  --nonce <nonce>      What the machines of the run share, as they sent it
+                       env: PROBARA_SNAP_NONCE
+                       default: detected from the CI
+  --output <dir>       Directory to write the images to, empty or new
+                       default: probara-snap-<number of the build>
+  --diffs              Write only what differs: the baseline, the screenshot and the marked changes
+                       of each one
+  --build <ulid>       ULID of the Snap build, instead of its name and nonce or commit
+  --commit <sha>       Commit the Snap build is of
+                       env: PROBARA_COMMIT
+                       default: detected from the CI
+  --timeout <ms>       Timeout of one HTTP attempt, in milliseconds
+                       default: 30000
+  --max-retries <n>    Retries of a failed request, 0 to 10
+                       default: 4
+  --json               Print a JSON summary on stdout
+  --debug              Log every request
+                       env: PROBARA_DEBUG
+                       default: false
+  -h, --help           Show this help
+
+Environment:
+  PROBARA_API_TOKEN  A personal API token (required): app tokens (probara_app_...) cannot read the
+                     images of a build. There is no flag for it: a command line leaks.
+  PROBARA_ENABLED    false turns reporting off: nothing is sent, and the exit code is 0 unless the
+                     command line is wrong (exit 2).
+
+Exit codes:
+  0  Done: the images are in the directory; or disabled by PROBARA_ENABLED=false.
+  1  No build matched, or it is not compared; or Probara refused an image (403 for an app token) or
+     could not be reached after the retries. The images read before a failure stay in the directory.
+  2  Usage or configuration error (unknown option, not configured, a --build that is not a ULID,
+     nothing that names the build, a directory that is not empty). Nothing was written.
+```
+
+```bash
+probara snap download --output latest-screenshots
+probara snap download --diffs --output snap-diffs --json
+```
+
+- It needs a **personal API token** of a person with access to the project
+  ([API tokens](https://docs.probara.net/en/developers/authentication/)): Probara refuses the images
+  to an app token with `403 forbidden`. Run it from your machine, or keep such a token as a secret of
+  its own.
+- Characters a file name cannot hold (`:`, `?`, `*`...) become `-`, and no name leaves the
+  directory.
+- Without `--diffs`, the removed screenshots are left out, since the build does not hold them. With
+  it, the ones that did not change are.
 
 ## Probara Vis
 

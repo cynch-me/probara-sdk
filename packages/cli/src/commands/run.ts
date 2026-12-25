@@ -22,20 +22,26 @@ export interface Prepared {
 /**
  * The core options of the flags of `command`, resolved with core. Validates as it goes: throws a
  * `UsageError` on a positional argument (the run commands take none), and turns the debug lines of
- * `logger` on from the resolved `debug` (else from `--debug`).
+ * `logger` on from the resolved `debug` (else from `--debug`). A dry run needs no token, and is
+ * never turned off.
  */
 export function prepare(
   command: CommandName,
   { values, positionals }: ParsedCommandLine,
   { io, logger }: CommandContext,
   clientName: string,
+  { dryRun = false }: { dryRun?: boolean } = {},
 ): Prepared {
   const [unexpected] = positionals;
   if (unexpected !== undefined) {
     throw new UsageError(`Unexpected argument "${unexpected}"`, `probara ${command}`);
   }
-  const options: ProbaraOptions = { ...toCoreOptions(command, values, io.cwd), clientName };
-  const setup = resolveSetup(options, io.env, { requireCredentials: true, now: io.now });
+  const options: ProbaraOptions = {
+    ...toCoreOptions(command, values, io.cwd),
+    clientName,
+    ...(dryRun ? { enabled: true } : {}),
+  };
+  const setup = resolveSetup(options, io.env, { requireCredentials: !dryRun, now: io.now });
   logger.debugEnabled = setup.kind === 'ready' ? setup.config.debug : values.get('debug') === true;
   return { options, setup, json: values.get('json') === true };
 }

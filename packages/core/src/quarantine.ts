@@ -33,6 +33,11 @@ export interface RunOutcome {
    * quarantine would excuse then stays `blocked`, with `wouldExcuse` and this reason.
    */
   exitCodeFixed?: string | undefined;
+  /**
+   * `false` when the adapter prints the exit code itself, as it may still change: the log of the
+   * decision then names none.
+   */
+  logsExitCode?: boolean | undefined;
 }
 
 /** A failure of a {@link QuarantineSummary}. */
@@ -207,14 +212,17 @@ function nameOf({ title, caseDisplayId }: QuarantineFailure): string {
   return caseDisplayId === undefined ? title : `${title} (${caseDisplayId})`;
 }
 
-/** The lines a run prints about its quarantine, empty when there is nothing to say. */
-export function quarantineLines(summary: QuarantineSummary): string[] {
+/**
+ * The lines a run prints about its quarantine, empty when there is nothing to say. Without
+ * `logsExitCode` they name no exit code: who asked prints it.
+ */
+export function quarantineLines(summary: QuarantineSummary, logsExitCode = true): string[] {
   const { status, quarantined, blocking, flakyNewTests, otherFailures } = summary;
   const { originalExitCode, reason } = summary;
   if (status === 'off') return [];
   if (status === 'unavailable') {
     return [
-      `Quarantine was not applied: ${reason ?? 'Probara did not answer'}. The exit code stays ${originalExitCode}`,
+      `Quarantine was not applied: ${reason ?? 'Probara did not answer'}${logsExitCode ? `. The exit code stays ${originalExitCode}` : ''}`,
     ];
   }
   const dry = status === 'dry_run';
@@ -246,7 +254,13 @@ export function quarantineLines(summary: QuarantineSummary): string[] {
           ...listed([...blocking.map(nameOf), ...otherFailures], (text) => text),
         ]),
   ];
-  if (dry) {
+  if (!logsExitCode) {
+    if (dry) {
+      lines.push(
+        `Quarantine dry run: it would ${summary.wouldExcuse === true ? '' : 'not '}excuse the failures`,
+      );
+    } else if (reason !== undefined) lines.push(`Quarantine was not applied: ${reason}`);
+  } else if (dry) {
     lines.push(
       `Quarantine dry run: the exit code stays ${originalExitCode}${summary.wouldExcuse === true ? ' and would be 0' : ''}`,
     );

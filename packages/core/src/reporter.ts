@@ -708,18 +708,23 @@ export async function previewQuarantine(
       return redact(messageOf(error), secrets);
     },
   }).decide(outcome);
-  if (decision !== undefined) logDecision(decision, logger, refused);
+  if (decision !== undefined) logDecision(decision, logger, refused, outcome.logsExitCode);
   return decision;
 }
 
 /** Logs a decision; `refused` when the reason was already logged: a fork without a credential. */
-function logDecision(quarantine: QuarantineSummary, logger: Logger, refused: boolean): void {
+function logDecision(
+  quarantine: QuarantineSummary,
+  logger: Logger,
+  refused: boolean,
+  logsExitCode: boolean | undefined,
+): void {
   const level = refused
     ? 'debug'
     : quarantine.status === 'unavailable' || quarantine.reason !== undefined
       ? 'warn'
       : 'info';
-  for (const line of quarantineLines(quarantine)) logger[level](line);
+  for (const line of quarantineLines(quarantine, logsExitCode)) logger[level](line);
 }
 
 /** The reports of one project: its run, its buffer and what it did. */
@@ -1572,8 +1577,9 @@ function activeReporter(
     }
   }
 
-  function logQuarantine(): void {
-    if (summary.quarantine !== undefined) logDecision(summary.quarantine, logger, refused);
+  function logQuarantine(outcome: RunOutcome | undefined): void {
+    if (summary.quarantine === undefined) return;
+    logDecision(summary.quarantine, logger, refused, outcome?.logsExitCode);
   }
 
   async function finish(outcome: RunOutcome | undefined): Promise<ReportSummary> {
@@ -1623,7 +1629,7 @@ function activeReporter(
     }
     // Whatever failed above, the results that were not sent are kept (this never throws).
     await writeUnsent(ordered);
-    logQuarantine();
+    logQuarantine(outcome);
     // Never leaves a git process behind, even when nothing was sent.
     await facts;
     return summary;

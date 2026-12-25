@@ -665,7 +665,8 @@ the `repository` of the source, when it is known: an automatic quarantine in one
 failure of another.
 
 An adapter that cannot change the exit code of its tool says so in `exitCodeFixed`; its users run the tool
-with `probara run`, which applies the decision.
+with `probara run`, which applies the decision. One that prints the exit code itself sets
+`logsExitCode: false`, and the log of the decision names none.
 
 ## New tests
 

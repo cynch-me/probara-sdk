@@ -101,7 +101,8 @@ describe('probara import junit --fail-on-failed-tests', () => {
     );
     const dry = await importReport(ONLY_QUARANTINED, ['--quarantine', 'dry-run']);
     expect(dry.exitCode).toBe(3);
-    expect(dry.stderr).toContain('Quarantine dry run: the exit code stays 3 and would be 0');
+    expect(dry.stderr).toContain('Quarantine dry run: it would excuse the failures');
+    expect(dry.stderr).toContain('Exit 3: 1 result failed or blocked');
   });
 
   it('gives the case and the link of each failed test in the summary', async () => {
@@ -193,8 +194,21 @@ describe('probara import junit --fail-on-failed-tests', () => {
 
   it('fails when Probara cannot be reached', async () => {
     await fake.close();
-    expect((await importReport(ONLY_QUARANTINED)).exitCode).toBe(1);
+    const offline = await importReport(ONLY_QUARANTINED);
+    expect(offline.exitCode).toBe(1);
+    expect(offline.stderr).toContain('Exit 1: reporting to Probara failed');
+    expect(offline.stderr).not.toMatch(/exit code/i);
     fake = await startFakeProbara({ token: TOKEN });
+  });
+
+  it('says only the final exit code when the report fails after the policy was read', async () => {
+    fake.fail('report', { status: 500 });
+    for (const code of [[], ['--quarantine', 'dry-run'], ['--test-exit-code', '0']]) {
+      const refused = await importReport(ONLY_QUARANTINED, [...code, '--max-retries', '0']);
+      expect(refused.exitCode, refused.stderr).toBe(1);
+      expect(refused.stderr).toContain('Exit 1: reporting to Probara failed');
+      expect(refused.stderr).not.toMatch(/exit code/i);
+    }
   });
 
   it('exits as quarantine says in a dry run, and sends nothing', async () => {

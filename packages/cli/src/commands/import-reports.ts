@@ -377,7 +377,8 @@ export function importReports(format: ReportFormat) {
     const summary = await sendReports(
       reports,
       gathered,
-      outcome,
+      // Reporting may still change the exit code: it is printed once, below.
+      outcome === undefined ? undefined : { ...outcome, logsExitCode: false },
       { options, setup, values },
       context,
     );
@@ -396,6 +397,12 @@ export function importReports(format: ReportFormat) {
         logger.error(`Exit 1: r${reason}`);
       } else logger.error(`R${reason}`);
       logRunLeftOpen(summary, setup.kind === 'ready' && 'ulid' in setup.config.run, logger);
+    }
+    const { quarantine } = summary;
+    if (exitCode === EXIT_OK && quarantine?.status === 'excused') {
+      logger.info(
+        `Exit code 0 instead of ${quarantine.originalExitCode}: only quarantined tests failed`,
+      );
     }
     await writeSummary(
       { status: summary.status, exitCode, files, tests, summary },

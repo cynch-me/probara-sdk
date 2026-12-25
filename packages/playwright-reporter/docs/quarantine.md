@@ -126,7 +126,8 @@ unless the project says that a flaky new test fails the job.
 - To keep one test from repeating (it cannot run twice), annotate it, or its `describe`, with
   `probara_no_repeat`: `test('pays', { annotation: { type: 'probara_no_repeat' } }, …)`. With the `test` of
   `@probara/playwright-reporter/repeats` you can call `probara.noRepeat()` in it instead; without it the
-  call comes too late, and a warning says so.
+  call comes too late, and a warning says so. With `maxFailures` (`-x`) use the annotation: the copies are
+  chosen before the run.
 - Only a case id in a title or in a `probara_case` annotation counts here: `probara.id()` runs with the
   test, after Playwright knows how many times to run it.
 - A test with the `test` of `@playwright/test` is repeated by its timeout instead, the longest it can

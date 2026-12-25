@@ -12,4 +12,5 @@ the end, and `linkFailedTests` reads the cases of the run to name the case of ea
 quarantined tests are those of the repository the results come from, and of the environment and
 configurations they go to, or of the reused run. `loadRepeatPlan` and `createNewTestRepeater` read which tests are new to
 the project and how often to repeat them. `previewQuarantine` decides without sending anything, and
-a reporter under `probara run --dry-run` does the same.
+a reporter under `probara run --dry-run` does the same. An adapter that prints the exit code itself sets
+`logsExitCode: false` in the outcome.

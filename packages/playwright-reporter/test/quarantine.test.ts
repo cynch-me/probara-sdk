@@ -530,6 +530,7 @@ describe('quarantine and repeats in playwright test', () => {
           expect(result.stderr).toContain(
             '1 new test does not repeat: its serial group has tests that do not',
           );
+          expect(result.stderr).not.toContain('set repeatEach');
         },
         TIMEOUT,
       );
@@ -584,6 +585,14 @@ describe('quarantine and repeats in playwright test', () => {
           expect(plain.exitCode, plain.stderr).toBe(0);
           expect(times()).toEqual({ passes: 1, 'is new': 2 });
           expect(plain.stderr.match(/probara_no_repeat/g)).toHaveLength(1);
+          await fake.close();
+          fake = await startFakeProbara({ token: TOKEN });
+          const limited = await measure(content, { config: 'maxFailures: 1' });
+          expect(limited.exitCode, limited.stderr).toBe(0);
+          expect(limited.stderr).toContain(
+            "with maxFailures (-x) the repeats are chosen before the run: annotate the test with { type: 'probara_no_repeat' }",
+          );
+          expect(limited.stderr).not.toContain('import test from');
         },
         TIMEOUT,
       );

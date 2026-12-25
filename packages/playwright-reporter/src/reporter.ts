@@ -123,6 +123,8 @@ const MAX_FAILURES_COUNT =
 
 const NO_REPEAT_TOO_LATE = `probara.noRepeat() came too late, as the repeats of the test were already chosen: annotate the test with { type: '${NO_REPEAT_ANNOTATION}' }, or ${REPEATS_FIXTURE_MISSING}`;
 
+const NO_REPEAT_WITH_MAX_FAILURES = `probara.noRepeat() came too late, as with maxFailures (-x) the repeats are chosen before the run: annotate the test with { type: '${NO_REPEAT_ANNOTATION}' }`;
+
 /** Whether an attempt called `probara.noRepeat()`, or added its annotation. */
 function saysNoRepeat(test: TestCase, result: TestResult): boolean {
   return (
@@ -235,6 +237,8 @@ export default class ProbaraPlaywrightReporter implements Reporter {
         maxFailures: config.maxFailures,
         identityOf: (test) => declaredTestOf(test, setup.projectCodes),
       });
+      // Read before the copies are left out: Playwright takes them from the suite.
+      const hasCopies = suite.allTests().some(isCopy);
       for (const test of selection.excluded) testRun.exclude(test);
       this.repeated = selection.repeated;
       this.failOnFlakyNewTests = plan?.failOnFlaky === true;
@@ -262,7 +266,7 @@ export default class ProbaraPlaywrightReporter implements Reporter {
             `${selection.byMaxFailures} of them by their timeout, as the run has ${MAX_FAILURES_COUNT}`,
           );
         }
-      } else if (selection.newTests > 0 && !suite.allTests().some(isCopy)) {
+      } else if (selection.newTests > 0 && !hasCopies) {
         setup.core.logger?.warn(REPEAT_EACH_MISSING);
       }
       if (selection.heldBack > 0) {
@@ -357,7 +361,11 @@ export default class ProbaraPlaywrightReporter implements Reporter {
     if (saysNoRepeat(test, result)) {
       if (this.limits?.asks(test.id) === true) this.limits.never(test.id);
       else if (this.repeated.has(placeOf(test)) && !this.isLeftOut(test, result)) {
-        this.session.warnOnce(NO_REPEAT_TOO_LATE, titleOf(test));
+        const limited = (this.config?.maxFailures ?? 0) > 0;
+        this.session.warnOnce(
+          limited ? NO_REPEAT_WITH_MAX_FAILURES : NO_REPEAT_TOO_LATE,
+          titleOf(test),
+        );
       }
     }
     const strategy = (this.config as { retryStrategy?: unknown } | undefined)?.retryStrategy;

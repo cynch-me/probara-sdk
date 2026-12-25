@@ -12,6 +12,15 @@
  *   2. Turn quarantine on in the project and quarantine by hand every "pays by card" it printed.
  *   3. Run it without `--seed`.
  *
+ * `--new-tests` checks the repeats of new tests instead: each tool reports its known tests, then a test
+ * with a name never used before fails its first attempt and passes later. The command must exit 0; with
+ * `--fail-on-flaky` it must not. Against a real Probara, first turn on "repeat new tests" in the stability
+ * settings of the project, with "fail on flaky" off, and on for a second run with `--fail-on-flaky`.
+ * The fake one needs neither: it runs both. pytest is not there: `probara` reads its JUnit report when
+ * the tests are over, so it cannot run one again.
+ *
+ *   node scripts/quarantine-e2e.mjs --new-tests [--fail-on-flaky] [--tool jest,cypress]
+ *
  * QUARANTINE_E2E_DIR is the folder of the projects (a temporary one by default).
  */
 import { spawn } from 'node:child_process';
@@ -35,6 +44,8 @@ const { values: flags } = parseArgs({
     tool: { type: 'string' },
     scenario: { type: 'string' },
     seed: { type: 'boolean', default: false },
+    'new-tests': { type: 'boolean', default: false },
+    'fail-on-flaky': { type: 'boolean', default: false },
     keep: { type: 'boolean', default: false },
     verbose: { type: 'boolean', default: false },
   },
@@ -259,6 +270,92 @@ TOOLS['pytest-import'] = {
   imports: ['import', 'junit', 'reports/junit.xml', '--fail-on-failed-tests'],
 };
 
+const FRESH = 'ships by drone';
+
+/** The body of a test that fails until `marker` exists: its first attempt writes it. */
+const failsOnce = (marker) => `if (!existsSync(${JSON.stringify(marker)})) {
+    writeFileSync(${JSON.stringify(marker)}, '');
+    throw new Error('the first attempt fails');
+  }`;
+const FS = "import { existsSync, writeFileSync } from 'node:fs';";
+
+/** What each tool that repeats needs on top of its project, and its file with the new test. */
+const NEW_TESTS = {
+  playwright: {
+    files: {
+      'playwright.config.mjs':
+        "export default { testDir: 'tests', workers: 1, repeatEach: 11, reporter: [['list'], ['@probara/playwright-reporter', { repeatNewTests: true }]] };\n",
+    },
+    fresh: (name, marker) => ({
+      'tests/fresh.spec.mjs': `${FS}
+import { test } from '@playwright/test';
+test('${name}', () => {
+  ${failsOnce(marker)}
+});
+`,
+    }),
+  },
+  jest: {
+    files: {
+      'jest.config.cjs':
+        "module.exports = { reporters: ['default', '@probara/jest-reporter'], setupFilesAfterEnv: ['@probara/jest-reporter/setup'] };\n",
+    },
+    fresh: (name, marker) => ({
+      'tests/fresh.test.js': `const { existsSync, writeFileSync } = require('node:fs');
+test('${name}', () => {
+  ${failsOnce(marker)}
+});
+`,
+    }),
+  },
+  vitest: {
+    fresh: (name, marker) => ({
+      'tests/fresh.test.js': `${FS}
+import { test } from 'vitest';
+test('${name}', () => {
+  ${failsOnce(marker)}
+});
+`,
+    }),
+  },
+  cypress: {
+    files: {
+      'cypress.config.cjs': TOOLS.cypress.files['cypress.config.cjs'].replace(
+        'supportFile: false',
+        "supportFile: 'cypress/support.js'",
+      ),
+      'cypress/support.js': "require('@probara/cypress-reporter/support');\n",
+    },
+    // The spec runs in the browser, where a variable outlives the attempt.
+    fresh: (name) => ({
+      'cypress/e2e/fresh.cy.js': `let attempts = 0;
+it('${name}', () => {
+  attempts += 1;
+  if (attempts === 1) throw new Error('the first attempt fails');
+});
+`,
+    }),
+  },
+  cucumber: {
+    files: {
+      'cucumber.mjs':
+        "export default { format: ['@probara/cucumber-reporter'], plugin: ['@probara/cucumber-reporter/plugin'] };\n",
+    },
+    fresh: (name, marker) => ({
+      'features/fresh.feature': `Feature: Fresh
+  Scenario: ${name}
+    Given the first attempt fails
+`,
+      'features/support/fresh.mjs': `${FS}
+import { Given } from '@cucumber/cucumber';
+Given('the first attempt fails', () => {
+  ${failsOnce(marker)}
+});
+`,
+    }),
+  },
+};
+
 function chosen(all, flag, name) {
   if (flag === undefined) return Object.keys(all);
   const names = flag.split(',');
@@ -379,7 +476,15 @@ if (!isReal && flags.seed) {
   console.error('--seed is for a real Probara: set PROBARA_BASE_URL');
   process.exit(2);
 }
-const toolNames = chosen(TOOLS, flags.tool, 'tool');
+if (flags['fail-on-flaky'] && !flags['new-tests']) {
+  console.error('--fail-on-flaky goes with --new-tests');
+  process.exit(2);
+}
+if (flags['new-tests'] && (flags.seed || flags.scenario !== undefined)) {
+  console.error('--new-tests takes neither --seed nor --scenario');
+  process.exit(2);
+}
+const toolNames = chosen(flags['new-tests'] ? NEW_TESTS : TOOLS, flags.tool, 'tool');
 const scenarioNames = flags.seed
   ? ['quarantine-off']
   : chosen(SCENARIOS, flags.scenario, 'scenario').filter(
@@ -399,14 +504,64 @@ fake?.acceptForks(code);
 
 let workflowRun = 4241;
 const failures = [];
+
+function writeFiles(project, files) {
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(project, path)), { recursive: true });
+    writeFileSync(join(project, path), content);
+  }
+}
+
+/** One line per command; the output too when the exit code is not the promised one. */
+function report(toolName, name, isExcused, { code: exitCode, output }) {
+  const isRight = isExcused ? exitCode === 0 : exitCode !== 0;
+  console.log(
+    `${isRight ? 'ok  ' : 'FAIL'} ${toolName.padEnd(14)} ${name.padEnd(17)} exit ${String(exitCode).padEnd(3)} (expected ${isExcused ? '0' : 'not 0'})  ${TOOLS[toolName].command.join(' ')}`,
+  );
+  if (!isRight) failures.push(`${toolName} ${name}`);
+  if (flags.verbose || !isRight) console.log(output);
+}
+
+async function checkNewTests(toolName, project) {
+  const tool = TOOLS[toolName];
+  const { files = {}, fresh } = NEW_TESTS[toolName];
+  const start = (name, extra) =>
+    runTool(
+      tool,
+      project,
+      environment({
+        ...credentials,
+        PROBARA_RUN_NAME: `new tests e2e: ${toolName}, ${name}`,
+        ...extra,
+      }),
+    );
+  const known = await start('known tests', { PROBARA_REPEAT_NEW_TESTS: '0' });
+  if (known.code !== 0) {
+    report(toolName, 'known-tests', true, known);
+    return;
+  }
+  const knownTests = (fake?.reports() ?? [])
+    .flatMap(({ results }) => results)
+    .map(({ automationKey }, index) => ({
+      caseDisplayId: `${code}-${String(index + 1)}`,
+      automationKey,
+    }));
+  // Only now: Playwright's own `repeatEach` would run the known tests again too.
+  writeFiles(project, files);
+  for (const failOnFlaky of isReal ? [flags['fail-on-flaky']] : [false, true]) {
+    fake?.setStability(code, { knownTests, repeatNewTests: { enabled: true, failOnFlaky } });
+    const id = `${Date.now().toString(36)}${failOnFlaky ? 'f' : 'p'}`;
+    writeFiles(project, fresh(`${FRESH} ${id}`, join(project, `first-attempt-${id}`)));
+    const name = failOnFlaky ? 'new-test-strict' : 'new-test';
+    report(toolName, name, !failOnFlaky, await start(name));
+  }
+}
+
 try {
   for (const toolName of toolNames) {
     const tool = TOOLS[toolName];
     const project = join(root, toolName);
-    for (const [path, content] of Object.entries(tool.files)) {
-      mkdirSync(dirname(join(project, path)), { recursive: true });
-      writeFileSync(join(project, path), content);
-    }
+    writeFiles(project, tool.files);
     writeFileSync(join(project, 'package.json'), '{ "private": true }\n');
     if (tool.reporter !== undefined) await install(tool.reporter, project, join(root, 'packed'));
     if (tool.bin === undefined) await install('cli', project, join(root, 'packed'));
@@ -415,6 +570,10 @@ try {
         join(PACKAGES, tool.reporter, 'node_modules', name),
         join(project, 'node_modules', name),
       );
+    }
+    if (flags['new-tests']) {
+      await checkNewTests(toolName, project);
+      continue;
     }
     fake?.setStability(code, {
       quarantined: [
@@ -431,7 +590,7 @@ try {
     if (flags.seed) console.log(`${toolName}: quarantine "${tool.key}"`);
     for (const name of scenarioNames) {
       const scenario = SCENARIOS[name];
-      const { code: exitCode, output } = await runTool(
+      const ended = await runTool(
         tool,
         project,
         environment({
@@ -443,16 +602,8 @@ try {
           ...scenario.env,
         }),
       );
-      const isRight = scenario.excused === true ? exitCode === 0 : exitCode !== 0;
-      if (!flags.seed) {
-        const verdict = isRight ? 'ok  ' : 'FAIL';
-        const expected = scenario.excused === true ? '0' : 'not 0';
-        console.log(
-          `${verdict} ${toolName.padEnd(14)} ${name.padEnd(17)} exit ${String(exitCode).padEnd(3)} (expected ${expected})  ${tool.command.join(' ')}`,
-        );
-        if (!isRight) failures.push(`${toolName} ${name}`);
-      }
-      if (flags.verbose || (!isRight && !flags.seed)) console.log(output);
+      if (!flags.seed) report(toolName, name, scenario.excused === true, ended);
+      else if (flags.verbose) console.log(ended.output);
     }
   }
 } finally {

@@ -108,7 +108,10 @@ real command, against the fake Probara or a real one:
 pnpm build
 node scripts/quarantine-e2e.mjs
 node scripts/quarantine-e2e.mjs --tool jest,pytest --scenario only-quarantined,probara-offline
+node scripts/quarantine-e2e.mjs --new-tests
 ```
+
+With `--new-tests` it checks the repeats of a new test instead, in the tools that can repeat one.
 
 For a real Probara, the comment at the top of the script says how to prepare the project. It needs Python
 with pytest and the Cypress app. CI does not run it.

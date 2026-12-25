@@ -126,7 +126,7 @@ describe('toResultInput status', () => {
     expect(statusOf('passed')).toBe('passed');
     expect(statusOf('failed')).toBe('failed');
     expect(statusOf('timedOut')).toBe('failed');
-    expect(statusOf('interrupted')).toBe('failed');
+    expect(statusOf('interrupted')).toBe('skipped');
     expect(statusOf('skipped')).toBe('skipped');
   });
 

@@ -45,13 +45,15 @@ function nonBlank(text: string | undefined): string | undefined {
 
 /**
  * What the attempt did, as Playwright judges it: a `test.fail()` test that fails as expected
- * passes, one that passes fails; an interrupted attempt fails; a skipped one stays skipped.
+ * passes, one that passes fails; a skipped one stays skipped, and so counts one that the end of the
+ * run interrupted.
  */
 function statusOf(test: TestCase, result: TestResult): ResultStatus {
-  if (result.status === 'interrupted') return 'failed';
-  if (result.status === 'skipped') return 'skipped';
+  if (result.status === 'interrupted' || result.status === 'skipped') return 'skipped';
   return result.status === test.expectedStatus ? 'passed' : 'failed';
 }
+
+const INTERRUPTED = 'Interrupted: the run stopped before it ended';
 
 /** The annotations of this attempt; the test's before Playwright 1.52 gave attempts their own. */
 export function annotationsOf(test: TestCase, result: TestResult): Annotations {
@@ -233,7 +235,7 @@ export function toAttempt(
     titled.ids,
   );
   const errors = errorsOf(result);
-  const notes = skipNoteOf(annotations, status);
+  const notes = result.status === 'interrupted' ? INTERRUPTED : skipNoteOf(annotations, status);
   const { steps, claimed, caseSteps } = translateSteps(result.steps, metadata.steps, fileOf);
   const attachments = attachmentsOf(result, context, claimed);
   const output =

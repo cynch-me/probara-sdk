@@ -96,6 +96,32 @@ describe('quarantine and repeats in playwright test', () => {
     TIMEOUT,
   );
 
+  it(
+    'does not report as failed the tests that maxFailures interrupted',
+    async () => {
+      const result = await run(
+        {
+          'cart.spec.js':
+            "test('is broken', async () => { await new Promise((end) => setTimeout(end, 1_500)); throw new Error('no'); });\n" +
+            "test('is running', () => new Promise((end) => setTimeout(end, 20_000)));\n",
+        },
+        { config: 'maxFailures: 1, workers: 2, fullyParallel: true' },
+      );
+      expect(result.exitCode).toBe(1);
+      expect(
+        fake
+          .reports()
+          .flatMap((report) => report.results)
+          .map(({ automationKey, status, notes }) => [automationKey, status, notes ?? null])
+          .sort(),
+      ).toEqual([
+        ['cart.spec.js > is broken', 'failed', expect.stringContaining('no') as string],
+        ['cart.spec.js > is running', 'skipped', 'Interrupted: the run stopped before it ended'],
+      ]);
+    },
+    TIMEOUT,
+  );
+
   it.each<[string, Record<string, string>, string?, string[]?]>([
     ['another test failed', { 'cart.spec.js': FLAKY + BROKEN }],
     ['a test that is not quarantined failed', { 'cart.spec.js': BROKEN }],

@@ -3,7 +3,7 @@
  * go out as one build at `after:run`, on a fake of what Cypress hands the plugin, against a fake Probara.
  */
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -421,6 +421,59 @@ describe('the plugin of a run whose tests call cy.probaraSnap', () => {
 
     expect(fake.requests.filter(({ route }) => route.startsWith('snap'))).toEqual([]);
     expect(lines.filter((line) => /snap/i.test(line))).toEqual([]);
+  });
+
+  describe('with snapFailOnUploadFailure', () => {
+    const options = { snapFailOnUploadFailure: true };
+    const taken = () => [resultOf('Cart pays', 'passed', snapped('cart', 1))];
+    const failure = 'The run fails because its Snap screenshots were not sent';
+    const withToken = (token: string, given: Record<string, unknown>) => {
+      const events = plugin(given);
+      reporterEnv(events).PROBARA_API_TOKEN = token;
+      return events;
+    };
+
+    it('rejects after:run when the screenshots were refused, and only with the option', async () => {
+      await run(withToken('prb_wrong', {}), taken());
+      resetRun();
+      await run(plugin(options), taken());
+      resetRun();
+      await expect(run(withToken('prb_wrong', options), taken())).rejects.toThrow(failure);
+      expect(existsSync(DIR)).toBe(false);
+    });
+
+    it('rejects without a token when snap is on, and on an option that cannot be used', async () => {
+      await expect(run(withToken('', { ...options, snap: true }), taken())).rejects.toThrow(
+        failure,
+      );
+      resetRun();
+      await expect(run(plugin({ ...options, snapMode: 'x' }), taken())).rejects.toThrow(
+        'snapMode must be ci or monitoring',
+      );
+    });
+
+    it('never rejects in cypress open', async () => {
+      const events = plugin({ ...options, snapMode: 'x' }, { isInteractive: true });
+      await expect(run(events, taken())).resolves.toBeUndefined();
+    });
+  });
+
+  it('saves the screenshots in the output folder instead of sending them, without a token', async () => {
+    const folder = join(scratch, 'saved');
+    const events = plugin({ snapOutput: folder });
+    reporterEnv(events).PROBARA_API_TOKEN = '';
+    await run(events, [resultOf('Cart pays', 'passed', snapped('cart', 1))]);
+    expect(readdirSync(folder)).toEqual([
+      'build.probara.json',
+      expect.stringMatching(/^cart-.*\.png$/),
+      expect.stringMatching(/^cart-.*\.png\.probara\.json$/),
+    ]);
+    expect(fake.requests).toEqual([]);
+  });
+
+  it('sends the whole build of a run that took no screenshot with snapAllowEmpty', async () => {
+    await run(plugin({ snapAllowEmpty: true }), []);
+    expect(fake.snapBuilds()).toMatchObject([{ jobStatus: 'progress', screenshots: [] }]);
   });
 
   it('sends no build from cypress open, with the snap option too', async () => {

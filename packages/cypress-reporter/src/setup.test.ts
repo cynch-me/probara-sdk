@@ -351,6 +351,32 @@ describe('probaraNodeEvents', () => {
     expect(runUlid).toMatch(/^[0-9A-Z]{26}$/);
   });
 
+  it('hands an older Cypress its settings through env, the only way there is', () => {
+    const older = plugin(
+      {},
+      { version: '12.0.0', env: { user: 'kept' }, isInteractive: true, isTextTerminal: true },
+    );
+    probaraNodeEvents(older.on, older.config);
+    const first = plugin({}, { version: '15.10.0' });
+    probaraNodeEvents(first.on, first.config);
+
+    expect(older.config.env).toMatchObject({
+      user: 'kept',
+      probara: { version: VERSION, snap: true },
+    });
+    expect(older.config.expose).toEqual({});
+    expect(first.config.env).toEqual({});
+    expect(first.config.expose).toMatchObject({ probara: { version: VERSION } });
+  });
+
+  it('exposes the capture defaults of the run', () => {
+    const snapDefaults = { hide: ['.clock'], fullPage: true };
+    const events = plugin({ snapDefaults });
+    probaraNodeEvents(events.on, events.config);
+
+    expect(events.config.expose).toMatchObject({ probara: { snapDefaults } });
+  });
+
   it('warns once, without the token, when the cases of the run cannot be read', async () => {
     const events = plugin({ runCasesOnly: true });
     probaraNodeEvents(events.on, events.config);

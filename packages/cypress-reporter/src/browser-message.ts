@@ -9,7 +9,12 @@
  *
  * Node-free: it is loaded in the spec frame and in the plugin process alike.
  */
-import type { MetadataMessage, StepError } from '@probara/core/browser';
+import {
+  parseSnapDefaults,
+  type MetadataMessage,
+  type SnapCaptureDefaults,
+  type StepError,
+} from '@probara/core/browser';
 
 /**
  * What the browser side of a run needs, as `Cypress.expose('probara')` reads it back.
@@ -28,6 +33,8 @@ export interface ProbaraSettings {
   runCasesOnly: boolean;
   /** Whether `cy.probaraSnap` captures: a `cypress run`, which sends a Probara Snap build at its end. */
   snap: boolean;
+  /** The capture options of every `cy.probaraSnap` of the run. */
+  snapDefaults?: SnapCaptureDefaults | undefined;
 }
 
 /**
@@ -38,11 +45,13 @@ export function parseSettings(value: unknown): ProbaraSettings | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
   const { version, captureOutput, runCasesOnly, snap } = value as Record<string, unknown>;
   if (typeof version !== 'string' || version === '') return undefined;
+  const snapDefaults = parseSnapDefaults((value as Record<string, unknown>).snapDefaults);
   return {
     version,
     captureOutput: captureOutput === true,
     runCasesOnly: runCasesOnly === true,
     snap: snap === true,
+    ...(snapDefaults === undefined ? {} : { snapDefaults }),
   };
 }
 

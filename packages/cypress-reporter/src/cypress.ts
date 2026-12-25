@@ -152,6 +152,8 @@ export interface CypressPluginConfig {
   projectName?: string | undefined;
   /** `cypress open`: one session, whose run stays open. */
   isInteractive?: boolean | undefined;
+  /** `cypress run`. An older Cypress says `isInteractive` there too. */
+  isTextTerminal?: boolean | undefined;
   /** `reporterOptions` of the Cypress config, as the user wrote it. */
   reporterOptions?: unknown;
   /** What the plugin and the support file expose to the browser (`Cypress.expose`). */

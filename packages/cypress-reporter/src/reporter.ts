@@ -168,6 +168,11 @@ export class ProbaraCypressReporter implements SpecReporter {
       this.setup = session.begin(options, realpathSync(process.cwd()));
       if (this.setup === undefined) return;
       const { plugin } = session.open();
+      if (!plugin && typeof globalThis.fetch !== 'function') {
+        this.setup = undefined;
+        this.logError(NO_FETCH);
+        return;
+      }
       // Without a plugin nobody reads what this process writes, and Cypress kills it ~50 ms after
       // the last spec: it then reports the results itself, and holds the exit until they are sent.
       this.plugin = plugin;
@@ -721,6 +726,10 @@ function holdTheExit(report: () => Promise<void>): void {
     return undefined as never;
   };
 }
+
+/** Cypress 12 runs the reporter in its own Node 16; the plugin runs in the Node of the system. */
+const NO_FETCH =
+  'Probara reporting is off: Cypress 12 runs a reporter in a Node that cannot send its results. Register the plugin: add setupNodeEvents(on, config) { return probaraNodeEvents(on, config); } from @probara/cypress-reporter/setup to the Cypress config';
 
 /** How long the exit of a run without a plugin waits for its results, at most. */
 const EXIT_GRACE_MS = 30_000;

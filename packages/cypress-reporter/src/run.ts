@@ -136,6 +136,8 @@ interface RunState {
   attempts: Map<string, number>;
   /** Whether a result was handed to the reporter: its run can no longer be swapped. */
   reported: boolean;
+  /** Why the run must fail although its tests may have passed (`snapFailOnUploadFailure`). */
+  failure: string | undefined;
   /** The run of the test context, once asked for. */
   testContext: Promise<string | undefined> | undefined;
 }
@@ -181,6 +183,7 @@ export function openRun(setup: Setup, interactive: boolean): RunState | undefine
     snaps: new Map(),
     attempts: new Map(),
     reported: false,
+    failure: undefined,
     testContext: undefined,
   };
   return state;
@@ -337,7 +340,8 @@ const SNAP_OPTION_MISSING =
  * machine of several: it joins their build by the nonce they share, without screenshots too, and
  * `probara snap finalize` completes the build. Without it, the run is a build of its own unless a nonce was set, and
  * one that took no screenshot sends and logs nothing; a machine of a parallel run (`--parallel`) that took some joins the build of
- * the run all the same, and says once what it misses. A skipped run always sends its build, which waits for no one. A
+ * the run all the same, and says once what it misses. A skipped run always sends its build, which waits for no one, a
+ * run with `snapAllowEmpty` sends one without screenshots, and one that saves them always writes its list. A
  * session of `cypress open` sends none.
  */
 async function uploadSnaps(
@@ -350,12 +354,15 @@ async function uploadSnaps(
   const { snap, snapUpload } = run.setup;
   const skipped = snapUpload.skipped === true;
   if (run.interactive || !(run.reporter.enabled || run.setup.snapOnly)) return;
-  if (screenshots.length === 0 && !snap && !skipped) return;
+  const { output, allowEmpty } = snapUpload;
+  const empty = snap || skipped || allowEmpty === true || output !== undefined;
+  if (screenshots.length === 0 && !empty) return;
   const joins = snap || run.parallel || snapUpload.nonce !== undefined;
-  if (run.parallel && !snap && !skipped) run.logger.warn(SNAP_OPTION_MISSING);
+  if (run.parallel && !snap && !skipped && output === undefined)
+    run.logger.warn(SNAP_OPTION_MISSING);
   const picked = run.setup.runCasesOnly && run.selection !== undefined;
   const runUlid = summary?.run?.ulid;
-  await uploadSnapScreenshots({
+  const sent = await uploadSnapScreenshots({
     ...run.setup.core,
     sdk: { name: '@probara/cypress-reporter', version: VERSION },
     screenshots,
@@ -369,6 +376,7 @@ async function uploadSnaps(
     testReport,
     ...(runUlid === undefined ? {} : { runUlid }),
   });
+  run.failure = run.setup.snapFailure(sent);
 }
 
 /**
@@ -540,6 +548,11 @@ export function completeRun(results?: CypressRunResults): Promise<ReportSummary 
     })
     .catch(() => undefined);
   return current.completing;
+}
+
+/** Why the run must fail after {@link completeRun}, whatever its tests did. */
+export function runFailure(): string | undefined {
+  return state?.failure;
 }
 
 /** Names the run of an interactive session once: it stays open, and this is how to close it. */

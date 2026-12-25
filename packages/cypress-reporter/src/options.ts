@@ -3,7 +3,9 @@ import {
   resolveAdapterSetup,
   resolveBooleanSetting,
   resolveSnapSettings,
+  snapSetupOf,
   snapUploadSettings,
+  splitSnapOptions,
   resolveUrlTemplateSetting,
   splitCoreOptions,
   type AdapterSetup,
@@ -11,6 +13,7 @@ import {
   type ProbaraOptions,
   type RuntimeOptions,
   type SnapAdapterOptions,
+  type SnapCaptureDefaults,
 } from '@probara/core';
 import { VERSION } from './version.js';
 
@@ -130,6 +133,8 @@ export interface Setup extends AdapterSetup {
   snapScreenshots: boolean;
   /** The other Snap options that were set, as core's upload takes them. */
   snapUpload: ReturnType<typeof snapUploadSettings>;
+  /** The capture options of every screenshot of the run. */
+  snapDefaults: SnapCaptureDefaults | undefined;
   /** Problems of the options that leave reporting on, one line each. */
   warnings: string[];
 }
@@ -141,6 +146,7 @@ export interface Setup extends AdapterSetup {
  * is left out with a warning.
  */
 export function resolveSetup(options: ProbaraCypressOptions, rootDir: string): Setup {
+  const { snap: snapOptions, rest: others } = splitSnapOptions(options);
   const {
     keyIncludesFile: keyOption,
     captureOutput: captureOption,
@@ -149,19 +155,9 @@ export function resolveSetup(options: ProbaraCypressOptions, rootDir: string): S
     browserAsParameter: browserOption,
     issueUrlTemplate: templateOption,
     runCasesOnly: selectionOption,
-    snapBuildName: buildNameOption,
-    snap: snapOption,
     snapScreenshots: snapScreenshotsOption,
-    snapNonce: nonceOption,
-    snapBaseBranch,
-    snapPullRequest,
-    snapMode,
-    snapSubset,
-    snapSkipped,
-    snapReferenceBranch,
-    snapReferenceCommit,
     ...rest
-  } = options;
+  } = others;
   const { core, warnings } = splitCoreOptions(rest, '@probara/cypress-reporter');
   const env = core.env ?? process.env;
   const keyIncludesFile = resolveBooleanSetting(
@@ -212,26 +208,12 @@ export function resolveSetup(options: ProbaraCypressOptions, rootDir: string): S
     'PROBARA_SNAP_SCREENSHOTS',
     env,
   );
-  const snap = resolveSnapSettings(
-    {
-      snap: snapOption,
-      snapBuildName: buildNameOption,
-      snapNonce: nonceOption,
-      snapBaseBranch,
-      snapPullRequest,
-      snapMode,
-      snapSubset,
-      snapSkipped,
-      snapReferenceBranch,
-      snapReferenceCommit,
-    },
-    env,
-  );
+  const snap = resolveSnapSettings(snapOptions, env);
   const setup = resolveAdapterSetup(core, {
     rootDir,
     clientName: CLIENT_NAME,
     logStream: LOG_STREAM,
-    snap: snap.snap,
+    ...snapSetupOf(snap),
     adapterProblems: [
       keyIncludesFile.problem,
       captureOutput.problem,
@@ -256,6 +238,7 @@ export function resolveSetup(options: ProbaraCypressOptions, rootDir: string): S
     snap: snap.snap,
     snapScreenshots: snapScreenshots.value ?? false,
     snapUpload: snapUploadSettings(snap),
+    snapDefaults: snap.defaults,
     warnings,
   };
 }

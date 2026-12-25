@@ -19,6 +19,7 @@ import {
   snapFactsOf,
   snapPaddingOf,
   snapViewportsOf,
+  withSnapDefaults,
   type ProbaraSnapOptions as PageSnapOptions,
   type SnapArea,
   type SnapDescription,
@@ -109,6 +110,8 @@ export function installSnapCommand(
 ): void {
   const taken = new Map<string, Taken>();
   let warned = false;
+  /** The attempts so far, for a Cypress without `currentRetry`. */
+  let begun = 0;
   /** The page a capture holds still now. */
   let held: SnapPage | undefined;
 
@@ -126,8 +129,10 @@ export function installSnapCommand(
     return next;
   }
 
-  function probaraSnap(subject: unknown, name: unknown, options: ProbaraSnapOptions = {}): void {
+  function probaraSnap(subject: unknown, name: unknown, given: ProbaraSnapOptions = {}): void {
     checkSnapName(name);
+    const known = settings();
+    const options = withSnapDefaults(given, known?.snapDefaults);
     checkSnapOptions(options);
     const element = isElements(subject);
     const { clip, viewports } = options;
@@ -137,7 +142,6 @@ export function installSnapCommand(
     }
     if (clip !== undefined && element) fail('clip needs a page, not an element');
     const sizes = viewports === undefined ? [undefined] : snapViewportsOf(viewports);
-    const known = settings();
     if (known === undefined) {
       if (!warned) context.warn(SNAP_NO_PLUGIN);
       warned = true;
@@ -147,7 +151,7 @@ export function installSnapCommand(
     const cy = context.cy();
     if (!known.snap || cypress === undefined || cy === undefined) return;
     const identity = identityOf(context);
-    const { names } = takenBy(identity, cypress.currentRetry ?? 0);
+    const { names } = takenBy(identity, cypress.currentRetry ?? begun);
     if (names.has(name)) throw duplicateSnapName(name);
     const captureIndex = names.size;
     names.add(name);
@@ -279,7 +283,11 @@ export function installSnapCommand(
         probaraSnap as (...args: unknown[]) => unknown,
       );
     // A capture Cypress could not take leaves the page held: the failed test gives it back.
-    context.hooks()?.afterEach(release);
+    const hooks = context.hooks();
+    hooks?.afterEach(release);
+    hooks?.beforeEach(() => {
+      begun += 1;
+    });
   } catch {
     // A frame that already has the command (a support file loaded twice) keeps the one it has.
   }

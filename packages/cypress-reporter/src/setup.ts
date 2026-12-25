@@ -34,6 +34,7 @@ import {
   completeRun,
   endSpec,
   openRun,
+  runFailure,
   setBrowser,
   setParallel,
   testContextRun,
@@ -121,7 +122,8 @@ export function probaraNodeEvents(
     const setup = resolveSetup(given, config.projectRoot);
     const { logger } = setup.core;
     for (const warning of setup.warnings) logger?.warn(warning);
-    openRun(setup, config.isInteractive === true);
+    const interactive = config.isInteractive === true && config.isTextTerminal !== true;
+    openRun(setup, interactive);
     let spec = '';
     /**
      * The cases of the run, read once, from the moment the plugin loads: `before:run` waits for
@@ -186,7 +188,10 @@ export function probaraNodeEvents(
       // The run hands its own lines over before this answers: Cypress ends the plugin process (and
       // the pipe its output goes through) the moment it does.
       await completeRun(results);
+      const failure = interactive ? undefined : (runFailure() ?? setup.snapFailure(undefined));
       closeRun();
+      // Cypress fails the run of a plugin that rejects, which only `snapFailOnUploadFailure` asks for.
+      if (failure !== undefined) throw new Error(failure);
     });
 
     on('task', {
@@ -207,7 +212,7 @@ export function probaraNodeEvents(
       },
     });
 
-    expose(config, setup, config.isInteractive === true);
+    expose(config, setup, interactive);
     return config;
   } catch {
     // The plugin must never break the run: the reporter reports on its own, and says why.
@@ -267,6 +272,12 @@ function readOnce(setup: Setup, logger: Logger | undefined): Promise<RunSelectio
   return setup.runCasesOnly ? readSelection(setup, logger) : Promise.resolve(undefined);
 }
 
+/** Whether a Cypress has `config.expose`: 15.10 and later. Before it, `config.env` is what reaches the browser. */
+function exposes(version = ''): boolean {
+  const [major = Infinity, minor = 0] = version.split('.').map(Number);
+  return version === '' || major > 15 || (major === 15 && minor >= 10);
+}
+
 /**
  * What the browser side of this run needs (`Cypress.expose('probara')`): the version of the
  * package, whether to capture the console, and whether to ask about the run's cases before each
@@ -278,12 +289,14 @@ function readOnce(setup: Setup, logger: Logger | undefined): Promise<RunSelectio
  * run). The cases themselves are therefore asked for, per test, with a `select` message.
  */
 function expose(config: CypressPluginConfig, setup: Setup, interactive: boolean): void {
-  config.expose = config.expose ?? {};
-  config.expose.probara = {
+  const channel = exposes(config.version) ? 'expose' : 'env';
+  const given = (config[channel] ??= {});
+  given.probara = {
     version: VERSION,
     captureOutput: setup.captureOutput,
     runCasesOnly: setup.runCasesOnly,
     snap: !interactive,
+    ...(setup.snapDefaults === undefined ? {} : { snapDefaults: setup.snapDefaults }),
   } satisfies ProbaraExpose;
 }
 

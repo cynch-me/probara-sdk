@@ -139,7 +139,7 @@ describe('a real cypress run with the reporter and its plugin', () => {
     // this fixture fails the four tests of `FAILED_TESTS` and, by accident, four specs as well,
     // and the reporter sends five failed keys for them (see `FAILED_KEYS`).
     expect(all.run.exitCode, outputOf(all.run)).toBe(FAILED_TESTS.length);
-    expect(failedTestsOf(all.fake)).toEqual(FAILED_KEYS);
+    expect(failedTestsOf(all.fake).sort()).toEqual([...FAILED_KEYS].sort());
     // The `cypress` command can drop the last lines of the stderr it relays: every line is on stdout.
     expect(all.run.stdout).toContain('[probara] Recorded');
     expect(all.run.stderr).not.toContain('[probara]');
@@ -223,10 +223,11 @@ describe('a real cypress run with the reporter and its plugin', () => {
   });
 
   it('sends the browser it runs as a parameter of every result, never in the key', () => {
-    const [first] = resultsOf(all.fake);
-    expect(first?.parameters).toEqual({ browser: 'electron' });
-    expect(first?.contextParameters).toEqual(['browser']);
-    expect(first?.automationKey).toBe('cypress/e2e/cart.cy.js > Cart adds an item');
+    const added = resultsOf(all.fake).find(
+      ({ automationKey }) => automationKey === 'cypress/e2e/cart.cy.js > Cart adds an item',
+    );
+    expect(added?.parameters).toEqual({ browser: 'electron' });
+    expect(added?.contextParameters).toEqual(['browser']);
   });
 
   it('writes the error of a failed attempt into the notes, without terminal colors', () => {

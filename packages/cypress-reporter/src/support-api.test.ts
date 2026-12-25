@@ -701,6 +701,17 @@ describe('the settings of the run', () => {
     });
   });
 
+  it('are read from Cypress.env in a Cypress without expose, and never in a later one', () => {
+    const fake = browser(settingsOf());
+    const cypress = fake.context.cypress() as { expose?: unknown; env?: unknown };
+    const env = (key: string) => (key === 'probara' ? { version: '0.2.0' } : undefined);
+    cypress.env = env;
+    expect(readSettings(fake.context)?.version).toBe('0.1.0');
+
+    cypress.expose = undefined;
+    expect(readSettings(fake.context)?.version).toBe('0.2.0');
+  });
+
   it('are nothing at all without a plugin', () => {
     for (const settings of [undefined, null, {}, { version: '' }, 42]) {
       expect(readSettings(fakeBrowser({ settings }).context)).toBeUndefined();

@@ -154,6 +154,21 @@ describe('cy.probaraSnap', () => {
     expect(described(fake)[0]).toMatchObject({ diff: 'sensitive' });
   });
 
+  it('takes the capture defaults of the run, under its own options', async () => {
+    const snapDefaults = { hide: ['.clock'], mask: ['.total'], fullPage: true };
+    const fake = browser(settingsOf({ snap: true, snapDefaults }));
+
+    await snap(fake, 'cart', { mask: ['.price'] });
+
+    expect(fake.screenshots[0]?.options).toMatchObject({ capture: 'fullPage' });
+    expect(fake.asked[0]).toMatchObject(['hold', { fullPage: true, hide: ['.clock'] }]);
+    expect(fake.asked).toContainEqual([
+      'cover',
+      ['[data-probara-snap="blackout"]', '[data-probara-snap-mask]', '.price'],
+      '#FF00FF',
+    ]);
+  });
+
   it('holds the page still and masks it while Cypress takes the picture, and gives the page back', async () => {
     const fake = browser();
 
@@ -268,6 +283,18 @@ describe('cy.probaraSnap', () => {
       'before',
       `/work/app/cypress/screenshots/${fake.screenshots[1]?.name ?? ''}.png`,
     ]);
+  });
+
+  it('takes a name again in a retry of a Cypress that counts none', async () => {
+    const fake = browser();
+    delete fake.context.cypress()?.currentRetry;
+    await snap(fake, 'cart');
+    await expect(snap(fake, 'cart')).rejects.toThrow('"cart" is already used');
+
+    fake.beforeEach();
+    await snap(fake, 'cart');
+
+    expect(fake.screenshots).toHaveLength(2);
   });
 
   it('refuses a name used twice in one test, and takes it again in another test and in a retry', async () => {

@@ -79,6 +79,8 @@ export interface CypressBrowser {
   currentTest?: { titlePath?: readonly string[] } | undefined;
   /** Reads one key back of what the plugin exposed (`config.expose`). */
   expose?: ((key: string) => unknown) | undefined;
+  /** Reads one key of `config.env`: what a Cypress without `expose` has instead (before 15.10). */
+  env?: ((key: string) => unknown) | undefined;
   /** The attempt of the test that runs, from 0. */
   currentRetry?: number | undefined;
   /** Reads one key of the resolved Cypress config, such as `viewportWidth`. */
@@ -314,9 +316,10 @@ export function uuidOf(): string {
  */
 export function readSettings(context: SupportContext): ProbaraSettings | undefined {
   const cypress = context.cypress();
-  if (cypress?.expose === undefined) return undefined;
   try {
-    return parseSettings(cypress.expose('probara'));
+    return parseSettings(
+      cypress?.expose === undefined ? cypress?.env?.('probara') : cypress.expose('probara'),
+    );
   } catch {
     // A Cypress whose `expose` refuses: no plugin, and every helper a no-op.
     return undefined;

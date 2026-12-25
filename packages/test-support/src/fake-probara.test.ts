@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { FAKE_GITHUB_REQUEST_TOKEN, startFakeProbara, type FakeProbara } from './fake-probara.js';
+import {
+  FAKE_GITHUB_REQUEST_TOKEN,
+  startFakeProbara,
+  type FakeProbara,
+  type FakeSnapJob,
+} from './fake-probara.js';
 
 let fake: FakeProbara;
 
@@ -469,6 +474,7 @@ describe('the Snap routes of the fake Probara', () => {
       ['content_signature_mismatch', 'image/png', image('not a png')],
       ['content_signature_mismatch', 'image/svg+xml', image('<svg/>')],
       ['content_signature_mismatch', 'text/plain', image([0xff, 0xfe, 0x41])],
+      ['content_signature_mismatch', 'text/plain', image([0x41, 0, 0x42])],
     ];
     for (const [reason, type, body] of refusals) {
       expect((await send(body, type)).body).toMatchObject({
@@ -680,6 +686,26 @@ describe('the Snap routes of the fake Probara', () => {
       ],
       ['screenshots[0].test.tags: Invalid', { test: { ...full.test, tags: [' '] } }],
       ['screenshots[0].threshold: Invalid', { threshold: 0.2 }],
+      [
+        'screenshots[0].diff: Invalid',
+        { diff: { detectors: [{ colorThreshold: 2, minDiffArea: '4px' }] } },
+      ],
+      [
+        'screenshots[0].diff: Invalid',
+        { diff: { detectors: [{ colorThreshold: 0.2, minDiffArea: '4' }] } },
+      ],
+      [
+        'screenshots[0].diff: Invalid',
+        { diff: { detectors: [{ colorThreshold: 0.2, minDiffArea: '4px' }], antialiasing: true } },
+      ],
+      ['screenshots[0].browser: Invalid', { browser: 'b'.repeat(65) }],
+      ['screenshots[0].test.automationKey: Invalid', { test: { automationKey: 'k'.repeat(1025) } }],
+      ['screenshots[0].test.file: Invalid', { test: { file: 'f'.repeat(1025) } }],
+      ['screenshots[0].test.titlePath: Invalid', { test: { titlePath: ['t'.repeat(1025)] } }],
+      [
+        'screenshots[0].test.caseDisplayIds: Invalid',
+        { test: { caseDisplayIds: ['S'.repeat(65)] } },
+      ],
       ['screenshots[0].kind: Invalid', { kind: 'video' }],
       ['screenshots[0].parentName: Invalid', { parentName: 'home' }],
       ['screenshots[0].repeat: Invalid', { repeat: 1001 }],
@@ -772,7 +798,14 @@ describe('the Snap routes of the fake Probara', () => {
     expect(fork.status).toBe(201);
     const forked = { ...build, pullRequestNumber: 7, ciNonce: '42-1' };
     expect((await request(BUILDS, fork.token, forked)).status).toBe(201);
-    for (const change of [{ ciNonce: 'mine' }, { headCommit: COMMIT }, { pullRequestNumber: 8 }]) {
+    for (const change of [
+      { ciNonce: 'mine' },
+      { headCommit: 'b'.repeat(40) },
+      { pullRequestNumber: 8 },
+      { branch: 'main' },
+      { ciRunId: '43' },
+      { mode: 'monitoring' },
+    ]) {
       expect(
         await (await request(BUILDS, fork.token, { ...forked, ...change })).json(),
       ).toMatchObject({ error: { code: 'snap_ci_token_mismatch' } });
@@ -781,6 +814,59 @@ describe('the Snap routes of the fake Probara', () => {
       headers: { authorization: `Bearer ${fork.token}` },
     });
     expect(settings.status).toBe(403);
+  });
+
+  it('gives the identity of a job the builds of its commit, branch, pull request and run alone', async () => {
+    const other = 'b'.repeat(40);
+    const signIn = async (job: FakeSnapJob, body: object = {}) => {
+      await fake.close();
+      fake = await startFakeProbara({ token: 'pat', snapCi: { project: 'PRB', oidc: true, job } });
+      const identity = await fetch(`${fake.githubOidcUrl}&audience=${fake.baseUrl}`, {
+        headers: { authorization: `Bearer ${FAKE_GITHUB_REQUEST_TOKEN}` },
+      });
+      const { value } = (await identity.json()) as { value: string };
+      return post('/api/v1/snap/ci-tokens/github-oidc', { token: value, commit: COMMIT, ...body });
+    };
+    const send = async (token: unknown, change: object = {}) => {
+      const answer = await fetch(`${fake.baseUrl}${BUILDS}`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${String(token)}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ commit: COMMIT, branch: 'feat/cart', files: [], ...change }),
+      });
+      const { error } = (await answer.json()) as { error?: { code: string } };
+      return error?.code ?? answer.status;
+    };
+
+    const push = await signIn({});
+    expect(await send(push.body['token'], { ciRunId: '9876', headCommit: COMMIT })).toBe(201);
+    for (const change of [
+      { branch: 'main' },
+      { pullRequestNumber: 7 },
+      { ciRunId: '1' },
+      { headCommit: other },
+      { mergeQueuePullRequestNumbers: [41] },
+    ]) {
+      expect(await send(push.body['token'], change), JSON.stringify(change)).toBe(
+        'snap_ci_token_mismatch',
+      );
+    }
+
+    const pull = { event: 'pull_request', pullRequestNumber: 7 };
+    const pulled = await signIn(pull, { headCommit: other });
+    expect(await send(pulled.body['token'], { headCommit: other, pullRequestNumber: 7 })).toBe(201);
+    expect(await signIn(pull, { pullRequestNumber: 8 })).toMatchObject({
+      status: 403,
+      body: { error: { code: 'snap_pull_request_mismatch' } },
+    });
+    expect(await signIn({ commit: other })).toMatchObject({
+      status: 403,
+      body: { error: { code: 'snap_commit_mismatch' } },
+    });
+
+    const queue = 'gh-readonly-queue/main/pr-41-abc';
+    const queued = await signIn({ event: 'merge_group', branch: queue, pullRequestNumber: 41 });
+    const build = { branch: queue, pullRequestNumber: 41, mergeQueuePullRequestNumbers: [41, 42] };
+    expect(await send(queued.body['token'], build)).toBe(201);
   });
 
   it('refuses a CI exchange the project did not turn on', async () => {

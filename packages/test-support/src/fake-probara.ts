@@ -38,6 +38,7 @@ import {
   createSnapCiTokens,
   FAKE_GITHUB_REQUEST_TOKEN,
   githubOidcEnv,
+  type FakeSnapJob,
   type FakeSnapCi,
 } from './snap-ci-tokens.js';
 import {
@@ -50,7 +51,7 @@ import {
   snapScreenshotProblem,
 } from './snap-contract.js';
 
-export { FAKE_GITHUB_REQUEST_TOKEN, githubOidcEnv, type FakeSnapCi };
+export { FAKE_GITHUB_REQUEST_TOKEN, githubOidcEnv, type FakeSnapCi, type FakeSnapJob };
 
 export type FakeRoute =
   | 'report'

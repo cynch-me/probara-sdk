@@ -32,6 +32,9 @@ const TEXT_TYPES = [
 ];
 const DIFF_PRESETS: readonly unknown[] = ['strict', 'sensitive', 'standard', 'tolerant', 'relaxed'];
 
+const ANTIALIASING: readonly unknown[] = ['classic', 'subpixel', 'off'];
+const DIFF_AREA = /^(?:\d+(?:\.\d+)?(?:px|%)|min\(\s*\d+(?:\.\d+)?px\s*,\s*\d+(?:\.\d+)?%\s*\))$/;
+
 function isUtf8(raw: Buffer): boolean {
   try {
     new TextDecoder('utf-8', { fatal: true }).decode(raw);
@@ -52,7 +55,7 @@ export function snapFileType(raw: Buffer, declared: string): string | undefined 
   if (ascii(4, 4) === 'ftyp' && /avi[fs]/.test(ascii(8, 56))) return 'image/avif';
   if (ascii(0, 4) === 'PK\u0003\u0004') return 'application/zip';
   const type = declared.split(';')[0]?.trim().toLowerCase() ?? '';
-  return TEXT_TYPES.includes(type) && isUtf8(raw) ? type : undefined;
+  return TEXT_TYPES.includes(type) && isUtf8(raw) && !raw.includes(0) ? type : undefined;
 }
 
 /** The reason the server refuses the body of a file with, or `undefined` for one it takes. */
@@ -108,6 +111,10 @@ function snapTags(value: unknown): boolean {
   return Array.isArray(value) && value.length <= 50 && value.every((tag) => snapText(tag, 128));
 }
 
+function snapTexts(value: unknown, most: number, max: number): boolean {
+  return Array.isArray(value) && value.length <= most && value.every((text) => snapText(text, max));
+}
+
 function snapSize(value: unknown, max: number): boolean {
   if (typeof value !== 'object' || value === null) return false;
   const { width, height } = value as Record<string, unknown>;
@@ -116,14 +123,21 @@ function snapSize(value: unknown, max: number): boolean {
 
 function snapDiff(value: unknown): boolean {
   if (DIFF_PRESETS.includes(value)) return true;
-  const detectors = (value as { detectors?: unknown } | null)?.detectors;
+  const { detectors, antialiasing } = (value ?? {}) as Record<string, unknown>;
   return (
+    (antialiasing === undefined || ANTIALIASING.includes(antialiasing)) &&
     Array.isArray(detectors) &&
     detectors.length >= 1 &&
     detectors.length <= 8 &&
     detectors.every((detector: unknown) => {
       const { colorThreshold, minDiffArea } = (detector ?? {}) as Record<string, unknown>;
-      return typeof colorThreshold === 'number' && typeof minDiffArea === 'string';
+      return (
+        typeof colorThreshold === 'number' &&
+        colorThreshold >= 0 &&
+        colorThreshold <= 1 &&
+        typeof minDiffArea === 'string' &&
+        DIFF_AREA.test(minDiffArea)
+      );
     })
   );
 }
@@ -163,6 +177,7 @@ export function snapScreenshotProblem(entry: Record<string, unknown>): string | 
     ['document', entry['document'], (value) => snapSize(value, 1_000_000)],
     ['viewport', entry['viewport'], (value) => snapSize(value, 20_000)],
     ['story', entry['story'], snapStory],
+    ['browser', entry['browser'], (value) => snapText(value, 64)],
     ['browserVersion', entry['browserVersion'], (value) => snapText(value, 64)],
     ['url', entry['url'], snapPageUrl],
     ['sdk', entry['sdk'], snapTool],
@@ -172,6 +187,10 @@ export function snapScreenshotProblem(entry: Record<string, unknown>): string | 
   if (typeof test === 'object' && test !== null) {
     const fields = test as Record<string, unknown>;
     checks.push(
+      ['test.automationKey', fields['automationKey'], (value) => snapText(value, 1024)],
+      ['test.file', fields['file'], (value) => snapText(value, 1024)],
+      ['test.titlePath', fields['titlePath'], (value) => snapTexts(value, 50, 1024)],
+      ['test.caseDisplayIds', fields['caseDisplayIds'], (value) => snapTexts(value, 20, 64)],
       ['test.line', fields['line'], (value) => snapInteger(value, 1)],
       ['test.column', fields['column'], (value) => snapInteger(value, 1)],
       ['test.retries', fields['retries'], (value) => snapInteger(value, 0)],

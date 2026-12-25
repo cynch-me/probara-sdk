@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
-import { realpathSync } from 'node:fs';
-import { cp, mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
+import { existsSync, realpathSync } from 'node:fs';
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,9 +12,15 @@ export const TOKEN = 'prb_test_T0KEN_must_never_leak_42';
 export const COMMIT = 'a'.repeat(40);
 
 const PACKAGE_DIR = fileURLToPath(new URL('../../', import.meta.url));
+/**
+ * A folder whose `node_modules` holds another version of Storybook, to run these tests with it instead of the one of
+ * this package: see "Another version of Storybook" in CONTRIBUTING.md.
+ */
+const OTHER_INSTALL = process.env.PROBARA_TEST_STORYBOOK_INSTALL;
+const ADDON = '@storybook/addon-vitest';
 const FIXTURES_DIR = fileURLToPath(new URL('../fixtures/', import.meta.url));
 const INSTALLED = [
-  '@storybook/addon-vitest',
+  ADDON,
   '@storybook/html-vite',
   '@storybook/test-runner',
   '@vitest/browser-playwright',
@@ -38,7 +44,47 @@ export interface Workspace {
 
 /** The real directory of a package installed for this one. */
 export function installOf(name: string): string {
-  return realpathSync(join(PACKAGE_DIR, 'node_modules', name));
+  return realpathSync(join(OTHER_INSTALL ?? PACKAGE_DIR, 'node_modules', name));
+}
+
+function isInstalled(name: string): boolean {
+  return existsSync(join(OTHER_INSTALL ?? PACKAGE_DIR, 'node_modules', name));
+}
+
+/** Before Storybook 10 the project gives the addon its annotations in a setup file, as the guide of the addon says. */
+async function setAnnotations(dir: string): Promise<void> {
+  await writeFile(
+    join(dir, '.storybook/vitest.setup.js'),
+    [
+      "import { setProjectAnnotations } from '@storybook/html-vite';",
+      "import * as preview from './preview.js';",
+      'setProjectAnnotations([preview]);',
+      '',
+    ].join('\n'),
+  );
+  const config = join(dir, 'vitest.config.js');
+  const given = await readFile(config, 'utf8');
+  await writeFile(
+    config,
+    given.replace(
+      "name: 'storybook',",
+      "name: 'storybook',\n    setupFiles: ['.storybook/vitest.setup.js'],",
+    ),
+  );
+}
+
+/** Puts the built packages in the other install: a link would resolve Storybook from this repository. */
+async function installBuilt(target: string): Promise<void> {
+  for (const [name, folder] of [
+    ['core', '../core'],
+    ['vitest-reporter', '../vitest-reporter'],
+    ['storybook', '.'],
+  ] as const) {
+    const to = join(target, 'node_modules/@probara', name);
+    await rm(to, { recursive: true, force: true });
+    await cp(join(PACKAGE_DIR, folder, 'dist'), join(to, 'dist'), { recursive: true });
+    await cp(join(PACKAGE_DIR, folder, 'package.json'), join(to, 'package.json'));
+  }
 }
 
 /** The environment of a CI job that reports to `fake`. */
@@ -77,12 +123,19 @@ function runNode(
 /** A copy of a project of `test/fixtures/`, with the built package and the installs of this one in its `node_modules`. */
 export async function createWorkspace(fixture: string): Promise<Workspace> {
   await buildWhenStale(STORYBOOK_BUILD);
-  const dir = realpathSync(await mkdtemp(join(tmpdir(), 'probara-storybook-')));
+  const dir = realpathSync(await mkdtemp(join(OTHER_INSTALL ?? tmpdir(), 'probara-storybook-')));
   await cp(join(FIXTURES_DIR, fixture), dir, { recursive: true });
-  for (const name of [...INSTALLED, '@probara/storybook']) {
+  if (OTHER_INSTALL !== undefined) await installBuilt(OTHER_INSTALL);
+  if (!isInstalled(ADDON)) {
+    const main = join(dir, '.storybook/main.js');
+    await writeFile(main, (await readFile(main, 'utf8')).replace(`'${ADDON}'`, ''));
+  }
+  if (OTHER_INSTALL !== undefined && isInstalled(ADDON)) await setAnnotations(dir);
+  for (const name of [...INSTALLED.filter(isInstalled), '@probara/storybook']) {
     const link = join(dir, 'node_modules', name);
     await mkdir(dirname(link), { recursive: true });
-    await symlink(name === '@probara/storybook' ? PACKAGE_DIR : installOf(name), link);
+    const isOwn = name === '@probara/storybook' && OTHER_INSTALL === undefined;
+    await symlink(isOwn ? PACKAGE_DIR : installOf(name), link);
   }
   return {
     dir,

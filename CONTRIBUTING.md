@@ -221,6 +221,19 @@ them is executed by `pnpm test` yet. Port `packages/jest-reporter/test/docs/` (t
 a run: a Cypress startup is 8 to 15 s, so bound every run (one project per page or scenario) and
 cache it.
 
+### Another version of Storybook
+
+The tests of `packages/storybook` run the installed Storybook. To run them with another version of its peer
+range, install that version in a folder outside the repository and name the folder:
+
+```bash
+PROBARA_TEST_STORYBOOK_INSTALL=/path/to/folder pnpm exec vitest run test/test-runner.test.ts
+```
+
+The folder needs `storybook`, `@storybook/html-vite`, `@storybook/test-runner`, `playwright` and `vite`,
+and for `test/vitest.test.ts` also `@storybook/addon-vitest`, `vitest` and `@vitest/browser-playwright`. The
+tests copy the built packages into its `node_modules/@probara`. Run both ends of a range before widening it.
+
 ## Commits and pull requests
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org): `feat(cli): ...`,

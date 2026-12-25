@@ -89,6 +89,40 @@ describe('the reporter of the test runner', () => {
     expect(fake.requestsTo('snapFinalizeShard')).toHaveLength(2);
   });
 
+  it('sends what the build is and how the stories went', async () => {
+    const reporter = reporterOf(
+      {},
+      { snapMode: 'monitoring', snapReferenceBranch: 'v1', env: { PROBARA_SNAP_SUBSET: 'true' } },
+    );
+    capture('button--primary');
+    await reporter.onRunComplete(new Set(), { success: false, startTime: 1_790_000_000_000 });
+
+    expect(fake.snapBuilds()).toMatchObject([
+      {
+        options: { mode: 'monitoring', subset: true, referenceBranch: 'v1' },
+        shards: [{ testReport: { status: 'failed', startedAt: 1_790_000_000_000 } }],
+      },
+    ]);
+  });
+
+  it('sends a skipped build for a run without captures', async () => {
+    await reporterOf({}, { snapSkipped: true }).onRunComplete();
+    expect(fake.snapBuilds()).toMatchObject([{ options: { skipped: true } }]);
+  });
+
+  it.each([
+    [{ onlyChanged: true }, true],
+    [{ changedSince: 'main' }, true],
+    [{ onlyFailures: true }, true],
+    [{ testNamePattern: 'button' }, false],
+    [{}, false],
+  ])('takes %o for a subset: %s', async (config, subset) => {
+    const reporter = reporterOf(config);
+    capture('button--primary');
+    await reporter.onRunComplete();
+    expect(fake.snapBuilds()[0]?.options.subset).toBe(subset);
+  });
+
   it('captures nothing while the run watches', async () => {
     const reporter = reporterOf({ watchAll: true });
     expect(process.env[CAPTURES_DIR_VARIABLE]).toBe('');

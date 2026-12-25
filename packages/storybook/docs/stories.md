@@ -63,7 +63,7 @@ A parameter this page does not list fails the story, so a misspelled one is not 
 The `data-probara-snap` attributes work in a story as in any page: `data-probara-snap="blackout"`
 paints an element over, for one.
 
-Probara does not take `ariaSnapshot`, `diff`, `tag`, `description` and `baseName` yet. They are
+Probara does not take `ariaSnapshot`, `diff`, `tag` and `description` yet. They are
 checked, and left out of the upload with one warning. The id, the tags, the component file and the mode
 of the story are left out too.
 

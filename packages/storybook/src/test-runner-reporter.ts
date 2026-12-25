@@ -9,13 +9,18 @@ import {
   logAdapterError,
   resolveAdapterSetup,
   resolveSnapSettings,
+  resolveSnapSubset,
   snapCapturesOf,
   snapTestOf,
+  snapUploadSettings,
   splitCoreOptions,
   uploadSnapScreenshots,
   type ProbaraOptions,
   type RuntimeOptions,
+  type SnapAdapterOptions,
   type SnapScreenshotInput,
+  type SnapTestReport,
+  type SnapTestSelection,
 } from '@probara/core';
 import { CAPTURES_DIR_VARIABLE, readCaptures, type StoryRecord } from './captures-dir.js';
 import { VERSION } from './version.js';
@@ -23,7 +28,8 @@ import { VERSION } from './version.js';
 const NAME = '@probara/storybook/test-runner-reporter';
 
 /** Options of the reporter: the ones of `@probara/core`, and the ones of a Probara Snap build. */
-export interface ProbaraTestRunnerReporterOptions extends ProbaraOptions, RuntimeOptions {
+export interface ProbaraTestRunnerReporterOptions
+  extends ProbaraOptions, RuntimeOptions, SnapAdapterOptions {
   /** `PROBARA_SNAP_BUILD_NAME`: the name of the build, when one commit has several. */
   snapBuildName?: string | undefined;
   /** `PROBARA_SNAP_NONCE`: what the shards of one run share. Defaults to what the CI gives. */
@@ -40,6 +46,47 @@ interface JestConfig {
   watch?: boolean;
   watchAll?: boolean;
   shard?: { shardIndex: number; shardCount: number };
+  onlyChanged?: boolean;
+  lastCommit?: boolean;
+  changedSince?: string;
+  onlyFailures?: boolean;
+  findRelatedTests?: boolean;
+  testNamePattern?: string;
+}
+
+/** The part of Jest's results the reporter reads. */
+interface JestResults {
+  success?: boolean;
+  wasInterrupted?: boolean;
+  /** Epoch milliseconds. */
+  startTime?: number;
+}
+
+const VARYING = [
+  'onlyChanged',
+  'lastCommit',
+  'changedSince',
+  'onlyFailures',
+  'findRelatedTests',
+] as const;
+
+function testSelectionOf(config: JestConfig): SnapTestSelection {
+  const varying = VARYING.find((name) => Boolean(config[name]));
+  return {
+    ...(varying === undefined ? {} : { varying: `--${varying}` }),
+    ...((config.testNamePattern ?? '') !== '' ? { fixed: '--testNamePattern' } : {}),
+  };
+}
+
+function testReportOf(results: JestResults | undefined): SnapTestReport | undefined {
+  if (results === undefined) return undefined;
+  const { success, wasInterrupted, startTime } = results;
+  return {
+    status: wasInterrupted === true ? 'interrupted' : success === false ? 'failed' : 'passed',
+    ...(startTime === undefined
+      ? {}
+      : { startedAt: startTime, durationMs: Date.now() - startTime }),
+  };
 }
 
 function messageOf(error: unknown): string {
@@ -75,12 +122,12 @@ export default class ProbaraTestRunnerReporter {
     }
   }
 
-  async onRunComplete(): Promise<void> {
+  async onRunComplete(_contexts?: unknown, results?: JestResults): Promise<void> {
     const { dir } = this;
     if (dir === undefined) return;
     this.dir = undefined;
     try {
-      await this.upload(readCaptures(dir));
+      await this.upload(readCaptures(dir), testReportOf(results));
     } catch (error) {
       this.logError(error);
     } finally {
@@ -88,11 +135,35 @@ export default class ProbaraTestRunnerReporter {
     }
   }
 
-  private async upload(records: readonly StoryRecord[]): Promise<void> {
-    const { snapBuildName, snapNonce, snapBaseBranch, snapPullRequest, ...rest } = this.options;
+  private async upload(
+    records: readonly StoryRecord[],
+    testReport: SnapTestReport | undefined,
+  ): Promise<void> {
+    const {
+      snapBuildName,
+      snapNonce,
+      snapBaseBranch,
+      snapPullRequest,
+      snapMode,
+      snapSubset,
+      snapSkipped,
+      snapReferenceBranch,
+      snapReferenceCommit,
+      ...rest
+    } = this.options;
     const { core: given, warnings } = splitCoreOptions(rest, NAME);
-    const { buildName, nonce, baseBranch, pullRequest, problems } = resolveSnapSettings(
-      { snapBuildName, snapNonce, snapBaseBranch, snapPullRequest },
+    const settings = resolveSnapSettings(
+      {
+        snapBuildName,
+        snapNonce,
+        snapBaseBranch,
+        snapPullRequest,
+        snapMode,
+        snapSubset,
+        snapSkipped,
+        snapReferenceBranch,
+        snapReferenceCommit,
+      },
       given.env,
     );
     const rootDir = this.config.rootDir ?? process.cwd();
@@ -101,16 +172,15 @@ export default class ProbaraTestRunnerReporter {
       clientName: `probara-storybook/${VERSION}`,
     });
     for (const warning of warnings) core.logger?.warn(warning);
-    if (problems.length > 0) throw new TypeError(problems.join('; '));
+    if (settings.problems.length > 0) throw new TypeError(settings.problems.join('; '));
     const { shard } = this.config;
     await uploadSnapScreenshots({
       ...core,
       sdk: { name: '@probara/storybook', version: VERSION },
       screenshots: records.flatMap((record) => screenshotsOf(record, rootDir)),
-      ...(buildName === undefined ? {} : { buildName }),
-      ...(nonce === undefined ? {} : { nonce }),
-      baseBranch,
-      pullRequest,
+      ...snapUploadSettings(settings),
+      subset: resolveSnapSubset(settings.subset, testSelectionOf(this.config), core.logger),
+      testReport,
       ...(shard === undefined
         ? {}
         : { shard: { index: shard.shardIndex - 1, total: shard.shardCount } }),

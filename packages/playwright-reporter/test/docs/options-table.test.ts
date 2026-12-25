@@ -59,7 +59,7 @@ function probe(options: ProbaraPlaywrightOptions, env: Record<string, string>) {
       resolution,
       captureOutput: setup.captureOutput,
       snap: setup.snap,
-      snapBuildName: setup.snapBuildName,
+      snapBuildNames: setup.snapBuildNames,
       snapNonce: setup.snapNonce,
       snapBaseBranch: setup.snapBaseBranch,
       snapPullRequest: setup.snapPullRequest,

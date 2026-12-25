@@ -91,7 +91,7 @@ describe('playwright test with probaraSnap', () => {
           caseDisplayIds: ['PRB-7'],
           titlePath: ['pages', 'home'],
           file: 'pages.spec.js',
-          line: 21,
+          line: 41,
           column: 3,
           retry: 0,
           retries: 1,

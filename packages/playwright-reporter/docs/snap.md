@@ -58,23 +58,161 @@ out of the URLs of the pages you capture.
 
 ## What `probaraSnap` does before the capture
 
-It waits for the fonts of the page, stops CSS animations and transitions, and hides the text caret.
-The page is left as it was once the screenshot is taken. Wait for your own content (images, data)
-before calling it, as before any screenshot.
+It holds the page still and waits until it settled: each step below is on. Then it takes the
+screenshot and gives the page back as it was. It needs nothing of the page's Content-Security-Policy.
+
+When the page does not settle in 10 seconds (`timeout`), the call fails and lists what is pending, such as
+`some images are still loading`.
+
+`stabilize: { waitForAriaBusy: false }` turns one step off, and `stabilize: false` all of them:
+
+<!-- snap-steps-table -->
+
+| Step                      | What it does                                                                                                                                                                                      |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `waitForFonts`            | Waits for the fonts of the page                                                                                                                                                                   |
+| `waitForImages`           | Loads every image at once, lazy ones included, and waits for them. An image that fails to load is not waited for                                                                                  |
+| `loadLargestSrcset`       | With `viewports`, loads the largest image of each `srcset`: a browser keeps the largest one it loaded                                                                                             |
+| `waitForAriaBusy`         | Waits until no visible element has `aria-busy="true"`                                                                                                                                             |
+| `waitForBackgroundImages` | Waits for the CSS background images inside the elements marked with `data-probara-snap-background`. `true` waits for those of the whole page, `{ selector }` for those of the elements it matches |
+| `pauseGifs`               | Shows the first frame of each GIF: an image whose address ends in `.gif`, or marked with `data-probara-snap-gif`                                                                                  |
+| `pauseSvgAnimations`      | Holds the SVG animations that repeat forever at their start                                                                                                                                       |
+| `hideCarets`              | Hides the text caret                                                                                                                                                                              |
+| `hideScrollbars`          | Hides the scrollbars                                                                                                                                                                              |
+| `disableSpellcheck`       | Turns off the spelling marks of the fields                                                                                                                                                        |
+| `fontAntialiasing`        | Smooths fonts the same way on every system                                                                                                                                                        |
+| `roundImageSize`          | Rounds the size of images to whole pixels                                                                                                                                                         |
+| `stabilizeSticky`         | With `fullPage`, holds fixed and sticky elements where they are, when that moves nothing                                                                                                          |
+
+CSS animations and transitions are stopped too, unless `animations` is `allow`. When the mouse is over
+an element, it is moved off the page, unless `disableHover` is `false`.
+
+Text is drawn differently from one machine to another unless Chromium is told not to. Give its
+projects these flags; the reporter warns once when a run takes screenshots without them:
+
+```ts
+use: {
+  launchOptions: { args: ['--disable-lcd-text', '--font-render-hinting=none'] },
+},
+```
 
 ## Options
 
-| Option      | Type                    | Default           | What it does                                                            |
-| ----------- | ----------------------- | ----------------- | ----------------------------------------------------------------------- |
-| `fullPage`  | `boolean`               | `false`           | Take the whole scrollable page instead of the viewport                  |
-| `mask`      | `(string \| Locator)[]` | none              | Paint a box over these elements                                         |
-| `hide`      | `string[]`              | none              | Make the elements of these CSS selectors invisible, keeping their space |
-| `remove`    | `string[]`              | none              | Take the elements of these CSS selectors out of the layout              |
-| `threshold` | `number`                | Probara's default | How different two pixels must be to count as a change, from 0 to 1      |
+<!-- snap-options-table -->
 
-Masking happens in the browser, before the capture. To mask or hide an element from the markup
-instead of from every test, give it an attribute: `<time data-probara-snap-hide>` is hidden and
-`<img data-probara-snap-mask>` is masked in every screenshot.
+| Option         | Type                                 | Default                | What it does                                                                                                             |
+| -------------- | ------------------------------------ | ---------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `element`      | `string \| Locator \| ElementHandle` | the page               | Capture this element only                                                                                                |
+| `has`          | `Locator`                            | none                   | The `element` contains this one, as in `page.locator`                                                                    |
+| `hasNot`       | `Locator`                            | none                   | The `element` does not contain this one                                                                                  |
+| `hasText`      | `string \| RegExp`                   | none                   | The `element` contains this text                                                                                         |
+| `hasNotText`   | `string \| RegExp`                   | none                   | The `element` does not contain this text                                                                                 |
+| `padding`      | `number \| number[]`                 | none                   | Pixels of the page around the element, on all sides or as in CSS: `[vertical, horizontal]`, `[top, right, bottom, left]` |
+| `clip`         | `{ x, y, width, height }`            | none                   | Capture this part of the page                                                                                            |
+| `fullPage`     | `boolean`                            | `false`                | Take the whole scrollable page instead of the viewport                                                                   |
+| `viewports`    | list, see [viewports](#viewports)    | the size of the page   | Take a screenshot at each of these sizes                                                                                 |
+| `scale`        | `'css' \| 'device'`                  | `device`               | `css` makes one pixel of each CSS pixel, on any screen                                                                   |
+| `mask`         | `(string \| Locator)[]`              | none                   | Paint a box over these elements                                                                                          |
+| `maskColor`    | `string`                             | `#FF00FF`              | The color of the boxes                                                                                                   |
+| `hide`         | `(string \| Locator)[]`              | none                   | Make these elements invisible, keeping their space                                                                       |
+| `remove`       | `(string \| Locator)[]`              | none                   | Take these elements out of the layout                                                                                    |
+| `css`          | `string`                             | none                   | CSS of the capture alone                                                                                                 |
+| `animations`   | `'disabled' \| 'allow'`              | `disabled`             | `allow` leaves CSS animations and transitions running                                                                    |
+| `disableHover` | `boolean`                            | `true`                 | Move the mouse off the page when it is over an element                                                                   |
+| `stabilize`    | `boolean` or an object of steps      | `true`                 | The [steps](#what-probarasnap-does-before-the-capture) that hold the page still                                          |
+| `timeout`      | `number`                             | `10000`                | How long the page has to settle, in milliseconds                                                                         |
+| `before`       | `({ stabilize }) => unknown`         | none                   | Called before each capture, once the viewport is set. `await stabilize()` waits for the page to settle                   |
+| `after`        | `() => unknown`                      | none                   | Called after each capture, with the page as it was                                                                       |
+| `ariaSnapshot` | `boolean`                            | `false`                | Capture the [ARIA snapshot](#aria-snapshots) too                                                                         |
+| `threshold`    | `number`                             | Probara's default      | How different two pixels must be to count as a change, from 0 to 1                                                       |
+| `diff`         | preset or detectors                  | the project's          | How the screenshot is compared: see [not sent yet](#not-sent-yet)                                                        |
+| `tag`          | `string \| string[]`                 | none                   | Tags of the screenshot                                                                                                   |
+| `description`  | `string`                             | none                   | What the screenshot shows, for its reviewer                                                                              |
+| `locale`       | `string`                             | the `lang` of `<html>` | The language of the page, such as `es-CO`                                                                                |
+| `baseName`     | `string \| string[]`                 | its own name           | The names of the screenshots to compare with, the first that has a baseline                                              |
+
+The first argument may be a page, a frame or a locator:
+
+```ts
+// tests/cart.spec.ts
+import { test } from '@playwright/test';
+import { probaraSnap } from '@probara/playwright-reporter';
+
+test('cart', async ({ page }) => {
+  await page.goto('/cart');
+  await probaraSnap(page.getByRole('dialog'), 'dialog');
+  await probaraSnap(page, 'cart', {
+    remove: [page.getByText('Accept cookies')],
+    css: '.price { color: transparent }',
+  });
+});
+```
+
+To treat an element the same in every test, mark it in the page:
+
+| Attribute                         | In every capture, the element                                                   |
+| --------------------------------- | ------------------------------------------------------------------------------- |
+| `data-probara-snap="blackout"`    | is painted over with a box, as `data-probara-snap-mask` does                    |
+| `data-probara-snap="transparent"` | is transparent, and keeps its space                                             |
+| `data-probara-snap-hide`          | is invisible, and keeps its space                                               |
+| `data-probara-snap="removed"`     | is taken out of the layout                                                      |
+| `data-probara-snap-no-radius`     | has square corners                                                              |
+| `data-probara-snap-background`    | is waited for until its CSS background images, and those inside it, have loaded |
+| `data-probara-snap-gif`           | is an animated GIF to hold still, whatever its address                          |
+
+While a capture is taken, `<html>` has the class `probara-snap`, so your own CSS can tell.
+
+## Viewports
+
+`viewports` takes sizes, devices by name, and devices turned:
+
+```ts
+// tests/cart.spec.ts
+import { test } from '@playwright/test';
+import { probaraSnap } from '@probara/playwright-reporter';
+
+test('cart', async ({ page }) => {
+  await page.goto('/cart');
+  await probaraSnap(page, 'cart', {
+    viewports: [
+      { width: 1280, height: 720 },
+      'iphone-16',
+      { preset: 'ipad-11', orientation: 'landscape' },
+    ],
+  });
+});
+```
+
+`portrait` is always taller than wide and `landscape` wider than tall; without an `orientation`, a device
+has the shape it is held in. Your editor completes the names of the devices.
+
+The screenshots keep the name of the call: the viewport is part of what identifies a screenshot, so
+adding a size to the list leaves the history of the others alone. The page gets its size back afterwards.
+
+## ARIA snapshots
+
+An ARIA snapshot is the accessibility tree of the page as text. Take it beside a screenshot with
+`ariaSnapshot: true`, or alone:
+
+```ts
+// tests/cart.spec.ts
+import { test } from '@playwright/test';
+import { probaraAriaSnapshot } from '@probara/playwright-reporter';
+
+test('cart', async ({ page }) => {
+  await page.goto('/cart');
+  await probaraAriaSnapshot(page, 'cart');
+});
+```
+
+It takes a page, a frame or a locator, and the options that choose an element, hold the page still and
+describe the capture. It needs Playwright 1.49.
+
+## Not sent yet
+
+Probara Snap does not take these yet. The reporter captures them, leaves them out of the build, and
+warns once that it did: ARIA snapshots, `baseName`, `description`, `diff` and `tag`, and the screenshots of
+the repetitions of `--repeat-each` after the first.
 
 ## The commit and the branch
 
@@ -107,7 +245,17 @@ The commit must be the full 40-character SHA. `false` as the pull request is non
 
 One run sends one build, named `default`. To send several builds for one commit (a desktop and a
 mobile suite, say), give each `playwright test` its own `snapBuildName`
-(`PROBARA_SNAP_BUILD_NAME`).
+(`PROBARA_SNAP_BUILD_NAME`), or let one run choose the build of each test:
+
+```ts
+snapBuildName: {
+  values: ['desktop', 'mobile'],
+  get: (test) => (test.parent.project()?.name === 'phone' ? 'mobile' : 'desktop'),
+},
+```
+
+`values` lists every name `get` answers, so that each shard completes the build of each one. The
+screenshots of a name it does not list are left out, with an error in the log.
 
 ## The baseline
 

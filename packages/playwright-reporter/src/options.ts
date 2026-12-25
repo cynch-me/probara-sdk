@@ -1,4 +1,5 @@
 /** The reporter's options: core's, plus the settings only a Playwright reporter has. */
+import type { TestCase } from '@playwright/test/reporter';
 import {
   resolveAdapterSetup,
   resolveBooleanSetting,
@@ -28,9 +29,10 @@ export interface ProbaraPlaywrightOptions extends ProbaraOptions, RuntimeOptions
   snap?: boolean | undefined;
   /**
    * `PROBARA_SNAP_BUILD_NAME`: the name of the Probara Snap build the screenshots of
-   * `probaraSnap` go to, when one run uploads several builds. Defaults to Probara's `default`.
+   * `probaraSnap` go to, when one run uploads several builds. Defaults to Probara's `default`. A
+   * {@link SnapBuildNames} gives each test the build its screenshots go to.
    */
-  snapBuildName?: string | undefined;
+  snapBuildName?: string | SnapBuildNames | undefined;
   /**
    * `PROBARA_SNAP_NONCE`: what the shards of one CI run share, so their screenshots join one
    * Probara Snap build. In a sharded run it defaults to what the CI gives (the run id and attempt on
@@ -50,11 +52,36 @@ export interface ProbaraPlaywrightOptions extends ProbaraOptions, RuntimeOptions
   snapPullRequest?: number | false | undefined;
 }
 
+/** The Snap builds of one run, chosen by test. */
+export interface SnapBuildNames {
+  /** Every name `get` answers: a sharded run completes the build of each of them in every shard. */
+  values: readonly string[];
+  /** The build the screenshots of `test` go to. */
+  get: (test: TestCase) => string;
+}
+
+function isSnapBuildNames(value: unknown): value is SnapBuildNames {
+  if (typeof value !== 'object' || value === null) return false;
+  const { values, get } = value as Partial<Record<keyof SnapBuildNames, unknown>>;
+  return (
+    typeof get === 'function' &&
+    Array.isArray(values) &&
+    values.length > 0 &&
+    values.every((name) => typeof name === 'string' && name.trim() !== '')
+  );
+}
+
+const BUILD_NAME_PROBLEM =
+  'snapBuildName must be a string, or { values, get } with at least one build name in values';
+
 /** What the reporter needs once Playwright began the run: core's adapter setup, and its own. */
 export interface Setup extends AdapterSetup {
   captureOutput: boolean;
   snap: boolean;
-  snapBuildName?: string;
+  /** The names of the builds, one for a name that was set, none for Probara's default. */
+  snapBuildNames: readonly string[];
+  /** The build of a test, when it depends on it. */
+  snapBuildNameOf?: SnapBuildNames['get'];
   snapNonce?: string;
   snapBaseBranch?: string;
   snapPullRequest?: number | false;
@@ -90,20 +117,38 @@ export function resolveSetup(options: ProbaraPlaywrightOptions, rootDir: string)
     'PROBARA_CAPTURE_OUTPUT',
     env,
   );
+  const byTest = isSnapBuildNames(snapBuildName) ? snapBuildName : undefined;
+  const wrongName = typeof snapBuildName === 'object' && byTest === undefined;
   const snap = resolveSnapSettings(
-    { snap: snapOption, snapBuildName, snapNonce, snapBaseBranch, snapPullRequest },
+    {
+      snap: snapOption,
+      snapBuildName: typeof snapBuildName === 'object' ? undefined : snapBuildName,
+      snapNonce,
+      snapBaseBranch,
+      snapPullRequest,
+    },
     env,
   );
   const setup = resolveAdapterSetup(own, {
     rootDir,
     clientName: CLIENT_NAME,
-    adapterProblems: [capture.problem, ...snap.problems].filter((problem) => problem !== undefined),
+    adapterProblems: [
+      capture.problem,
+      wrongName ? BUILD_NAME_PROBLEM : undefined,
+      ...snap.problems,
+    ].filter((problem) => problem !== undefined),
   });
   return {
     ...setup,
     captureOutput: capture.value ?? false,
     snap: snap.snap,
-    ...(snap.buildName === undefined ? {} : { snapBuildName: snap.buildName }),
+    snapBuildNames:
+      byTest === undefined
+        ? snap.buildName === undefined
+          ? []
+          : [snap.buildName]
+        : [...new Set(byTest.values)],
+    ...(byTest === undefined ? {} : { snapBuildNameOf: (test) => byTest.get(test) }),
     ...(snap.nonce === undefined ? {} : { snapNonce: snap.nonce }),
     ...(snap.baseBranch === undefined ? {} : { snapBaseBranch: snap.baseBranch }),
     ...(snap.pullRequest === undefined ? {} : { snapPullRequest: snap.pullRequest }),

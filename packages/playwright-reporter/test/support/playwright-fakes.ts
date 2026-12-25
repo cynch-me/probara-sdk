@@ -25,6 +25,8 @@ export interface FakeTestOptions {
   annotations?: TestCase['annotations'];
   tags?: readonly string[];
   retries?: number;
+  id?: string;
+  repeatEachIndex?: number;
 }
 
 /** A test as Playwright hands it to `onTestEnd`: `titlePath()` is `['', project, file, ...titles]`. */
@@ -42,6 +44,8 @@ export function fakeTest(options: FakeTestOptions = {}): TestCase {
     annotations: options.annotations ?? [],
     tags: options.tags ?? [],
     retries: options.retries ?? 0,
+    ...(options.id === undefined ? {} : { id: options.id }),
+    repeatEachIndex: options.repeatEachIndex ?? 0,
     results: [],
   } as unknown as TestCase;
 }

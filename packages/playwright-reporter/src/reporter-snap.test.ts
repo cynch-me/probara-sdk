@@ -1,40 +1,15 @@
 /** Probara Snap in the reporter: the screenshots of `probaraSnap` go out as one shard at the end. */
-import type { Page, TestInfo } from '@playwright/test';
 import type { FullConfig } from '@playwright/test/reporter';
 import type { Logger } from '@probara/core';
 import { startFakeProbara, type FakeProbara } from '@probara/test-support/fake-probara';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fakeConfig, fakeResult, fakeTest } from '../test/support/playwright-fakes.js';
+import { png, snapped } from '../test/support/snap-fakes.js';
 import ProbaraPlaywrightReporter, { type ProbaraPlaywrightOptions } from './index.js';
-import { createProbaraSnap } from './snap.js';
 import { VERSION } from './version.js';
 
 const TOKEN = 'prb_test_T0KEN_must_never_leak_42';
 const COMMIT = 'a'.repeat(40);
-
-type Attachment = TestInfo['attachments'][number];
-
-function png(seed: number): Buffer {
-  return Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, seed]);
-}
-
-/** The attachments `probaraSnap(page, name)` leaves on an attempt whose page renders `seed`. */
-async function snapped(...shots: [name: string, seed: number][]): Promise<Attachment[]> {
-  const info = { attachments: [] as Attachment[] };
-  const snap = createProbaraSnap(() => info as unknown as TestInfo);
-  for (const [name, seed] of shots) {
-    const page = {
-      evaluate: () => Promise.resolve(false),
-      addStyleTag: () => Promise.resolve({ evaluate: () => Promise.resolve() }),
-      locator: (selector: string) => ({ selector }),
-      screenshot: () => Promise.resolve(png(seed)),
-      viewportSize: () => ({ width: 1280, height: 720 }),
-      context: () => ({ browser: () => ({ browserType: () => ({ name: () => 'chromium' }) }) }),
-    };
-    await snap(page as unknown as Page, name);
-  }
-  return info.attachments;
-}
 
 describe('ProbaraPlaywrightReporter with Snap screenshots', () => {
   let fake: FakeProbara;
@@ -155,19 +130,10 @@ describe('ProbaraPlaywrightReporter with Snap screenshots', () => {
 
   it('sends each screenshot with the reporter, Playwright, the browser version, the page and where its test is declared', async () => {
     const reporter = reporterOf({}, { version: '1.50.1' });
-    const info = { attachments: [] as Attachment[] };
-    const page = {
-      evaluate: () => Promise.resolve(false),
-      addStyleTag: () => Promise.resolve({ evaluate: () => Promise.resolve() }),
-      locator: (selector: string) => ({ selector }),
-      screenshot: () => Promise.resolve(png(4)),
-      viewportSize: () => ({ width: 1280, height: 720 }),
-      url: () => 'http://localhost:3000/cart',
-      context: () => ({
-        browser: () => ({ browserType: () => ({ name: () => 'firefox' }), version: () => '132.0' }),
-      }),
-    };
-    await createProbaraSnap(() => info as unknown as TestInfo)(page as unknown as Page, 'cart');
+    const attachments = await snapped([
+      'cart',
+      { url: 'http://localhost:3000/cart', browser: { name: 'firefox', version: '132.0' } },
+    ]);
     reporter.onTestEnd(
       fakeTest({
         file: 'cart.spec.ts',
@@ -177,7 +143,7 @@ describe('ProbaraPlaywrightReporter with Snap screenshots', () => {
       }),
       fakeResult({
         retry: 1,
-        attachments: info.attachments,
+        attachments,
         annotations: [
           { type: 'probara_case', description: 'PRB-3' },
           { type: 'issue', description: 'https://tracker.test/9' },
@@ -451,6 +417,119 @@ describe('ProbaraPlaywrightReporter with Snap screenshots', () => {
 
     expect(fake.requests.filter(({ route }) => route.startsWith('snap'))).toEqual([]);
     expect(lines.filter((line) => line.includes('Snap'))).toEqual([]);
+  });
+
+  it('keeps the screenshots of a repeated test out of the build, which holds one of each name, and says so', async () => {
+    const reporter = reporterOf();
+    for (const repeatEachIndex of [0, 1, 2]) {
+      reporter.onTestEnd(
+        fakeTest({ id: `t${repeatEachIndex}`, repeatEachIndex }),
+        fakeResult({ attachments: await snapped(['home', repeatEachIndex]) }),
+      );
+    }
+
+    await reporter.onEnd();
+
+    expect(fake.snapBuilds()[0]?.screenshots.map(({ name }) => name)).toEqual(['home']);
+    expect(lines).toContain(
+      'warn: Probara Snap does not take 2 repeated screenshots yet: left out',
+    );
+  });
+
+  it('sends the screenshots of each test to the build its snapBuildName names', async () => {
+    const reporter = reporterOf(
+      {},
+      {},
+      {
+        snapBuildName: {
+          values: ['desktop', 'mobile', 'unused'],
+          get: (test) => (test.title.includes('phone') ? 'mobile' : 'desktop'),
+        },
+      },
+    );
+    reporter.onTestEnd(
+      fakeTest({ titles: ['on a phone'] }),
+      fakeResult({ attachments: await snapped(['home', 1]) }),
+    );
+    reporter.onTestEnd(
+      fakeTest({ titles: ['on a desktop'] }),
+      fakeResult({ attachments: await snapped(['home', 2]) }),
+    );
+
+    await reporter.onEnd();
+
+    expect(
+      fake.requestsTo('snapCreateBuild').map(({ body }) => (body as { name: string }).name),
+    ).toEqual(['desktop', 'mobile']);
+    expect(fake.snapBuilds().map(({ screenshots }) => screenshots.length)).toEqual([1, 1]);
+  });
+
+  it('finalizes every build name in each shard, also those without screenshots there', async () => {
+    const reporter = reporterOf(
+      { PROBARA_SNAP_NONCE: 'nightly-7' },
+      { shard: { current: 1, total: 2 } },
+      { snap: true, snapBuildName: { values: ['desktop', 'mobile'], get: () => 'desktop' } },
+    );
+    reporter.onTestEnd(fakeTest(), fakeResult({ attachments: await snapped(['home', 1]) }));
+
+    await reporter.onEnd();
+
+    expect(
+      fake
+        .requestsTo('snapFinalizeShard')
+        .map(({ body }) => (body as { screenshots: [] }).screenshots.length),
+    ).toEqual([1, 0]);
+  });
+
+  it('leaves out, with an error, the screenshots of a build name its values do not list', async () => {
+    const reporter = reporterOf(
+      {},
+      {},
+      { snapBuildName: { values: ['desktop'], get: () => 'tablet' } },
+    );
+    reporter.onTestEnd(fakeTest(), fakeResult({ attachments: await snapped(['home', 1]) }));
+
+    await reporter.onEnd();
+
+    expect(fake.requestsTo('snapCreateBuild')).toEqual([]);
+    expect(lines).toContain(
+      'error: Could not send the Snap screenshots of the build "tablet": the values of snapBuildName do not list it',
+    );
+  });
+
+  it('turns reporting off on a snapBuildName without its values', async () => {
+    const reporter = reporterOf({}, {}, { snapBuildName: { values: [], get: () => 'a' } });
+    reporter.onTestEnd(fakeTest(), fakeResult());
+    await reporter.onEnd();
+
+    expect(lines).toEqual([
+      'error: Probara reporting is off: snapBuildName must be a string, or { values, get } with at least one build name in values',
+    ]);
+  });
+
+  it('warns once of the Chromium flags that keep text the same on every machine, in a run that took screenshots', async () => {
+    const project = (name: string, use: object) =>
+      ({ name, use }) as FullConfig['projects'][number];
+    const projects = [
+      project('chrome', { browserName: 'chromium' }),
+      project('phone', { defaultBrowserType: 'chromium' }),
+      project('gecko', { browserName: 'firefox' }),
+      project('set', {
+        launchOptions: { args: ['--disable-lcd-text', '--font-render-hinting=none'] },
+      }),
+    ];
+    const none = reporterOf({}, { projects });
+    none.onTestEnd(fakeTest(), fakeResult());
+    await none.onEnd();
+    expect(lines.filter((line) => line.startsWith('warn: '))).toEqual([]);
+
+    const some = reporterOf({}, { projects });
+    some.onTestEnd(fakeTest(), fakeResult({ attachments: await snapped(['home', 1]) }));
+    await some.onEnd();
+
+    expect(lines.filter((line) => line.startsWith('warn: '))).toEqual([
+      'warn: The text of Snap screenshots may differ between machines: add --disable-lcd-text and --font-render-hinting=none to the launchOptions.args of the Chromium projects "chrome" and "phone"',
+    ]);
   });
 
   it('logs what Probara says at the screenshot limit of the plan, and never throws into Playwright', async () => {

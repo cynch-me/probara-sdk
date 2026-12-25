@@ -2,6 +2,7 @@
 import { basename, extname } from 'node:path';
 import type { TestCase, TestResult } from '@playwright/test/reporter';
 import {
+  isSnapAttachment,
   extractTitlePathCaseIds,
   hasFileExtension,
   linkedCaseIds,
@@ -13,7 +14,6 @@ import {
   type TestResultInput,
 } from '@probara/core';
 import { CASE_ANNOTATION, isMetadataAttachment, readMetadata } from './metadata.js';
-import { isSnapAttachment } from './snap.js';
 import { translateSteps } from './steps.js';
 
 export interface TranslationContext {

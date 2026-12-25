@@ -32,6 +32,50 @@ function chromiumInstalled(): boolean {
   }
 }
 
+describe.skipIf(!chromiumInstalled())('the options of probaraSnap on real Chromium pages', () => {
+  let fake: FakeProbara;
+  let workspace: Workspace;
+
+  beforeAll(async () => {
+    fake = await startFakeProbara({ token: TOKEN });
+    workspace = await createWorkspace();
+  }, TIMEOUT);
+
+  afterAll(async () => {
+    await fake.close();
+    await workspace.remove();
+  });
+
+  it(
+    'capture what they say and leave the page as it was, and the viewports of one name are screenshots of one build',
+    async () => {
+      const run = await workspace.playwright(
+        [
+          'test',
+          '--config',
+          'playwright.snap-capture.config.js',
+          '--reporter=line,@probara/playwright-reporter',
+        ],
+        probaraEnv(fake.baseUrl, { PROBARA_COMMIT: 'a'.repeat(40), PROBARA_BRANCH: 'feat/cart' }),
+      );
+
+      const output = run.stdout + run.stderr;
+      expect(output).toContain('10 passed');
+      expect(run.exitCode).toBe(0);
+      const sizes = fake
+        .snapBuilds()[0]
+        ?.screenshots.filter(({ name }) => name === 'sizes')
+        .map(({ viewport }) => viewport);
+      expect(sizes).toEqual([
+        { width: 500, height: 400 },
+        { width: 844, height: 390 },
+      ]);
+      expect(output).toContain('Probara Snap does not take 4 ARIA snapshots yet: left out');
+    },
+    TIMEOUT,
+  );
+});
+
 describe.skipIf(!chromiumInstalled())('probaraSnap on a real Chromium page', () => {
   let fake: FakeProbara;
   let workspace: Workspace;

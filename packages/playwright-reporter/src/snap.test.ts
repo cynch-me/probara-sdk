@@ -1,52 +1,22 @@
 import type { Page, TestInfo } from '@playwright/test';
+import { snapCapturesOf } from '@probara/core';
 import { describe, expect, it } from 'vitest';
-import {
-  createProbaraSnap,
-  readSnapScreenshots,
-  SNAP_CONTENT_TYPE,
-  SNAP_IMAGE_CONTENT_TYPE,
-  type ProbaraSnapOptions,
-} from './snap.js';
-
-type Attachment = TestInfo['attachments'][number];
-
-const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7]);
-
-/** The members of a Page the helper uses, recording what it did in order. */
-function fakePage(dark = false) {
-  const calls: { method: string; argument?: unknown }[] = [];
-  const page = {
-    evaluate: (expression: string) => {
-      calls.push({ method: 'evaluate', argument: expression });
-      return Promise.resolve(expression.includes('prefers-color-scheme') ? dark : undefined);
-    },
-    addStyleTag: ({ content }: { content: string }) => {
-      calls.push({ method: 'addStyleTag', argument: content });
-      return Promise.resolve({
-        evaluate: () => {
-          calls.push({ method: 'removeStyle' });
-          return Promise.resolve();
-        },
-      });
-    },
-    locator: (selector: string) => ({ selector }),
-    screenshot: (options: unknown) => {
-      calls.push({ method: 'screenshot', argument: options });
-      return Promise.resolve(PNG);
-    },
-    viewportSize: () => ({ width: 1280, height: 720 }),
-    context: () => ({ browser: () => ({ browserType: () => ({ name: () => 'webkit' }) }) }),
-  };
-  const of = (method: string) => calls.filter((call) => call.method === method);
-  return { page: page as unknown as Page, calls, of };
-}
+import { fakePage, png, type Attachment } from '../test/support/snap-fakes.js';
+import { createSnapHelpers, type ProbaraSnapOptions } from './snap.js';
 
 function setup() {
   let info = { attachments: [] as Attachment[] };
-  const snap = createProbaraSnap(() => info as unknown as TestInfo);
+  const { probaraSnap } = createSnapHelpers(() => info as unknown as TestInfo);
   return {
-    snap: (page: Page, name: string, options?: ProbaraSnapOptions) => snap(page, name, options),
+    snap: (page: Page, name: string, options?: ProbaraSnapOptions) =>
+      probaraSnap(page, name, options),
     attachments: () => info.attachments,
+    captures: () =>
+      snapCapturesOf(info.attachments, { automationKey: 'k' }).map((capture) => {
+        const taken = { ...capture };
+        delete taken.test;
+        return taken;
+      }),
     nextTest: () => {
       info = { attachments: [] };
     },
@@ -54,142 +24,129 @@ function setup() {
 }
 
 describe('probaraSnap', () => {
-  it('waits for the fonts, stops animations and hides the caret before it takes a PNG, then restores the page', async () => {
+  it('holds the page still, takes a PNG and gives the page back', async () => {
     const { page, calls, of } = fakePage();
 
-    await setup().snap(page, 'home');
+    await setup().snap(page, 'home', { hide: ['.clock'], remove: ['.ad'], fullPage: true });
 
-    expect(calls.map((call) => call.method)).toEqual([
-      'evaluate',
-      'addStyleTag',
-      'screenshot',
-      'removeStyle',
-      'evaluate',
-    ]);
-    expect(calls[0]?.argument).toContain('document.fonts.ready');
-    const css = of('addStyleTag')[0]?.argument as string;
-    expect(css).toMatch(/animation-duration: 0s !important/);
-    expect(css).toMatch(/transition-duration: 0s !important/);
-    expect(css).toMatch(/caret-color: transparent !important/);
+    expect(calls.map((call) => call.method)).toEqual(['hold', 'fix', 'screenshot', 'restore']);
+    expect(of('hold')[0]?.argument).toMatchObject({
+      fullPage: true,
+      viewports: false,
+      hide: ['.clock'],
+      remove: ['.ad'],
+    });
     expect(of('screenshot')[0]?.argument).toMatchObject({
       type: 'png',
-      fullPage: false,
+      fullPage: true,
       animations: 'disabled',
       caret: 'hide',
     });
   });
 
-  it('takes the full page when asked', async () => {
+  it('captures the viewport, not the whole page, by default', async () => {
     const { page, of } = fakePage();
 
-    await setup().snap(page, 'home', { fullPage: true });
+    await setup().snap(page, 'home');
 
-    expect(of('screenshot')[0]?.argument).toMatchObject({ fullPage: true });
+    expect(of('screenshot')[0]?.argument).toMatchObject({ fullPage: false });
   });
 
-  it('masks selectors, locators and data-probara-snap-mask elements; hides and removes by injected CSS', async () => {
+  it('gives the page back when Playwright cannot take the screenshot', async () => {
+    const { page, calls } = fakePage();
+    const broken = {
+      ...page,
+      screenshot: () => Promise.reject(new Error('Target closed')),
+    } as unknown as Page;
+
+    await expect(setup().snap(broken, 'home')).rejects.toThrow('Target closed');
+
+    expect(calls.at(-1)).toEqual({ method: 'restore' });
+  });
+
+  it('masks selectors, locators and the elements the page marks', async () => {
     const { page, of } = fakePage();
     const locator = { selector: 'role=img' };
 
+    await setup().snap(page, 'home', { mask: ['.avatar', locator as never] });
+
+    expect(of('screenshot')[0]?.argument).toMatchObject({
+      mask: [
+        { selector: '[data-probara-snap="blackout"]' },
+        { selector: '[data-probara-snap-mask]' },
+        { selector: '.avatar' },
+        locator,
+      ],
+    });
+  });
+
+  it('leaves the carets and the animations alone when asked, and passes the scale', async () => {
+    const { page, of } = fakePage();
+
     await setup().snap(page, 'home', {
-      mask: ['.avatar', locator as never],
-      hide: ['.clock', '#ad'],
-      remove: ['.cookie-banner'],
+      animations: 'allow',
+      stabilize: { hideCarets: false },
+      scale: 'css',
     });
 
     expect(of('screenshot')[0]?.argument).toMatchObject({
-      mask: [{ selector: '[data-probara-snap-mask]' }, { selector: '.avatar' }, locator],
+      animations: 'allow',
+      caret: 'initial',
+      scale: 'css',
     });
-    const css = of('addStyleTag')[0]?.argument as string;
-    expect(css).toContain(
-      '[data-probara-snap-hide], .clock, #ad { visibility: hidden !important; }',
-    );
-    expect(css).toContain('.cookie-banner { display: none !important; }');
   });
 
   it('attaches the PNG with its name, browser, viewport, color scheme and threshold for the reporter', async () => {
-    const { snap, attachments } = setup();
+    const { snap, captures } = setup();
 
-    await snap(fakePage(true).page, 'home', { threshold: 0.2 });
-    await snap(fakePage().page, 'cart');
+    await snap(fakePage({ dark: true }).page, 'home', { threshold: 0.2 });
+    await snap(fakePage({ viewport: null }).page, 'cart');
 
-    expect(attachments().map(({ name, contentType }) => [name, contentType])).toEqual([
-      ['_probara_snap', SNAP_CONTENT_TYPE],
-      ['_probara_snap', SNAP_IMAGE_CONTENT_TYPE],
-      ['_probara_snap', SNAP_CONTENT_TYPE],
-      ['_probara_snap', SNAP_IMAGE_CONTENT_TYPE],
-    ]);
-    expect(readSnapScreenshots(attachments())).toEqual([
+    expect(captures()).toEqual([
       {
         name: 'home',
         browser: 'webkit',
         viewport: { width: 1280, height: 720 },
+        document: { width: 1280, height: 2000 },
+        mediaType: 'screen',
         colorMode: 'dark',
         threshold: 0.2,
-        body: PNG,
+        body: png(7),
       },
       {
         name: 'cart',
         browser: 'webkit',
-        viewport: { width: 1280, height: 720 },
+        document: { width: 1280, height: 2000 },
+        mediaType: 'screen',
         colorMode: 'light',
-        body: PNG,
+        body: png(7),
       },
     ]);
   });
 
   it('attaches the browser version and the page of an http or https URL, and leaves out any other page', async () => {
-    const { snap, attachments } = setup();
-    const at = (url: string) => {
-      const { page } = fakePage();
-      return {
-        ...page,
-        url: () => url,
-        context: () => ({
-          browser: () => ({ browserType: () => ({ name: () => 'webkit' }), version: () => '18.2' }),
-        }),
-      } as unknown as Page;
-    };
+    const { snap, captures } = setup();
+    const browser = { name: 'webkit', version: '18.2' };
 
-    await snap(at('https://shop.test/cart?step=2'), 'cart');
-    await snap(at('about:blank'), 'blank');
+    await snap(fakePage({ url: 'https://shop.test/cart?step=2', browser }).page, 'cart');
+    await snap(fakePage({ browser }).page, 'blank');
 
-    expect(readSnapScreenshots(attachments())).toEqual([
-      {
-        name: 'cart',
-        browser: 'webkit',
-        browserVersion: '18.2',
-        url: 'https://shop.test/cart?step=2',
-        viewport: { width: 1280, height: 720 },
-        colorMode: 'light',
-        body: PNG,
-      },
-      {
-        name: 'blank',
-        browser: 'webkit',
-        browserVersion: '18.2',
-        viewport: { width: 1280, height: 720 },
-        colorMode: 'light',
-        body: PNG,
-      },
-    ]);
+    const [cart, blank] = captures();
+    expect(cart).toMatchObject({ browserVersion: '18.2', url: 'https://shop.test/cart?step=2' });
+    expect(blank).toMatchObject({ browserVersion: '18.2' });
+    expect(blank).not.toHaveProperty('url');
   });
 
-  it('reads a screenshot a merged blob report holds as a file', () => {
-    const meta = {
-      name: '_probara_snap',
-      contentType: SNAP_CONTENT_TYPE,
-      body: Buffer.from(JSON.stringify({ name: 'home' })),
-    };
-    const image = {
-      name: '_probara_snap',
-      contentType: SNAP_IMAGE_CONTENT_TYPE,
-      path: '/blob/a.png',
-    };
+  it('names Electron, which has no browser, from the user agent of its window', async () => {
+    const { snap, captures } = setup();
+    const userAgent = 'Mozilla/5.0 Chrome/140.0.0.0 Electron/38.1.2 Safari/537.36';
 
-    expect(readSnapScreenshots([meta, image])).toEqual([{ name: 'home', path: '/blob/a.png' }]);
-    expect(readSnapScreenshots([meta])).toEqual([]);
-    expect(readSnapScreenshots([{ ...meta, body: Buffer.from('not json') }, image])).toEqual([]);
+    await snap(fakePage({ browser: null, userAgent, viewport: null }).page, 'window');
+    await snap(fakePage({ browser: null }).page, 'persistent');
+
+    const [window, persistent] = captures();
+    expect(window).toMatchObject({ browser: 'electron', browserVersion: '38.1.2' });
+    expect(persistent).not.toHaveProperty('browser');
   });
 
   it('throws on a name already used in the test, and takes it again in another test', async () => {
@@ -205,7 +162,7 @@ describe('probaraSnap', () => {
     await expect(snap(fakePage().page, 'home')).resolves.toBeUndefined();
   });
 
-  it('throws on a name that is not a non-blank string of at most 255 characters, and on a threshold outside 0 to 1', async () => {
+  it('refuses a wrong name or option before it touches the page', async () => {
     const { snap, attachments } = setup();
     const { page, calls } = fakePage();
 
@@ -215,16 +172,23 @@ describe('probaraSnap', () => {
     await expect(snap(page, 'home', { threshold: 1.5 })).rejects.toThrow(
       'probaraSnap(): threshold must be a number from 0 to 1',
     );
+    await expect(snap(page, 'home', { hasText: 'Pay' })).rejects.toThrow('need an element');
+    await expect(
+      snap(page, 'home', { element: '.a', clip: { x: 0, y: 0, width: 1, height: 1 } }),
+    ).rejects.toThrow('clip needs a page');
+    await expect(
+      snap(fakePage({ viewport: null }).page, 'home', { viewports: ['iphone-14'] }),
+    ).rejects.toThrow('viewports needs a page with a viewport');
     expect(calls).toEqual([]);
     expect(attachments()).toEqual([]);
   });
 
   it('throws outside a test', async () => {
-    const snap = createProbaraSnap(() => {
+    const { probaraSnap } = createSnapHelpers(() => {
       throw new Error('test.info() can only be called while test is running');
     });
 
-    await expect(snap(fakePage().page, 'home')).rejects.toThrow(
+    await expect(probaraSnap(fakePage().page, 'home')).rejects.toThrow(
       'probaraSnap() only works while a test runs (in a test, a hook or a fixture)',
     );
   });

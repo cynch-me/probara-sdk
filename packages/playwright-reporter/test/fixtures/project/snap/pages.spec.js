@@ -3,10 +3,30 @@
 import { expect, test } from '@playwright/test';
 import { probaraSnap } from '@probara/playwright-reporter';
 
+/** The page side of a capture, which settles at once. */
+const HELD = {
+  hold() {},
+  pending: () => [],
+  fix() {},
+  conceal() {},
+  facts: () => ({
+    viewport: { width: 1280, height: 720 },
+    document: { width: 1280, height: 720 },
+    colorMode: 'light',
+    mediaType: 'screen',
+    url: 'https://shop.test/pages',
+    userAgent: '',
+  }),
+  restore() {},
+};
+
 function pageOf(seed) {
   return {
     evaluate: async () => false,
-    addStyleTag: async () => ({ evaluate: async () => undefined }),
+    evaluateHandle: async () => ({
+      evaluate: async (run, argument) => run(HELD, argument),
+      dispose: async () => undefined,
+    }),
     locator: (selector) => ({ selector }),
     screenshot: async () => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, seed]),
     viewportSize: () => ({ width: 1280, height: 720 }),

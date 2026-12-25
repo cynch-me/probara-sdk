@@ -21,7 +21,7 @@ function stateOf(page) {
   return page.evaluate(() => {
     const styleOf = (selector) => getComputedStyle(document.querySelector(selector));
     return {
-      styles: document.querySelectorAll('style').length,
+      styles: document.adoptedStyleSheets.length,
       animation: styleOf('.spin').animationDuration,
       caret: styleOf('.field').caretColor,
       clock: styleOf('.clock').visibility,
@@ -73,8 +73,8 @@ test('captures a still page and restores it', async ({ page }) => {
     },
   ]);
   expect(options.map((given) => [given.fullPage, given.mask.length])).toEqual([
-    [false, 1],
-    [true, 2],
+    [false, 2],
+    [true, 3],
   ]);
   expect(await stateOf(page)).toEqual(before);
 });

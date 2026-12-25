@@ -1188,6 +1188,8 @@ function activeReporter(
           ownersOf,
         });
         conversion.warnings.unshift(...warnings);
+        const { output } = conversion.entry;
+        if (output !== undefined) conversion.entry.output = redact(output, configSecrets(config));
         return { copy, original: { ...copy, status: input.status }, conversion, filtered };
       });
     } catch (error) {

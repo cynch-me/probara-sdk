@@ -14,18 +14,18 @@ shows how each part of a report is read, then how each framework should write it
 
 ## From JUnit elements to results
 
-| JUnit                                          | Probara                                                                |
-| ---------------------------------------------- | ---------------------------------------------------------------------- |
-| `<testsuites>` or a single root `<testsuite>`  | One import. Every file of the command goes into the same run.          |
-| `<testsuite>`, nested ones included            | A group of testcases. Its `timestamp` is when they ran.                |
-| `<testcase>`                                   | One result, or one per case it links to ([linking](linking.md)).       |
-| `classname`, `name` (and `file`)               | The title path, file and automation key, per [dialect](#dialects)      |
-| `time` (seconds)                               | The duration, in milliseconds (rounded)                                |
-| `<failure>`, `<error>`, `<skipped>`, none      | The status (see below)                                                 |
-| `message` and text of the outcome element      | The notes: the message, then the stack or output                       |
-| `<system-out>`, `<system-err>` of the testcase | Scanned for attachments; attached as text files with `--attach-output` |
-| `<property name="probara_case">`               | Case ids ([linking](linking.md#the-probara_case-property))             |
-| `<property name="probara_attachment">`         | A file to attach ([attachments](attachments.md))                       |
+| JUnit                                          | Probara                                                           |
+| ---------------------------------------------- | ----------------------------------------------------------------- |
+| `<testsuites>` or a single root `<testsuite>`  | One import. Every file of the command goes into the same run.     |
+| `<testsuite>`, nested ones included            | A group of testcases. Its `timestamp` is when they ran.           |
+| `<testcase>`                                   | One result, or one per case it links to ([linking](linking.md)).  |
+| `classname`, `name` (and `file`)               | The title path, file and automation key, per [dialect](#dialects) |
+| `time` (seconds)                               | The duration, in milliseconds (rounded)                           |
+| `<failure>`, `<error>`, `<skipped>`, none      | The status (see below)                                            |
+| `message` and text of the outcome element      | The notes: the message, then the stack or output                  |
+| `<system-out>`, `<system-err>` of the testcase | Its end is the output of a failed result ([output](#output))      |
+| `<property name="probara_case">`               | Case ids ([linking](linking.md#the-probara_case-property))        |
+| `<property name="probara_attachment">`         | A file to attach ([attachments](attachments.md))                  |
 
 Other properties, suite-level output and the counts on `<testsuite>` are not read. A testcase
 without a `name`, or whose name holds no title (a Playwright name of only `›`), is skipped with a
@@ -55,8 +55,10 @@ Without those options, most tools write only the final attempt: a flaky test is 
 
 ### Output
 
-`<system-out>` and `<system-err>` are not copied into the notes. The CLI reads them for
-`[[ATTACHMENT|path]]` lines, and `--attach-output` attaches them as `system-out.txt` and
+A failed or blocked result carries what the test printed: the last 16,000 characters of its
+`<system-out>`, then its `<system-err>`. An attempt that has its own (a Surefire rerun) carries that one.
+They are not copied into the notes. The CLI also reads them for `[[ATTACHMENT|path]]` lines, and
+`--attach-output` attaches them as `system-out.txt` and
 `system-err.txt` ([attachments](attachments.md#test-output)).
 
 ### Suites of created cases

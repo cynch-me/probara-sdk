@@ -4,6 +4,7 @@
  */
 import {
   emptyMetadata,
+  endOfOutputFiles,
   linkedCaseIds,
   metadataResultFields,
   normalizeTestFile,
@@ -64,6 +65,8 @@ export function toResultInput(
   const metadata = details?.metadata ?? emptyMetadata();
   const steps = details?.steps ?? [];
   const attachments = details?.attachments ?? [];
+  const output =
+    attempt.status === 'failed' ? endOfOutputFiles(details?.outputFiles ?? []) : undefined;
   return {
     identity,
     status: statusOf(attempt.status),
@@ -81,6 +84,7 @@ export function toResultInput(
     ...(errors.length === 0 ? {} : { error: [...errors] }),
     ...(attempt.status === 'todo' ? { notes: 'Todo' } : {}),
     ...(attachments.length === 0 ? {} : { attachments }),
+    ...(output === undefined ? {} : { output }),
     ...(steps.length === 0 ? {} : { steps }),
   };
 }

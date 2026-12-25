@@ -69,7 +69,7 @@ attached.
   never writes any.
 
 It is off by default: every result with files costs requests (see below), and output is often
-large.
+large. A failed result carries the last 16,000 characters of its output without it.
 
 ## Limits
 

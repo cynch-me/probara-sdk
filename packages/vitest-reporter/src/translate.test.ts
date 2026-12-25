@@ -319,6 +319,15 @@ describe('toResultInput, for the console output of an execution', () => {
     ]);
   });
 
+  it('sends what a failed execution printed, in the order it was written', () => {
+    const logs = [
+      { type: 'stderr' as const, content: 'careful\n', time: 1 },
+      { type: 'stdout' as const, content: 'hello\n', time: 2 },
+    ];
+    expect(resultOf(reported({ logs, state: 'failed' }), context).output).toBe('careful\nhello');
+    expect(resultOf(reported({ logs }), context)).not.toHaveProperty('output');
+  });
+
   it('attaches no output to an execution that wrote none', () => {
     expect(resultOf(reported({ logs: [] }), context).attachments).toBeUndefined();
   });

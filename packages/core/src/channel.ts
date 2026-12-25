@@ -56,6 +56,8 @@ export type ChannelLine =
       source?: string;
       /** A body: `text` for a string, `bytes` for bytes. */
       body?: 'text' | 'bytes';
+      /** The adapter captured it: a stream of what the test printed. */
+      output?: true;
     })
   | { type: 'warning'; message: string; file?: string; test?: string }
   /** The setup file ran in the test file `file`. */

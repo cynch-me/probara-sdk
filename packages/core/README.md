@@ -644,7 +644,11 @@ The status is `excused` (exit code 0) only when the project uses quarantine, eve
 quarantined test, `otherFailures` is empty and Probara recorded those results. Otherwise it is `blocked`,
 `unavailable` (Probara could not say what is quarantined), `off` or `dry_run`, and the exit code is the
 original one. An adapter must list whatever it cannot explain in `otherFailures`: a failure is never
-excused by omission. Core logs the decision with the names, the reasons and the links.
+excused by omission. Core logs the decision with the names, the reasons and the links; each test of the
+summary has the message of its `error`.
+
+Give a result what the test printed in `output`: core sends the last 16,000 characters of it, for a failed
+or blocked result only, without the API token.
 
 The quarantined tests are those of the place the results go to: the environment and configurations of
 `run`, by name or by ULID, or those of the reused run (`run.ulid`, `run.ulids`).

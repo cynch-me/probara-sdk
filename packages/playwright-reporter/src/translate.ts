@@ -2,6 +2,7 @@
 import { basename, extname } from 'node:path';
 import type { TestCase, TestResult } from '@playwright/test/reporter';
 import {
+  endOfOutput,
   extractTitlePathCaseIds,
   hasFileExtension,
   linkedCaseIds,
@@ -111,6 +112,13 @@ function fileOf({ name, contentType, path, body }: PlaywrightAttachment): Attach
   };
 }
 
+/** What the attempt wrote to one stream. */
+function bytesOf(chunks: TestResult['stdout']): Buffer {
+  return Buffer.concat(
+    chunks.map((chunk) => (typeof chunk === 'string' ? Buffer.from(chunk) : chunk)),
+  );
+}
+
 /**
  * Every attachment with a file or a body (screenshots, videos, traces, `testInfo.attach`...), but
  * those a step took (`claimed`).
@@ -133,9 +141,7 @@ function attachmentsOf(
       ['stdout.log', result.stdout],
       ['stderr.log', result.stderr],
     ] as const) {
-      const body = Buffer.concat(
-        chunks.map((chunk) => (typeof chunk === 'string' ? Buffer.from(chunk) : chunk)),
-      );
+      const body = bytesOf(chunks);
       if (body.length > 0) attachments.push({ name, contentType: 'text/plain', body });
     }
   }
@@ -221,6 +227,12 @@ export function toAttempt(
   const notes = skipNoteOf(annotations, status);
   const { steps, claimed, caseSteps } = translateSteps(result.steps, metadata.steps, fileOf);
   const attachments = attachmentsOf(result, context, claimed);
+  const output =
+    context.captureOutput && status === 'failed'
+      ? endOfOutput(
+          [result.stdout, result.stderr].map((chunks) => bytesOf(chunks).toString('utf8')),
+        )
+      : undefined;
 
   const input: TestResultInput = {
     identity: titled.identity,
@@ -233,6 +245,7 @@ export function toAttempt(
     durationMs: result.duration,
     startedAt: result.startTime,
     ...(errors.length === 0 ? {} : { error: errors }),
+    ...(output === undefined ? {} : { output }),
     ...(notes === undefined ? {} : { notes }),
     ...(attachments.length === 0 ? {} : { attachments }),
     ...(steps.length === 0 ? {} : { steps }),

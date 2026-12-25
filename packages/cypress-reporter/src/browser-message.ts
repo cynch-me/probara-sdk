@@ -97,6 +97,8 @@ export interface BrowserAttachment {
     /** The base name of the file it was read from; none for a body. */
     source?: string;
     body: 'text' | 'bytes';
+    /** What the test printed, captured by the support file. */
+    output?: true;
   };
   /** The body of a `text` attachment. */
   text?: string;

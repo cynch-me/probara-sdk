@@ -17,6 +17,10 @@ Outside a CI, the branch and the commit come from git. A CI without a run id war
 `PROBARA_CI_RUN_ID`. Each result carries its attempt, its error,
 its file relative to the repository and the code owners of that file (`CODEOWNERS`).
 
+A failed result carries the last 16,000 characters of what the test printed: `<system-out>` and
+`<system-err>` in the imports, and the console in the Playwright, Jest, Vitest and Cypress reporters
+with `captureOutput`, which stays off by default.
+
 New options: `variant` (`PROBARA_VARIANT`), `codeowners` (`PROBARA_CODEOWNERS`), and in `source`
 `ci`, `pullRequestUrl`, `ciJobUrl` and `shard`. A result can name the path its owners are looked up by (`ownersPath`). Each field of `source` has a `PROBARA_*` variable.
 The `is_flaky` case field is gone: Probara works it out from the results.

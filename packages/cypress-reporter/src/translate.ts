@@ -4,6 +4,7 @@
  */
 import {
   emptyMetadata,
+  endOfOutputFiles,
   extractTitlePathCaseIds,
   linkedCaseIds,
   metadataResultFields,
@@ -94,6 +95,8 @@ export function toResultInput(
   const metadata = details?.metadata ?? emptyMetadata();
   const steps = details?.steps ?? [];
   const attachments = details?.attachments ?? [];
+  const output =
+    statusOf(test.outcome) === 'failed' ? endOfOutputFiles(details?.outputFiles ?? []) : undefined;
   const fields = metadataResultFields(metadata, {
     caseIds: linkedCaseIds(metadata.ids, ids),
     caseSteps: details?.caseSteps ?? [],
@@ -122,6 +125,7 @@ export function toResultInput(
     ...(startedAt === undefined ? {} : { startedAt: new Date(startedAt) }),
     ...(test.error === undefined ? {} : { error: [errorText(test.error)] }),
     ...(attachments.length === 0 ? {} : { attachments }),
+    ...(output === undefined ? {} : { output }),
     ...(steps.length === 0 ? {} : { steps }),
   };
 }

@@ -223,6 +223,12 @@ export const MAX_ERROR_MESSAGE_LENGTH = 4000;
 /** The type of the error of a result (`error.type`: at most 200). */
 export const MAX_ERROR_TYPE_LENGTH = 200;
 
+/**
+ * What a failed result printed (`output`). Not in the OpenAPI schema (in its description): the server
+ * keeps the last 16,000 characters.
+ */
+export const MAX_OUTPUT_LENGTH = 16_000;
+
 /** Code owners of a result (`owners`: at most 20). */
 export const MAX_OWNERS = 20;
 

@@ -31,6 +31,7 @@ import {
   type TestError,
   type TestStepInput,
 } from './result-details.js';
+import { endOfOutput } from './test-output.js';
 import { stripAnsi, toMultiline, toSingleLine, toWellFormed, truncate } from './text.js';
 
 export {
@@ -72,6 +73,11 @@ export interface TestResultInput {
    * test, in order). `null` counts as no error.
    */
   error?: TestError | readonly TestError[] | null;
+  /**
+   * What the test printed. Sent only for a failed or blocked result, and only its last 16,000
+   * characters.
+   */
+  output?: string;
   /**
    * Whether the execution failed because its time ran out. When left out, core reads it from the
    * error, for the messages the test frameworks write.
@@ -381,6 +387,10 @@ export function toReportEntry(
   if (input.repeat !== undefined) entry.repeat = input.repeat;
   const error = toEntryError(input);
   if (error !== undefined) entry.error = error;
+  if (input.output !== undefined && (input.status === 'failed' || input.status === 'blocked')) {
+    const output = endOfOutput([input.output]);
+    if (output !== undefined) entry.output = output;
+  }
   const repositoryRoot = context.repositoryRoot ?? rootDir;
   const file = repositoryPath(input.file ?? input.identity.file, rootDir, repositoryRoot);
   if (file !== undefined) entry.file = file;

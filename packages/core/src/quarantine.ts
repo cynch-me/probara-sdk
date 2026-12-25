@@ -40,6 +40,8 @@ export interface QuarantineFailure {
   title: string;
   automationKey?: string;
   caseDisplayId?: string;
+  /** The message of the error the test failed with. */
+  error?: string;
 }
 
 /** A failure that does not block, and why. */
@@ -108,11 +110,12 @@ export interface Judgement {
 }
 
 function labelOf(failure: JudgedFailure): QuarantineFailure {
-  const { automationKey, caseDisplayId } = failure.entries[0]?.entry ?? {};
+  const { automationKey, caseDisplayId, error } = failure.entries[0]?.entry ?? {};
   return {
     title: failure.title,
     ...(automationKey === undefined ? {} : { automationKey }),
     ...(caseDisplayId === undefined ? {} : { caseDisplayId }),
+    ...(error?.message === undefined ? {} : { error: error.message }),
   };
 }
 

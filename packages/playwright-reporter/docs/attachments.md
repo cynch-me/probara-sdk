@@ -161,6 +161,8 @@ stdout.log text/plain
 stderr.log text/plain
 ```
 
+The last 16,000 characters of the output of a failed attempt also go with its result, next to the error.
+
 ## Limits and what is skipped
 
 | Limit                                      | What happens                                               |

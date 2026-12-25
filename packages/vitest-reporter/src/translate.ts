@@ -6,6 +6,7 @@
 import {
   detailsOf,
   emptyMetadata,
+  endOfOutput,
   hasFileExtension,
   linkedCaseIds,
   metadataResultFields,
@@ -272,6 +273,11 @@ export function toResultInput(
     context,
   );
   const notes = notesOf(test);
+  // Both streams in the order they were written.
+  const output =
+    test.state === 'failed'
+      ? endOfOutput([(test.logs ?? []).map(({ content }) => content).join('')])
+      : undefined;
   const metadata = metadataResultFields(
     { ...details.metadata, tags: distinct([...details.metadata.tags, ...(test.tags ?? [])]) },
     {
@@ -298,6 +304,7 @@ export function toResultInput(
     ...(test.durationMs === undefined ? {} : { durationMs: test.durationMs }),
     ...(test.startedAt === undefined ? {} : { startedAt: new Date(test.startedAt) }),
     ...(test.state === 'failed' && test.errors.length > 0 ? { error: errorsOf(test.errors) } : {}),
+    ...(output === undefined ? {} : { output }),
     ...(attachments.length === 0 ? {} : { attachments }),
     ...(notes === undefined ? {} : { notes }),
   };

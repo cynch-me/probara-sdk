@@ -118,6 +118,7 @@ export {
   type StepError,
 } from './channel.js';
 export { detailsOf, type AttemptDetails } from './channel-details.js';
+export { endOfOutput, endOfOutputFiles } from './test-output.js';
 export {
   detectCiSource,
   detectSnapCiSource,

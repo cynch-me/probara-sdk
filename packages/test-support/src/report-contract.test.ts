@@ -46,6 +46,8 @@ describe('reportIssues', () => {
 
   it('refuses unknown keys, and parameters the server refuses', () => {
     expect(reportIssues(report({ extra: 1 }))).toEqual(['results[0]: unrecognized keys extra']);
+    expect(reportIssues(report({ output: 'hello' }))).toEqual([]);
+    expect(reportIssues(report({ output: 1 }))).toEqual(['results[0].output: must be a string']);
     expect(reportIssues(report({ parameters: { a: '1', ' a ': '2' } }))).toEqual([
       'results[0].parameters. a : repeats another name once trimmed',
     ]);

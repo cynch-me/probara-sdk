@@ -1,5 +1,6 @@
 import {
   CASE_ANNOTATION,
+  endOfOutput,
   extractTitlePathCaseIds,
   fanOutByCase,
   parseCaseIdList,
@@ -8,7 +9,12 @@ import {
   type TestResultInput,
 } from '@probara/core';
 import { dirname, resolve } from 'node:path';
-import { outputAttachments, referencedPaths, resolveAttachment } from './attachments.js';
+import {
+  outputAttachments,
+  outputText,
+  referencedPaths,
+  resolveAttachment,
+} from './attachments.js';
 import {
   DIALECT_MAPPINGS,
   detectDialect,
@@ -80,12 +86,19 @@ interface Context {
 /** One execution of a testcase. */
 type Execution = Partial<TestResultInput> & { status: ResultStatus };
 
+/** The end of what is in the `<system-out>` and `<system-err>` of an element. */
+function printedBy({ systemOut, systemErr }: JUnitTestCase | JUnitOutcome): string | undefined {
+  return endOfOutput([systemOut, systemErr].map((parts) => outputText(parts) ?? ''));
+}
+
 function failureOf(outcome: JUnitOutcome, context: Context): Execution {
   const isError = outcome.kind.toLowerCase().endsWith('error');
   const error = context.mapping.error(outcome);
+  const output = printedBy(outcome);
   return {
     status: isError ? (context.options.errorStatus ?? 'failed') : 'failed',
     ...(error === undefined ? {} : { error }),
+    ...(output === undefined ? {} : { output }),
   };
 }
 
@@ -200,11 +213,13 @@ function convertTestCase(
   const executions = executionsOf(testcase, context);
   // The report has one duration and one set of files: they belong to the execution it is about.
   const main = isFailedCase(testcase) ? 0 : executions.length - 1;
+  const printed = isFailedCase(testcase) ? printedBy(testcase) : undefined;
   return executions.map((execution, index) => ({
     test: JSON.stringify([suite.name, identity]),
     // One result per linked case, as core sends them, so the counts and the dry run match the import.
     results: fanOutByCase({
       identity,
+      ...(printed === undefined || index !== main ? {} : { output: printed }),
       ...execution,
       ...(executions.length === 1 ? {} : { attempt: index + 1 }),
       ...(file === undefined || parts.file !== undefined ? {} : { file: file.trim() }),

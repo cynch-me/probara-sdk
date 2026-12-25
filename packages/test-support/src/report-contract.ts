@@ -284,6 +284,7 @@ const ENTRY_KEYS = [
   'attempt',
   'error',
   'file',
+  'output',
   'owners',
   'quarantined',
   'repeat',
@@ -371,7 +372,11 @@ function checkUpload(issues: Issues, upload: unknown): void {
 
 /** What an entry says for stability (`ReportExecutionShape`). */
 function checkExecution(issues: Issues, entry: Json, path: string): void {
-  const { attempt, error, file, owners, quarantined, repeat } = entry;
+  const { attempt, error, file, output, owners, quarantined, repeat } = entry;
+  // The server keeps the end of a longer one.
+  if (output !== undefined && typeof output !== 'string') {
+    issues.add(`${path}.output`, 'must be a string');
+  }
   if (
     attempt !== undefined &&
     (typeof attempt !== 'number' || !Number.isInteger(attempt) || attempt < 1 || attempt > 1000)

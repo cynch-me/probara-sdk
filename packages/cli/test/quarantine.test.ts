@@ -234,6 +234,10 @@ describe('probara import junit --fail-on-failed-tests', () => {
       tests: { failed: 1, passed: 1 },
       summary: { quarantine: { status: 'excused', originalExitCode: 3, exitCode: 0 } },
     });
+    await importReport(ANOTHER_FAILURE, ['--summary-file', 'out/summary.json']);
+    expect(JSON.parse(readFileSync(join(dir, 'out/summary.json'), 'utf8'))).toMatchObject({
+      summary: { quarantine: { blocking: [{ title: 'Cart > ships', error: 'ships broke' }] } },
+    });
     expect((await cli(['import', 'junit', 'none/*.xml'])).exitCode).toBe(2);
     expect((await cli(['import', 'junit', 'none/*.xml', '--allow-empty'])).exitCode).toBe(0);
   });

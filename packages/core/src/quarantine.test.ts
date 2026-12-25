@@ -137,6 +137,7 @@ describe('quarantine', () => {
           status: 'flaky',
           source: 'automatic',
           url: 'https://app.probara.test/projects/SHOP?case=SHOP-1',
+          error: 'pays failed',
         },
       ],
       blocking: [],
@@ -178,13 +179,20 @@ describe('quarantine', () => {
     expect(quarantine).toMatchObject({
       status: 'blocked',
       quarantined: [{ title: 'Cart > pays' }],
-      blocking: [{ title: 'Cart > ships' }],
+      blocking: [{ title: 'Cart > ships', error: 'ships failed' }],
       exitCode: 1,
     });
     expect(entries.map((entry) => entry.quarantined)).toEqual([true, undefined]);
     expect(reports).toHaveLength(1);
     expect(reports[0]?.upload).toMatchObject({ finished: true, originalExitCode: 1, exitCode: 1 });
     expect(lines).toContain('info:   - Cart > ships');
+  });
+
+  it('never sends the API token a test printed', async () => {
+    const leaky = failed('pays', { output: `Authorization: Bearer ${ENV.PROBARA_API_TOKEN}\n` });
+    const { entries } = await run([leaky], { failures: [leaky], originalExitCode: 1 });
+    expect(entries[0]?.output).toMatch(/^Authorization: Bearer /);
+    expect(entries[0]?.output).not.toContain('S3CRET');
   });
 
   it('blocks on anything else that failed, and on an exit code nothing explains', async () => {

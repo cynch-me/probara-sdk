@@ -302,6 +302,15 @@ describe('toResultInput attachments', () => {
     ]);
   });
 
+  it('sends what a failed attempt printed, only with captureOutput', () => {
+    const printed = { stdout: ['hello ', Buffer.from('there\n')], stderr: ['careful\n'] };
+    const failed = fakeResult({ ...printed, status: 'failed' });
+    const capture = { ...context, captureOutput: true };
+    expect(toResultInput(fakeTest(), failed, capture).output).toBe('hello there\ncareful');
+    expect(toResultInput(fakeTest(), failed, context)).not.toHaveProperty('output');
+    expect(toResultInput(fakeTest(), fakeResult(printed), capture)).not.toHaveProperty('output');
+  });
+
   it('adds no log for an empty stream, and none at all without captureOutput', () => {
     const result = fakeResult({ stdout: ['only stdout'], stderr: [] });
     expect(

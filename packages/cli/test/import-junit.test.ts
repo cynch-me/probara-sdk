@@ -563,6 +563,32 @@ describe('probara import junit: flags, environment and precedence', () => {
     expect(names).toContain('system-err.txt');
   });
 
+  it('sends what a failed test printed, without --attach-output', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'probara-cli-'));
+    await writeFile(
+      join(dir, 'out.xml'),
+      `<testsuite>
+        <testcase classname="Cart" name="pays"><failure message="declined"/>
+          <system-out>Opening the cart
+[[ATTACHMENT|gone.png]]
+</system-out><system-err>Declined</system-err></testcase>
+        <testcase classname="Cart" name="adds"><system-out>adding</system-out></testcase>
+        <testcase classname="Cart" name="ships"><failure message="first"/>
+          <rerunFailure message="second"><system-out>second run</system-out></rerunFailure>
+          <system-out>first run</system-out></testcase>
+      </testsuite>`,
+    );
+    await importJunit([join(dir, 'out.xml')]);
+    await rm(dir, { recursive: true, force: true });
+
+    expect(entries().map(({ status, attempt, output }) => [status, attempt, output])).toEqual([
+      ['failed', undefined, 'Opening the cart\nDeclined'],
+      ['passed', undefined, undefined],
+      ['failed', 1, 'first run'],
+      ['failed', 2, 'second run'],
+    ]);
+  });
+
   it('reads the dialect from --dialect instead of detecting it', async () => {
     await importJunit(['playwright/junit.xml', '--dialect', 'generic', '--no-attachments']);
 

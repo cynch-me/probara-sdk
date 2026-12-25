@@ -104,7 +104,8 @@ script. Wrap one test command, and run the other checks in their own step.
 | Accept that no report file was written | `--allow-empty` on an import                                         |
 
 `summary.quarantine.status` is `excused`, `blocked`, `dry_run`, `off` or `unavailable`, next to the
-`quarantined` and `blocking` tests, the `otherFailures`, and `originalExitCode` and `exitCode`.
+`quarantined` and `blocking` tests, the `otherFailures`, and `originalExitCode` and `exitCode`. Each test
+has its `title`, its `automationKey` and the message of its `error`.
 
 ## Matrix jobs: set the variant
 

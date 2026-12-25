@@ -199,7 +199,7 @@ export function appendLine(dir: string, line: ChannelLine): void {
 export function attachText(
   dir: string,
   ref: AttemptRef,
-  attachment: { name: string; contentType: string; text: string },
+  attachment: { name: string; contentType: string; text: string; output?: true },
 ): void {
   const copy = randomUUID();
   writeFileSync(join(dir, FILES_FOLDER, copy), attachment.text);
@@ -210,5 +210,6 @@ export function attachText(
     contentType: attachment.contentType,
     copy,
     body: 'text',
+    ...(attachment.output === undefined ? {} : { output: attachment.output }),
   });
 }

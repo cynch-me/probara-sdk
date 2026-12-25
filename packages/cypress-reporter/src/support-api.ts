@@ -702,6 +702,7 @@ export function installOutputCapture(context: SupportContext, send: OutputSend):
               name: ATTACHMENTS[stream],
               contentType: 'text/plain',
               body: 'text',
+              output: true,
             },
             text,
           });

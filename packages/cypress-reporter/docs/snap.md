@@ -168,7 +168,7 @@ name (`cypress/e2e/cart.cy.js total`), and is linked to no test. It gets none of
 
 ## Not sent yet
 
-Probara Snap does not take `baseName`, `description`, `diff` and `tag` yet: the screenshot is sent without
+Probara Snap does not take `description`, `diff` and `tag` yet: the screenshot is sent without
 them, with one warning.
 
 ## The commit and the branch
@@ -176,26 +176,34 @@ them, with one warning.
 A build belongs to a commit and a branch, read from the CI ([run references](configuration.md#run-references)), and
 to the pull or merge request the CI names. Probara Snap reads more than a run does:
 
-- The commit of a pull request is its head, never the merge commit a CI builds: that is where the
-  status of the build goes. On GitHub Actions this holds for `pull_request`,
+- The commit of a pull request is its head, which is where the status of the build goes. The merge
+  commit a CI builds is sent beside it, as the commit the screenshots are of. On GitHub Actions this holds for `pull_request`,
   `pull_request_target`, `workflow_run` and `check_run`. A merge queue run (`merge_group`) keeps its
   own commit and queue branch, with the branch it merges into as the base branch and the number of
-  its pull request.
+  its pull request. GitHub names only the last one of a group: give the others with
+  `PROBARA_SNAP_MERGE_QUEUE_PULL_REQUESTS=41,42`.
 - On a GitHub `push`, the open pull request of the commit is looked up when the job has
   `GITHUB_TOKEN` in its environment (with `pull-requests: read`), except on the default branch.
+- The title and the author of the commit, the CI and its run, and how the tests of the job ended are
+  sent with the build. The email of the author is not.
 - Travis CI, Bitrise and Heroku CI are read too. Outside a CI, the commit and the branch are the ones
   git has checked out.
 
 Each value has an override. The option wins over its variable, and the variable over the CI:
 
-| Value        | Option            | Variable                    |
-| ------------ | ----------------- | --------------------------- |
-| Commit       | `source.commit`   | `PROBARA_COMMIT`            |
-| Branch       | `source.branch`   | `PROBARA_BRANCH`            |
-| Pull request | `snapPullRequest` | `PROBARA_SNAP_PULL_REQUEST` |
-| Base branch  | `snapBaseBranch`  | `PROBARA_SNAP_BASE_BRANCH`  |
-| Build name   | `snapBuildName`   | `PROBARA_SNAP_BUILD_NAME`   |
-| Nonce        | `snapNonce`       | `PROBARA_SNAP_NONCE`        |
+| Value            | Option                | Variable                        |
+| ---------------- | --------------------- | ------------------------------- |
+| Commit           | `source.commit`       | `PROBARA_COMMIT`                |
+| Branch           | `source.branch`       | `PROBARA_BRANCH`                |
+| Pull request     | `snapPullRequest`     | `PROBARA_SNAP_PULL_REQUEST`     |
+| Base branch      | `snapBaseBranch`      | `PROBARA_SNAP_BASE_BRANCH`      |
+| Build name       | `snapBuildName`       | `PROBARA_SNAP_BUILD_NAME`       |
+| Nonce            | `snapNonce`           | `PROBARA_SNAP_NONCE`            |
+| Mode             | `snapMode`            | `PROBARA_SNAP_MODE`             |
+| Subset           | `snapSubset`          | `PROBARA_SNAP_SUBSET`           |
+| Skipped          | `snapSkipped`         | `PROBARA_SNAP_SKIPPED`          |
+| Reference branch | `snapReferenceBranch` | `PROBARA_SNAP_REFERENCE_BRANCH` |
+| Reference commit | `snapReferenceCommit` | `PROBARA_SNAP_REFERENCE_COMMIT` |
 
 The commit must be the full 40-character SHA. `false` as the pull request is none, so
 `PROBARA_SNAP_PULL_REQUEST` takes the variable of a CI that says `false` outside of one.
@@ -209,7 +217,8 @@ desktop and a mobile run, say), give each `cypress run` its own `snapBuildName`
 Probara compares a build with a baseline build of an earlier commit, which it picks from the git
 history. The reporter sends the merge base of the commit and its base branch, then its ancestors, at
 most 300. The base branch is `snapBaseBranch` (`PROBARA_SNAP_BASE_BRANCH`), else the one the pull
-request targets, else the default branch of the repository. So a branch without a pull request is
+request targets, else the one of the Snap settings of the project, else the default branch of the
+repository. So a branch without a pull request is
 compared with the default branch, never with its own earlier builds; on the default branch the list
 starts at the commit itself. In a job that checked out the test merge of a pull request, it starts at
 the commit of the base branch that was merged.
@@ -219,10 +228,54 @@ shallow, so the CI checkout needs no `fetch-depth: 0`. When git is missing or th
 read, the build is still sent, and one warning says why: Probara then only takes an approved build of
 the same commit and branch as its baseline.
 
+`snapReferenceBranch` compares the build with the newest baseline of another branch, and
+`snapReferenceCommit` with the build of a commit.
+
 On GitHub, Probara posts the outcome of the comparison as a status on the commit. To gate another
 CI on it, run
 [`probara snap wait --fail-on-changes`](https://github.com/cynch-me/probara-sdk/blob/main/packages/cli/docs/commands.md#probara-snap-wait)
 in a job after the tests.
+
+## A part of the tests
+
+A build that holds only some of the screenshots looks like one that removed the others. As a subset,
+the others are skipped instead, and the build is never a baseline.
+
+- The reporter marks the build itself when the run picks its tests by what changed or failed:
+  `runCasesOnly`.
+- It does not when you filter them by file (`--spec`), which Cypress uses to split a run across machines too. A
+  command that always filters is your whole visual suite, and as a subset it would never have a baseline.
+  Say it yourself when the filter leaves screenshots out:
+
+```bash
+PROBARA_SNAP_SUBSET=true npx cypress run --spec 'cypress/e2e/checkout/**'
+```
+
+`snapSubset: false` says that the run is whole, whatever its command.
+
+## Skip the visual tests
+
+When the status of Probara Snap is a required check, a run that takes no screenshots still has to send
+a build. With `snapSkipped` it sends one that passes at once:
+
+```bash
+PROBARA_SNAP_SKIPPED=true npx cypress run
+```
+
+A job that runs no test at all does it with
+[`probara snap skip`](https://github.com/cynch-me/probara-sdk/blob/main/packages/cli/docs/commands.md#probara-snap-skip).
+
+## Watch a live site
+
+With `snapMode: 'monitoring'` the build is compared with the latest accepted monitoring build of its
+name, not with the history of git. Run it on a schedule, with a `snapBuildName` of its own:
+
+```bash
+PROBARA_SNAP_MODE=monitoring PROBARA_SNAP_BUILD_NAME=production npx cypress run
+```
+
+[Probara Snap in CI](https://github.com/cynch-me/probara-sdk/blob/main/packages/cli/docs/ci/snap.md) has
+whole jobs: parallel ones, a part of the tests, a merge queue and a schedule.
 
 ## Specs split across machines
 

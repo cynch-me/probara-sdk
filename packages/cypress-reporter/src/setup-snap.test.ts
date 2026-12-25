@@ -105,6 +105,7 @@ async function run(
   beforeRun: { browser?: { name?: string }; parallel?: boolean } = {
     browser: { name: 'electron' },
   },
+  afterRun: Record<string, unknown> = { totalDuration: 1 },
 ): Promise<void> {
   probaraNodeEvents(events.on, events.config);
   await events.emit('before:run', beforeRun);
@@ -115,7 +116,7 @@ async function run(
     { relative: SPEC },
     { stats: { tests: 1, failures: 0 }, video: null },
   );
-  await events.emit('after:run', { totalDuration: 1 });
+  await events.emit('after:run', afterRun);
 }
 
 /** The variables the reporter of a fake plugin reads, to add those of a CI to. */
@@ -306,6 +307,45 @@ describe('the plugin of a run whose tests call cy.probaraSnap', () => {
       baseBranch: 'develop',
       pullRequestNumber: 50,
     });
+  });
+
+  it('sends what the build is and how the tests of the machine went', async () => {
+    const events = plugin({ snapMode: 'monitoring', snapSubset: true, snapReferenceBranch: 'v1' });
+    await run(events, [resultOf('Cart adds an item', 'passed', snapped('cart', 1))], undefined, {
+      totalFailed: 1,
+      totalDuration: 1500,
+      startedTestsAt: '2026-09-21T00:00:00.000Z',
+    });
+
+    expect(fake.snapBuilds()).toMatchObject([
+      {
+        options: { mode: 'monitoring', subset: true, referenceBranch: 'v1' },
+        shards: [
+          {
+            testReport: {
+              status: 'failed',
+              startedAt: Date.parse('2026-09-21T00:00:00.000Z'),
+              durationMs: 1500,
+            },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('reports a run Cypress could not finish as failed', async () => {
+    const events = plugin();
+    await run(events, [resultOf('Cart adds an item', 'passed', snapped('cart', 1))], undefined, {
+      status: 'failed',
+      failures: 1,
+      message: 'Could not find Cypress',
+    });
+    expect(fake.snapBuilds()[0]?.shards[0]?.testReport).toEqual({ status: 'failed' });
+  });
+
+  it('sends a skipped build for a run that takes no screenshot', async () => {
+    await run(plugin({ snapSkipped: true }), []);
+    expect(fake.snapBuilds()).toMatchObject([{ options: { skipped: true } }]);
   });
 
   it('takes the nonce the CI gives, or PROBARA_SNAP_NONCE, when snap is on', async () => {

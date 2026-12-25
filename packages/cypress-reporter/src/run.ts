@@ -23,11 +23,13 @@ import {
   type ProbaraReporter,
   type ReportSummary,
   type SnapScreenshotInput,
+  type SnapTestReport,
   type TestResultInput,
+  resolveSnapSubset,
   uploadSnapScreenshots,
 } from '@probara/core';
 import type { BrowserAttachment } from './browser-message.js';
-import type { CypressScreenshotDetails } from './cypress.js';
+import type { CypressRunResults, CypressScreenshotDetails } from './cypress.js';
 import {
   BROWSER_FILE,
   appendLine,
@@ -300,6 +302,17 @@ function takeSnaps(
   return input;
 }
 
+function testReportOf(results: CypressRunResults | undefined): SnapTestReport | undefined {
+  if (results === undefined) return undefined;
+  const { status, totalFailed = 0, totalDuration, startedTestsAt } = results;
+  const startedAt = Date.parse(startedTestsAt ?? '');
+  return {
+    status: status === 'failed' || totalFailed > 0 ? 'failed' : 'passed',
+    ...(Number.isNaN(startedAt) ? {} : { startedAt }),
+    ...(totalDuration === undefined ? {} : { durationMs: totalDuration }),
+  };
+}
+
 const SNAP_OPTION_MISSING =
   'This parallel run sends Probara Snap screenshots without the snap option: set snap: true (PROBARA_SNAP=true) on every machine, or "probara snap finalize" finds no build when no machine takes a screenshot';
 
@@ -308,26 +321,36 @@ const SNAP_OPTION_MISSING =
  * machine of several: it joins their build by the nonce they share, without screenshots too, and
  * `probara snap finalize` completes the build. Without it, the run is a build of its own unless a nonce was set, and
  * one that took no screenshot sends and logs nothing; a machine of a parallel run (`--parallel`) that took some joins the build of
- * the run all the same, and says once what it misses. A session of `cypress open` sends none.
+ * the run all the same, and says once what it misses. A skipped run always sends its build, which waits for no one. A
+ * session of `cypress open` sends none.
  */
-async function uploadSnaps(run: RunState, summary: ReportSummary | undefined): Promise<void> {
+async function uploadSnaps(
+  run: RunState,
+  summary: ReportSummary | undefined,
+  testReport: SnapTestReport | undefined,
+): Promise<void> {
   const screenshots = [...run.snaps.values()].flat();
   run.snaps.clear();
-  const { snap, snapBuildName, snapNonce, snapBaseBranch, snapPullRequest } = run.setup;
+  const { snap, snapUpload } = run.setup;
+  const skipped = snapUpload.skipped === true;
   if (run.interactive || !run.reporter.enabled) return;
-  if (screenshots.length === 0 && !snap) return;
-  const joins = snap || run.parallel || snapNonce !== undefined;
-  if (run.parallel && !snap) run.logger.warn(SNAP_OPTION_MISSING);
+  if (screenshots.length === 0 && !snap && !skipped) return;
+  const joins = snap || run.parallel || snapUpload.nonce !== undefined;
+  if (run.parallel && !snap && !skipped) run.logger.warn(SNAP_OPTION_MISSING);
+  const picked = run.setup.runCasesOnly && run.selection !== undefined;
   const runUlid = summary?.run?.ulid;
   await uploadSnapScreenshots({
     ...run.setup.core,
     sdk: { name: '@probara/cypress-reporter', version: VERSION },
     screenshots,
     parallel: joins,
-    ...(snapBuildName === undefined ? {} : { buildName: snapBuildName }),
-    ...(snapNonce === undefined ? {} : { nonce: snapNonce }),
-    baseBranch: snapBaseBranch,
-    pullRequest: snapPullRequest,
+    ...snapUpload,
+    subset: resolveSnapSubset(
+      snapUpload.subset,
+      picked ? { varying: 'runCasesOnly' } : {},
+      run.logger,
+    ),
+    testReport,
     ...(runUlid === undefined ? {} : { runUlid }),
   });
 }
@@ -479,7 +502,7 @@ export function setBrowser(name: string | undefined): void {
  * `after:run`: every result the run has is sent, and the run it created is closed. Cypress awaits
  * this, so nothing is left to a process that is about to be killed.
  */
-export function completeRun(): Promise<ReportSummary | undefined> {
+export function completeRun(results?: CypressRunResults): Promise<ReportSummary | undefined> {
   const current = state;
   if (current === undefined) return Promise.resolve(undefined);
   if (current.completing !== undefined) return current.completing;
@@ -493,7 +516,7 @@ export function completeRun(): Promise<ReportSummary | undefined> {
     .complete()
     .then(async (summary) => {
       logRun(summary, current);
-      await uploadSnaps(current, summary);
+      await uploadSnaps(current, summary, testReportOf(results));
       // Every line of the run is written by now, its last one (`Attached … files to results`) a
       // moment ago, and Cypress ends this process the moment this answers.
       await flushRunOutput();

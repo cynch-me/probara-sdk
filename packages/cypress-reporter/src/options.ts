@@ -3,12 +3,14 @@ import {
   resolveAdapterSetup,
   resolveBooleanSetting,
   resolveSnapSettings,
+  snapUploadSettings,
   resolveUrlTemplateSetting,
   splitCoreOptions,
   type AdapterSetup,
   type LogStream,
   type ProbaraOptions,
   type RuntimeOptions,
+  type SnapAdapterOptions,
 } from '@probara/core';
 import { VERSION } from './version.js';
 
@@ -26,11 +28,10 @@ export const LOG_STREAM: LogStream = 'stdout';
 /**
  * The options of `reporter: '@probara/cypress-reporter'` in `cypress.config`: every option of
  * `@probara/core` under the same name, plus `keyIncludesFile`, `captureOutput`, `attachScreenshots`,
- * `attachVideos`, `browserAsParameter`, `issueUrlTemplate`, `runCasesOnly`, `snap`, `snapScreenshots`, `snapBuildName`, `snapNonce`, `snapBaseBranch` and
- * `snapPullRequest`. Each falls back to
- * its `PROBARA_*` variable, then to its default.
+ * `attachVideos`, `browserAsParameter`, `issueUrlTemplate`, `runCasesOnly`, `snap`, `snapScreenshots`, `snapBuildName`, `snapNonce`, `snapBaseBranch`,
+ * `snapPullRequest` and the ones of `SnapAdapterOptions`. Each falls back to its `PROBARA_*` variable, then to its default.
  */
-export interface ProbaraCypressOptions extends ProbaraOptions, RuntimeOptions {
+export interface ProbaraCypressOptions extends ProbaraOptions, RuntimeOptions, SnapAdapterOptions {
   /**
    * `PROBARA_KEY_INCLUDES_FILE`, defaults to `true`: start the automation key with the spec file,
    * which is the `file` attribute of the root suite cypress-junit writes. `false` gives the keys of
@@ -123,18 +124,12 @@ export interface Setup extends AdapterSetup {
   /** What `probara.issue()` ids become (`issueUrlTemplate`); none when unset. */
   issueUrlTemplate: string | undefined;
   runCasesOnly: boolean;
-  /** The name of the Snap build (`snapBuildName`); Probara's default when unset. */
-  snapBuildName: string | undefined;
   /** Whether the machines of the run send one Snap build together (`snap`). */
   snap: boolean;
   /** Whether the screenshots of `cy.screenshot` go to Probara Snap too. */
   snapScreenshots: boolean;
-  /** What the machines of the run share (`snapNonce`); the CI's when unset. */
-  snapNonce: string | undefined;
-  /** The branch the Snap build is compared with (`snapBaseBranch`); the CI's or the repository's when unset. */
-  snapBaseBranch: string | undefined;
-  /** The pull request of the Snap build (`snapPullRequest`); the CI's when unset, none when `false`. */
-  snapPullRequest: number | false | undefined;
+  /** The other Snap options that were set, as core's upload takes them. */
+  snapUpload: ReturnType<typeof snapUploadSettings>;
   /** Problems of the options that leave reporting on, one line each. */
   warnings: string[];
 }
@@ -160,6 +155,11 @@ export function resolveSetup(options: ProbaraCypressOptions, rootDir: string): S
     snapNonce: nonceOption,
     snapBaseBranch,
     snapPullRequest,
+    snapMode,
+    snapSubset,
+    snapSkipped,
+    snapReferenceBranch,
+    snapReferenceCommit,
     ...rest
   } = options;
   const { core, warnings } = splitCoreOptions(rest, '@probara/cypress-reporter');
@@ -219,6 +219,11 @@ export function resolveSetup(options: ProbaraCypressOptions, rootDir: string): S
       snapNonce: nonceOption,
       snapBaseBranch,
       snapPullRequest,
+      snapMode,
+      snapSubset,
+      snapSkipped,
+      snapReferenceBranch,
+      snapReferenceCommit,
     },
     env,
   );
@@ -247,12 +252,9 @@ export function resolveSetup(options: ProbaraCypressOptions, rootDir: string): S
     browserAsParameter: browserAsParameter.value ?? true,
     issueUrlTemplate: issueUrlTemplate.value,
     runCasesOnly: runCasesOnly.value ?? false,
-    snapBuildName: snap.buildName,
     snap: snap.snap,
     snapScreenshots: snapScreenshots.value ?? false,
-    snapNonce: snap.nonce,
-    snapBaseBranch: snap.baseBranch,
-    snapPullRequest: snap.pullRequest,
+    snapUpload: snapUploadSettings(snap),
     warnings,
   };
 }

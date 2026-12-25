@@ -107,6 +107,16 @@ export interface CypressBeforeRun {
   specs?: readonly { relative: string }[] | undefined;
 }
 
+/** What `after:run` hands the plugin: the totals of the run, or `status: 'failed'` when Cypress could not finish it. */
+export interface CypressRunResults {
+  status?: string | undefined;
+  totalFailed?: number | undefined;
+  /** Milliseconds. */
+  totalDuration?: number | undefined;
+  /** An ISO date. */
+  startedTestsAt?: string | undefined;
+}
+
 /** The statistics of one spec, from `after:spec`. */
 export interface CypressSpecStats {
   tests?: number | undefined;
@@ -167,9 +177,6 @@ export interface CypressPluginEvents {
     event: 'after:spec',
     handler: (spec: { relative: string }, results: CypressSpecResults) => CypressPluginHandler,
   ): void;
-  (
-    event: 'after:run',
-    handler: (results: { totalDuration?: number }) => CypressPluginHandler,
-  ): void;
+  (event: 'after:run', handler: (results: CypressRunResults) => CypressPluginHandler): void;
   (event: 'task', tasks: Record<string, (...args: never[]) => unknown>): void;
 }

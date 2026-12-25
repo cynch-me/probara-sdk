@@ -18,8 +18,9 @@ export const SNAP_COMMAND = 'probaraSnapPage' as const;
 /** The attribute of the element an ARIA snapshot is taken of: the Node side finds it by its value. */
 export const SNAP_TARGET_ATTRIBUTE = 'data-probara-snap-target';
 
-/** What a capture asks of the provider: to move the mouse off the page, or the ARIA snapshot of the marked element. */
-export type BrowserSnapRequest = { do: 'unhover' } | { do: 'aria'; target: string };
+/** What a capture asks of the provider: to move the mouse off the page, the ARIA snapshot of the marked element, or the version of the browser. */
+export type BrowserSnapRequest =
+  { do: 'unhover' } | { do: 'aria'; target: string } | { do: 'version' };
 
 /** The slot of the browser's commands object on `globalThis`, set by the browser setup file. */
 export const BROWSER_COMMANDS_KEY = Symbol.for('@probara/vitest-reporter/browser-commands/v1');

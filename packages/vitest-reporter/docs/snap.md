@@ -53,7 +53,10 @@ the same name in Chromium and in Firefox, or in the light and the dark scheme, i
 - A name must be unique within a test. Using one twice fails the test with
   `probaraSnap(): the name "checkout" is already used in this test`.
 - Two tests may take the same name: each keeps its own screenshot.
-- A retried or repeated test takes its screenshots again: only those of its last attempt are sent.
+- With several projects in the config, the project is part of the identity too: the same name in two projects, such as one
+  for each language, is two screenshots. With one project, its name is not sent.
+- A retried or repeated test takes its screenshots again. Of each one, the last attempt that took it is sent, with the number of that
+  attempt: one that only an earlier attempt reached is kept.
 
 Each screenshot is linked to its test, and to the cases the test links
 ([linking](linking.md)).
@@ -62,7 +65,7 @@ Each screenshot also carries what Probara shows beside it: the reporter and its 
 its version, the URL of the test's page (`location.href` in the browser), the retry and the
 `retries` of the test (its `retry` option, or the one of the config), its annotations, its tags
 (Vitest 4.1 and later), and where it is declared when Vitest collects locations
-(`includeTaskLocation`). The browser version is not sent.
+(`includeTaskLocation`). With the Playwright provider it also carries the version of the browser.
 
 ## What `probaraSnap` does before the capture
 
@@ -308,8 +311,8 @@ starts at the commit itself. In a job that checked out the test merge of a pull 
 the commit of the base branch that was merged.
 
 The history is read from the checkout, and more of it is fetched from `origin` when the clone is
-shallow, so the CI checkout needs no `fetch-depth: 0`. That fetch stops at 1,000 commits: with a baseline
-older than that, check the whole history out. When git is missing or the history cannot be
+shallow, so the CI checkout needs no `fetch-depth: 0`. It is fetched in steps up to 5,000 commits, for about a
+minute: with a baseline older than what that reaches, check the whole history out. When git is missing or the history cannot be
 read, the build is still sent, and one warning says why: Probara then only takes an approved build of
 the same commit and branch as its baseline.
 

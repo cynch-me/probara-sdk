@@ -10,6 +10,7 @@ import { resolve } from 'node:path';
 import {
   createAdapterSession,
   createReporter,
+  keepLastTaken,
   logAdapterError,
   openRunEarly,
   resolveConfig,
@@ -93,12 +94,16 @@ export default class ProbaraPlaywrightReporter implements Reporter {
   private snap = false;
   /** The job has no API token and signs in to Snap alone. */
   private snapOnly = false;
+  /** Whether the screenshots Playwright takes by itself go to Snap too. */
+  private snapScreenshots = false;
   private snapFailure: Setup['snapFailure'] = () => undefined;
   /** The Playwright of the run, as the automation library of each screenshot. */
   private automationLibrary: SnapScreenshotInput['automationLibrary'];
   /** `config.shard` as Probara Snap counts it: the index from 0. */
   private shard: { index: number; total: number } | undefined;
-  /** The Snap screenshots of the last attempt of each test, by test, in the order they ended, with their build. */
+  /** Whether the config has several projects: then each screenshot names its own. */
+  private severalProjects = false;
+  /** The Snap screenshots of each test, each of the last attempt that took it, in the order they ended, with their build. */
   private readonly snaps = new Map<
     string,
     { buildName?: string; captures: SnapScreenshotInput[] }
@@ -138,9 +143,11 @@ export default class ProbaraPlaywrightReporter implements Reporter {
       this.textRendering = textRenderingWarning(config.projects);
       this.snap = setup.snap;
       this.snapOnly = setup.snapOnly;
+      this.snapScreenshots = setup.snapScreenshots;
       this.snapFailure = setup.snapFailure;
       this.handDefaults(setup);
       this.shard = snapShardOf(config);
+      this.severalProjects = config.projects.length > 1;
       this.automationLibrary =
         typeof config.version === 'string' && config.version !== ''
           ? { name: '@playwright/test', version: config.version }
@@ -273,21 +280,26 @@ export default class ProbaraPlaywrightReporter implements Reporter {
   }
 
   /**
-   * Keeps the Snap screenshots of this attempt as those of its test: a retry takes them again, so
-   * the last attempt replaces the ones before. Nothing is kept while reporting is off.
+   * Keeps the Snap screenshots of this attempt as those of its test, with the ones only an earlier attempt took. Nothing
+   * is kept while reporting is off.
    */
   private collectSnaps(test: TestCase, result: TestResult, input: TestResultInput): void {
     if (this.probara?.enabled !== true && !this.snapOnly) return;
     const { captures, failures } = snapsOfAttempt(test, result, input, {
       rootDir: this.core?.rootDir,
       automationLibrary: this.automationLibrary,
+      project: this.severalProjects ? test.parent.project()?.name : undefined,
+      automatic: this.snapScreenshots,
     });
     const key = (test as { id?: string }).id ?? JSON.stringify(test.titlePath());
-    this.snaps.delete(key);
     if (captures.length === 0 && failures.length === 0) return;
     const buildName = this.snapBuildNameOf?.(test) ?? this.snapBuildNames[0];
     const build = buildName === undefined ? {} : { buildName };
-    if (captures.length > 0) this.snaps.set(key, { ...build, captures });
+    if (captures.length > 0) {
+      const earlier = this.snaps.get(key)?.captures ?? [];
+      this.snaps.delete(key);
+      this.snaps.set(key, { ...build, captures: keepLastTaken(earlier, captures) });
+    }
     if (failures.length > 0) this.snapFailures.push({ ...build, captures: failures });
   }
 
@@ -311,7 +323,8 @@ export default class ProbaraPlaywrightReporter implements Reporter {
       ]),
     );
     // A run that takes no part in Snap makes no build of its failures.
-    const failures = this.snap || this.snaps.size > 0 ? this.snapFailures : [];
+    const failures =
+      this.snap || this.snapScreenshots || this.snaps.size > 0 ? this.snapFailures : [];
     const reasons: (string | undefined)[] = [];
     const unlisted = new Set<string>();
     for (const { buildName, captures } of [...this.snaps.values(), ...failures]) {
@@ -327,7 +340,7 @@ export default class ProbaraPlaywrightReporter implements Reporter {
     const sharded = this.shard !== undefined && this.shard.total > 1;
     const joins = sharded || (this.shard === undefined && this.snapBuild.nonce !== undefined);
     const skipped = this.snapBuild.skipped === true;
-    const takesPart = this.snaps.size > 0 || this.snap;
+    const takesPart = this.snaps.size > 0 || failures.length > 0 || this.snap;
     const subset = takesPart
       ? resolveSnapSubset(this.snapBuild.subset, testSelectionOf(process.argv), this.logger)
       : undefined;

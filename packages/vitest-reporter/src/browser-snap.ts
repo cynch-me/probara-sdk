@@ -124,6 +124,8 @@ export interface SnapRuntime {
   attach(file: { name: string; body: string | Uint8Array; contentType: string }): Promise<void>;
   /** The ARIA snapshot of an element, or `undefined` when the provider takes none. */
   aria(element: unknown): Promise<string | undefined>;
+  /** The version of the browser, or `undefined` when the provider does not say it. */
+  browserVersion(): Promise<string | undefined>;
   /** Moves the mouse off the page when it is over an element. */
   unhover(): Promise<void>;
   /** Shows the frame of the test at its real size, until the function it answers is called. */
@@ -380,6 +382,7 @@ export function createSnapHelpers(runtime: SnapRuntime): SnapHelpers {
     taken.names.add(name);
     const captureIndex = taken.captures;
     taken.captures += 1;
+    const browserVersion = await runtime.browserVersion();
     const original = options.viewports === undefined ? undefined : runtime.held().facts().viewport;
     try {
       for (const size of sizes) {
@@ -390,6 +393,7 @@ export function createSnapHelpers(runtime: SnapRuntime): SnapHelpers {
           name,
           captureIndex,
           ...snapFactsOf(options, facts),
+          ...(browserVersion === undefined ? {} : { browserVersion }),
         };
         if (image !== undefined) await attach(description, SNAP_IMAGE_CONTENT_TYPE, image);
         if (aria !== undefined) {

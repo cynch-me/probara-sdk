@@ -510,6 +510,16 @@ describe('the page of a capture', () => {
       [30, 20, 50, 40],
     ],
     [
+      'without a height, whose content is black',
+      `<div id="it" style="height: 0"><div style="background: black; width: 50px; height: 40px"></div></div>`,
+      [30, 20, 50, 40],
+    ],
+    [
+      'without a height, whose content only has a border',
+      `<div id="it" style="height: 0"><div style="border: 5px solid; width: 40px; height: 30px"></div></div>`,
+      [30, 20, 50, 40],
+    ],
+    [
       'whose content is cut by a box that hides its overflow',
       `<div id="it" style="height: 0"><div style="overflow: hidden; width: 20px; height: 10px"><div style="${blue}"></div></div></div>`,
       [30, 20, 20, 10],
@@ -523,11 +533,124 @@ describe('the page of a capture', () => {
     ['blank text', '<div id="it" style="display: contents"> </div>'],
     ['a transparent box', '<div id="it" style="height: 0"><div style="height: 40px"></div></div>'],
     [
+      'a box of transparent paint alone',
+      `<div id="it" style="height: 0"><div style="height: 40px; background: linear-gradient(transparent, rgb(0 0 0 / 0)); border: 2px solid transparent; outline: 2px solid transparent; box-shadow: 0 0 9px transparent, 0 0 0 0 red"><p style="color: transparent">Text</p></div></div>`,
+    ],
+    [
+      'a shape without paint',
+      '<svg width="0" height="0" style="display: block"><path id="it" d="M0 0h24v24H0z" fill="none"/></svg>',
+    ],
+    [
       'a box out of the page',
       `<div id="it" style="width: 0"><i style="position: absolute; left: -900px; ${blue}"></i></div>`,
     ],
   ])('sees nothing of an element without a size that holds %s', async (_case, markup) => {
     expect(await seenOf(markup)).toEqual({ look: null });
+  });
+
+  it.each([
+    ['rgb(0, 0, 0)', true],
+    ['rgb(255, 0, 0)', true],
+    ['orange', true],
+    ['rgba(0, 0, 0, 0.5)', true],
+    ['rgba(10, 20, 30, 0)', false],
+    ['transparent', false],
+    ['rgb(255 0 0 / 0%)', false],
+    ['color(srgb 0 0 0)', true],
+    ['color(srgb 1 0 0 / 0)', false],
+    ['color(srgb 1 0 0 / none)', false],
+    ['oklch(0.6 0.2 0)', true],
+    ['oklch(0.6 0.2 0 / 0)', false],
+    ['lab(50 40 0)', true],
+  ])('tells whether %s is seen by its alpha alone', async (color, seen) => {
+    const holding = (style: string) =>
+      seenOf(`<div id="it" style="height: 0"><div style="${style}"></div></div>`);
+    const size = 'width: 50px; height: 40px';
+    const expected = seen ? { look: 'content', box: [30, 20, 50, 40] } : { look: null };
+    expect(await holding(`${size}; background: ${color}`)).toEqual(expected);
+    expect(await holding(`${size}; box-sizing: border-box; border: 3px solid ${color}`)).toEqual(
+      expected,
+    );
+  });
+
+  it.each([
+    [
+      'cut by a box that hides its overflow',
+      `<div style="overflow: hidden; width: 50px; height: 20px"><div id="it" style="margin: 0; background: red; width: 200px; height: 100px"></div></div>`,
+      [0, 0, 50, 20],
+    ],
+    [
+      'inside the border of the box that cuts it',
+      `<div style="overflow: hidden; border: 5px solid; width: 50px; height: 20px"><div id="it" style="margin: 0; background: red; width: 200px; height: 100px"></div></div>`,
+      [5, 5, 50, 20],
+    ],
+    [
+      'cut in one direction only',
+      `<div style="overflow-x: clip; width: 50px; height: 20px"><div id="it" style="margin: 0; background: red; width: 200px; height: 100px"></div></div>`,
+      [0, 0, 50, 100],
+    ],
+    [
+      'cut by a clip-path',
+      `<div style="clip-path: inset(10px 20px 30px 40px); width: 200px; height: 100px"><div id="it" style="margin: 0; background: red; width: 200px; height: 100px"></div></div>`,
+      [40, 10, 140, 60],
+    ],
+    [
+      'cut by a clip-path of its own',
+      `<div id="it" style="margin: 0; background: red; width: 200px; height: 100px; clip-path: polygon(0 0, 50% 0, 50% 50px)"></div>`,
+      [0, 0, 100, 50],
+    ],
+    [
+      'cut by a box that contains its paint',
+      `<div style="contain: paint; width: 50px; height: 20px"><div id="it" style="margin: 0; background: red; width: 200px; height: 100px"></div></div>`,
+      [0, 0, 50, 20],
+    ],
+    [
+      'that is absolute, cut by the box it is placed in',
+      `<div style="position: relative; overflow: hidden; width: 50px; height: 20px"><p><i id="it" style="margin: 0; position: absolute; left: 0; top: 0; background: red; width: 200px; height: 100px"></i></p></div>`,
+      [0, 0, 50, 20],
+    ],
+  ])('takes what is seen of an element %s', async (_case, markup, box) => {
+    expect(await seenOf(markup)).toEqual({ look: 'content', box });
+  });
+
+  it.each([
+    [
+      'absolute, in a box that is not the one it is placed in',
+      'position: absolute; left: 0; top: 0',
+      'overflow: hidden',
+    ],
+    [
+      'fixed, in a positioned box',
+      'position: fixed; left: 0; top: 0',
+      'position: relative; overflow: hidden',
+    ],
+  ])('takes the whole of an element that is %s', async (_case, own, container) => {
+    const markup = `<div style="${container}; width: 50px; height: 20px"><i id="it" style="margin: 0; display: block; background: red; width: 200px; height: 100px; ${own}"></i></div>`;
+    expect(await seenOf(markup)).toEqual({ look: 'itself', box: [0, 0, 200, 100] });
+  });
+
+  it('scrolls to an element its containers scrolled out of sight, and scrolls them back', async () => {
+    const scroller = (inside: string) =>
+      `<div id="scroller" style="overflow: auto; width: 100px; height: 60px"><div style="height: 500px"></div>${inside}<div style="height: 500px"></div></div>`;
+    for (const [inside, look] of [
+      [`<div id="it" style="margin: 0; ${blue}"></div>`, 'itself'],
+      [`<div id="it" style="margin: 0; height: 0"><div style="${blue}"></div></div>`, 'content'],
+    ] as const) {
+      await page.setContent(`<style>body { margin: 0 }</style>${scroller(inside)}`);
+      const snap = await snapPage();
+      const element = await page.$('#it');
+      expect(await snap.evaluate((held, it) => held.look(it), element)).toBe(look);
+      const box = await snap.evaluateHandle(
+        (held, it) => held.frame({ element: it, padding: [0] }) as object,
+        element,
+      );
+      expect(await (box.asElement() as ElementHandle | null)?.boundingBox()).toEqual({
+        ...{ x: 0, y: 20, width: 50, height: 40 },
+      });
+      expect(await page.evaluate("document.querySelector('#scroller').scrollTop")).toBe(480);
+      await restore(snap);
+      expect(await page.evaluate("document.querySelector('#scroller').scrollTop")).toBe(0);
+    }
   });
 
   const canvas = { padding: 10, ignore: '.chrome' };

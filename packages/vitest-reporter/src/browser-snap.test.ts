@@ -20,7 +20,8 @@ const ABSOLUTE = { tag: 'b' };
 function harness({
   url = 'about:blank',
   defaults,
-}: { url?: string; defaults?: SnapCaptureDefaults } = {}) {
+  version,
+}: { url?: string; defaults?: SnapCaptureDefaults; version?: string } = {}) {
   const suite = { name: 'cart', suite: { name: 'cart.test.ts', filepath: '/work/cart.test.ts' } };
   const test: RunningTest = { name: 'renders', suite, meta: {}, result: { retryCount: 0 } };
   const attached: { name: string; body: string | Uint8Array; contentType: string }[] = [];
@@ -83,6 +84,7 @@ function harness({
     },
     aria: () => Promise.resolve('- button "Pay"'),
     unhover: () => Promise.resolve(),
+    browserVersion: () => Promise.resolve(version),
     unscale: () => () => undefined,
     grow: (sides) => {
       calls.push(['grow', sides]);
@@ -135,6 +137,20 @@ describe('probaraSnap in a browser', () => {
       },
     ]);
     expect([...(attached[1]?.body as Uint8Array)].slice(1, 4)).toEqual([0x50, 0x4e, 0x47]);
+  });
+
+  it('says the version of the browser, when the provider knows it', async () => {
+    const { probaraSnap, probaraAriaSnapshot, descriptions } = harness({
+      version: '141.0.7390.37',
+    });
+
+    await probaraSnap('cart');
+    await probaraAriaSnapshot('tree');
+
+    expect(descriptions().map(({ browserVersion }) => browserVersion)).toEqual([
+      '141.0.7390.37',
+      '141.0.7390.37',
+    ]);
   });
 
   it('takes the capture defaults of the run, under its own options, and not for a story', async () => {

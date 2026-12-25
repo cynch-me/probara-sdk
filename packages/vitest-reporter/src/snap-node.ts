@@ -18,6 +18,7 @@ export type {
 const helpers = createSnapHelpers({
   current: () => currentTestSlot()?.current(),
   page: () => undefined,
+  browserVersion: () => Promise.resolve(undefined),
   held: () => createSnapPage(globalThis),
   document: () => undefined,
   attach: (file) => probara.attach(file),

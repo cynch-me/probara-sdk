@@ -177,6 +177,27 @@ test('captures what is seen of an element without a box of its own, never blank'
   expect(await page.locator('[data-probara-snap-layer]').count()).toBe(0);
 });
 
+test('captures what its containers let see of an element, scrolled into view', async ({
+  page,
+}, info) => {
+  const blue = 'margin: 0; width: 200px; background: rgb(0, 0, 255)';
+  await page.setContent(`<style>body { margin: 0 }</style>
+    <div id="list" style="width: 200px; height: 50px; overflow: hidden">
+      <div style="height: 300px"></div><p id="row" style="${blue}; height: 20px"></p><div style="height: 300px"></div>
+    </div>
+    <div style="width: 50px; height: 20px; overflow: hidden"><p id="cut" style="${blue}; height: 100px"></p></div>`);
+  await probaraSnap(page, 'row', { element: '#row' });
+  await probaraSnap(page.locator('#cut'), 'cut');
+
+  const taken = captures(info);
+  expect(taken.map(({ size }) => size)).toEqual([
+    [200, 20],
+    [50, 20],
+  ]);
+  for (const { png } of taken) expect(await pixel(page, png, 10, 10)).toEqual([0, 0, 255]);
+  expect(await page.locator('#list').evaluate((list) => list.scrollTop)).toBe(0);
+});
+
 test('captures a part of the page, the whole page, and a frame', async ({ page }, info) => {
   await probaraSnap(page, 'clip', { clip: { x: 0, y: 0, width: 60, height: 20 } });
   await probaraSnap(page, 'whole', { fullPage: true });

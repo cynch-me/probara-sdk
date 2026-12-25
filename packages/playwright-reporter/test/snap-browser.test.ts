@@ -60,7 +60,7 @@ describe.skipIf(!chromiumInstalled())('the options of probaraSnap on real Chromi
       );
 
       const output = run.stdout + run.stderr;
-      expect(output).toContain('12 passed');
+      expect(output).toContain('13 passed');
       expect(run.exitCode).toBe(0);
       const sizes = fake
         .snapBuilds()[0]
@@ -134,4 +134,50 @@ describe.skipIf(!chromiumInstalled())('probaraSnap on a real Chromium page', () 
     ]);
     expect(fake.snapFiles()).toHaveLength(4);
   });
+});
+
+describe.skipIf(!chromiumInstalled())('the screenshots Playwright takes by itself', () => {
+  let workspace: Workspace;
+
+  beforeAll(async () => {
+    workspace = await createWorkspace();
+  }, TIMEOUT);
+
+  afterAll(async () => {
+    await workspace.remove();
+  });
+
+  it(
+    'are sent with snapScreenshots, also from a merged report, and only then',
+    async () => {
+      const sent = async (args: readonly string[], screenshots: boolean) => {
+        const fake = await startFakeProbara({ token: TOKEN });
+        const run = await workspace.playwright(
+          [...args, '--reporter=@probara/playwright-reporter'],
+          probaraEnv(fake.baseUrl, {
+            PROBARA_COMMIT: 'a'.repeat(40),
+            PROBARA_BRANCH: 'feat/cart',
+            PROBARA_SNAP_SCREENSHOTS: String(screenshots),
+          }),
+        );
+        await fake.close();
+        expect(run.stdout + run.stderr).not.toContain('Probara reporting is off');
+        return fake.snapBuilds()[0]?.screenshots;
+      };
+      const config = ['test', '--config', 'playwright.snap-automatic.config.js'];
+      const taken = [
+        { name: 'shows the cart', browser: 'chromium', viewport: { width: 800, height: 600 } },
+        { name: 'pays (failed)', kind: 'failure' },
+      ];
+
+      expect(await sent(config, false)).toBeUndefined();
+      expect(await sent(config, true)).toMatchObject(taken);
+      await workspace.playwright([...config, '--reporter=blob'], {});
+      expect(await sent(['merge-reports', 'blob-report'], true)).toMatchObject([
+        { name: 'shows the cart' },
+        { name: 'pays (failed)', kind: 'failure' },
+      ]);
+    },
+    TIMEOUT,
+  );
 });

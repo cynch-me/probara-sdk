@@ -139,6 +139,17 @@ function askProvider(request: BrowserSnapRequest): Promise<unknown> {
   return browserCommandOf(SNAP_COMMAND)?.(request) ?? Promise.resolve(null);
 }
 
+/** Asked for once: a page keeps its browser. */
+let version: Promise<string | undefined> | undefined;
+
+function browserVersion(): Promise<string | undefined> {
+  version ??= askProvider({ do: 'version' }).then(
+    (answer) => (typeof answer === 'string' && answer !== '' ? answer : undefined),
+    () => undefined,
+  );
+  return version;
+}
+
 async function ariaOf(element: unknown): Promise<string | undefined> {
   const target = element as PageElement;
   const id = String((counter += 1));
@@ -196,6 +207,7 @@ const helpers = createSnapHelpers({
   document: () => page.document,
   attach: (file) => probara.attach(file),
   aria: ariaOf,
+  browserVersion,
   unhover: async () => {
     if (page.document?.querySelector(':hover') != null) await askProvider({ do: 'unhover' });
   },

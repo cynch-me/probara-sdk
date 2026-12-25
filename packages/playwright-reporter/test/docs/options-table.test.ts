@@ -59,6 +59,7 @@ function probe(options: ProbaraPlaywrightOptions, env: Record<string, string>) {
       resolution,
       captureOutput: setup.captureOutput,
       snap: setup.snap,
+      snapScreenshots: setup.snapScreenshots,
       snapBuildNames: setup.snapBuildNames,
       snapUpload: setup.snapUpload,
       snapDefaults: setup.snapDefaults,
@@ -105,6 +106,7 @@ const SAMPLES: Readonly<
   PROBARA_CAPTURE_OUTPUT: { env: 'true', option: true },
   PROBARA_SNAP: { env: 'true', option: true },
   PROBARA_SNAP_BUILD_NAME: { env: 'mobile', option: 'mobile' },
+  PROBARA_SNAP_SCREENSHOTS: { env: 'true', option: true },
   PROBARA_SNAP_NONCE: { env: 'nightly-7', option: 'nightly-7' },
   PROBARA_SNAP_BASE_BRANCH: { env: 'develop', option: 'develop' },
   PROBARA_SNAP_PULL_REQUEST: { env: '40', option: 40 },
@@ -188,13 +190,16 @@ describe('docs/configuration.md options table', () => {
       resolution: { config: Record<string, unknown> };
       captureOutput: boolean;
       snap: boolean;
+      snapScreenshots: boolean;
     };
     const value =
       name === 'captureOutput'
         ? resolved.captureOutput
         : name === 'snap'
           ? resolved.snap
-          : resolved.resolution.config[name];
+          : name === 'snapScreenshots'
+            ? resolved.snapScreenshots
+            : resolved.resolution.config[name];
     expect(String(value)).toBe(plain(row.defaultValue));
   });
 });

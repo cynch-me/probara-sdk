@@ -40,6 +40,11 @@ export interface ProbaraPlaywrightOptions
    */
   snapBuildName?: string | SnapBuildNames | undefined;
   /**
+   * `PROBARA_SNAP_SCREENSHOTS`, defaults to `false`: send the screenshots Playwright takes by itself (`screenshot: 'on'`
+   * or `'only-on-failure'` in `use`) to Probara Snap too, each named after its test.
+   */
+  snapScreenshots?: boolean | undefined;
+  /**
    * `PROBARA_SNAP_NONCE`: what the shards of one CI run share, so their screenshots join one
    * Probara Snap build. In a sharded run it defaults to what the CI gives (the run id and attempt on
    * GitHub Actions, else the provider's pipeline id). Set in a run without `--shard`, the run joins
@@ -84,6 +89,8 @@ const BUILD_NAME_PROBLEM =
 export interface Setup extends AdapterSetup {
   captureOutput: boolean;
   snap: boolean;
+  /** Whether the screenshots Playwright takes by itself go to Probara Snap too. */
+  snapScreenshots: boolean;
   /** The names of the builds, one for a name that was set, none for Probara's default. */
   snapBuildNames: readonly string[];
   /** The build of a test, when it depends on it. */
@@ -107,7 +114,7 @@ function isPlaywrightOption(name: string): boolean {
 export function resolveSetup(options: ProbaraPlaywrightOptions, rootDir: string): Setup {
   const { snapBuildName } = options;
   const { snap: snapOptions, rest: others } = splitSnapOptions(options);
-  const { captureOutput: captureOption, ...rest } = others;
+  const { captureOutput: captureOption, snapScreenshots: screenshotsOption, ...rest } = others;
   const own = Object.fromEntries(
     Object.entries(rest).filter(([name]) => !isPlaywrightOption(name)),
   ) as ProbaraOptions & RuntimeOptions;
@@ -116,6 +123,12 @@ export function resolveSetup(options: ProbaraPlaywrightOptions, rootDir: string)
     captureOption,
     'captureOutput',
     'PROBARA_CAPTURE_OUTPUT',
+    env,
+  );
+  const screenshots = resolveBooleanSetting(
+    screenshotsOption,
+    'snapScreenshots',
+    'PROBARA_SNAP_SCREENSHOTS',
     env,
   );
   const byTest = isSnapBuildNames(snapBuildName) ? snapBuildName : undefined;
@@ -132,13 +145,18 @@ export function resolveSetup(options: ProbaraPlaywrightOptions, rootDir: string)
     rootDir,
     clientName: CLIENT_NAME,
     ...snapSetupOf(snap),
-    snapProblems: [...(wrongName ? [BUILD_NAME_PROBLEM] : []), ...snap.problems],
+    snapProblems: [
+      ...(wrongName ? [BUILD_NAME_PROBLEM] : []),
+      ...snap.problems,
+      ...(screenshots.problem === undefined ? [] : [screenshots.problem]),
+    ],
     adapterProblems: capture.problem === undefined ? [] : [capture.problem],
   });
   return {
     ...setup,
     captureOutput: capture.value ?? false,
     snap: snap.snap,
+    snapScreenshots: screenshots.value ?? false,
     snapBuildNames:
       byTest === undefined
         ? buildName === undefined

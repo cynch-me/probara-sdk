@@ -17,6 +17,7 @@ const HELD = {
   pending: () => [],
   fix() {},
   conceal() {},
+  look: () => 'itself',
   facts: () => ({
     viewport: { width: 1280, height: 720 },
     document: { width: 1280, height: 720 },
@@ -40,6 +41,7 @@ function chain(page) {
     get(_target, property) {
       if (property === 'then') return (resolve) => resolve(undefined);
       if (NOT_OF_A_LOCATOR.includes(property)) return undefined;
+      if (property === Symbol.toPrimitive) return () => 'locator';
       if (property === 'page') return () => page;
       if (property === 'screenshot') return page.screenshot;
       if (property === 'elementHandle') return async () => ({ ownerFrame: async () => page });

@@ -125,7 +125,9 @@ describe('ProbaraVitestReporter with Snap screenshots', () => {
       version,
       filters,
       reason,
+      projects = [],
     }: {
+      projects?: string[];
       version?: string;
       filters?: string[];
       reason?: 'passed' | 'failed' | 'interrupted';
@@ -153,7 +155,7 @@ describe('ProbaraVitestReporter with Snap screenshots', () => {
     reporter.onInit({
       config: { root: ROOT, ...config },
       logger,
-      projects: [],
+      projects: projects.map((name) => ({ name })),
       ...(version === undefined ? {} : { version }),
       ...(filters === undefined ? {} : { filenamePattern: filters }),
     } as never);
@@ -305,7 +307,37 @@ describe('ProbaraVitestReporter with Snap screenshots', () => {
     expect(fake.stagedFiles()).toEqual([]);
   });
 
-  it('sends the screenshots of the last attempt of a retried test, with its retry', async () => {
+  describe('of a config with projects', () => {
+    const inProject = (name: string, seed: number) =>
+      ({
+        ...(moduleOf('cart.test.ts', 'renders', filesDir, [
+          snapped(filesDir, 'cart', seed),
+        ]) as object),
+        project: { name, config: { browser: { enabled: true, name: 'chromium' } } },
+      }) as never;
+    const sentProjects = () =>
+      fake
+        .snapBuilds()
+        .flatMap(({ screenshots }) =>
+          screenshots.map(({ test }) => (test as { project?: string }).project),
+        );
+
+    it('sends a file two projects run as two screenshots, each with its project', async () => {
+      await run([inProject('light', 1), inProject('dark', 2)], { projects: ['light', 'dark'] });
+
+      expect(sentProjects()).toEqual(['light', 'dark']);
+      expect(lines.filter((line) => line.includes('Could not'))).toEqual([]);
+    });
+
+    it('names the project of a run that --project narrows to one, and none when the config has one', async () => {
+      await run([inProject('light', 1)], { projects: ['light'], config: { project: ['light'] } });
+      await run([inProject('light', 1)], { projects: ['light'], config: { project: [] } });
+
+      expect(sentProjects()).toEqual(['light', undefined]);
+    });
+  });
+
+  it('sends of a retried test each screenshot of the last attempt that took it, with its retry', async () => {
     await run([
       moduleOf('cart.test.ts', 'renders', filesDir, [
         [...snapped(filesDir, 'cart', 1), ...snapped(filesDir, 'first-only', 2)],
@@ -313,8 +345,10 @@ describe('ProbaraVitestReporter with Snap screenshots', () => {
       ]),
     ]);
 
-    expect(fake.snapBuilds()[0]?.screenshots).toMatchObject([{ name: 'cart', test: { retry: 1 } }]);
-    expect(fake.snapBuilds()[0]?.screenshots).toHaveLength(1);
+    expect(fake.snapBuilds()[0]?.screenshots).toMatchObject([
+      { name: 'first-only', test: { retry: 0 } },
+      { name: 'cart', test: { retry: 1 } },
+    ]);
   });
 
   it('sends no Snap request and logs no Snap line for a run without screenshots, sharded or not', async () => {

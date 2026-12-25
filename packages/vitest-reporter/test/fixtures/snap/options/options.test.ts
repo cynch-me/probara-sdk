@@ -26,9 +26,26 @@ it('captures what its options say', async () => {
 it('refuses an element nobody sees, by its selector', async () => {
   document.body.innerHTML =
     '<b style="display: block; width: 0; height: 0"></b><i style="display: none">Gone</i>';
-  await expect(probaraSnap('empty', { element: 'b', padding: 4 })).rejects.toThrow('element "b"');
-  await expect(probaraSnap('gone', { element: 'i' })).rejects.toThrow('element "i"');
-  await expect(probaraSnap('missing', { element: 'u' })).rejects.toThrow('"u"');
+  const refused = (element: string) =>
+    expect(probaraSnap(element, { element, padding: 4, timeout: 300 })).rejects;
+  await refused('b').toThrow('element "b"');
+  await refused('i').toThrow('element "i"');
+  await refused('u').toThrow('"u"');
+});
+
+it('captures what its containers let see of an element, scrolled into view', async () => {
+  document.body.innerHTML = `
+    <div id="list" style="width: 200px; height: 50px; overflow: hidden">
+      <div style="height: 300px"></div>
+      <p id="row" style="margin: 0; width: 180px; height: 20px; background: blue"></p>
+      <div style="height: 300px"></div>
+    </div>
+    <div style="width: 50px; height: 20px; overflow: hidden">
+      <p id="cut" style="margin: 0; width: 200px; height: 100px; background: blue"></p>
+    </div>`;
+  await probaraSnap('row', { element: '#row' });
+  await probaraSnap('cut', { element: '#cut' });
+  expect(document.querySelector('#list')?.scrollTop).toBe(0);
 });
 
 it('captures what does not fit in its frame', async () => {

@@ -12,7 +12,7 @@ import { CASE_ANNOTATION } from './metadata.js';
 import { annotationsOf } from './translate.js';
 
 export interface AttemptSnaps {
-  /** What `probaraSnap` and `probaraAriaSnapshot` captured. */
+  /** What `probaraSnap` and `probaraAriaSnapshot` captured, and the screenshots Playwright took by itself when they are asked for. */
   captures: SnapScreenshotInput[];
   /** The screenshots Playwright took of a failure. */
   failures: SnapScreenshotInput[];
@@ -20,11 +20,29 @@ export interface AttemptSnaps {
 
 /** How Playwright names the file of each screenshot it takes of a failure, one per page. */
 const FAILURE_FILE = /^test-failed-\d+\.png$/;
+/** The same of a test that passed, or that failed before its page did. */
+const FINISHED_FILE = /^test-finished-\d+\.png$/;
+/** What `merge-reports` calls either of them: a digest. */
+const MERGED_FILE = /^[0-9a-f]{40}\.png$/;
 const MAX_NAME = 255;
 
-function failureName(titlePath: readonly string[], index: number): string {
-  const suffix = index === 0 ? ' (failed)' : ` (failed) #${index + 1}`;
+function nameOf(titlePath: readonly string[], index: number, state = ''): string {
+  const suffix = `${state}${index === 0 ? '' : ` #${index + 1}`}`;
   return `${titlePath.join(' > ').slice(0, MAX_NAME - suffix.length)}${suffix}`;
+}
+
+/** What the project says of the pages of its tests. */
+function pageFactsOf(
+  test: TestCase,
+): Pick<SnapScreenshotInput, 'browser' | 'viewport' | 'colorMode'> {
+  const { browserName, defaultBrowserType, viewport, colorScheme } =
+    test.parent.project()?.use ?? {};
+  const browser = browserName ?? defaultBrowserType;
+  return {
+    ...(browser === undefined ? {} : { browser }),
+    ...(viewport == null ? {} : { viewport: { width: viewport.width, height: viewport.height } }),
+    ...(colorScheme === 'light' || colorScheme === 'dark' ? { colorMode: colorScheme } : {}),
+  };
 }
 
 /** The attachments and the test facts as core reads them. A JSON report holds a body as base64. */
@@ -32,7 +50,13 @@ export function snapsOfAttempt(
   test: TestCase,
   result: TestResult,
   input: TestResultInput,
-  run: Pick<SnapExecution, 'rootDir' | 'automationLibrary'>,
+  {
+    automatic,
+    ...run
+  }: Pick<SnapExecution, 'rootDir' | 'automationLibrary' | 'project'> & {
+    /** Whether the screenshots Playwright takes by itself are captures too. */
+    automatic: boolean;
+  },
 ): AttemptSnaps {
   const { line, column } = test.location;
   const execution: SnapExecution = {
@@ -60,13 +84,30 @@ export function snapsOfAttempt(
     ...(trace === undefined ? {} : { trace }),
   };
   const captures = snapCapturesOf(attachments, taken, execution);
-  const failures = attachments.flatMap(({ name, path }) =>
-    name === 'screenshot' && path !== undefined && FAILURE_FILE.test(basename(path)) ? [path] : [],
-  );
+  const screenshots = (own: RegExp, isMerged: boolean) =>
+    attachments.flatMap(({ name, path }) => {
+      const file = name === 'screenshot' && path !== undefined ? basename(path) : '';
+      return path !== undefined && (own.test(file) || (isMerged && MERGED_FILE.test(file)))
+        ? [path]
+        : [];
+    });
+  const failed = result.status !== test.expectedStatus && result.status !== 'skipped';
+  const finished = automatic ? screenshots(FINISHED_FILE, !failed) : [];
   return {
-    captures: captures.map((capture) => ({ ...capture, ...attempt })),
-    failures: failures.map((path, index) => ({
-      name: failureName(taken.titlePath ?? [], index),
+    captures: [
+      ...captures,
+      ...finished.map((path, index) => ({
+        name: nameOf(taken.titlePath ?? [], index),
+        path,
+        ...pageFactsOf(test),
+        ...(run.automationLibrary === undefined
+          ? {}
+          : { automationLibrary: run.automationLibrary }),
+        test: { ...taken, captureIndex: captures.length + index },
+      })),
+    ].map((capture) => ({ ...capture, ...attempt })),
+    failures: screenshots(FAILURE_FILE, failed).map((path, index) => ({
+      name: nameOf(taken.titlePath ?? [], index, ' (failed)'),
       kind: 'failure',
       path,
       test: taken,

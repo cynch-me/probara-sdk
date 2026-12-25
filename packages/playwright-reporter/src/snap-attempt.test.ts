@@ -26,7 +26,7 @@ describe('snapsOfAttempt', () => {
         attachments: [...(await snapped(['home', 1])), own, failed, second, trace],
       }),
       input,
-      {},
+      { automatic: false },
     );
 
     expect(captures).toMatchObject([
@@ -53,7 +53,7 @@ describe('snapsOfAttempt', () => {
         attachments: [{ ...failed, path: '/work/results/test-finished-1.png' }, trace],
       }),
       input,
-      {},
+      { automatic: false },
     );
 
     expect(failures).toEqual([]);
@@ -70,7 +70,7 @@ describe('snapsOfAttempt', () => {
         ],
       }),
       input,
-      {},
+      { automatic: false },
     );
 
     expect(captures).toMatchObject([{ name: 'home', path: '/blob/a.png' }]);

@@ -10,6 +10,7 @@ export function fakeConfig(overrides: Partial<FullConfig> = {}): FullConfig {
   return {
     rootDir: ROOT_DIR,
     configFile: '/work/app/playwright.config.ts',
+    projects: [],
     ...overrides,
   } as FullConfig;
 }
@@ -27,6 +28,8 @@ export interface FakeTestOptions {
   retries?: number;
   id?: string;
   repeatEachIndex?: number;
+  /** The `use` of the project. */
+  use?: object;
 }
 
 /** A test as Playwright hands it to `onTestEnd`: `titlePath()` is `['', project, file, ...titles]`. */
@@ -34,7 +37,7 @@ export function fakeTest(options: FakeTestOptions = {}): TestCase {
   const file = options.file ?? 'login.spec.ts';
   const titles = options.titles ?? ['login', 'logs in'];
   const project = options.project ?? 'chromium';
-  const suite = { project: () => ({ name: project }) } as unknown as Suite;
+  const suite = { project: () => ({ name: project, use: options.use ?? {} }) } as unknown as Suite;
   return {
     title: titles[titles.length - 1] ?? '',
     titlePath: () => ['', project, file, ...titles],

@@ -11,7 +11,7 @@
  * entry (`probara.ts`) and the browser entry (`browser.ts`) bring the step context and the clock.
  */
 import type { AttemptRef, ChannelLine, MetadataMessage, MetadataValues } from '@probara/core';
-import { createMetadataRecorder } from '@probara/core/metadata';
+import { createMetadataRecorder } from '@probara/core/browser';
 import { sameTry, tryOf, type ProbaraTaskMeta } from './attempts.js';
 import type { CurrentTest, RunningTest } from './current-test-slot.js';
 

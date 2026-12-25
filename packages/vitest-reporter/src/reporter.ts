@@ -12,6 +12,7 @@ import {
   createAdapterSession,
   createReporter,
   followSessionReport,
+  keepLastTaken,
   listRunCaseKeys,
   logAdapterError,
   runUlidOf,
@@ -291,6 +292,8 @@ export default class ProbaraVitestReporter implements Reporter {
   private automationLibrary: SnapScreenshotInput['automationLibrary'];
   /** Whether the run has more than one Vitest project: then each result names its project (V-D84, R-V8). */
   private multipleProjects = false;
+  /** Whether the config has more than one, also when `--project` runs one: then each Snap screenshot names its own. */
+  private severalProjects = false;
   /** The projects of the run, as Vitest lists them: the run's selection is provided to each one the setup file runs in. */
   private projects: TestProject[] = [];
   /** The selection `runCasesOnly` read for this run, and the selector that decides each test with it (V-D15). */
@@ -348,6 +351,8 @@ export default class ProbaraVitestReporter implements Reporter {
       // The configured projects of the run: one project's results need no name (R-V8, V-D84).
       this.projects = [...vitest.projects];
       this.multipleProjects = this.projects.length > 1;
+      const asked: unknown = vitest.config.project;
+      this.severalProjects = this.multipleProjects || (Array.isArray(asked) && asked.length > 0);
       this.registerProjects(vitest);
     } catch (error) {
       // A reporter must never break the test run: nothing is reported, and the log says why.
@@ -747,8 +752,8 @@ export default class ProbaraVitestReporter implements Reporter {
   }
 
   /**
-   * Keeps the Snap screenshots of this execution as those of its test, and answers its result without them: a retry
-   * takes them again, so the last execution replaces the ones before. Nothing is kept while reporting is off.
+   * Keeps the Snap screenshots of this execution as those of its test, with the ones only an earlier execution took, and
+   * answers its result without them. Nothing is kept while reporting is off.
    */
   private takeSnaps(
     test: ReportedTest,
@@ -757,6 +762,7 @@ export default class ProbaraVitestReporter implements Reporter {
   ): TestResultInput {
     const { input, screenshots } = snapsOf(translated, {
       retry: test.retry,
+      project: this.severalProjects ? test.project : undefined,
       rootDir: context.rootDir === '' ? undefined : context.rootDir,
       browser: this.browsers.get(test.project ?? ''),
       automationLibrary: this.automationLibrary,
@@ -767,8 +773,11 @@ export default class ProbaraVitestReporter implements Reporter {
       tags: test.tags,
     });
     const key = JSON.stringify([test.project, testOf(test)]);
-    this.snaps.delete(key);
-    if (screenshots.length > 0 && this.sendsSnaps()) this.snaps.set(key, screenshots);
+    if (screenshots.length > 0 && this.sendsSnaps()) {
+      const earlier = this.snaps.get(key) ?? [];
+      this.snaps.delete(key);
+      this.snaps.set(key, keepLastTaken(earlier, screenshots));
+    }
     return input;
   }
 

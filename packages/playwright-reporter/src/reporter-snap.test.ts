@@ -1,5 +1,5 @@
 /** Probara Snap in the reporter: the screenshots of `probaraSnap` go out as one shard at the end. */
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FullConfig } from '@playwright/test/reporter';
@@ -9,7 +9,7 @@ import {
   startFakeProbara,
   type FakeProbara,
 } from '@probara/test-support/fake-probara';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeConfig, fakeResult, fakeTest } from '../test/support/playwright-fakes.js';
 import { png, snapped } from '../test/support/snap-fakes.js';
 import ProbaraPlaywrightReporter, { type ProbaraPlaywrightOptions } from './index.js';
@@ -473,7 +473,119 @@ describe('ProbaraPlaywrightReporter with Snap screenshots', () => {
     expect(fake.requests).toEqual([]);
   });
 
-  it('sends the screenshots of the last attempt of a retried test, with its retry', async () => {
+  describe('of a config with projects', () => {
+    const projectsOf = async (names: readonly string[]) => {
+      const reporter = reporterOf(
+        {},
+        { projects: names.map((name) => ({ name, use: {} })) as never },
+      );
+      for (const [index, project] of names.entries()) {
+        reporter.onTestEnd(
+          fakeTest({ project, id: `t-${index}` }),
+          fakeResult({
+            status: 'failed',
+            attachments: [
+              ...(await snapped(['home', index + 1])),
+              { name: 'screenshot', contentType: 'image/png', path: failedShot },
+            ],
+          }),
+        );
+      }
+      await reporter.onEnd();
+      return (fake.snapBuilds()[0]?.screenshots ?? []).map(({ name, test }) => [
+        name,
+        (test as { project?: string }).project,
+      ]);
+    };
+    const folder = mkdtempSync(join(tmpdir(), 'probara-playwright-projects-'));
+    const failedShot = join(folder, 'test-failed-1.png');
+    writeFileSync(failedShot, png(9));
+    afterAll(() => {
+      rmSync(folder, { recursive: true, force: true });
+    });
+
+    it('sends the same test in two projects as two screenshots, each with its project', async () => {
+      expect(await projectsOf(['spanish', 'english'])).toEqual([
+        ['home', 'spanish'],
+        ['home', 'english'],
+        ['login > logs in (failed)', 'spanish'],
+        ['login > logs in (failed)', 'english'],
+      ]);
+      expect(lines.filter((line) => line.startsWith('error'))).toEqual([]);
+    });
+
+    it('names no project when the config has one', async () => {
+      expect(await projectsOf(['spanish'])).toEqual([
+        ['home', undefined],
+        ['login > logs in (failed)', undefined],
+      ]);
+    });
+  });
+
+  describe('the screenshots Playwright takes by itself', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'probara-playwright-automatic-'));
+    const shot = (file: string, seed: number) => {
+      const path = join(folder, file);
+      writeFileSync(path, png(seed));
+      return { name: 'screenshot', contentType: 'image/png', path };
+    };
+    const [first, second] = [shot('test-finished-1.png', 1), shot('test-finished-2.png', 2)];
+    const failed = shot('test-failed-1.png', 3);
+    const merged = shot(`${'a'.repeat(40)}.png`, 4);
+    const own = shot('mine.png', 5);
+    afterAll(() => {
+      rmSync(folder, { recursive: true, force: true });
+    });
+    const sent = async (
+      options: ProbaraPlaywrightOptions,
+      ...results: Parameters<typeof fakeResult>[0][]
+    ) => {
+      const use = { browserName: 'webkit', viewport: { width: 390, height: 844 } };
+      const reporter = reporterOf({}, { projects: [{ name: 'phone', use }] as never }, options);
+      for (const result of results) reporter.onTestEnd(fakeTest({ use }), fakeResult(result));
+      await reporter.onEnd();
+      return fake.snapBuilds()[0]?.screenshots;
+    };
+
+    it('are sent with snapScreenshots, each named after its test, and only then', async () => {
+      const passed = { attachments: [first, second, own] };
+      expect(await sent({}, passed)).toBeUndefined();
+      expect(await sent({ snapScreenshots: true }, passed)).toMatchObject([
+        {
+          name: 'login > logs in',
+          browser: 'webkit',
+          viewport: { width: 390, height: 844 },
+          test: { retry: 0 },
+        },
+        { name: 'login > logs in #2' },
+      ]);
+    });
+
+    it('are the ones of the failures when Playwright takes no other, also in the merge of a sharded run', async () => {
+      expect(
+        await sent(
+          { snapScreenshots: true },
+          { status: 'failed', attachments: [failed] },
+          { status: 'failed', retry: 1, attachments: [merged] },
+        ),
+      ).toMatchObject([
+        { name: 'login > logs in (failed)', kind: 'failure', test: { retry: 0 } },
+        { name: 'login > logs in (failed)', kind: 'failure', test: { retry: 1 } },
+      ]);
+    });
+
+    it('are the last ones of a retried test', async () => {
+      expect(
+        await sent(
+          { snapScreenshots: true },
+          { status: 'failed', attachments: [first] },
+          { retry: 1, attachments: [merged] },
+        ),
+      ).toMatchObject([{ name: 'login > logs in', test: { retry: 1 } }]);
+    });
+  });
+
+  it('sends of a retried test each screenshot of the last attempt that took it, with its retry', async () => {
     const reporter = reporterOf();
     const test = fakeTest();
     reporter.onTestEnd(
@@ -488,8 +600,11 @@ describe('ProbaraPlaywrightReporter with Snap screenshots', () => {
       fake
         .snapBuilds()[0]
         ?.screenshots.map(({ name, test: taken }) => [name, (taken as { retry: number }).retry]),
-    ).toEqual([['home', 1]]);
-    expect(fake.requestsTo('snapUploadFile')).toHaveLength(1);
+    ).toEqual([
+      ['menu', 0],
+      ['home', 1],
+    ]);
+    expect(fake.requestsTo('snapUploadFile')).toHaveLength(2);
   });
 
   it('sends only the screenshots of a GitHub Actions job without a token that takes part in Snap', async () => {

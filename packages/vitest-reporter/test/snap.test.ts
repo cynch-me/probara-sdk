@@ -50,6 +50,7 @@ interface Screenshot {
     file: string;
     retry: number;
     retries?: number;
+    project?: string;
   };
 }
 
@@ -84,7 +85,7 @@ describe.each(BROWSER_VERSIONS)('probaraSnap in browser mode on $name', (vitest)
   it('keeps the exit code of the tests and logs the build page, without the token', () => {
     expect(run.exitCode).toBe(1);
     expect(run.stdout + run.stderr).toContain(
-      `[probara] Sent 7 screenshots to the Snap build #1 (4 new files): ${fake.baseUrl}/projects/SHOP/snap/${fake.snapBuilds()[0]?.ulid ?? ''}`,
+      `[probara] Sent 8 screenshots to the Snap build #1 (4 new files): ${fake.baseUrl}/projects/SHOP/snap/${fake.snapBuilds()[0]?.ulid ?? ''}`,
     );
     expect(run.stdout + run.stderr).not.toContain(TOKEN);
   });
@@ -96,6 +97,7 @@ describe.each(BROWSER_VERSIONS)('probaraSnap in browser mode on $name', (vitest)
     const screenshots = screenshotsOf(fake);
     expect(screenshots.map(({ name, test }) => `${test.file} ${name}`).sort()).toEqual([
       `${CART} page`,
+      `${HOME} first-only`,
       `${HOME} page`,
       `${HOME} page-masked`,
       `${HOME} page-whole`,
@@ -106,6 +108,7 @@ describe.each(BROWSER_VERSIONS)('probaraSnap in browser mode on $name', (vitest)
     for (const screenshot of screenshots) {
       expect(screenshot).toMatchObject({
         browser: 'chromium',
+        browserVersion: expect.stringMatching(/^\d+\./) as string,
         viewport: { width: 414, height: 600 },
         colorMode: 'light',
       });
@@ -174,11 +177,12 @@ describe.each(BROWSER_VERSIONS)('probaraSnap in browser mode on $name', (vitest)
     expect(shaOf('second-only')).toBe(shaOf('retried'));
   });
 
-  it('sends the screenshots of the last attempt of a retried test', () => {
+  it('sends of a retried test each screenshot of the last attempt that took it', () => {
     const retried = screenshotsOf(fake).filter(({ test }) =>
       test.automationKey.endsWith('takes its screenshots again when it is retried'),
     );
     expect(retried.map(({ name, test }) => [name, test.retry])).toEqual([
+      ['first-only', 0],
       ['retried', 1],
       ['second-only', 1],
     ]);
@@ -251,6 +255,8 @@ describe.each(BROWSER_VERSIONS)('the options of probaraSnap on $name', (vitest) 
         ['sizes', 390, 390],
         ['large', 1600, 1600],
         ['aria', 414, 414],
+        ['row', 414, 180],
+        ['cut', 414, 50],
         ['whole red', 414, 414],
         ['wide red', 414, 1200],
         ['whole blue', 414, 414],
@@ -321,12 +327,12 @@ describe('shards that write a blob, merged by one run', () => {
       expect(shard.stdout + shard.stderr).not.toContain('could not attach');
     }
     expect(merge.stdout + merge.stderr).toContain(
-      '[probara] Sent 7 screenshots to the Snap build #1',
+      '[probara] Sent 8 screenshots to the Snap build #1',
     );
     expect(fake.snapBuilds()).toHaveLength(1);
     expect(fake.requestsTo('snapCreateBuild')[0]?.body).not.toHaveProperty('shard');
     const screenshots = screenshotsOf(fake);
-    expect(screenshots).toHaveLength(7);
+    expect(screenshots).toHaveLength(8);
     for (const screenshot of screenshots) {
       expect(screenshot).toMatchObject({
         browser: 'chromium',
@@ -338,6 +344,7 @@ describe('shards that write a blob, merged by one run', () => {
         .filter(({ test }) => test.automationKey.endsWith('when it is retried'))
         .map(({ name, test }) => [name, test.retry]),
     ).toEqual([
+      ['first-only', 0],
       ['retried', 1],
       ['second-only', 1],
     ]);
@@ -391,7 +398,7 @@ describe('sharded Vitest runs and a Node project with probaraSnap', () => {
       { ciNonce: 'run-42', shard: { index: 1, total: 2 } },
     ]);
     expect(fake.snapBuilds()).toMatchObject([{ jobStatus: 'progress', shardTotal: 2 }]);
-    expect(screenshotsOf(fake)).toHaveLength(7);
+    expect(screenshotsOf(fake)).toHaveLength(8);
   });
 
   it('captures nothing in a Node project, says so once, and sends no Snap request', () => {
@@ -401,4 +408,44 @@ describe('sharded Vitest runs and a Node project with probaraSnap', () => {
     expect(nodeFake.reports().flatMap((report) => report.results)).toHaveLength(1);
     expect(nodeFake.requests.filter(({ route }) => route.startsWith('snap'))).toEqual([]);
   });
+});
+
+describe('two Vitest projects that run the same files', () => {
+  const vitest = BROWSER_VERSIONS.at(-1) as VitestVersion;
+  let workspace: Workspace;
+
+  beforeAll(async () => {
+    await buildReporter();
+    workspace = await createWorkspace(vitest, 'snap', { browser: true });
+  }, TIMEOUT);
+
+  afterAll(async () => {
+    await workspace.remove();
+  });
+
+  it(
+    'send the screenshots of each, also when only one of them runs',
+    async () => {
+      const sent = async (...args: string[]) => {
+        const fake = await startFakeProbara({ token: TOKEN });
+        const run = await workspace.vitest(
+          ['run', '--config', 'projects.config.mts', ...args],
+          snapEnv(fake),
+        );
+        requireChromium(run);
+        await fake.close();
+        expect(run.exitCode, run.stdout + run.stderr).toBe(0);
+        return screenshotsOf(fake)
+          .map(({ name, test }) => [name, test.project])
+          .sort();
+      };
+
+      expect(await sent()).toEqual([
+        ['page', 'english'],
+        ['page', 'spanish'],
+      ]);
+      expect(await sent('--project=spanish')).toEqual([['page', 'spanish']]);
+    },
+    TIMEOUT,
+  );
 });

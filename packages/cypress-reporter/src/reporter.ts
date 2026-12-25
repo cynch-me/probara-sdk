@@ -29,6 +29,17 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** The `tags` of a test configuration and of the describes around it: a text, or a list of them. */
+function tagsOf(testConfig: unknown): string[] {
+  const { testConfigList } = (testConfig ?? {}) as { testConfigList?: unknown };
+  if (!Array.isArray(testConfigList)) return [];
+  return testConfigList
+    .flatMap(
+      (level: { overrides?: { tags?: unknown } } | null | undefined) => level?.overrides?.tags,
+    )
+    .filter((tag): tag is string => typeof tag === 'string');
+}
+
 /** The title of a runnable for a log line, or a placeholder when even that fails. */
 function titleOf(runnable: CypressRunnable): string {
   try {
@@ -305,6 +316,7 @@ export class ProbaraCypressReporter implements SpecReporter {
       title: names.title,
       outcome,
       attempt,
+      tags: tagsOf(runnable._testConfig),
       ...(duration === undefined ? {} : { durationMs: duration }),
       ...(failure === undefined ? {} : { error: failure }),
     };

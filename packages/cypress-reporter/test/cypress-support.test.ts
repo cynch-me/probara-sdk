@@ -104,7 +104,12 @@ describe('a real cypress run whose specs call the probara.* helpers', () => {
     expect(said?.suitePath).toEqual(['Cart', 'Checkout']);
     // A test that says nothing about its suite keeps the spec file and its describe.
     expect(resultsOfTest(all.fake, 'runs nested steps')[0]?.suitePath).toEqual([SPEC, 'Helpers']);
-    expect(said?.case?.tags).toEqual(['smoke', 'cart']);
+    // The tags of its test configuration, and those of its describe, come after the helpers'.
+    expect(said?.case?.tags).toEqual(['smoke', 'cart', 'helpers', 'fast']);
+    expect(resultsOfTest(all.fake, 'writes to the console')[0]?.case).toEqual({
+      tags: ['helpers', 'cart', 'slow'],
+    });
+    expect(resultsOfTest(all.fake, 'takes what its own hooks said')[0]).not.toHaveProperty('case');
     expect(said?.case?.fields).toMatchObject({ severity: 'high' });
     expect(said?.parameters).toMatchObject({ build: '42', ok: 'true', browser: 'electron' });
     expect(said?.notes).toContain('from the cart');

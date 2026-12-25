@@ -84,7 +84,7 @@ created, and the run is closed once everything is in. Built on
 | Result fields                                                                        | Probara has no result fields                                                                                                                                                                                                                                                                          |
 
 Also not ported from the reporters this one takes over from, each with its reason: updating existing
-cases (a report never changes a case), a key override (`externalId`, `historyId`, `automation_id`),
+cases (a report only adds tags to a case), a key override (`externalId`, `historyId`, `automation_id`),
 a case owner, masked parameters, categories and known issues, and defects or public links
 ([coming from other tools](docs/coming-from-other-tools.md#not-ported)).
 

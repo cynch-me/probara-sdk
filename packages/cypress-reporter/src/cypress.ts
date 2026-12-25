@@ -44,6 +44,11 @@ export interface CypressRunnable {
   isPending?: (() => boolean) | undefined;
   /** How Cypress decided on the test, with what the support file left there (`RepeatMark`). */
   _cypressTestStatusInfo?: { probara?: unknown } | undefined;
+  /**
+   * The configuration of the test and of its describes, outermost first, with what Cypress does not
+   * know in it, such as the `tags` that `@cypress/grep` reads.
+   */
+  _testConfig?: unknown;
 }
 
 /** An `it` of a spec. */

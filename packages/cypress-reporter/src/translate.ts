@@ -8,6 +8,7 @@ import {
   extractTitlePathCaseIds,
   linkedCaseIds,
   metadataResultFields,
+  nativeTagsOf,
   normalizeTestFile,
   type ResultStatus,
   type TestResultInput,
@@ -39,6 +40,8 @@ export interface CypressAttempt extends CypressTestNames {
   outcome: CypressOutcome;
   /** Which attempt of the test this is, 1 for the first: sent as a parameter from the second on. */
   attempt?: number | undefined;
+  /** The tags of its configuration and of its describes' (`it('pays', { tags: '@smoke' }, …)`). */
+  tags?: readonly string[] | undefined;
   /** Milliseconds the attempt took, when the framework reports its own duration. */
   durationMs?: number | undefined;
   /** The error it failed with: the runnable's own, or the one the event carried. */
@@ -100,6 +103,7 @@ export function toResultInput(
   const fields = metadataResultFields(metadata, {
     caseIds: linkedCaseIds(metadata.ids, ids),
     caseSteps: details?.caseSteps ?? [],
+    nativeTags: nativeTagsOf(test.tags ?? [], context.projectCodes),
     issueUrlTemplate: context.issueUrlTemplate,
     warn: context.warn,
   });

@@ -289,11 +289,22 @@ function isFailed(testcase: JUnitTestCase): boolean {
   return testcase.outcomes.some(({ kind }) => kind === 'failure' || kind === 'error');
 }
 
+/**
+ * Whether the output of a failed Go test holds an error of its own: a line of `t.Error` (one of
+ * `t.Log` looks the same) or a panic. gotestsum leaves the output of the subtests to them.
+ */
+function hasGoError({ outcomes }: JUnitTestCase): boolean {
+  return outcomes.some(({ body = '' }) =>
+    body.split('\n').some((line) => GO_LOCATION.test(line) || line.startsWith('panic: ')),
+  );
+}
+
 const gotestsum: DialectMapping = {
   ...base,
   // `gotestsum --rerun-fails` adds the testcases of each new run to the suite of the package.
   repeatsTestcases: true,
-  // A parent test is a testcase too. Keep it only when it failed and none of its subtests did.
+  // A parent test is a testcase too, that of its subtests: it is a test of its own when it failed by
+  // itself, which its output says, or with no subtest that failed.
   testcases(suite) {
     // Every ancestor name of each testcase: whether it has subtests, and whether one failed.
     const parents = new Map<string, { failedSubtest: boolean }>();
@@ -306,10 +317,21 @@ const gotestsum: DialectMapping = {
         parents.set(parent, entry);
       }
     }
-    return suite.testcases.filter((testcase) => {
-      const parent = testcase.name === undefined ? undefined : parents.get(testcase.name);
-      return parent === undefined || (isFailed(testcase) && !parent.failedSubtest);
-    });
+    const parentOf = ({ name }: JUnitTestCase) =>
+      name === undefined ? undefined : parents.get(name);
+    // Every run of such a parent stays: it may have passed when it ran again.
+    const kept = new Set(
+      suite.testcases
+        .filter(
+          (testcase) =>
+            isFailed(testcase) &&
+            (parentOf(testcase)?.failedSubtest !== true || hasGoError(testcase)),
+        )
+        .map(({ name }) => name),
+    );
+    return suite.testcases.filter(
+      (testcase) => parentOf(testcase) === undefined || kept.has(testcase.name),
+    );
   },
   identity(testcase) {
     const classname = testcase.classname?.trim() ?? '';

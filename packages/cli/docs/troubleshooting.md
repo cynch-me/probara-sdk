@@ -295,7 +295,7 @@ outcome, which is the same.
 ## A Go package has fewer tests than expected
 
 **Why.** A panic ends the test binary: the tests of that package that had not run yet are not in
-the report. A parent test with subtests is also left out, unless it failed on its own
+the report. A parent test with subtests is also left out, unless it failed by itself
 ([gotestsum](junit.md#go-with-gotestsum)).
 
 **Solution.** Fix the panic; the next run reports the missing tests.

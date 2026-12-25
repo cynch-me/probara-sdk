@@ -470,6 +470,49 @@ describe('gotestsum', () => {
     ).toBe('Skipped: not implemented yet');
   });
 
+  const goReport = (...testcases: [name: string, output?: string][]) =>
+    junitToResults(
+      `<testsuites><testsuite name="p" tests="${testcases.length}" failures="${testcases.filter(([, output]) => output !== undefined).length}">
+<properties><property name="go.version" value="go1.26.1"/></properties>
+${testcases
+  .map(
+    ([name, output]) =>
+      `<testcase classname="p" name="${name}" time="0.01">${output === undefined ? '' : `<failure message="Failed" type="">=== RUN   ${name}&#xA;${output}--- FAIL: ${name} (0.00s)&#xA;</failure>`}</testcase>`,
+  )
+  .join('\n')}
+</testsuite></testsuites>`,
+      { filePath: 'go.xml' },
+    ).finals.map((result) => [keyOf(result), result.status]);
+  const SUB = '    p_test.go:5: sub broke&#xA;';
+
+  // The output of each test is what `go test -json` of Go 1.26.1 says is its own.
+  it.each([
+    ['an error of its own', '    p_test.go:6: parent broke&#xA;'],
+    ['a panic', 'panic: boom [recovered, repanicked]&#xA;&#xA;goroutine 18 [running]:&#xA;'],
+  ])('keeps a parent that failed with %s although a subtest failed too', (_name, output) => {
+    expect(goReport(['T/sub', SUB], ['T', output])).toEqual([
+      ['p > T > sub', 'failed'],
+      ['p > T', 'failed'],
+    ]);
+  });
+
+  it('keeps every level that failed by itself, and drops one that failed for its subtests', () => {
+    const leaf = '    p_test.go:14: leaf broke&#xA;';
+    const mid = '    p_test.go:15: mid broke&#xA;';
+    expect(goReport(['T/mid/leaf', leaf], ['T/mid', mid], ['T', ''])).toEqual([
+      ['p > T > mid > leaf', 'failed'],
+      ['p > T > mid', 'failed'],
+    ]);
+  });
+
+  it('takes a parent that passed when it ran again for passed', () => {
+    const own = '    p_test.go:6: parent broke&#xA;';
+    expect(goReport(['T/sub', SUB], ['T', own], ['T/sub'], ['T'])).toEqual([
+      ['p > T > sub', 'passed'],
+      ['p > T', 'passed'],
+    ]);
+  });
+
   it('uses the short package names when gotestsum writes them', () => {
     const { results } = convert(fixturePath('gotestsum', 'junit-short-names.xml'));
     expect(results).toHaveLength(13);

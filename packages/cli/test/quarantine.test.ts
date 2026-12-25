@@ -373,6 +373,30 @@ describe('probara run', () => {
     expect((await run({ 'old.xml': ONLY_QUARANTINED }, 1)).exitCode).toBe(0);
   });
 
+  it('does not excuse a parent test of Go that failed by itself next to a quarantined subtest', async () => {
+    fake.setStability('PRB', {
+      quarantined: [
+        {
+          caseDisplayId: 'PRB-7',
+          automationKey: 'shop > TestCart > pays',
+          title: 'pays',
+          parameters: null,
+          status: 'flaky',
+          source: 'automatic',
+        },
+      ],
+    });
+    const go = (own: string) => `<testsuites><testsuite name="shop" tests="2" failures="2">
+<properties><property name="go.version" value="go1.26.1"/></properties>
+<testcase classname="shop" name="TestCart/pays"><failure message="Failed">=== RUN   TestCart/pays&#xA;    cart_test.go:5: no&#xA;--- FAIL: TestCart/pays (0.00s)&#xA;</failure></testcase>
+<testcase classname="shop" name="TestCart"><failure message="Failed">=== RUN   TestCart&#xA;${own}--- FAIL: TestCart (0.00s)&#xA;</failure></testcase>
+</testsuite></testsuites>`;
+    expect((await run({ 'a.xml': go('') }, 1)).exitCode).toBe(0);
+    const own = await run({ 'a.xml': go('    cart_test.go:12: the total is wrong&#xA;') }, 1);
+    expect(own.stderr).toContain('TestCart');
+    expect(own.exitCode).toBe(1);
+  });
+
   it('takes the exit code a script has for failed tests', async () => {
     const pytest = ONLY_QUARANTINED.replace('<testsuites>', '<testsuites name="pytest tests">');
     const args = ['--junit', '*.xml', '--failed-tests-exit-code', '2'];

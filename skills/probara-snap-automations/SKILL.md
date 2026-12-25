@@ -77,8 +77,9 @@ nothing but a request to confirm until it does.
 }
 ```
 
-It sends a real message now, so say so first. An `email` goes only to you. It takes no `webhook` and no `request_review`. A `conflict` means that the project
-has no such event yet.
+It really sends now, so say so first: a message is posted, and a `webhook` is called once with `test` set to `true`, which needs
+`integrations.manage`. An `email` goes only to you. It takes no `request_review`. A `conflict` means that the project has no such
+event yet.
 
 ## 5. Create it
 

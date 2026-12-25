@@ -97,7 +97,12 @@ export default defineConfig({
 Then take `test` and `expect` from the reporter in your tests, or in the file with your fixtures:
 
 ```ts
+// tests/cart.spec.ts
 import { expect, test } from '@probara/playwright-reporter/repeats';
+
+test('adds up the cart', () => {
+  expect(19.9 + 5).toBeCloseTo(24.9);
+});
 ```
 
 With it, the first attempt of a new test decides how many of its copies run. The others end as skipped in

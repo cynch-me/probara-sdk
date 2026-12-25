@@ -167,12 +167,13 @@ function toOutcome(element: XmlElement): JUnitOutcome {
 }
 
 function toTestCase(element: XmlElement): JUnitTestCase {
-  const { name, classname, file, time } = element.attributes;
+  const { name, classname, file, status, time } = element.attributes;
   const seconds = time === undefined || time.trim() === '' ? NaN : Number(time);
   return {
     ...(name === undefined ? {} : { name }),
     ...(classname === undefined ? {} : { classname }),
     ...(file === undefined ? {} : { file }),
+    ...(status === undefined ? {} : { status }),
     ...(Number.isFinite(seconds) ? { time: seconds } : {}),
     properties: propertiesOf(element),
     outcomes: childElements(element)
@@ -202,6 +203,7 @@ function collectSuites(
     ...(name === undefined ? {} : { name }),
     ...(timestamp === undefined ? {} : { timestamp }),
     ...(hostname === undefined ? {} : { hostname }),
+    depth,
     attributes,
     properties: propertiesOf(element),
     systemOut: childTexts(element, 'system-out'),

@@ -29,9 +29,13 @@ describe('help blocks of the docs', () => {
       [
         '',
         'import',
+        'import bazel',
         'import cucumber',
         'import junit',
         'import results',
+        'import xcresult',
+        'validate',
+        'validate junit',
         'monitors',
         'monitors run',
         'run',

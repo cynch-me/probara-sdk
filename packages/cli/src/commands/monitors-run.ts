@@ -3,8 +3,6 @@
  * `in_progress` check-in and an `ok` or `error` one with its duration, and exits with the
  * command's exit code. Check-ins that cannot be sent never stop the command nor change its code.
  */
-import { spawn } from 'node:child_process';
-import { constants } from 'node:os';
 import { resolveBooleanSetting, resolveTextSetting } from '@probara/core';
 import { EXIT_COMMAND_NOT_STARTED, EXIT_OK, EXIT_USAGE } from '../exit-codes.js';
 import {
@@ -19,12 +17,12 @@ import {
 } from '../monitors/check-in.js';
 import { stringOf, UsageError, type ParsedCommandLine } from '../options.js';
 import { VERSION } from '../version.js';
+import { runChild } from './child.js';
 import type { CommandContext } from './context.js';
 
 const HELP = 'probara monitors run';
 const DEFAULT_ENVIRONMENT = 'production';
 const SEND_TIMEOUT_MS = 30_000;
-const SIGNAL_EXIT_BASE = 128;
 const CLI_SDK = { name: 'probara.cli', version: VERSION } as const;
 const CONFIG_FLAGS = [
   'check-in-margin',
@@ -81,36 +79,6 @@ function monitorConfigOf(values: ParsedCommandLine['values']): MonitorConfigPayl
     ...(failure === undefined ? {} : { failure_issue_threshold: failure }),
     ...(recovery === undefined ? {} : { recovery_threshold: recovery }),
   };
-}
-
-type Ended = { kind: 'exited'; code: number } | { kind: 'not-started'; reason: string };
-
-function exitCodeOf(code: number | null, signal: NodeJS.Signals | null): number {
-  if (code !== null) return code;
-  const number = signal === null ? undefined : constants.signals[signal];
-  return number === undefined ? 1 : SIGNAL_EXIT_BASE + number;
-}
-
-function runChild(argv: readonly string[], slug: string, context: CommandContext): Promise<Ended> {
-  const [program = '', ...args] = argv;
-  return new Promise((resolve) => {
-    const child = spawn(program, args, {
-      cwd: context.io.cwd,
-      env: { ...context.io.env, PROBARA_MONITOR_SLUG: slug },
-      stdio: 'inherit',
-    });
-    const unsubscribe = context.io.stopSignals?.((signal) => {
-      child.kill(signal as NodeJS.Signals);
-    });
-    child.once('error', (error) => {
-      unsubscribe?.();
-      resolve({ kind: 'not-started', reason: error.message });
-    });
-    child.once('exit', (code, signal) => {
-      unsubscribe?.();
-      resolve({ kind: 'exited', code: exitCodeOf(code, signal) });
-    });
-  });
 }
 
 async function sendCheckIn(
@@ -194,7 +162,7 @@ export async function monitorsRunCommand(
     );
   }
   const started = performance.now();
-  const ended = await runChild(command, slug, context);
+  const ended = await runChild(command, { PROBARA_MONITOR_SLUG: slug }, context.io);
   const duration = (performance.now() - started) / 1000;
   if (ended.kind === 'not-started') {
     context.logger.error(`Could not start ${command[0] ?? ''}: ${ended.reason}`);

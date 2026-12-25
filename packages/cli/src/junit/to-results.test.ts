@@ -117,7 +117,7 @@ describe('junitToResults', () => {
     expect(keys(results)).toEqual(['Cart > PRB-9']);
   });
 
-  it('counts every failed attempt of a flaky test, and a failure wins over an error', () => {
+  it('has a result per attempt of a flaky test, and a failure wins over an error', () => {
     const { results } = junitToResults(
       `<testsuite><testcase classname="Cart" name="flaky">
 <flakyError><stackTrace>
@@ -130,11 +130,16 @@ describe('junitToResults', () => {
       { filePath: 'report.xml', errorStatus: 'blocked' },
     );
 
-    expect(results[0]).toMatchObject({
-      status: 'passed',
-      notes: 'Passed after 2 failed attempts.\n\nFirst failure: TimeoutError: gave up',
+    expect(results).toMatchObject([
+      { status: 'blocked', attempt: 1 },
+      { status: 'failed', attempt: 2, error: { message: 'second' } },
+      { status: 'passed', attempt: 3 },
+      { status: 'failed', error: { message: 'assertion' } },
+    ]);
+    expect(results[0]?.error).toMatchObject({
+      stack: expect.stringContaining('TimeoutError: gave up') as string,
     });
-    expect(results[1]).toMatchObject({ status: 'failed', error: { message: 'assertion' } });
+    expect(results[3]).not.toHaveProperty('attempt');
   });
 
   it('keeps a Go parent that failed on its own and drops the others', () => {
@@ -325,6 +330,9 @@ describe('junitToResults', () => {
     expect(junitToResults('<testsuites/>', { filePath: 'empty.xml' })).toEqual({
       dialect: 'generic',
       results: [],
+      finals: [],
+      outsideFailures: [],
+      outsideResults: new Set(),
       warnings: [],
       leftOut: 0,
     });

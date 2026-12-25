@@ -217,6 +217,7 @@ $ probara import junit junit.xml --debug
 [probara] Base URL: https://app.probara.net
 [probara] Missing cases: created
 [probara] Attachments: on
+[probara] Sending stability policy request (attempt 1 of 3)
 [probara] Sending report 4e4f1052-acfb-41a7-815f-6f246f074aad (attempt 1 of 5)
 [probara] Recorded 10 results (10 new cases, 0 unmatched) in R-1 (closed): https://app.probara.net/projects/SHOP/runs/R-1
 ```

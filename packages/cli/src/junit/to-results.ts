@@ -16,6 +16,7 @@ import {
   type JUnitDialect,
 } from './dialects.js';
 import type { JUnitDocument, JUnitOutcome, JUnitSuite, JUnitTestCase } from './model.js';
+import { isFailedCase, missingFromReport, outsideFailureOf } from './outside.js';
 import { parseJUnit } from './parse.js';
 
 export type { JUnitDialect } from './dialects.js';
@@ -40,13 +41,24 @@ export interface JUnitToResultsOptions {
 
 export interface JUnitConversion {
   dialect: JUnitDialect;
-  /** One result per testcase and linked case, in document order. */
+  /**
+   * One result per execution and linked case, in document order: a test that ran again has one per
+   * attempt.
+   */
   results: TestResultInput[];
+  /** The results that say how each test ended: its only one, or that of its last attempt. */
+  finals: TestResultInput[];
+  /** What failed besides the tests, or is missing from the report: one line each. */
+  outsideFailures: string[];
+  /** The `finals` of testcases that are no test (a hook, a file that could not run). */
+  outsideResults: ReadonlySet<TestResultInput>;
   warnings: string[];
   /** The testcases the dialect left out of the results (Vitest 5's unhandled errors). */
   leftOut: number;
 }
 
+/** The `status` of a testcase that did not run and has no `<skipped>`, as GoogleTest writes it. */
+const NOT_RUN = /^(?:notrun|disabled|skipped)$/i;
 const FAILURES: ReadonlySet<JUnitOutcome['kind']> = new Set(['failure', 'error']);
 const FLAKY: ReadonlySet<JUnitOutcome['kind']> = new Set(['flakyFailure', 'flakyError']);
 const RERUNS: ReadonlySet<JUnitOutcome['kind']> = new Set(['rerunFailure', 'rerunError']);
@@ -61,51 +73,49 @@ interface Context {
   warnings: string[];
 }
 
-function plural(count: number, word: string): string {
-  return `${count} ${word}${count === 1 ? '' : 's'}`;
+/** One execution of a testcase. */
+type Execution = Partial<TestResultInput> & { status: ResultStatus };
+
+function failureOf(outcome: JUnitOutcome, context: Context): Execution {
+  const isError = outcome.kind.toLowerCase().endsWith('error');
+  const error = context.mapping.error(outcome);
+  return {
+    status: isError ? (context.options.errorStatus ?? 'failed') : 'failed',
+    ...(error === undefined ? {} : { error }),
+  };
 }
 
-function firstLine(text: string | undefined): string | undefined {
-  return text
-    ?.split('\n')
-    .map((line) => line.trim())
-    .find((line) => line !== '');
-}
-
-/** Status, error and notes from the outcome elements. */
-function outcomeOf(
-  testcase: JUnitTestCase,
-  context: Context,
-): Partial<TestResultInput> & { status: ResultStatus } {
+/**
+ * The executions of a testcase, in order. Surefire writes the first run of a test that failed every
+ * time as `<failure>` and the others as `<rerunFailure>`; a test that ended passing has one
+ * `<flakyFailure>` per failed run.
+ */
+function executionsOf(testcase: JUnitTestCase, context: Context): [...Execution[], Execution] {
   const { outcomes } = testcase;
   // A `<failure>` wins over an `<error>` (such as a teardown error after a failed assertion).
   const failure =
     outcomes.find(({ kind }) => kind === 'failure') ??
     outcomes.find(({ kind }) => FAILURES.has(kind));
   if (failure !== undefined) {
-    const status: ResultStatus =
-      failure.kind === 'failure' ? 'failed' : (context.options.errorStatus ?? 'failed');
-    const error = context.mapping.error(failure);
-    const reruns = outcomes.filter(({ kind }) => RERUNS.has(kind)).length;
-    return {
-      status,
-      ...(error === undefined ? {} : { error }),
-      ...(reruns === 0 ? {} : { notes: `Failed in all ${reruns + 1} attempts.` }),
-    };
+    const reruns = outcomes.filter(({ kind }) => RERUNS.has(kind));
+    const [last, ...earlier] = [failure, ...reruns]
+      .map((outcome) => failureOf(outcome, context))
+      .reverse();
+    return last === undefined ? [failureOf(failure, context)] : [...earlier.reverse(), last];
   }
 
   const skipped = outcomes.find(({ kind }) => kind === 'skipped');
   if (skipped !== undefined) {
     const reason = context.mapping.skipReason(testcase, skipped);
-    return { status: 'skipped', ...(reason === undefined ? {} : { notes: `Skipped: ${reason}` }) };
+    return [
+      { status: 'skipped', ...(reason === undefined ? {} : { notes: `Skipped: ${reason}` }) },
+    ];
   }
-
+  if (outcomes.length === 0 && NOT_RUN.test(testcase.status?.trim() ?? '')) {
+    return [{ status: 'skipped' }];
+  }
   const flaky = outcomes.filter(({ kind }) => FLAKY.has(kind));
-  const [first] = flaky;
-  if (first === undefined) return { status: 'passed' };
-  const message = first.message?.trim() || firstLine(first.stackTrace);
-  const summary = `Passed after ${plural(flaky.length, 'failed attempt')}.`;
-  return { status: 'passed', notes: message ? `${summary}\n\nFirst failure: ${message}` : summary };
+  return [...flaky.map((outcome) => failureOf(outcome, context)), { status: 'passed' }];
 }
 
 function attachmentsOf(
@@ -136,11 +146,19 @@ function classnameNote(testcase: JUnitTestCase): string {
   return testcase.classname === undefined ? '' : ` (classname "${testcase.classname}")`;
 }
 
-function toResults(
+/** One execution of a test, with the result of each case it is linked to. */
+interface Converted {
+  results: TestResultInput[];
+  /** Tells the test apart from the others of the report. */
+  test: string;
+}
+
+/** The executions of a testcase, in order; none when it cannot be told apart. */
+function convertTestCase(
   testcase: JUnitTestCase,
   suite: JUnitSuite,
   context: Context,
-): TestResultInput[] {
+): Converted[] {
   const { name } = testcase;
   if (name === undefined || name.trim() === '') {
     context.warnings.push(
@@ -169,21 +187,51 @@ function toResults(
   const label = [...(parts.file === undefined ? [] : [parts.file]), ...titlePath].join(' > ');
   const attachments = attachmentsOf(testcase, label, context);
   const startedAt = context.mapping.startedAt(suite);
-  const result: TestResultInput = {
-    identity: {
-      ...(parts.file === undefined ? {} : { file: parts.file }),
-      titlePath,
-      ...(parts.parameters === undefined ? {} : { parameters: parts.parameters }),
-    },
-    ...outcomeOf(testcase, context),
-    ...(parts.suitePath === undefined ? {} : { suitePath: parts.suitePath }),
-    ...(testcase.time === undefined ? {} : { durationMs: Math.round(testcase.time * 1000) }),
-    ...(startedAt === undefined ? {} : { startedAt }),
-    ...(attachments.length === 0 ? {} : { attachments }),
-    caseDisplayIds: ids,
+  const file = [testcase.file, suite.attributes.file].find((path) => path?.trim());
+  const identity: TestResultInput['identity'] = {
+    ...(parts.file === undefined ? {} : { file: parts.file }),
+    titlePath,
+    ...(parts.parameters === undefined ? {} : { parameters: parts.parameters }),
   };
-  // One result per linked case, as core sends them, so the counts and the dry run match the import.
-  return fanOutByCase(result);
+  const executions = executionsOf(testcase, context);
+  // The report has one duration and one set of files: they belong to the execution it is about.
+  const main = isFailedCase(testcase) ? 0 : executions.length - 1;
+  return executions.map((execution, index) => ({
+    test: JSON.stringify([suite.name, identity]),
+    // One result per linked case, as core sends them, so the counts and the dry run match the import.
+    results: fanOutByCase({
+      identity,
+      ...execution,
+      ...(executions.length === 1 ? {} : { attempt: index + 1 }),
+      ...(file === undefined || parts.file !== undefined ? {} : { file: file.trim() }),
+      ...(parts.suitePath === undefined ? {} : { suitePath: parts.suitePath }),
+      ...(testcase.time === undefined || index !== main
+        ? {}
+        : { durationMs: Math.round(testcase.time * 1000) }),
+      ...(startedAt === undefined ? {} : { startedAt }),
+      ...(attachments.length === 0 || index !== main ? {} : { attachments }),
+      caseDisplayIds: ids,
+    }),
+  }));
+}
+
+/**
+ * Numbers the executions of a tool that writes a test it runs again as one more testcase, and
+ * returns those that say how each test ended.
+ */
+function lastExecutions(executions: readonly Converted[]): Converted[] {
+  const byTest = new Map<string, Converted[]>();
+  for (const execution of executions) {
+    byTest.set(execution.test, [...(byTest.get(execution.test) ?? []), execution]);
+  }
+  return [...byTest.values()].flatMap((attempts) => {
+    if (attempts.length > 1) {
+      attempts.forEach(({ results }, index) => {
+        for (const result of results) result.attempt = index + 1;
+      });
+    }
+    return attempts.slice(-1);
+  });
 }
 
 /**
@@ -205,15 +253,38 @@ export function junitToResults(xml: string, options: JUnitToResultsOptions): JUn
     warnings: [],
   };
   let leftOut = 0;
-  const results = document.suites.flatMap((suite) => {
+  const outsideFailures: string[] = [];
+  const outsideResults = new Set<TestResultInput>();
+  const executions: Converted[] = [];
+  const finals: Converted[] = [];
+  for (const suite of document.suites) {
     const left = context.mapping.leftOut?.(suite);
     if (left !== undefined) {
       leftOut += left.count;
       context.warnings.push(`${options.filePath}: ${left.notice}`);
     }
-    return context.mapping
-      .testcases(suite)
-      .flatMap((testcase) => toResults(testcase, suite, context));
-  });
-  return { dialect, results, warnings: context.warnings, leftOut };
+    for (const testcase of context.mapping.testcases(suite)) {
+      const converted = convertTestCase(testcase, suite, context);
+      executions.push(...converted);
+      const last = converted.at(-1);
+      if (last !== undefined) finals.push(last);
+      const outside = outsideFailureOf(testcase, suite, dialect);
+      if (outside !== undefined) {
+        outsideFailures.push(`${options.filePath}: ${outside}`);
+        for (const result of last?.results ?? []) outsideResults.add(result);
+      }
+    }
+  }
+  const missing = leftOut > 0 ? [] : missingFromReport(document);
+  outsideFailures.push(...missing.map((problem) => `${options.filePath}: ${problem}`));
+  const ended = context.mapping.repeatsTestcases === true ? lastExecutions(executions) : finals;
+  return {
+    dialect,
+    results: executions.flatMap(({ results }) => results),
+    finals: ended.flatMap(({ results }) => results),
+    outsideFailures,
+    outsideResults,
+    warnings: context.warnings,
+    leftOut,
+  };
 }

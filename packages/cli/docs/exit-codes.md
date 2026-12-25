@@ -1,18 +1,29 @@
 # Exit codes
 
 The exit code says whether the **reporting** worked, not whether the tests passed. A test job keeps
-its own status; the import step only fails when Probara did not get the results.
+its own status; the import step only fails when Probara did not get the results. `probara run` is the
+exception: it exits with the code of the command it runs ([below](#probara-run)).
 
-| Code | Meaning                                                                                                                        | Retrying helps?     | Commands                          |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------- | --------------------------------- |
-| 0    | Done: reported, created or closed. Also a dry run, and `PROBARA_ENABLED=false`.                                                | —                   | all                               |
-| 1    | Reporting to Probara failed at runtime                                                                                         | Often: read the log | all                               |
-| 2    | Usage, configuration or input error. Nothing was sent.                                                                         | No: fix the command | all                               |
-| 3    | A test failed or was blocked, or an unhandled error was left out (Vitest 5), and `--fail-on-failed-tests` was given            | —                   | `import junit`, `import cucumber` |
-| 4    | The Snap build has changes its review did not accept (a reference build only when rejected), and `--fail-on-changes` was given | No: review them     | `snap wait`                       |
+| Code | Meaning                                                                                                                                              | Retrying helps?     | Commands                                                             |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | -------------------------------------------------------------------- |
+| 0    | Done: reported, created or closed. Also a dry run, and `PROBARA_ENABLED=false`.                                                                      | —                   | all                                                                  |
+| 1    | Reporting to Probara failed at runtime                                                                                                               | Often: read the log | all                                                                  |
+| 2    | Usage, configuration or input error. Nothing was sent.                                                                                               | No: fix the command | all                                                                  |
+| 3    | A test that is not [quarantined](quarantine.md) failed or was blocked, or something failed outside the tests, and `--fail-on-failed-tests` was given | —                   | `import junit`, `import cucumber`, `import bazel`, `import xcresult` |
+| 4    | The Snap build has changes its review did not accept (a reference build only when rejected), and `--fail-on-changes` was given                       | No: review them     | `snap wait`                                                          |
 
 When several apply, 1 and 2 win over 3: a report that failed exits 1 even if tests failed or an
 error was left out.
+
+## `probara run`
+
+| Code                | Meaning                                                                  |
+| ------------------- | ------------------------------------------------------------------------ |
+| 0                   | The command exited 0, or only [quarantined](quarantine.md) tests failed  |
+| The command's       | Anything else, whether or not Probara could be reached: the log says why |
+| 128 plus the signal | A signal ended the command                                               |
+| 127                 | The command could not be started                                         |
+| 2                   | The command line of `probara run` is wrong, and the command was not run  |
 
 ## What makes each code
 
@@ -25,6 +36,9 @@ error was left out.
 - A dry run that parsed every file, and whose results core could all convert.
 - `PROBARA_ENABLED=false`: nothing is sent. The options and files are still checked: an input
   error still exits 2.
+- With `--fail-on-failed-tests`: no test failed, or only quarantined ones did ([quarantine](quarantine.md)).
+- `--allow-empty` when no report file matched.
+- `validate junit`: every file can be imported, with or without warnings.
 - `import results` when no file matched: nothing was left unsent.
 - `run close` on a run that is already closed or aborted.
 - `snap finalize`: the build is finalized, or already was.
@@ -107,6 +121,9 @@ a run: the log says so and links the project's runs.
 - `import results` with a directory, or a file that cannot be read, is not JSON, is not a results
   file of version 1, or holds settings core refuses. Every file is checked before anything is
   sent. No file matching is not an error for `import results` (exit 0).
+- `validate junit` with a file that cannot be imported, or when no file matched.
+- `import bazel` with a file that is not a build event file; `import xcresult` with a bundle anywhere but
+  on macOS, or a bundle `xcresulttool` cannot read.
 - `run create` with `PROBARA_RUN_ULID` already set; `run close` without a run.
 - `snap finalize` without a nonce, when the CI names none either.
 - `snap upload` without a directory, or with one that is missing or holds no `.png` file; a

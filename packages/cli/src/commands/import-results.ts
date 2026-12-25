@@ -31,6 +31,7 @@ import {
   plural,
   reportingFailures,
   runtimeOf,
+  warnIgnoredSource,
   type DryRun,
   type Tests,
 } from './reporting.js';
@@ -261,12 +262,7 @@ export async function importResults(
   const json = values.get('json') === true;
   const flags = toCoreOptions('import results', values, io.cwd);
   logger.debugEnabled = values.get('debug') === true;
-  if (
-    values.get('source') === false &&
-    ['branch', 'commit', 'build-url'].some((name) => values.has(name))
-  ) {
-    logger.warn('Ignored --branch, --commit and --build-url: --no-source sends no source');
-  }
+  warnIgnoredSource(values, logger);
   /** The options of one file: the flags, then the variables, then the file. */
   const fileOptions = (file: ProbaraOptions): ProbaraOptions => ({
     rootDir: io.cwd,

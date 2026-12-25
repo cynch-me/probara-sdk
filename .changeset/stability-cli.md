@@ -1,0 +1,17 @@
+---
+'@probara/@probara/cli': minor
+---
+
+`probara run -- <command>` runs a test command and exits 0 when it failed only because of tests
+quarantined in Probara. It reads the JUnit, Cucumber, Bazel or Xcode reports the command wrote; a stale,
+missing, empty or cut report, a failure outside the tests, a signal, or Probara out of reach keep the
+exit code of the command. The imports apply the same rules with `--fail-on-failed-tests`.
+
+New commands: `probara import bazel` (build event files, JSON or binary), `probara import xcresult`
+(Xcode result bundles, or the JSON of `xcresulttool`) and `probara validate junit`. New flags:
+`--quarantine`, `--variant`, `--codeowners`, `--machine`, `--repository`, `--commit-author`,
+`--pull-request-number`, `--pull-request-url`, `--workflow`, `--job`, `--job-url`, `--allow-empty` and
+`--summary-file`.
+
+A test a report ran several times (Surefire, Playwright, gotestsum reruns) now has one result per
+attempt, instead of one with a note.

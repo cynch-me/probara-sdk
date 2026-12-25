@@ -26,6 +26,8 @@ export interface RunCliOptions {
   prompt?: (question: string) => Promise<string>;
   /** The signals that stop a recording; none unless given. */
   stopSignals?: StopSignals;
+  /** Reads a result bundle; `xcrun` unless given. */
+  xcresult?: (bundle: string) => Promise<string>;
   /** Waits between retries; they do not wait unless given. */
   sleep?: (ms: number) => Promise<void>;
 }
@@ -65,6 +67,7 @@ export async function runCli(
     git: options.git ?? (() => Promise.resolve({})),
     // Retries do not wait in tests.
     sleep: options.sleep ?? (() => Promise.resolve()),
+    ...(options.xcresult === undefined ? {} : { xcresult: options.xcresult }),
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
     ...(options.prompt === undefined ? {} : { prompt: options.prompt }),

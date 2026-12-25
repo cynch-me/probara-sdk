@@ -7,10 +7,12 @@ import {
   type ReportResultEntry,
   type ReportSummary,
   type ResolvedConfig,
+  type QuarantineSummary,
   type ResultStatus,
   type TestResultInput,
 } from '@probara/core';
-import { resolve } from 'node:path';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
 import { EXIT_OK, EXIT_REPORTING_FAILED } from '../exit-codes.js';
 import type { CliIO } from '../io.js';
 import { stringOf, type OptionValue } from '../options.js';
@@ -180,7 +182,54 @@ export function endDryRun(invalid: number, logger: CommandContext['logger']): nu
   return invalid > 0 ? EXIT_REPORTING_FAILED : EXIT_OK;
 }
 
-export function printDryRun(
+/** The flags `--no-source` leaves without effect. */
+const SOURCE_FLAGS = [
+  'branch',
+  'commit',
+  'build-url',
+  'repository',
+  'commit-author',
+  'pull-request-number',
+  'pull-request-url',
+  'workflow',
+  'job',
+  'job-url',
+  'machine',
+];
+
+/** Says which flags `--no-source` leaves without effect. */
+export function warnIgnoredSource(
+  values: ReadonlyMap<string, OptionValue>,
+  logger: CommandContext['logger'],
+): void {
+  if (values.get('source') !== false) return;
+  const ignored = SOURCE_FLAGS.filter((name) => values.has(name)).map((name) => `--${name}`);
+  if (ignored.length > 0) {
+    logger.warn(`Ignored ${ignored.join(', ')}: --no-source sends no source`);
+  }
+}
+
+/** Writes the summary of a command where `--json` and `--summary-file` ask for it. */
+export async function writeSummary(
+  document: unknown,
+  values: ReadonlyMap<string, OptionValue>,
+  { io, logger, output }: Pick<CommandContext, 'io' | 'logger' | 'output'>,
+): Promise<void> {
+  if (values.get('json') === true) output.json(document);
+  const path = stringOf(values, 'summary-file')?.trim() ?? '';
+  if (path === '') return;
+  try {
+    const file = resolve(io.cwd, path);
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, output.jsonText(document));
+  } catch (error) {
+    logger.warn(
+      `Could not write the summary to ${path}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
+export async function printDryRun(
   config: ResolvedConfig,
   results: readonly TestResultInput[],
   imported: {
@@ -189,18 +238,21 @@ export function printDryRun(
     /** The files the results came from. */
     fileCount: number;
     tests: Tests;
-    json: boolean;
+    /** What quarantine would do, when it was asked. */
+    quarantine?: QuarantineSummary | undefined;
+    values: ReadonlyMap<string, OptionValue>;
     /** Whether the project is known, so entries of unlisted projects can be told apart. */
     routed: boolean;
   },
-  { logger, output }: Pick<CommandContext, 'logger' | 'output'>,
-): number {
+  context: Pick<CommandContext, 'io' | 'logger' | 'output'>,
+): Promise<number> {
+  const { logger, output } = context;
   const run = dryRunOf(config, results, imported.routed, logger);
   const { invalid, entries, filtered, dropped } = run;
   const exitCode = invalid > 0 ? EXIT_REPORTING_FAILED : EXIT_OK;
-  const { fileCount, tests } = imported;
-  if (imported.json) {
-    output.json({
+  const { fileCount, tests, quarantine, values } = imported;
+  await writeSummary(
+    {
       dryRun: true,
       exitCode,
       ...imported.document,
@@ -209,8 +261,12 @@ export function printDryRun(
       entries,
       filtered,
       dropped,
-    });
-  } else {
+      ...(quarantine === undefined ? {} : { quarantine }),
+    },
+    values,
+    context,
+  );
+  if (values.get('json') !== true) {
     for (const line of run.lines) output.line(line);
     output.line(dryRunTotal([run], fileCount, tests));
   }

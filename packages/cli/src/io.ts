@@ -19,6 +19,8 @@ export interface CliIO {
   fetch?: typeof fetch;
   /** Reads the checkout the reports come from. Defaults to git itself. */
   git?: GitReader;
+  /** Reads the tests of an Xcode result bundle. Defaults to `xcrun xcresulttool`. */
+  xcresult?: (bundle: string) => Promise<string>;
   /** Waits between retries. Defaults to a timer. */
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** The clock of the default run name. */
@@ -62,12 +64,15 @@ export function createCliLogger(stderr: Writable, secrets: readonly string[]): C
 
 /** Writes machine output on stdout, without the token. */
 export function createOutput(stdout: Writable, secrets: readonly string[]) {
+  const jsonText = (value: unknown) => `${redact(JSON.stringify(value, null, 2), secrets)}\n`;
   return {
+    /** What `json` writes, for a file. */
+    jsonText,
     line(text: string): void {
       stdout.write(`${redact(text, secrets)}\n`);
     },
     json(value: unknown): void {
-      stdout.write(`${redact(JSON.stringify(value, null, 2), secrets)}\n`);
+      stdout.write(jsonText(value));
     },
   };
 }

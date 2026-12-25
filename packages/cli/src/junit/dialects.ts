@@ -34,6 +34,8 @@ export interface LeftOut {
 }
 
 export interface DialectMapping {
+  /** Whether the tool writes a test it runs again as one more testcase with the same name. */
+  repeatsTestcases?: true;
   /** The testcases that are tests of their own, in document order. */
   testcases(suite: JUnitSuite): JUnitTestCase[];
   /**
@@ -52,7 +54,7 @@ export interface DialectMapping {
     document: JUnitDocument,
   ): IdentityParts;
   startedAt(suite: JUnitSuite): string | undefined;
-  error(outcome: JUnitOutcome): { message?: string; stack?: string } | undefined;
+  error(outcome: JUnitOutcome): { message?: string; stack?: string; type?: string } | undefined;
   skipReason(testcase: JUnitTestCase, outcome: JUnitOutcome): string | undefined;
 }
 
@@ -171,11 +173,13 @@ function classAndName(
   return { context: skipClass ? [] : [classname], name: [testcase.name] };
 }
 
-function errorOf(outcome: JUnitOutcome): { message?: string; stack?: string } | undefined {
+function errorOf(outcome: JUnitOutcome): ReturnType<DialectMapping['error']> {
   const message = nonBlank(outcome.message);
+  const type = nonBlank(outcome.type);
   const stack = outcome.body ?? outcome.stackTrace;
   if (message === undefined && stack === undefined) return undefined;
   return {
+    ...(type === undefined ? {} : { type }),
     ...(message === undefined ? {} : { message }),
     ...(stack === undefined ? {} : { stack }),
   };
@@ -273,6 +277,8 @@ function isFailed(testcase: JUnitTestCase): boolean {
 
 const gotestsum: DialectMapping = {
   ...base,
+  // `gotestsum --rerun-fails` adds the testcases of each new run to the suite of the package.
+  repeatsTestcases: true,
   // A parent test is a testcase too. Keep it only when it failed and none of its subtests did.
   testcases(suite) {
     // Every ancestor name of each testcase: whether it has subtests, and whether one failed.

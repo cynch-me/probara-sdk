@@ -1,0 +1,344 @@
+/** Quarantine in `import junit` and in `probara run`, against a fake Probara and real commands. */
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { startFakeProbara, type FakeProbara } from '@probara/test-support/fake-probara';
+import { configuredEnv, runCli, TOKEN, type CliRun } from './support/run-cli.js';
+
+let fake: FakeProbara;
+let dir: string;
+
+beforeEach(async () => {
+  fake = await startFakeProbara({ token: TOKEN });
+  fake.setStability('PRB', {
+    quarantined: [
+      {
+        caseDisplayId: 'PRB-7',
+        automationKey: 'Cart > pays',
+        title: 'pays',
+        parameters: null,
+        status: 'flaky',
+        source: 'automatic',
+      },
+    ],
+  });
+  dir = mkdtempSync(join(tmpdir(), 'probara-cli-quarantine-'));
+});
+
+afterEach(async () => {
+  await fake.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const failing = (name: string) =>
+  `<testcase classname="Cart" name="${name}"><failure message="${name} broke"/></testcase>`;
+const passing = (name: string) => `<testcase classname="Cart" name="${name}"/>`;
+const report = (...testcases: string[]) =>
+  `<testsuites><testsuite name="unit">${testcases.join('')}</testsuite></testsuites>`;
+
+const ONLY_QUARANTINED = report(failing('pays'), passing('adds'));
+const ANOTHER_FAILURE = report(failing('pays'), failing('ships'));
+const NOT_QUARANTINED = report(failing('ships'));
+
+const cli = async (
+  args: string[],
+  env: Record<string, string | undefined> = {},
+): Promise<CliRun> => {
+  const run = await runCli(args, { cwd: dir, env: { ...configuredEnv(fake.baseUrl), ...env } });
+  expect(run.stdout + run.stderr).not.toContain(TOKEN);
+  return run;
+};
+const sent = () => fake.reports().flatMap(({ results }) => results);
+const uploads = () => fake.reports().map(({ upload }) => upload);
+
+describe('probara import junit --fail-on-failed-tests', () => {
+  const importReport = (xml: string, args: string[] = [], env = {}) => {
+    writeFileSync(join(dir, 'report.xml'), xml);
+    return cli(['import', 'junit', 'report.xml', '--fail-on-failed-tests', ...args], env);
+  };
+
+  it('exits 0 when only quarantined tests failed, and sends them as failed and quarantined', async () => {
+    const run = await importReport(ONLY_QUARANTINED, ['--variant', 'linux', '--job', 'unit']);
+    expect(run.stderr).toContain('Cart > pays (PRB-7): flaky');
+    expect(run.stderr).toContain('Exit code 0 instead of 3: only quarantined tests failed');
+    expect(run.exitCode).toBe(0);
+    expect(sent()).toMatchObject([
+      { automationKey: 'Cart > pays', status: 'failed', quarantined: true },
+      { automationKey: 'Cart > adds', status: 'passed' },
+    ]);
+    expect(uploads()[0]).toMatchObject({
+      framework: 'junit',
+      variant: 'linux',
+      job: 'unit',
+    });
+    expect(uploads().at(-1)).toMatchObject({ finished: true, originalExitCode: 3, exitCode: 0 });
+    expect(fake.requestsTo('stabilityPolicy')[0]?.body).toMatchObject({ variant: 'linux' });
+  });
+
+  it.each([
+    ['another test failed', ANOTHER_FAILURE],
+    ['the failed test is not quarantined', NOT_QUARANTINED],
+    [
+      'a hook failed too',
+      report(failing('pays'), failing('&quot;before all&quot; hook for &quot;ships&quot;')),
+    ],
+    [
+      'the suite counts a failure no testcase has',
+      `<testsuite name="unit" tests="1" failures="1" errors="1">${failing('pays')}</testsuite>`,
+    ],
+  ])('exits 3 when %s', async (_why, xml) => {
+    expect((await importReport(xml)).exitCode).toBe(3);
+  });
+
+  it('exits 3 when quarantine is off, and says what it would do in a dry run of it', async () => {
+    expect((await importReport(ONLY_QUARANTINED, ['--quarantine', 'off'])).exitCode).toBe(3);
+    expect(fake.requestsTo('stabilityPolicy')).toHaveLength(0);
+    expect((await importReport(ONLY_QUARANTINED, [], { PROBARA_QUARANTINE: '0' })).exitCode).toBe(
+      3,
+    );
+    const dry = await importReport(ONLY_QUARANTINED, ['--quarantine', 'dry-run']);
+    expect(dry.exitCode).toBe(3);
+    expect(dry.stderr).toContain('Quarantine dry run: the exit code stays 3 and would be 0');
+  });
+
+  it('fails when Probara cannot be reached', async () => {
+    await fake.close();
+    expect((await importReport(ONLY_QUARANTINED)).exitCode).toBe(1);
+    fake = await startFakeProbara({ token: TOKEN });
+  });
+
+  it('reads the policy in a dry run, and sends nothing', async () => {
+    const run = await importReport(ONLY_QUARANTINED, ['--dry-run', '--json']);
+    expect(run.exitCode).toBe(0);
+    expect(JSON.parse(run.stdout)).toMatchObject({
+      dryRun: true,
+      quarantine: {
+        status: 'dry_run',
+        wouldExcuse: true,
+        quarantined: [{ caseDisplayId: 'PRB-7' }],
+      },
+    });
+    expect(fake.requests.map(({ route }) => route)).toEqual(['stabilityPolicy']);
+  });
+
+  it('judges a test by its last attempt', async () => {
+    const xml = report(
+      '<testcase classname="Cart" name="ships"><flakyFailure message="late"/></testcase>',
+    );
+    expect((await importReport(xml)).exitCode).toBe(0);
+    expect(sent()).toMatchObject([
+      { status: 'failed', attempt: 1 },
+      { status: 'passed', attempt: 2 },
+    ]);
+  });
+
+  it('writes the summary to a file, and accepts no file at all when asked', async () => {
+    await importReport(ONLY_QUARANTINED, ['--summary-file', 'out/summary.json']);
+    expect(JSON.parse(readFileSync(join(dir, 'out/summary.json'), 'utf8'))).toMatchObject({
+      status: 'completed',
+      exitCode: 0,
+      tests: { failed: 1, passed: 1 },
+      summary: { quarantine: { status: 'excused', originalExitCode: 3, exitCode: 0 } },
+    });
+    expect((await cli(['import', 'junit', 'none/*.xml'])).exitCode).toBe(2);
+    expect((await cli(['import', 'junit', 'none/*.xml', '--allow-empty'])).exitCode).toBe(0);
+  });
+});
+
+/** A node command that writes `files` (path, text), then ends with `code` or by a signal. */
+function command(files: Record<string, string>, code: number | string): string[] {
+  const end =
+    typeof code === 'number' ? `process.exit(${code})` : `process.kill(process.pid, '${code}')`;
+  writeFileSync(
+    join(dir, 'tests.cjs'),
+    `const fs = require('node:fs');
+for (const [path, text] of Object.entries(${JSON.stringify(files)})) fs.writeFileSync(path, text);
+${end};`,
+  );
+  return [process.execPath, 'tests.cjs'];
+}
+
+describe('probara run', () => {
+  const run = (
+    files: Record<string, string>,
+    code: number | string,
+    args: string[] = ['--junit', '*.xml'],
+    env: Record<string, string | undefined> = {},
+  ) => cli(['run', ...args, '--', ...command(files, code)], env);
+
+  it('exits 0 when the command failed only because of quarantined tests', async () => {
+    const result = await run({ 'a.xml': ONLY_QUARANTINED, 'b.xml': report(passing('lists')) }, 1);
+    expect(result.stderr).toContain('Exit code 0 instead of 1: only quarantined tests failed');
+    expect(result.exitCode).toBe(0);
+    expect(sent()).toHaveLength(3);
+    expect(uploads().at(-1)).toMatchObject({ originalExitCode: 1, exitCode: 0 });
+  });
+
+  it('keeps the exit code of a command that passed, and of one with other failures', async () => {
+    expect((await run({ 'a.xml': report(passing('adds')) }, 0)).exitCode).toBe(0);
+    expect((await run({ 'a.xml': ANOTHER_FAILURE }, 1)).exitCode).toBe(1);
+    expect((await run({ 'a.xml': NOT_QUARANTINED }, 7)).exitCode).toBe(7);
+  });
+
+  it.each<[string, Record<string, string>, number | string, string]>([
+    ['wrote no report', {}, 1, 'the command wrote no report at *.xml'],
+    ['wrote an empty file', { 'a.xml': '' }, 1, 'a.xml: '],
+    ['wrote a report without tests', { 'a.xml': report() }, 1, 'a.xml holds no test'],
+    [
+      'wrote one report and cut another',
+      { 'a.xml': ONLY_QUARANTINED, 'b.xml': '<testsuites><testsuite><testcase name="x">' },
+      1,
+      'b.xml: not well-formed XML',
+    ],
+    [
+      'failed and no test did',
+      { 'a.xml': report(passing('adds')) },
+      1,
+      'no test of the reports failed',
+    ],
+    ['crashed', { 'a.xml': ONLY_QUARANTINED }, 134, 'the exit code 134 says the command crashed'],
+    [
+      'exits with a code its tool has for something else',
+      { 'a.xml': ONLY_QUARANTINED.replace('<testsuites>', '<testsuites name="pytest tests">') },
+      2,
+      'pytest exits 1 when tests fail, not 2',
+    ],
+  ])('keeps the exit code when the command %s', async (_why, files, code, reason) => {
+    const result = await run(files, code);
+    expect(result.stderr).toContain(reason);
+    expect(result.exitCode).toBe(code);
+  });
+
+  it.skipIf(process.platform === 'win32')('keeps the code of a signal', async () => {
+    const result = await run({ 'a.xml': ONLY_QUARANTINED }, 'SIGTERM');
+    expect(result.stderr).toContain('the command was ended by SIGTERM');
+    expect(result.exitCode).toBe(143);
+  });
+
+  it('ignores a report that was there before the command, and keeps the exit code', async () => {
+    writeFileSync(join(dir, 'old.xml'), ONLY_QUARANTINED);
+    const stale = await run({}, 1);
+    expect(stale.stderr).toContain(
+      'old.xml was there before the command, which did not write it again',
+    );
+    expect(stale.exitCode).toBe(1);
+    expect(sent()).toHaveLength(0);
+    expect((await run({ 'old.xml': ONLY_QUARANTINED }, 1)).exitCode).toBe(0);
+  });
+
+  it('takes the exit code a script has for failed tests', async () => {
+    const pytest = ONLY_QUARANTINED.replace('<testsuites>', '<testsuites name="pytest tests">');
+    const args = ['--junit', '*.xml', '--failed-tests-exit-code', '2'];
+    expect((await run({ 'a.xml': pytest }, 2, args)).exitCode).toBe(0);
+    expect((await run({ 'a.xml': pytest }, 1, args)).exitCode).toBe(1);
+  });
+
+  it('keeps the exit code when Probara cannot be reached, is not configured or is turned off', async () => {
+    const files = { 'a.xml': ONLY_QUARANTINED };
+    const unconfigured = await run(files, 1, undefined, { PROBARA_API_TOKEN: undefined });
+    expect(unconfigured.stderr).toContain('Nothing was sent, and the exit code stays 1');
+    expect(unconfigured.exitCode).toBe(1);
+    expect((await run(files, 1, undefined, { PROBARA_ENABLED: 'false' })).exitCode).toBe(1);
+    expect((await run(files, 1, undefined, { PROBARA_QUARANTINE: '0' })).exitCode).toBe(1);
+    await fake.close();
+    const offline = await run(files, 1);
+    expect(offline.stderr).toContain('The exit code stays 1');
+    expect(offline.exitCode).toBe(1);
+    fake = await startFakeProbara({ token: TOKEN });
+  });
+
+  it('says what it would do in a dry run, and sends nothing', async () => {
+    const result = await run({ 'a.xml': ONLY_QUARANTINED }, 1, ['--junit', '*.xml', '--dry-run']);
+    expect(result.stderr).toContain('the exit code stays 1 and would be 0');
+    expect(result.exitCode).toBe(1);
+    expect(fake.reports()).toHaveLength(0);
+  });
+
+  it('reads a Bazel build, whose exit code for failed tests is 3', async () => {
+    const xml = join(dir, 'test.xml');
+    const id = { label: '//shop:cart_test', run: 1, shard: 1, attempt: 1 };
+    const events = [
+      {
+        id: { testResult: id },
+        testResult: {
+          status: 'FAILED',
+          testActionOutput: [{ name: 'test.xml', uri: pathToFileURL(xml).href }],
+        },
+      },
+      { id: { buildFinished: {} }, finished: { exitCode: { name: 'TESTS_FAILED', code: 3 } } },
+    ];
+    fake.setStability('PRB', {
+      quarantined: [
+        {
+          caseDisplayId: 'PRB-7',
+          automationKey: 'shop:cart_test > Cart > pays',
+          title: 'pays',
+          parameters: null,
+          status: 'broken',
+          source: 'override',
+        },
+      ],
+    });
+    const files = {
+      [xml]: ONLY_QUARANTINED,
+      'bep.json': events.map((event) => JSON.stringify(event)).join('\n'),
+    };
+    expect((await run(files, 3, ['--bazel', 'bep.json'])).exitCode).toBe(0);
+    expect((await run(files, 1, ['--bazel', 'bep.json'])).exitCode).toBe(1);
+  });
+
+  it('believes the verdict of a reporter that cannot change the exit code of its tool', async () => {
+    const verdict = (status: string, exitCodes: number[], code: number) => {
+      writeFileSync(
+        join(dir, 'tool.cjs'),
+        `require('node:fs').appendFileSync(process.env.PROBARA_RUN_VERDICT_FILE, JSON.stringify(${JSON.stringify({ client: 'probara-cypress', status, exitCodes })}) + '\\n');
+if (!process.env.PROBARA_RUN_COMMAND.endsWith('tool.cjs')) process.exit(9);
+process.exit(${code});`,
+      );
+      return cli(['run', '--', process.execPath, 'tool.cjs'], { PROBARA_API_TOKEN: undefined });
+    };
+    const excused = await verdict('excused', [2], 2);
+    expect(excused.stderr).toContain('Exit code 0 instead of 2: only quarantined tests failed');
+    expect(excused.exitCode).toBe(0);
+    expect((await verdict('excused', [2], 1)).exitCode).toBe(1);
+    expect((await verdict('blocked', [2], 2)).exitCode).toBe(2);
+    const silent = await cli(['run', '--', process.execPath, '-e', 'process.exit(4)']);
+    expect(silent.stderr).toContain('nothing told probara which tests failed');
+    expect(silent.exitCode).toBe(4);
+  });
+
+  it('writes a summary of the command and its reports', async () => {
+    await run({ 'a.xml': ONLY_QUARANTINED }, 1, ['--junit', '*.xml', '--summary-file', 's.json']);
+    expect(JSON.parse(readFileSync(join(dir, 's.json'), 'utf8'))).toMatchObject({
+      status: 'completed',
+      command: { exitCode: 1 },
+      exitCode: 0,
+      files: [{ path: 'a.xml', dialect: 'generic', results: 2 }],
+      summary: { quarantine: { status: 'excused' } },
+    });
+  });
+
+  it('does not run a command line that is wrong, and says when the command cannot start', async () => {
+    expect((await cli(['run', 'npm', 'test'])).exitCode).toBe(2);
+    expect((await cli(['run', '--junit', '*.xml'])).exitCode).toBe(2);
+    expect((await cli(['run', '--', 'probara-no-such-command'])).exitCode).toBe(127);
+  });
+
+  it('starts the scripts of node_modules/.bin with their arguments whole', async () => {
+    const bin = join(dir, 'node_modules', '.bin');
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(
+      join(dir, 'echo.cjs'),
+      "require('node:fs').writeFileSync('args.json', JSON.stringify(process.argv.slice(2))); process.exit(5);",
+    );
+    writeFileSync(join(bin, 'tool.cmd'), `@"${process.execPath}" "%~dp0\\..\\..\\echo.cjs" %*\r\n`);
+    writeFileSync(join(bin, 'tool'), `#!/bin/sh\nexec "${process.execPath}" echo.cjs "$@"\n`);
+    chmodSync(join(bin, 'tool'), 0o755);
+    const args = ['a b', 'x&y', '100%', 'say "hi"', '(!)', 'back\\slash\\'];
+    const result = await cli(['run', '--', './node_modules/.bin/tool', ...args]);
+    expect(result.exitCode).toBe(5);
+    expect(JSON.parse(readFileSync(join(dir, 'args.json'), 'utf8'))).toEqual(args);
+  });
+});

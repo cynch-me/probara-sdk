@@ -23,6 +23,8 @@ function probaraError(code: string) {
 const UNCONFIGURED = { PROBARA_API_TOKEN: undefined, PROBARA_PROJECT: undefined };
 
 export const SCENARIOS: Readonly<Record<string, Scenario>> = {
+  /** A `probara run` whose only failure is quarantined (the harness stands in for the command). */
+  quarantine: {},
   /** A plain import into a new run. */
   import: {},
   /** An import whose report is retried after a 429. */

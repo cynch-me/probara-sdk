@@ -1,0 +1,128 @@
+# Quarantine
+
+A test quarantined in Probara still runs and is still reported, but its failure no longer fails the
+job. Probara quarantines the flaky and broken tests of a project by its rules, or a person does it by
+hand in **Stability**. The CLI reads that list when a test failed, and decides the exit code.
+
+## Two ways to use it
+
+**Wrap the test command** with [`probara run`](commands.md#probara-run). It runs the command, sends the
+report the command writes, and exits:
+
+```bash
+probara run --junit test-reports/junit.xml -- pytest --junitxml=test-reports/junit.xml
+```
+
+<!-- output: quarantine -->
+
+```text
+$ probara run --junit test-reports/junit.xml -- pytest --junitxml=test-reports/junit.xml
+[probara] test-reports/junit.xml: generic, 2 results
+[probara] Results: 2 (1 passed, 1 failed, 0 skipped, 0 blocked)
+[probara] Project: SHOP
+[probara] Run: new run "Automated run 2026-09-29 14:05 UTC"
+[probara] Base URL: https://app.probara.net
+[probara] Missing cases: created
+[probara] Attachments: on
+[probara] Recorded 2 results (2 new cases, 0 unmatched) in R-1 (closed): https://app.probara.net/projects/SHOP/runs/R-1
+[probara] 1 failure is quarantined in Probara:
+[probara]   - Cart > pays by card (SHOP-41): flaky, quarantined automatically, https://app.probara.net/projects/SHOP?case=SHOP-41
+[probara] Exit code 0 instead of 1: only quarantined tests failed
+```
+
+**Or import the report** in a later step with `--fail-on-failed-tests`. The step of the tests must not
+fail the job then: the import decides.
+
+```bash
+pytest --junitxml=test-reports/junit.xml || true
+probara import junit junit.xml --fail-on-failed-tests # exit 3
+```
+
+Prefer `probara run`: it knows the exit code of the command, so it sees a crash that left a good
+report behind. `|| true` hides it.
+
+Playwright, Jest, Vitest and Cucumber need neither: their Probara reporters set the exit code
+themselves. Cypress lets no plugin do that, so its reporter needs the wrapper without any report:
+
+```bash
+probara run -- npx cypress run
+```
+
+## When the exit code becomes 0
+
+All of these must hold:
+
+- The project uses quarantine, and Probara answered with its quarantined tests.
+- Every test whose last attempt failed is quarantined.
+- Nothing failed outside the tests ([below](#what-is-never-excused)).
+- Probara recorded the results. A failure nobody can see in Probara is never hidden.
+
+Otherwise the exit code is the original one: the command's for `probara run`, 3 for an import (1 when
+the results could not be sent). `probara run` never fails a command that passed: when Probara is out
+of reach, it warns and exits with the command's code.
+
+A test matches by its automation key or its linked case, and by its parameters when Probara quarantined
+one combination of them.
+
+## What is never excused
+
+- A hook, a suite or a file that failed to run, a collection error, an unhandled error, a testcase
+  without a name, and a report that counts more failures than it lists.
+- For `probara run`: a report that was there before the command and was not written again; a missing,
+  empty or cut report; a command that failed although no test did; a signal, a crash, or an exit code
+  from 126 up.
+- For `probara run`: an exit code the tool of the report does not use for failed tests. pytest, Jest,
+  Vitest, Playwright, gotestsum and Maven Surefire use 1, Bazel 3 and Xcode 65; other reports accept
+  any. `--failed-tests-exit-code` names the code of a script that changes it.
+
+What a tool does not write in its report cannot be seen in it: a coverage threshold that failed with
+the same exit code as the tests, an RSpec error outside the examples, or a build step in the same
+script. Wrap one test command, and run the other checks in their own step.
+
+## Options
+
+| To                                     | Do                                                                   |
+| -------------------------------------- | -------------------------------------------------------------------- |
+| Turn quarantine off for one command    | `--quarantine off`, or `PROBARA_QUARANTINE=0`                        |
+| See what it would do, and send results | `--quarantine dry-run`, or `PROBARA_QUARANTINE=dry-run`              |
+| See what it would do, and send nothing | `--dry-run`, with the token and the project set                      |
+| Read the decision from a script        | `--summary-file summary.json`: `summary.quarantine` has the decision |
+| Accept that no report file was written | `--allow-empty` on an import                                         |
+
+`summary.quarantine.status` is `excused`, `blocked`, `dry_run`, `off` or `unavailable`, next to the
+`quarantined` and `blocking` tests, the `otherFailures`, and `originalExitCode` and `exitCode`.
+
+## Matrix jobs: set the variant
+
+Probara compares the results of one commit to tell a flaky test from a broken one. The legs of a
+matrix are not the same run twice: a test that fails on Windows and passes on Linux is not flaky. Name
+each leg with `--variant` or `PROBARA_VARIANT`, so its tests have their own history and their own
+quarantine:
+
+```yaml
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ['3.12', '3.13']
+    runs-on: ${{ matrix.os }}
+    env:
+      PROBARA_API_TOKEN: ${{ secrets.PROBARA_API_TOKEN }}
+      PROBARA_PROJECT: SHOP
+      PROBARA_VARIANT: ${{ matrix.os }}-py${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: npx @probara/cli run --junit test-reports/junit.xml -- pytest --junitxml=test-reports/junit.xml
+```
+
+Without a variant, Probara still compares two reports of one CI attempt only when they come from the
+same machine: the CLI sends the identifier the CI gives the job (`--machine` or `PROBARA_MACHINE`
+replace it).
+
+## See also
+
+- [Exit codes](exit-codes.md)
+- [`probara run`](commands.md#probara-run)
+- [JUnit formats](junit.md)

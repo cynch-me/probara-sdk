@@ -581,8 +581,8 @@ describe('help of the run commands', () => {
     const root = await runCli(['--help']);
 
     expect(group.exitCode).toBe(0);
-    expect(group.stdout).toMatch(/^ {2}create +Create a run/m);
-    expect(group.stdout).toMatch(/^ {2}close +Close a run/m);
+    expect(group.stdout.replace(/\s+/g, ' ')).toContain('probara run create and probara run close');
+    expect(root.stdout).toMatch(/^ {2}run -- <command\.\.\.> +Run a test command/m);
     expect(root.stdout).toMatch(/^ {2}run create +Create a run/m);
     expect(root.stdout).toMatch(/^ {2}run close +Close a run/m);
   });

@@ -1,8 +1,9 @@
 /** The `probara` command, in-process: `main(argv, io)` resolves the exit code. */
-import { importCucumber } from './commands/import-cucumber.js';
-import { importJunit } from './commands/import-junit.js';
+import { importReports } from './commands/import-reports.js';
 import { importResults } from './commands/import-results.js';
 import { closeRunCommand, createRunCommand } from './commands/run.js';
+import { runTestsCommand } from './commands/run-tests.js';
+import { validateJunit } from './commands/validate-junit.js';
 import { finalizeSnapCommand, uploadSnapCommand, waitSnapCommand } from './commands/snap.js';
 import { injectSourceMapsCommand, uploadSourceMapsCommand } from './commands/sourcemaps.js';
 import { monitorsRunCommand } from './commands/monitors-run.js';
@@ -60,9 +61,13 @@ const RECORDING_LINKS: readonly CommandName[] = [
   'vis recording-links delete',
 ];
 const COMMANDS: readonly CommandName[] = [
+  'run',
   'import junit',
-  'import results',
   'import cucumber',
+  'import bazel',
+  'import xcresult',
+  'import results',
+  'validate junit',
   'run create',
   'run close',
   'sync gherkin',
@@ -87,8 +92,9 @@ const COMMANDS: readonly CommandName[] = [
   'monitors run',
 ];
 const GROUPS: Readonly<Record<string, readonly CommandName[]>> = {
-  import: ['import junit', 'import results', 'import cucumber'],
-  run: ['run create', 'run close'],
+  import: ['import junit', 'import cucumber', 'import bazel', 'import xcresult', 'import results'],
+  validate: ['validate junit'],
+  run: ['run', 'run create', 'run close'],
   sync: ['sync gherkin'],
   snap: ['snap upload', 'snap finalize', 'snap wait'],
   vis: ['vis list', 'vis get', 'vis create', 'vis update', 'vis delete', 'vis record'],
@@ -131,9 +137,13 @@ type CommandHandler = (
 
 /** One handler per command: a command without one is a type error. */
 const HANDLERS: Readonly<Record<CommandName, CommandHandler>> = {
-  'import junit': importJunit,
+  'import junit': importReports('junit'),
   'import results': importResults,
-  'import cucumber': importCucumber,
+  'import cucumber': importReports('cucumber'),
+  'import bazel': importReports('bazel'),
+  'import xcresult': importReports('xcresult'),
+  'validate junit': validateJunit,
+  run: runTestsCommand,
   'run create': createRunCommand,
   'run close': closeRunCommand,
   'sync gherkin': syncGherkin,
@@ -186,6 +196,11 @@ async function dispatch(argv: readonly string[], context: CommandContext): Promi
   if (first === '-h' || first === '--help') {
     stdout.write(rootHelp(COMMANDS, ROOT_SUBGROUPS));
     return EXIT_OK;
+  }
+  // `run` is a command of its own, and the group of `run create` and `run close`.
+  const isRunCommand = second?.startsWith('-') === true || rest.includes('--');
+  if (first === 'run' && isRunCommand && second !== 'create' && second !== 'close') {
+    return runCommand('run', argv.slice(1), context);
   }
   if (first === '--version') {
     stdout.write(`${VERSION}\n`);

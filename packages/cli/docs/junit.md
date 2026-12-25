@@ -33,31 +33,12 @@ warning that names the file.
 
 ### Statuses
 
-| The testcase has   | Status                                               | Notes                                 |
-| ------------------ | ---------------------------------------------------- | ------------------------------------- |
-| no outcome element | `passed`                                             | —                                     |
-| `<failure>`        | `failed`                                             | message and body                      |
-| `<error>`          | `failed`, or `blocked` with `--error-status blocked` | message and body                      |
-| `<skipped>`        | `skipped`                                            | `Skipped: <reason>` when there is one |
+| The testcase has                                    | Results                                        |
+| --------------------------------------------------- | ---------------------------------------------- |
+| `<flakyFailure>` or `<flakyError>` only (it passed) | one `failed` per element, then one `passed`    |
+| `<failure>` or `<error>` plus `<rerunFailure>`...   | one `failed` for the error and one per element |
 
-A `<failure>` wins over an `<error>` on the same testcase (such as a teardown error after a failed
-assertion). A failure or error wins over `<skipped>`. Frameworks use `<error>` for an unexpected
-exception or a broken setup; `--error-status blocked` records those as blocked, so they stand out
-from assertion failures. `--fail-on-failed-tests` counts failed and blocked results, and the errors
-that a dialect leaves out of the results, such as Vitest 5's unhandled errors ([Vitest](#vitest)).
-
-The notes hold at most 4000 characters: core strips ANSI colors and cuts the rest with
-`…[truncated]`.
-
-### Flaky tests and reruns
-
-A report that keeps every attempt of a rerun test (Surefire with `rerunFailingTestsCount`,
-Playwright with `includeRetries`) gives one result per test, with the final outcome:
-
-| The testcase has                                    | Status   | Notes                                                  |
-| --------------------------------------------------- | -------- | ------------------------------------------------------ |
-| `<flakyFailure>` or `<flakyError>` only (it passed) | `passed` | `Passed after 1 failed attempt.` and the first failure |
-| `<failure>` or `<error>` plus `<rerunFailure>`...   | `failed` | the error, then `Failed in all 3 attempts.`            |
+gotestsum with `--rerun-fails` writes the testcase again for each run: those are attempts too.
 
 Without those options, most tools write only the final attempt: a flaky test is a plain pass.
 
@@ -236,8 +217,8 @@ npx @probara/cli import junit reports/playwright.xml
 - **Statuses**: an `expect` failure is `<failure>`, a thrown error is `<error>`. The skip reason
   comes from the `skip` property Playwright writes.
 - **Retries**: by default a flaky test is a plain pass, and its time is the sum of every attempt.
-  `includeRetries` (the `PLAYWRIGHT_JUNIT_INCLUDE_RETRIES=1` variable) keeps each attempt, and the
-  notes say `Passed after 1 failed attempt.`
+  `includeRetries` (the `PLAYWRIGHT_JUNIT_INCLUDE_RETRIES=1` variable) keeps each attempt, and each
+  is a result.
 - **Attachments**: Playwright writes `[[ATTACHMENT|...]]` lines for attachments with a `path`
   only. Attachments with a `body` (`testInfo.attach('note', { body })`) never reach the XML, so
   the CLI cannot upload them: write them to a file and attach the path instead.
@@ -297,8 +278,8 @@ JUnit 5):
 - **Linking**: `@DisplayName("SHOP-12 logs in")` with the phrased reporter, or `SHOP_12` in the
   method name. `TestReporter.publishEntry` does not reach the XML.
 - **Statuses**: an `AssertionFailedError` is `<failure>`, any other exception `<error>`.
-- **Reruns**: with `-Dsurefire.rerunFailingTestsCount=2`, a test that passes on a retry is
-  recorded as passed, with the first failure in the notes. With reruns on, Surefire drops the
+- **Reruns**: with `-Dsurefire.rerunFailingTestsCount=2`, a test that passes on a retry has a
+  failed result per failed run, then a passed one. With reruns on, Surefire drops the
   output of passing tests.
 - **Timestamps**: Surefire writes none, so no execution time is sent.
 

@@ -19,13 +19,19 @@ export const EXIT_USAGE = 2;
 export const EXIT_TESTS_FAILED = 3;
 /** The Snap build has changes its review did not accept, and `--fail-on-changes` was given. */
 export const EXIT_CHANGES = 4;
-/** The command `monitors run` wraps could not be started: not found or not executable. */
+/** The command `run` or `monitors run` wraps could not be started: not found or not executable. */
 export const EXIT_COMMAND_NOT_STARTED = 127;
 /** The commands that take `--fail-on-failed-tests`, so the only ones that exit 3. */
-export const FAILS_ON_TESTS: readonly CommandName[] = ['import junit', 'import cucumber'];
+export const FAILS_ON_TESTS: readonly CommandName[] = [
+  'import junit',
+  'import cucumber',
+  'import bazel',
+  'import xcresult',
+];
 
 export interface ExitCode {
-  code: number;
+  /** A number, or the words for a code that is not the CLI's own. */
+  code: number | string;
   meaning: string;
   /** The commands that exit with it, when not every command does. */
   commands?: readonly CommandName[];
@@ -107,9 +113,15 @@ export const EXIT_CODES: readonly ExitCode[] = [
   },
   {
     code: EXIT_OK,
-    commands: ['import junit', 'import cucumber', 'run create', 'run close'],
+    commands: ['run create', 'run close'],
     meaning:
       'Done (reported, created or closed); or disabled by PROBARA_ENABLED=false; or a dry run.',
+  },
+  {
+    code: EXIT_OK,
+    commands: FAILS_ON_TESTS,
+    meaning:
+      'Done (reported, created or closed); or disabled by PROBARA_ENABLED=false; or a dry run. With --fail-on-failed-tests: no test failed, or only tests quarantined in Probara did.',
   },
   {
     code: EXIT_OK,
@@ -119,7 +131,7 @@ export const EXIT_CODES: readonly ExitCode[] = [
   },
   {
     code: EXIT_REPORTING_FAILED,
-    commands: ['import junit', 'import cucumber'],
+    commands: FAILS_ON_TESTS,
     meaning:
       'Reporting to Probara failed (a failed or partial report, invalid results, failed uploads, a failed close). Read the log before re-running: a re-run creates a new run unless --run-ulid is given, and results sent again into the same run are recorded again (each run case keeps the last outcome).',
   },
@@ -143,6 +155,18 @@ export const EXIT_CODES: readonly ExitCode[] = [
   },
   {
     code: EXIT_USAGE,
+    commands: ['import bazel'],
+    meaning:
+      'Usage, configuration or input error (unknown option, invalid value, not configured, no file matched, a file that is not a build event file). Nothing was sent.',
+  },
+  {
+    code: EXIT_USAGE,
+    commands: ['import xcresult'],
+    meaning:
+      'Usage, configuration or input error (unknown option, invalid value, not configured, no bundle matched, a bundle xcresulttool cannot read, a bundle anywhere but on macOS). Nothing was sent.',
+  },
+  {
+    code: EXIT_USAGE,
     commands: ['import cucumber'],
     meaning:
       'Usage, configuration or input error (unknown option, invalid value, not configured, no file matched, a file that is not valid Cucumber JSON, a feature file that does not parse). Nothing was sent.',
@@ -157,7 +181,7 @@ export const EXIT_CODES: readonly ExitCode[] = [
     code: EXIT_TESTS_FAILED,
     commands: FAILS_ON_TESTS,
     meaning:
-      'A test failed or was blocked, or an unhandled error was left out (Vitest 5), and --fail-on-failed-tests was given. Codes 1 and 2 win.',
+      'A test that is not quarantined failed or was blocked, or something failed outside the tests (an unhandled error, a hook, a file that could not run), or Probara could not say which tests are quarantined; and --fail-on-failed-tests was given. Codes 1 and 2 win.',
   },
   {
     code: EXIT_OK,
@@ -367,6 +391,40 @@ export const EXIT_CODES: readonly ExitCode[] = [
     commands: ['releases gate'],
     meaning:
       'Usage, configuration or network error (unknown option, no version, an unknown --period, not configured), or Probara refused the evaluation (such as 404 for an unknown release) or could not be reached after the retries. No gate was evaluated.',
+  },
+  {
+    code: EXIT_OK,
+    commands: ['run'],
+    meaning:
+      'The command exited 0, or failed only because of tests quarantined in Probara, which recorded them.',
+  },
+  {
+    code: 'the exit code of the command',
+    commands: ['run'],
+    meaning:
+      'Anything else: a test that is not quarantined failed, something failed outside the tests, a report is missing, old, empty or cut, or Probara could not be reached or is not configured (the log says why). A command ended by a signal exits 128 plus its number.',
+  },
+  {
+    code: EXIT_USAGE,
+    commands: ['run'],
+    meaning:
+      'Usage error (no command after --, an unknown option, an invalid value): the command was not run. A command that exits 2 exits 2 too.',
+  },
+  {
+    code: EXIT_COMMAND_NOT_STARTED,
+    commands: ['run'],
+    meaning: 'The command could not be started (not found or not executable).',
+  },
+  {
+    code: EXIT_OK,
+    commands: ['validate junit'],
+    meaning: 'Every file can be imported; the warnings say what would make its results better.',
+  },
+  {
+    code: EXIT_USAGE,
+    commands: ['validate junit'],
+    meaning:
+      'A file is not a JUnit report, or cannot be read; or a usage error (unknown option, no file matched).',
   },
   {
     code: EXIT_OK,

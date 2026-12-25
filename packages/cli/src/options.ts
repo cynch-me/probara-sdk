@@ -19,6 +19,10 @@ export type CommandName =
   | 'import junit'
   | 'import results'
   | 'import cucumber'
+  | 'import bazel'
+  | 'import xcresult'
+  | 'validate junit'
+  | 'run'
   | 'run create'
   | 'run close'
   | 'sync gherkin'
@@ -75,6 +79,18 @@ export type CoreOption =
   | 'source.branch'
   | 'source.commit'
   | 'source.buildUrl'
+  | 'source.repository'
+  | 'source.commitAuthor'
+  | 'source.pullRequestNumber'
+  | 'source.pullRequestUrl'
+  | 'source.workflow'
+  | 'source.ciJob'
+  | 'source.ciJobUrl'
+  | 'source.shard'
+  | 'source.machine'
+  | 'variant'
+  | 'codeowners'
+  | 'quarantine'
   | 'createMissingCases'
   | 'suiteUlid'
   | 'closeRun'
@@ -120,12 +136,16 @@ export interface OptionSpec {
   readonly commands: readonly CommandName[];
 }
 
-/** Options of the JUnit import alone. */
-const IMPORT: readonly CommandName[] = ['import junit'];
-/** Options of the imports that send results: JUnit, results files and Cucumber JSON. */
-const IMPORTS: readonly CommandName[] = ['import junit', 'import results', 'import cucumber'];
-/** Options of the imports that upload the files a result references: Cucumber JSON has none. */
-const UPLOADS: readonly CommandName[] = ['import junit', 'import results'];
+/** The imports of test reports. */
+const REPORT_IMPORTS: readonly CommandName[] = FAILS_ON_TESTS;
+/** Everything that reads test reports: the imports and the wrapper of a test command. */
+const REPORTS: readonly CommandName[] = [...REPORT_IMPORTS, 'run'];
+/** Options of what reads JUnit files, those of a Bazel build included. */
+const JUNIT: readonly CommandName[] = ['import junit', 'import bazel', 'run'];
+/** Options of everything that sends results: the reports and the results files. */
+const IMPORTS: readonly CommandName[] = [...REPORTS, 'import results'];
+/** Options of what uploads the files a result references: only JUnit and results files have them. */
+const UPLOADS: readonly CommandName[] = [...JUNIT, 'import results'];
 /** Options of the sync of feature files, which takes the same scope and folder options. */
 const SYNC: readonly CommandName[] = ['sync gherkin'];
 /** Options of a new run: an import creates one unless it reuses one. */
@@ -179,7 +199,11 @@ const CONNECTED_COMMANDS: readonly CommandName[] = [
   ...GATE,
 ];
 /** Every command: the output options. */
-const ALL_COMMANDS: readonly CommandName[] = [...CONNECTED_COMMANDS, 'sourcemaps inject'];
+const ALL_COMMANDS: readonly CommandName[] = [
+  ...CONNECTED_COMMANDS,
+  'sourcemaps inject',
+  'validate junit',
+];
 /** The commands that take a title, a description and a folder for a Vis. */
 const VIS_WRITES: readonly CommandName[] = ['vis create', 'vis update', 'vis record'];
 /** The commands that create a Vis. */
@@ -459,6 +483,107 @@ export const OPTIONS: readonly OptionSpec[] = [
     commands: NEW_RUN,
   },
   {
+    name: 'repository',
+    type: 'string',
+    value: '<owner/name>',
+    core: 'source.repository',
+    env: 'PROBARA_REPOSITORY',
+    default: 'detected from the CI, then from git',
+    description: 'Repository of the run source',
+    commands: REPORTS,
+  },
+  {
+    name: 'commit-author',
+    type: 'string',
+    value: '<name>',
+    core: 'source.commitAuthor',
+    env: 'PROBARA_COMMIT_AUTHOR',
+    default: 'detected from the CI, then from git',
+    description: 'Author of the commit',
+    commands: REPORTS,
+  },
+  {
+    name: 'pull-request-number',
+    type: 'integer',
+    value: '<number>',
+    core: 'source.pullRequestNumber',
+    env: 'PROBARA_PULL_REQUEST_NUMBER',
+    default: 'detected from the CI',
+    description: 'Pull request the results are for',
+    commands: REPORTS,
+  },
+  {
+    name: 'pull-request-url',
+    type: 'string',
+    value: '<url>',
+    core: 'source.pullRequestUrl',
+    env: 'PROBARA_PULL_REQUEST_URL',
+    default: 'detected from the CI',
+    description: 'Page of the pull request',
+    commands: REPORTS,
+  },
+  {
+    name: 'workflow',
+    type: 'string',
+    value: '<name>',
+    core: 'source.workflow',
+    env: 'PROBARA_WORKFLOW',
+    default: 'detected from the CI',
+    description: 'CI workflow (pipeline) of the results',
+    commands: REPORTS,
+  },
+  {
+    name: 'job',
+    type: 'string',
+    value: '<name>',
+    core: 'source.ciJob',
+    env: 'PROBARA_CI_JOB',
+    default: 'detected from the CI',
+    description: 'CI job of the results',
+    commands: REPORTS,
+  },
+  {
+    name: 'job-url',
+    type: 'string',
+    value: '<url>',
+    core: 'source.ciJobUrl',
+    env: 'PROBARA_CI_JOB_URL',
+    default: 'detected from the CI',
+    description: 'Page of the CI job',
+    commands: REPORTS,
+  },
+  {
+    name: 'machine',
+    type: 'string',
+    value: '<id>',
+    core: 'source.machine',
+    env: 'PROBARA_MACHINE',
+    default: 'detected from the CI',
+    description:
+      'What tells this execution of the job from the others of the same CI run, such as the legs of a matrix',
+    commands: REPORTS,
+  },
+  {
+    name: 'variant',
+    type: 'string',
+    value: '<name>',
+    core: 'variant',
+    env: 'PROBARA_VARIANT',
+    description:
+      'What tells these executions from others of the same tests, such as linux or node-24: they are never compared with each other',
+    commands: REPORTS,
+  },
+  {
+    name: 'codeowners',
+    type: 'string',
+    value: '<path>',
+    core: 'codeowners',
+    env: 'PROBARA_CODEOWNERS',
+    default: 'the CODEOWNERS file GitHub or GitLab reads',
+    description: 'CODEOWNERS file the owners of each test file come from',
+    commands: REPORTS,
+  },
+  {
     name: 'source',
     type: 'boolean',
     negation: 'only',
@@ -510,7 +635,7 @@ export const OPTIONS: readonly OptionSpec[] = [
     name: 'attach-output',
     type: 'boolean',
     description: "Also attach each testcase's system-out and system-err as text files",
-    commands: IMPORT,
+    commands: JUNIT,
   },
   {
     name: 'dialect',
@@ -519,7 +644,7 @@ export const OPTIONS: readonly OptionSpec[] = [
     choices: ['auto', ...JUNIT_DIALECTS],
     default: 'auto',
     description: 'JUnit dialect of every file, instead of detecting it per file',
-    commands: IMPORT,
+    commands: JUNIT,
   },
   {
     name: 'error-status',
@@ -528,7 +653,7 @@ export const OPTIONS: readonly OptionSpec[] = [
     choices: ['failed', 'blocked'],
     default: 'failed',
     description: 'Status of a testcase with an <error>',
-    commands: IMPORT,
+    commands: JUNIT,
   },
   {
     name: 'status-mapping',
@@ -586,10 +711,73 @@ export const OPTIONS: readonly OptionSpec[] = [
     commands: FAILS_ON_TESTS,
   },
   {
+    name: 'quarantine',
+    type: 'string',
+    value: '<mode>',
+    choices: ['on', 'off', 'dry-run'],
+    core: 'quarantine',
+    env: 'PROBARA_QUARANTINE',
+    default: 'on, when the project uses it',
+    description:
+      'Whether the failure of a test quarantined in Probara leaves the exit code alone; dry-run only says what it would do',
+    commands: REPORTS,
+  },
+  {
+    name: 'allow-empty',
+    type: 'boolean',
+    description: 'Exit 0 when no file matches, instead of 2',
+    commands: REPORT_IMPORTS,
+  },
+  {
+    name: 'junit',
+    type: 'repeatable',
+    value: '<path>',
+    description: 'JUnit file, directory or glob the command writes',
+    commands: ['run'],
+  },
+  {
+    name: 'cucumber',
+    type: 'repeatable',
+    value: '<path>',
+    description: 'Cucumber JSON file, directory or glob the command writes',
+    commands: ['run'],
+  },
+  {
+    name: 'bazel',
+    type: 'repeatable',
+    value: '<path>',
+    description:
+      'Build event file the command writes (--build_event_json_file or --build_event_binary_file)',
+    commands: ['run'],
+  },
+  {
+    name: 'xcresult',
+    type: 'repeatable',
+    value: '<path>',
+    description: 'Xcode result bundle the command writes (macOS), or its tests as JSON',
+    commands: ['run'],
+  },
+  {
+    name: 'failed-tests-exit-code',
+    type: 'integer',
+    value: '<code>',
+    default: 'what the tool of the reports exits with',
+    description:
+      'Exit code the command ends with when tests fail, such as 2 for make: any other one is never excused',
+    commands: ['run'],
+  },
+  {
     name: 'dry-run',
     type: 'boolean',
     description: 'Print what would be sent, and send nothing (no token needed)',
+    commandDetails: Object.fromEntries(
+      REPORT_IMPORTS.map((command) => [
+        command,
+        'with --fail-on-failed-tests and a token, also what quarantine would do',
+      ]),
+    ),
     commandDescriptions: {
+      run: 'Run the command, then print what would be sent and what quarantine would do; send nothing, and keep the exit code',
       'sync gherkin':
         'Show what the sync would do, and write nothing; Probara computes the outcome, so it needs the token and the project',
       'sourcemaps inject': 'Print what would be injected, and write nothing',
@@ -622,7 +810,15 @@ export const OPTIONS: readonly OptionSpec[] = [
     core: 'resultsFile',
     env: 'PROBARA_RESULTS_FILE',
     description: 'JSON file the results that were not sent are written to',
-    commands: ['import junit'],
+    commands: REPORTS,
+  },
+  {
+    name: 'summary-file',
+    type: 'string',
+    value: '<path>',
+    description: 'JSON file the summary of the command is written to, the same as --json',
+    commandDescriptions: { run: 'JSON file the summary of the command is written to' },
+    commands: REPORTS,
   },
   {
     name: 'kind',
@@ -1129,7 +1325,8 @@ export const OPTIONS: readonly OptionSpec[] = [
       'releases gate':
         'Print the evaluation of the gate, each criterion with its reason, as JSON on stdout',
     },
-    commands: ALL_COMMANDS,
+    // The output of the command it runs is what `run` leaves on stdout: it has --summary-file.
+    commands: ALL_COMMANDS.filter((command) => command !== 'run'),
   },
   {
     name: 'debug',
@@ -1380,6 +1577,13 @@ function configurationsOf(
   });
 }
 
+/** The values of `--quarantine` as core takes them. */
+const QUARANTINE_MODES: Readonly<Record<string, boolean | 'dry-run'>> = {
+  on: true,
+  off: false,
+  'dry-run': 'dry-run',
+};
+
 /**
  * The core options of the flags given: only those given, so an unset flag never hides its
  * variable. `rootDir` and `resultsFile` are resolved against `cwd`.
@@ -1409,7 +1613,8 @@ export function toCoreOptions(
       options.statusMapping = statusMappingOf(listOf(value), command);
     else if (spec.core === 'statusFilter') {
       options.statusFilter = listOf(value).map((status) => status.toLowerCase());
-    } else options[spec.core] = value;
+    } else if (spec.core === 'quarantine') options.quarantine = QUARANTINE_MODES[String(value)];
+    else options[spec.core] = value;
   }
   if (Object.keys(run).length > 0) options.run = run;
   // `--no-source` wins over the source flags.

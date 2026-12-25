@@ -1,5 +1,6 @@
 /** Quarantine in `import junit` and in `probara run`, against a fake Probara and real commands. */
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -109,18 +110,43 @@ describe('probara import junit --fail-on-failed-tests', () => {
     fake = await startFakeProbara({ token: TOKEN });
   });
 
-  it('reads the policy in a dry run, and sends nothing', async () => {
+  it('exits as quarantine says in a dry run, and sends nothing', async () => {
     const run = await importReport(ONLY_QUARANTINED, ['--dry-run', '--json']);
     expect(run.exitCode).toBe(0);
     expect(JSON.parse(run.stdout)).toMatchObject({
       dryRun: true,
+      exitCode: 0,
       quarantine: {
-        status: 'dry_run',
-        wouldExcuse: true,
+        status: 'excused',
+        exitCode: 0,
         quarantined: [{ caseDisplayId: 'PRB-7' }],
       },
     });
-    expect(fake.requests.map(({ route }) => route)).toEqual(['stabilityPolicy']);
+    const blocked = await importReport(ANOTHER_FAILURE, ['--dry-run', '--json']);
+    expect(blocked.exitCode).toBe(3);
+    expect(blocked.stderr).toContain('Exit 3: 2 results failed or blocked');
+    expect(JSON.parse(blocked.stdout)).toMatchObject({ exitCode: 3 });
+    const outside = `<testsuite name="unit" tests="1" failures="1" errors="1">${failing('pays')}</testsuite>`;
+    expect((await importReport(outside, ['--dry-run'])).exitCode).toBe(3);
+    const unsent = await importReport(ONLY_QUARANTINED, ['--dry-run', '--status-filter', 'failed']);
+    expect(unsent.exitCode).toBe(3);
+    expect(new Set(fake.requests.map(({ route }) => route))).toEqual(new Set(['stabilityPolicy']));
+  });
+
+  it('keeps the exit code in a dry run that only logs, or that cannot read the policy', async () => {
+    const logged = await importReport(ONLY_QUARANTINED, ['--dry-run', '--quarantine', 'dry-run']);
+    expect(logged.stderr).toContain('Quarantine dry run: the exit code stays 3 and would be 0');
+    expect(logged.exitCode).toBe(3);
+    const noToken = await importReport(ONLY_QUARANTINED, ['--dry-run'], {
+      PROBARA_API_TOKEN: undefined,
+    });
+    expect(noToken.stderr).toContain('Quarantine was not read');
+    expect(noToken.exitCode).toBe(3);
+    await fake.close();
+    const offline = await importReport(ONLY_QUARANTINED, ['--dry-run']);
+    expect(offline.stderr).toContain('Quarantine was not applied');
+    expect(offline.exitCode).toBe(3);
+    fake = await startFakeProbara({ token: TOKEN });
   });
 
   it('judges a test by its last attempt', async () => {
@@ -249,11 +275,56 @@ describe('probara run', () => {
     fake = await startFakeProbara({ token: TOKEN });
   });
 
-  it('says what it would do in a dry run, and sends nothing', async () => {
-    const result = await run({ 'a.xml': ONLY_QUARANTINED }, 1, ['--junit', '*.xml', '--dry-run']);
-    expect(result.stderr).toContain('the exit code stays 1 and would be 0');
-    expect(result.exitCode).toBe(1);
-    expect(fake.reports()).toHaveLength(0);
+  it('exits as quarantine says in a dry run, and sends nothing', async () => {
+    const args = ['--junit', '*.xml', '--dry-run'];
+    const excused = await run({ 'a.xml': ONLY_QUARANTINED }, 1, [
+      ...args,
+      '--summary-file',
+      's.json',
+    ]);
+    expect(excused.stderr).toContain('Exit code 0 instead of 1: only quarantined tests failed');
+    expect(excused.exitCode).toBe(0);
+    expect(JSON.parse(readFileSync(join(dir, 's.json'), 'utf8'))).toMatchObject({
+      dryRun: true,
+      exitCode: 0,
+      command: { exitCode: 1 },
+    });
+    expect((await run({ 'a.xml': ANOTHER_FAILURE }, 1, args)).exitCode).toBe(1);
+    expect((await run({ 'a.xml': ONLY_QUARANTINED }, 134, args)).exitCode).toBe(134);
+    const logged = await run({ 'a.xml': ONLY_QUARANTINED }, 1, [
+      ...args,
+      '--quarantine',
+      'dry-run',
+    ]);
+    expect(logged.stderr).toContain('the exit code stays 1 and would be 0');
+    expect(logged.exitCode).toBe(1);
+    expect(new Set(fake.requests.map(({ route }) => route))).toEqual(new Set(['stabilityPolicy']));
+    await fake.close();
+    const offline = await run({ 'a.xml': ONLY_QUARANTINED }, 1, args);
+    expect(offline.stderr).toContain('Quarantine was not applied');
+    expect(offline.exitCode).toBe(1);
+    fake = await startFakeProbara({ token: TOKEN });
+  });
+
+  it('stops the reporters of the command from sending in a dry run', async () => {
+    const core = pathToFileURL(createRequire(import.meta.url).resolve('@probara/core')).href;
+    const reporter = `
+      import { createReporter, verdictFileOf, writeRunVerdict } from '${core}';
+      const reporter = createReporter();
+      const failed = { identity: { titlePath: ['Cart', 'pays'] }, status: 'failed' };
+      reporter.addResult(failed);
+      const { quarantine } = await reporter.complete({ failures: [failed] });
+      writeRunVerdict(verdictFileOf(process.env), {
+        client: 'fake', status: quarantine.status, exitCodes: [1],
+      });
+      process.exit(1);`;
+    writeFileSync(join(dir, 'reporter.mjs'), reporter);
+    const wrapped = (...args: string[]) =>
+      cli(['run', ...args, '--', process.execPath, 'reporter.mjs']);
+    expect((await wrapped('--dry-run')).exitCode).toBe(0);
+    expect(fake.requests.map(({ route }) => route)).toEqual(['stabilityPolicy']);
+    expect((await wrapped()).exitCode).toBe(0);
+    expect(sent()).toHaveLength(1);
   });
 
   it('reads a Bazel build, whose exit code for failed tests is 3', async () => {

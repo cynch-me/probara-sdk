@@ -26,6 +26,7 @@ import {
   dryRunOf,
   dryRunTotal,
   endDryRun,
+  isDryRun,
   logRunLeftOpen,
   logTarget,
   plural,
@@ -247,6 +248,7 @@ function printDryRuns(
       ),
     );
   }
+  logger.info('Dry run: nothing was sent');
   return endDryRun(invalid, logger);
 }
 
@@ -258,7 +260,7 @@ export async function importResults(
   if (positionals.length === 0) {
     throw new UsageError('Missing the results files (or globs) to import', HELP);
   }
-  const dryRun = values.get('dry-run') === true;
+  const dryRun = isDryRun(values, io);
   const json = values.get('json') === true;
   const flags = toCoreOptions('import results', values, io.cwd);
   logger.debugEnabled = values.get('debug') === true;

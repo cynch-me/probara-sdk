@@ -121,7 +121,7 @@ export const EXIT_CODES: readonly ExitCode[] = [
     code: EXIT_OK,
     commands: FAILS_ON_TESTS,
     meaning:
-      'Done (reported, created or closed); or disabled by PROBARA_ENABLED=false; or a dry run. With --fail-on-failed-tests: no test failed, or only tests quarantined in Probara did.',
+      'Done (reported, created or closed); or disabled by PROBARA_ENABLED=false; or a dry run. With --fail-on-failed-tests, dry run included: no test failed, or only tests quarantined in Probara did.',
   },
   {
     code: EXIT_OK,

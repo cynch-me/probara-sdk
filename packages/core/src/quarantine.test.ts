@@ -459,16 +459,16 @@ describe('previewQuarantine', () => {
     return { summary, urls, lines };
   };
 
-  it('reads the policy, says what quarantine would do, and sends nothing', async () => {
+  it('reads the policy, decides, and sends nothing', async () => {
     const { summary, urls, lines } = await preview(undefined);
-    expect(summary).toMatchObject({
+    expect(summary).toMatchObject({ status: 'excused', originalExitCode: 3, exitCode: 0 });
+    expect(urls).toEqual(['https://app.probara.test/api/v1/projects/SHOP/stability/ci-policy']);
+    expect(lines.at(-1)).toBe('Exit code 0 instead of 3: only quarantined tests failed');
+    expect((await preview('dry-run')).summary).toMatchObject({
       status: 'dry_run',
       wouldExcuse: true,
-      originalExitCode: 3,
       exitCode: 3,
     });
-    expect(urls).toEqual(['https://app.probara.test/api/v1/projects/SHOP/stability/ci-policy']);
-    expect(lines.at(-1)).toBe('Quarantine dry run: the exit code stays 3 and would be 0');
   });
 
   it('asks nothing when quarantine is off, and says when Probara refused', async () => {

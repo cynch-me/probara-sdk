@@ -10,6 +10,8 @@ import type { QuarantineSummary } from './quarantine.js';
 export const RUN_VERDICT_VARIABLE = 'PROBARA_RUN_VERDICT_FILE';
 /** Set by `probara run`: the command line it started. */
 export const RUN_COMMAND_VARIABLE = 'PROBARA_RUN_COMMAND';
+/** Set to `1` by `probara run --dry-run`: the reporters of its command send nothing. */
+export const RUN_DRY_RUN_VARIABLE = 'PROBARA_RUN_DRY_RUN';
 
 export interface RunVerdict {
   /** The reporter that decided. */
@@ -23,6 +25,11 @@ export interface RunVerdict {
 export function verdictFileOf(env: Record<string, string | undefined>): string | undefined {
   const file = env[RUN_VERDICT_VARIABLE]?.trim();
   return file === undefined || file === '' ? undefined : file;
+}
+
+/** Whether `probara run --dry-run` started the process: quarantine decides, and nothing is sent. */
+export function isWrappedDryRun(env: Readonly<Record<string, string | undefined>>): boolean {
+  return env[RUN_DRY_RUN_VARIABLE] === '1';
 }
 
 /** Whether the verdict was written. Never throws: without it, the exit code stays the tool's. */

@@ -87,7 +87,7 @@ script. Wrap one test command, and run the other checks in their own step.
 | -------------------------------------- | -------------------------------------------------------------------- |
 | Turn quarantine off for one command    | `--quarantine off`, or `PROBARA_QUARANTINE=0`                        |
 | See what it would do, and send results | `--quarantine dry-run`, or `PROBARA_QUARANTINE=dry-run`              |
-| See what it would do, and send nothing | `--dry-run`, with the token and the project set                      |
+| Exit as it says, and send nothing      | `--dry-run`, with the token and the project set                      |
 | Read the decision from a script        | `--summary-file summary.json`: `summary.quarantine` has the decision |
 | Accept that no report file was written | `--allow-empty` on an import                                         |
 

@@ -135,7 +135,9 @@ export type {
 } from './quarantine.js';
 export {
   readRunVerdicts,
+  isWrappedDryRun,
   RUN_COMMAND_VARIABLE,
+  RUN_DRY_RUN_VARIABLE,
   RUN_VERDICT_VARIABLE,
   verdictFileOf,
   writeRunVerdict,

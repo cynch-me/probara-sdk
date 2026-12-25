@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import {
   readRunVerdicts,
   RUN_COMMAND_VARIABLE,
+  RUN_DRY_RUN_VARIABLE,
   RUN_VERDICT_VARIABLE,
   type ProbaraOptions,
   type QuarantineSummary,
@@ -41,6 +42,7 @@ import {
 } from './import-reports.js';
 import {
   countTests,
+  isDryRun,
   printDryRun,
   reportingFailures,
   writeSummary,
@@ -160,7 +162,6 @@ interface Finished {
   exitCode: number;
   files: ReturnType<typeof filesOf>;
   tests: Tests;
-  quarantine?: QuarantineSummary | undefined;
   summary?: ReportSummary;
 }
 
@@ -170,7 +171,6 @@ const NOTHING: Pick<Finished, 'files' | 'tests'> = { files: [], tests: countTest
 function judgeVerdicts(
   { code, signal }: Extract<Ended, { kind: 'exited' }>,
   verdicts: readonly RunVerdict[],
-  dryRun: boolean,
   logger: CommandContext['logger'],
 ): number {
   const stays = (reason: string) => {
@@ -190,10 +190,6 @@ function judgeVerdicts(
     const expected = [...new Set(verdicts.flatMap(({ exitCodes }) => exitCodes))].join(' or ');
     return stays(`its quarantined tests explain the exit code ${expected}, not ${code}`);
   }
-  if (dryRun) {
-    logger.info(`Quarantine dry run: the exit code stays ${code} and would be 0`);
-    return code;
-  }
   logger.info(`Exit code 0 instead of ${code}: only quarantined tests failed`);
   return EXIT_OK;
 }
@@ -207,7 +203,7 @@ async function judgeReports(
   context: CommandContext,
 ): Promise<Finished> {
   const { io, logger } = context;
-  const dryRun = values.get('dry-run') === true;
+  const dryRun = isDryRun(values, io);
   const setup = resolveSetup(options, io.env, {
     requireCredentials: !dryRun,
     forkReports: true,
@@ -257,6 +253,13 @@ async function judgeReports(
     for (const problem of problems) logger.warn(problem);
   }
 
+  const logReasons = (decision: QuarantineSummary | undefined) => {
+    // With a quarantined failure, the decision was logged with every reason against it.
+    if (reasons.length === 0 || (decision?.quarantined.length ?? 0) > 0) return;
+    for (const reason of reasons) logger.warn(reason);
+    logger.warn(`The exit code stays ${code}`);
+  };
+
   if (setup.kind === 'invalid') {
     for (const warning of setup.warnings) logger.warn(warning);
     for (const problem of setup.problems) logger.warn(problem);
@@ -266,24 +269,30 @@ async function judgeReports(
   if (dryRun) {
     for (const warning of setup.warnings) logger.warn(warning);
     const quarantine = code === EXIT_OK ? undefined : await preview(setup, outcome, context);
+    logReasons(quarantine);
+    const exitCode = quarantine?.status === 'excused' ? EXIT_OK : code;
     if (setup.kind === 'ready') {
       const document = { command: { exitCode: code }, files };
       const { projectCode, config } = setup;
       const routed = projectCode !== undefined;
       const fileCount = files.length;
-      const imported = { document, fileCount, tests, quarantine, values, routed };
+      const imported = {
+        document,
+        fileCount,
+        tests,
+        quarantine,
+        values,
+        routed,
+        exitCodeOf: () => exitCode,
+      };
       await printDryRun(config, results, imported, context);
     }
-    return { exitCode: code, files, tests, quarantine };
+    return { exitCode, files, tests };
   }
 
   const summary = await sendReports(reports, gathered, outcome, { options, setup }, context);
   const decision = summary.quarantine;
-  // With a quarantined failure, the decision was logged with every reason against it.
-  if (code !== EXIT_OK && reasons.length > 0 && (decision?.quarantined.length ?? 0) === 0) {
-    for (const reason of reasons) logger.warn(reason);
-    logger.warn(`The exit code stays ${code}`);
-  }
+  logReasons(decision);
   const failed = reportingFailures(summary);
   // Why a fork could not report was already logged.
   const isFork = setup.kind === 'ready' && setup.config.fork !== undefined;
@@ -313,6 +322,7 @@ export async function runTestsCommand(
   const options = reportOptionsOf('run', values, context, clientName);
   const patterns = patternsOf(values);
   const before = await snapshotOf(patterns, io.cwd);
+  const dryRun = isDryRun(values, io);
   const folder = await mkdtemp(join(tmpdir(), 'probara-run-'));
   try {
     const verdictFile = join(folder, 'verdicts.jsonl');
@@ -321,6 +331,7 @@ export async function runTestsCommand(
       {
         [RUN_VERDICT_VARIABLE]: verdictFile,
         [RUN_COMMAND_VARIABLE]: command.join(' '),
+        ...(dryRun ? { [RUN_DRY_RUN_VARIABLE]: '1' } : {}),
       },
       io,
     );
@@ -329,7 +340,6 @@ export async function runTestsCommand(
       return EXIT_COMMAND_NOT_STARTED;
     }
     const verdicts = readRunVerdicts(verdictFile) ?? [];
-    const dryRun = values.get('dry-run') === true;
     let finished: Finished = { exitCode: ended.code, ...NOTHING };
     try {
       if (patterns.length > 0) {
@@ -341,7 +351,7 @@ export async function runTestsCommand(
           context,
         );
       } else if (ended.code !== EXIT_OK) {
-        finished = { exitCode: judgeVerdicts(ended, verdicts, dryRun, logger), ...NOTHING };
+        finished = { exitCode: judgeVerdicts(ended, verdicts, logger), ...NOTHING };
       }
     } catch (error) {
       logger.warn(

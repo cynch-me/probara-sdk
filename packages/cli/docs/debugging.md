@@ -54,6 +54,11 @@ Total: 10 results from 1 file (7 passed, 2 failed, 1 skipped, 0 blocked)
 - A dry run ignores `PROBARA_ENABLED`, and exits 0 unless a file or an option is wrong (exit 2)
   or a result is one core could not send (exit 1, like a real import; `invalid` in `--json`; a
   bug in the CLI).
+- With `--fail-on-failed-tests` it exits as the real import would: 0 when no test failed or only
+  [quarantined](quarantine.md) ones did, 3 otherwise. The token is needed to read the quarantined
+  tests; without it, or with Probara out of reach, a failed test exits 3.
+- `probara run --dry-run` runs the command, sends nothing and exits as quarantine says. The Probara
+  reporters of the command send nothing either; Probara Snap and the error monitoring SDKs still do.
 - It warns about attachments it cannot find, but uploads nothing.
 - With `--status-mapping`, each line shows the status it would be sent with; an entry
   `--status-filter` leaves out ends in `filtered: not sent`, and the total counts them

@@ -773,11 +773,11 @@ export const OPTIONS: readonly OptionSpec[] = [
     commandDetails: Object.fromEntries(
       REPORT_IMPORTS.map((command) => [
         command,
-        'with --fail-on-failed-tests and a token, also what quarantine would do',
+        'with --fail-on-failed-tests, exit as quarantine says, which needs the token to read it',
       ]),
     ),
     commandDescriptions: {
-      run: 'Run the command, then print what would be sent and what quarantine would do; send nothing, and keep the exit code',
+      run: 'Run the command, print what would be sent and exit as quarantine says; send nothing, not even from the Probara reporters of the command',
       'sync gherkin':
         'Show what the sync would do, and write nothing; Probara computes the outcome, so it needs the token and the project',
       'sourcemaps inject': 'Print what would be injected, and write nothing',

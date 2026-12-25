@@ -1,6 +1,7 @@
 /** What both imports share: counting, the pre-flight target, the dry run and the exit reasons. */
 import {
   applyStatusRules,
+  isWrappedDryRun,
   parseCaseDisplayId,
   projectOfCase,
   toReportEntry,
@@ -173,9 +174,13 @@ export function dryRunTotal(runs: readonly DryRun[], fileCount: number, tests: T
   return `Total: ${plural(total, 'result')} from ${plural(fileCount, 'file')} ${describeTests(tests)}${left}`;
 }
 
-/** The end of every dry run: nothing was sent, and why it exits 1 when it does. */
+/** Whether nothing may be sent: `--dry-run`, or the command of a `probara run --dry-run`. */
+export function isDryRun(values: ReadonlyMap<string, OptionValue>, io: CliIO): boolean {
+  return values.get('dry-run') === true || isWrappedDryRun(io.env);
+}
+
+/** The exit code of a dry run, and why it is 1 when it is. */
 export function endDryRun(invalid: number, logger: CommandContext['logger']): number {
-  logger.info('Dry run: nothing was sent');
   if (invalid > 0) {
     logger.error(`Exit 1: ${plural(invalid, 'invalid result')} that a real import would not send`);
   }
@@ -241,6 +246,8 @@ export async function printDryRun(
     /** What quarantine would do, when it was asked. */
     quarantine?: QuarantineSummary | undefined;
     values: ReadonlyMap<string, OptionValue>;
+    /** What the command exits with, given the results a real import could not send. */
+    exitCodeOf: (invalid: number) => number;
     /** Whether the project is known, so entries of unlisted projects can be told apart. */
     routed: boolean;
   },
@@ -249,7 +256,7 @@ export async function printDryRun(
   const { logger, output } = context;
   const run = dryRunOf(config, results, imported.routed, logger);
   const { invalid, entries, filtered, dropped } = run;
-  const exitCode = invalid > 0 ? EXIT_REPORTING_FAILED : EXIT_OK;
+  const exitCode = imported.exitCodeOf(invalid);
   const { fileCount, tests, quarantine, values } = imported;
   await writeSummary(
     {
@@ -270,7 +277,8 @@ export async function printDryRun(
     for (const line of run.lines) output.line(line);
     output.line(dryRunTotal([run], fileCount, tests));
   }
-  return endDryRun(invalid, logger);
+  logger.info('Dry run: nothing was sent');
+  return exitCode;
 }
 
 /** The seams of `io` and the CLI logger, for a core call. */

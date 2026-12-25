@@ -6,7 +6,7 @@ exception: it exits with the code of the command it runs ([below](#probara-run))
 
 | Code | Meaning                                                                                                                                              | Retrying helps?     | Commands                                                             |
 | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | -------------------------------------------------------------------- |
-| 0    | Done: reported, created or closed. Also a dry run, and `PROBARA_ENABLED=false`.                                                                      | —                   | all                                                                  |
+| 0    | Done: reported, created or closed. Also a dry run without `--fail-on-failed-tests`, and `PROBARA_ENABLED=false`.                                     | —                   | all                                                                  |
 | 1    | Reporting to Probara failed at runtime                                                                                                               | Often: read the log | all                                                                  |
 | 2    | Usage, configuration or input error. Nothing was sent.                                                                                               | No: fix the command | all                                                                  |
 | 3    | A test that is not [quarantined](quarantine.md) failed or was blocked, or something failed outside the tests, and `--fail-on-failed-tests` was given | —                   | `import junit`, `import cucumber`, `import bazel`, `import xcresult` |
@@ -33,7 +33,8 @@ error was left out.
   [linking](linking.md#unmatched-results)).
 - Some attachments were skipped (missing, too large): warnings too.
 - The files hold no testcase: a warning, and nothing to send.
-- A dry run that parsed every file, and whose results core could all convert.
+- A dry run that parsed every file, and whose results core could all convert. With
+  `--fail-on-failed-tests`, only when the real import would exit 0 too.
 - `PROBARA_ENABLED=false`: nothing is sent. The options and files are still checked: an input
   error still exits 2.
 - With `--fail-on-failed-tests`: no test failed, or only quarantined ones did ([quarantine](quarantine.md)).
@@ -162,7 +163,8 @@ a run: the log says so and links the project's runs.
 - `import junit`, `import cucumber`, `import bazel` or `import xcresult` with
   `--fail-on-failed-tests`: the results were sent, and at least one that is not quarantined was `failed` or
   `blocked`, or Vitest 5 left out an unhandled error (see [Vitest](junit.md#vitest)). It also exits
-  3 with `PROBARA_ENABLED=false`, for the same reasons. A dry run never exits 3.
+  3 with `PROBARA_ENABLED=false`, for the same reasons, and in a dry run when the
+  real import would.
 
 **4**
 

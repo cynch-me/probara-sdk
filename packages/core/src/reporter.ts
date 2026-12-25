@@ -46,6 +46,7 @@ import {
   type RunOutcome,
 } from './quarantine.js';
 import { createQuarantineDecider } from './quarantine-decision.js';
+import { isWrappedDryRun } from './run-verdict.js';
 import {
   entryTotals,
   fanOutByCase,
@@ -650,9 +651,9 @@ export function projectOfCase(
 }
 
 /**
- * What quarantine would do with `outcome`, without sending anything: the policy is read, and the
- * decision is a dry run whatever the configuration says. For the dry run of a command; logged like
- * the decision of a reporter. `undefined` for a run that did not fail.
+ * What quarantine decides about `outcome`, without sending anything: the policy is read, and a
+ * failure counts as recorded unless the configuration says it is not sent. For the dry run of a
+ * command; logged like the decision of a reporter. `undefined` for a run that did not fail.
  */
 export async function previewQuarantine(
   config: ResolvedConfig,
@@ -666,7 +667,8 @@ export async function previewQuarantine(
   );
   const entriesOf = (input: TestResultInput): ReportResultEntry[] => {
     try {
-      const { status } = applyStatusRules(input.status, config);
+      const { status, filtered } = applyStatusRules(input.status, config);
+      if (filtered) return [];
       return fanOutByCase({ ...input, status }).map(
         (copy) => toReportEntry(copy, { rootDir: config.rootDir }).entry,
       );
@@ -676,7 +678,7 @@ export async function previewQuarantine(
   };
   let refused = false;
   const decision = await createQuarantineDecider({
-    config: { ...config, quarantine: config.quarantine === 'off' ? 'off' : 'dry-run' },
+    config,
     policyClient: policyClientOf(config, options, logger),
     entriesOf,
     titleOf,
@@ -767,6 +769,9 @@ function activeReporter(
   options: ReporterOptions,
 ): ProbaraReporter {
   const replaceResultsFile = options.replaceResultsFile === true;
+  /** Under `probara run --dry-run`, quarantine decides as if the results had been recorded. */
+  const dryRun = isWrappedDryRun(options.env ?? process.env);
+  let shown = 0;
   const facts: Promise<UploadFacts> = uploadFactsOf(config, {
     ...options.upload,
     git: options.git,
@@ -825,7 +830,7 @@ function activeReporter(
 
   /** Why an excused run must keep its exit code after all: a failure nobody can see in Probara. */
   function unrecorded(outcome: RunOutcome, ordered: readonly Session[]): string | undefined {
-    if (ordered.length === 0 || ordered.some((session) => session.failed)) {
+    if (!dryRun && (ordered.length === 0 || ordered.some((session) => session.failed))) {
       return 'the results did not reach Probara';
     }
     const missing = (inputs: readonly TestResultInput[], recorded: ReadonlySet<string>) =>
@@ -1227,6 +1232,12 @@ function activeReporter(
         }
         const { caseDisplayId } = conversion.entry;
         const projectId = projectOfCase(caseDisplayId, config);
+        if (dryRun && projectId !== undefined) {
+          shown += 1;
+          recordedFailures.add(identityOf(conversion.entry));
+          recordedQuarantined.add(identityOf(conversion.entry));
+          continue;
+        }
         const session = projectId === undefined ? undefined : sessionOf(projectId);
         if (session === undefined) {
           const other = parseCaseDisplayId(caseDisplayId ?? '')?.projectCode ?? '?';
@@ -1321,6 +1332,7 @@ function activeReporter(
   }
 
   function logOutcome(ordered: readonly Session[]): void {
+    if (dryRun) logger.info(`Dry run: ${plural(shown, 'result was', 'results were')} not sent`);
     for (const { projectId, summary: done } of ordered) {
       if (done.run === undefined) continue;
       const { displayId, state, url } = done.run;

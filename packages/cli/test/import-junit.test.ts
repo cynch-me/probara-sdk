@@ -968,27 +968,25 @@ describe('probara import junit: exit codes of reporting failures', () => {
     });
   });
 
-  it('never exits 3 in a dry run, even for the Vitest 5 unhandled errors it left out', async () => {
+  it('exits 3 in a dry run too for the Vitest 5 unhandled errors it left out', async () => {
     await withUnhandledOnly(async (dir) => {
       const dryRun = await cli(
         ['import', 'junit', 'unhandled.xml', '--dry-run', '--fail-on-failed-tests'],
         { env: configuredEnv(fake.baseUrl), cwd: dir },
       );
 
-      expect(dryRun.exitCode).toBe(0);
-      // The dry run still names what it left out, and sends nothing.
+      expect(dryRun.exitCode).toBe(3);
       expect(dryRun.stderr).toContain('unhandled.xml: left out 1 unhandled error');
-      expect(dryRun.stderr).not.toContain('Exit 3');
+      expect(dryRun.stderr).toContain('Exit 3: 1 unhandled error left out');
       expect(dryRun.stdout).toContain('Total: 1 result from 1 file');
-      expect(fake.requests).toHaveLength(0);
+      expect(fake.reports()).toHaveLength(0);
     });
     const fixture = await importJunit([
       'vitest/junit-5.0.3.xml',
       '--dry-run',
       '--fail-on-failed-tests',
     ]);
-    expect(fixture.exitCode).toBe(0);
-    expect(fixture.stderr).not.toContain('Exit 3');
+    expect(fixture.exitCode).toBe(3);
   });
 
   it('still exits 3 with PROBARA_ENABLED=false for the Vitest 5 unhandled errors it left out, sending nothing', async () => {

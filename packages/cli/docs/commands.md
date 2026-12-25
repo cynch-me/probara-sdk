@@ -370,8 +370,9 @@ Options:
   --failed-tests-exit-code <code>  Exit code the command ends with when tests fail, such as 2 for
                                    make: any other one is never excused
                                    default: what the tool of the reports exits with
-  --dry-run                        Run the command, then print what would be sent and what
-                                   quarantine would do; send nothing, and keep the exit code
+  --dry-run                        Run the command, print what would be sent and exit as quarantine
+                                   says; send nothing, not even from the Probara reporters of the
+                                   command
   --results-file <path>            JSON file the results that were not sent are written to
                                    env: PROBARA_RESULTS_FILE
   --summary-file <path>            JSON file the summary of the command is written to
@@ -576,7 +577,8 @@ Options:
                                   default: on, when the project uses it
   --allow-empty                   Exit 0 when no file matches, instead of 2
   --dry-run                       Print what would be sent, and send nothing (no token needed); with
-                                  --fail-on-failed-tests and a token, also what quarantine would do
+                                  --fail-on-failed-tests, exit as quarantine says, which needs the
+                                  token to read it
   --results-file <path>           JSON file the results that were not sent are written to
                                   env: PROBARA_RESULTS_FILE
   --summary-file <path>           JSON file the summary of the command is written to, the same as
@@ -605,7 +607,8 @@ Environment:
 
 Exit codes:
   0  Done (reported, created or closed); or disabled by PROBARA_ENABLED=false; or a dry run. With
-     --fail-on-failed-tests: no test failed, or only tests quarantined in Probara did.
+     --fail-on-failed-tests, dry run included: no test failed, or only tests quarantined in Probara
+     did.
   1  Reporting to Probara failed (a failed or partial report, invalid results, failed uploads, a
      failed close). Read the log before re-running: a re-run creates a new run unless --run-ulid is
      given, and results sent again into the same run are recorded again (each run case keeps the
@@ -1025,7 +1028,8 @@ Options:
                                   default: on, when the project uses it
   --allow-empty                   Exit 0 when no file matches, instead of 2
   --dry-run                       Print what would be sent, and send nothing (no token needed); with
-                                  --fail-on-failed-tests and a token, also what quarantine would do
+                                  --fail-on-failed-tests, exit as quarantine says, which needs the
+                                  token to read it
   --results-file <path>           JSON file the results that were not sent are written to
                                   env: PROBARA_RESULTS_FILE
   --summary-file <path>           JSON file the summary of the command is written to, the same as
@@ -1052,7 +1056,8 @@ Environment:
 
 Exit codes:
   0  Done (reported, created or closed); or disabled by PROBARA_ENABLED=false; or a dry run. With
-     --fail-on-failed-tests: no test failed, or only tests quarantined in Probara did.
+     --fail-on-failed-tests, dry run included: no test failed, or only tests quarantined in Probara
+     did.
   1  Reporting to Probara failed (a failed or partial report, invalid results, failed uploads, a
      failed close). Read the log before re-running: a re-run creates a new run unless --run-ulid is
      given, and results sent again into the same run are recorded again (each run case keeps the
@@ -1253,7 +1258,8 @@ Options:
                                   default: on, when the project uses it
   --allow-empty                   Exit 0 when no file matches, instead of 2
   --dry-run                       Print what would be sent, and send nothing (no token needed); with
-                                  --fail-on-failed-tests and a token, also what quarantine would do
+                                  --fail-on-failed-tests, exit as quarantine says, which needs the
+                                  token to read it
   --results-file <path>           JSON file the results that were not sent are written to
                                   env: PROBARA_RESULTS_FILE
   --summary-file <path>           JSON file the summary of the command is written to, the same as
@@ -1282,7 +1288,8 @@ Environment:
 
 Exit codes:
   0  Done (reported, created or closed); or disabled by PROBARA_ENABLED=false; or a dry run. With
-     --fail-on-failed-tests: no test failed, or only tests quarantined in Probara did.
+     --fail-on-failed-tests, dry run included: no test failed, or only tests quarantined in Probara
+     did.
   1  Reporting to Probara failed (a failed or partial report, invalid results, failed uploads, a
      failed close). Read the log before re-running: a re-run creates a new run unless --run-ulid is
      given, and results sent again into the same run are recorded again (each run case keeps the
@@ -1447,7 +1454,8 @@ Options:
                                   default: on, when the project uses it
   --allow-empty                   Exit 0 when no file matches, instead of 2
   --dry-run                       Print what would be sent, and send nothing (no token needed); with
-                                  --fail-on-failed-tests and a token, also what quarantine would do
+                                  --fail-on-failed-tests, exit as quarantine says, which needs the
+                                  token to read it
   --results-file <path>           JSON file the results that were not sent are written to
                                   env: PROBARA_RESULTS_FILE
   --summary-file <path>           JSON file the summary of the command is written to, the same as
@@ -1474,7 +1482,8 @@ Environment:
 
 Exit codes:
   0  Done (reported, created or closed); or disabled by PROBARA_ENABLED=false; or a dry run. With
-     --fail-on-failed-tests: no test failed, or only tests quarantined in Probara did.
+     --fail-on-failed-tests, dry run included: no test failed, or only tests quarantined in Probara
+     did.
   1  Reporting to Probara failed (a failed or partial report, invalid results, failed uploads, a
      failed close). Read the log before re-running: a re-run creates a new run unless --run-ulid is
      given, and results sent again into the same run are recorded again (each run case keeps the

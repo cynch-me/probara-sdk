@@ -13,5 +13,9 @@ New commands: `probara import bazel` (build event files, JSON or binary), `proba
 `--pull-request-number`, `--pull-request-url`, `--workflow`, `--job`, `--job-url`, `--allow-empty` and
 `--summary-file`.
 
+`--dry-run` now exits as quarantine says, in `probara run` and in the imports with
+`--fail-on-failed-tests`, and still sends nothing. The Probara reporters of a command under
+`probara run --dry-run` send nothing either.
+
 A test a report ran several times (Surefire, Playwright, gotestsum reruns) now has one result per
 attempt, instead of one with a note.

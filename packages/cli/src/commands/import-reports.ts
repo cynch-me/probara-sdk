@@ -34,6 +34,8 @@ import type { CommandContext } from './context.js';
 import {
   countTests,
   describeTests,
+  endDryRun,
+  isDryRun,
   logRunLeftOpen,
   logTarget,
   plural,
@@ -114,7 +116,7 @@ export function reportOptionsOf(
     ...resultsFileOption(values, io),
     clientName,
     // A dry run shows what would be sent, whether or not reporting is turned on.
-    ...(values.get('dry-run') === true ? { enabled: true } : {}),
+    ...(isDryRun(values, io) ? { enabled: true } : {}),
   };
 }
 
@@ -155,7 +157,7 @@ export function logReports(
   );
 }
 
-/** What quarantine would do, when Probara can be asked: nothing is sent. */
+/** What quarantine decides, when Probara can be asked: nothing is sent. */
 export async function preview(
   setup: Setup,
   outcome: RunOutcome,
@@ -164,7 +166,7 @@ export async function preview(
   const token = io.env.PROBARA_API_TOKEN?.trim() ?? '';
   const credentials = token !== '' || (setup.kind === 'ready' && setup.config.fork !== undefined);
   if (setup.kind !== 'ready' || setup.projectCode === undefined || !credentials) {
-    logger.info('Quarantine was not read: it needs PROBARA_API_TOKEN and a project');
+    logger.warn('Quarantine was not read: it needs PROBARA_API_TOKEN and a project');
     return undefined;
   }
   return previewQuarantine(setup.config, outcome, runtimeOf(io, logger));
@@ -213,7 +215,7 @@ export function importReports(format: ReportFormat) {
         helpCommand,
       );
     }
-    const dryRun = values.get('dry-run') === true;
+    const dryRun = isDryRun(values, io);
     const gate = values.get('fail-on-failed-tests') === true;
     const options = reportOptionsOf(command, values, context, clientName);
 
@@ -287,6 +289,19 @@ export function importReports(format: ReportFormat) {
       gate && failures.length + otherFailures.length > 0
         ? { failures, otherFailures, originalExitCode: EXIT_TESTS_FAILED }
         : undefined;
+    /** Whether the tests fail the command, and why: quarantine did not excuse them. */
+    const failed = (quarantine: QuarantineSummary | undefined): boolean => {
+      if (outcome === undefined || quarantine?.status === 'excused') return false;
+      const count = tests.failed + tests.blocked;
+      // An error that is no test fails the gate like a failed result: dropping it never passes.
+      const reasons = [
+        ...(count > 0 ? [`${plural(count, 'result')} failed or blocked`] : []),
+        ...(leftOut > 0 ? [`${plural(leftOut, 'unhandled error')} left out`] : []),
+        ...(unseenFailures > 0 ? [`${plural(unseenFailures, 'failure')} outside the tests`] : []),
+      ];
+      logger.error(`Exit 3: ${reasons.join(' and ')} (--fail-on-failed-tests)`);
+      return true;
+    };
 
     if (dryRun) {
       // A dry run resolves with reporting forced on, so it is never disabled.
@@ -304,6 +319,8 @@ export function importReports(format: ReportFormat) {
           tests,
           quarantine,
           values,
+          exitCodeOf: (invalid) =>
+            endDryRun(invalid, logger) || (failed(quarantine) ? EXIT_TESTS_FAILED : EXIT_OK),
           routed: setup.projectCode !== undefined,
         },
         context,
@@ -319,16 +336,8 @@ export function importReports(format: ReportFormat) {
       exitCode = EXIT_REPORTING_FAILED;
       logger.error(`Exit 1: reporting to Probara failed (${problems.join(', ')})`);
       logRunLeftOpen(summary, setup.kind === 'ready' && 'ulid' in setup.config.run, logger);
-    } else if (outcome !== undefined && summary.quarantine?.status !== 'excused') {
+    } else if (failed(summary.quarantine)) {
       exitCode = EXIT_TESTS_FAILED;
-      const failed = tests.failed + tests.blocked;
-      // An error that is no test fails the gate like a failed result: dropping it never passes.
-      const reasons = [
-        ...(failed > 0 ? [`${plural(failed, 'result')} failed or blocked`] : []),
-        ...(leftOut > 0 ? [`${plural(leftOut, 'unhandled error')} left out`] : []),
-        ...(unseenFailures > 0 ? [`${plural(unseenFailures, 'failure')} outside the tests`] : []),
-      ];
-      logger.error(`Exit 3: ${reasons.join(' and ')} (--fail-on-failed-tests)`);
     }
     await writeSummary(
       { status: summary.status, exitCode, files, tests, summary },

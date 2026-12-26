@@ -16,7 +16,8 @@ export const RUN_DRY_RUN_VARIABLE = 'PROBARA_RUN_DRY_RUN';
 export interface RunVerdict {
   /** The reporter that decided. */
   client: string;
-  status: QuarantineSummary['status'];
+  /** What quarantine decided, or `snap_failed`: the run must fail, whatever quarantine excuses. */
+  status: QuarantineSummary['status'] | 'snap_failed';
   /** The exit codes the tool ends with for the failures the verdict is about, and no other. */
   exitCodes: number[];
 }

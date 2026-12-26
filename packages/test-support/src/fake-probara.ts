@@ -59,6 +59,7 @@ import {
   snapScreenshotProblem,
 } from './snap-contract.js';
 
+export { pullRequestJobEnv } from './fork-job.js';
 export { FAKE_GITHUB_REQUEST_TOKEN, githubOidcEnv, type FakeSnapCi, type FakeSnapJob };
 
 export type FakeRoute =

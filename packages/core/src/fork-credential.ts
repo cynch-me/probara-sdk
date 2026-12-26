@@ -3,7 +3,8 @@
  * token: it exchanges its own read-only GitHub token for a short Probara credential, which can read
  * the quarantine policy and the known tests of one project and send its reports, and nothing else.
  */
-import type { Env } from './ci.js';
+import { readFileSync } from 'node:fs';
+import { envReader, payloadOf, type Env, type ReadTextFile } from './ci.js';
 import { ProbaraApiError, type ProbaraClient } from './client.js';
 
 /** What a job exchanges for a credential. */
@@ -18,9 +19,31 @@ const RUN_ID = /^[1-9]\d{0,18}$/;
 const PRINTABLE = /^[\x21-\x7E]{1,4096}$/;
 const LOCAL_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]']);
 
-/** Whether a job runs for a pull request in GitHub Actions: only there a fork can report. */
-export function isPullRequestJob(env: Env): boolean {
-  return env.GITHUB_ACTIONS?.trim() === 'true' && env.GITHUB_EVENT_NAME?.trim() === 'pull_request';
+interface PullRequestEvent {
+  pull_request?: { head?: { repo?: { full_name?: unknown } | null } | null } | null;
+}
+
+/**
+ * Where the branch of the pull request a GitHub Actions job runs for is: in a `fork`, whose job gets
+ * no secret, in the repository itself (`own`), or `unknown` when its event does not say.
+ * `undefined` for any other job.
+ */
+export function pullRequestOrigin(
+  env: Env = process.env,
+  readFile: ReadTextFile = (path) => readFileSync(path, 'utf8'),
+): 'fork' | 'own' | 'unknown' | undefined {
+  const read = envReader(env);
+  if (read('GITHUB_ACTIONS') !== 'true' || read('GITHUB_EVENT_NAME') !== 'pull_request') {
+    return undefined;
+  }
+  const event = payloadOf(read('GITHUB_EVENT_PATH'), readFile) as
+    PullRequestEvent | null | undefined;
+  const repo = event?.pull_request?.head?.repo;
+  // external: GitHub gives a null head repository once the fork was deleted.
+  if (repo === null) return 'fork';
+  const head = typeof repo?.full_name === 'string' ? repo.full_name.trim() : '';
+  if (head === '') return 'unknown';
+  return head.toLowerCase() === read('GITHUB_REPOSITORY')?.toLowerCase() ? 'own' : 'fork';
 }
 
 /** Whether the GitHub token may be sent to `baseUrl`: encrypted, or to this machine. */

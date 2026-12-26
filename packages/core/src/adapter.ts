@@ -17,6 +17,7 @@ import { createConsoleLogger, redact, type Logger } from './logger.js';
 import type { TestResultInput } from './result.js';
 import type { ReporterOptions } from './reporter.js';
 import { isOptionsObject, secretsOf, SNAP_ONLY, type RuntimeOptions } from './runtime.js';
+import { verdictFileOf, writeRunVerdict } from './run-verdict.js';
 import { resolveSnapConnection } from './snap-credentials.js';
 import { snapUploadFailure } from './snap-settings.js';
 import type { SnapSummary } from './snap.js';
@@ -80,6 +81,7 @@ export interface AdapterSetup {
    * Why the run must fail: a Snap option that cannot be used, when the run `takesPart` in Snap (the `snap` option, or a
    * screenshot it took), and then nothing can be sent; else what its upload answered (`undefined` before it). Only
    * with `snapRequired`, and never while reporting is turned off. By default nothing changes the outcome of the tests.
+   * `probara run` hears of a run that must fail, so quarantine never excuses it.
    */
   snapFailure: (
     summary: Pick<SnapSummary, 'status' | 'error'> | undefined,
@@ -110,6 +112,18 @@ function canSignInToSnap(options: ProbaraOptions, env: Env): boolean {
 
 function isTurnedOff(resolution: ConfigResolution): boolean {
   return !resolution.ok && resolution.disabled && resolution.cause === 'disabled';
+}
+
+/** Tells `probara run`, when it started the tests, that quarantine must not excuse this run. */
+function objectToExcuse(env: Env, client: string, logger: Logger): void {
+  const file = verdictFileOf(env);
+  if (
+    file === undefined ||
+    writeRunVerdict(file, { client, status: 'snap_failed', exitCodes: [] })
+  ) {
+    return;
+  }
+  logger.warn('Could not tell probara run that this run must fail');
 }
 
 /** Why the job sends its screenshots alone, or `undefined` when it does not. */
@@ -177,10 +191,12 @@ export function resolveAdapterSetup(
       ...(snapOnly === undefined ? {} : { [SNAP_ONLY]: snapOnly }),
     },
     snapOnly: snapOnly !== undefined,
-    snapFailure: (summary, takesPart) =>
-      !required || isTurnedOff(resolution)
-        ? undefined
-        : snapUploadFailure(takesPart ? snapProblems : [], summary),
+    snapFailure: (summary, takesPart) => {
+      if (!required || isTurnedOff(resolution)) return undefined;
+      const failure = snapUploadFailure(takesPart ? snapProblems : [], summary);
+      if (failure !== undefined) objectToExcuse(env, context.clientName, logger);
+      return failure;
+    },
     projectCodes: projectCodesOf(resolution, resolved, env),
     statusRules: resolution.ok ? resolution.config : undefined,
   };

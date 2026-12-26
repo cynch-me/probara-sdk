@@ -705,7 +705,7 @@ export default class ProbaraVitestReporter implements Reporter {
     if (Number(process.exitCode) !== 1) return;
     process.exitCode = undefined;
     process.once('exit', (code) => {
-      if (code !== 0) {
+      if (code !== 0 && !this.failsRun) {
         this.logger?.warn(
           `Vitest exits ${String(code)} all the same: something failed after the tests (a coverage threshold, a global teardown)`,
         );
@@ -921,10 +921,14 @@ export default class ProbaraVitestReporter implements Reporter {
     this.failRun(setup.snapFailure(sent, true));
   }
 
+  /** The log already says why the run fails. */
+  private failsRun = false;
+
   /** Fails the process, whose tests keep their results: Vitest gives a reporter no other way. */
   private failRun(failure: string | undefined): void {
     if (failure === undefined) return;
     this.logError(failure);
+    this.failsRun = true;
     process.exitCode = 1;
   }
 

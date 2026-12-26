@@ -25,6 +25,7 @@ import {
   type AdapterSession,
   type Logger,
   type ProbaraReporter,
+  type QuarantineSummary,
   type ReporterOptions,
   type SnapScreenshotInput,
   type TestResultInput,
@@ -36,7 +37,7 @@ import {
   type Setup,
 } from './options.js';
 import { NO_REPEAT_ANNOTATION, readMetadata } from './metadata.js';
-import { runOutcomeOf } from './outcome.js';
+import { FAIL_ON_FLAKY, runOutcomeOf } from './outcome.js';
 import { LEFT_OUT_ANNOTATION, RepeatLimits } from './repeat-limits.js';
 import { placeOf, selectRepeats } from './repeats.js';
 import { snapsOfAttempt } from './snap-attempt.js';
@@ -120,6 +121,13 @@ function titleOf(test: TestCase): string {
   }
 }
 
+/** A screenshot of a copy the reporter made, as one of the test itself. */
+function withoutRepeat(capture: SnapScreenshotInput): SnapScreenshotInput {
+  const once = { ...capture };
+  delete once.repeat;
+  return once;
+}
+
 /**
  * Sends every test result of a Playwright run to Probara. Register it in `playwright.config`:
  * `reporter: [['list'], ['@probara/playwright-reporter']]`. It never throws into Playwright, and
@@ -158,7 +166,12 @@ export default class ProbaraPlaywrightReporter implements Reporter {
   /** The Snap screenshots of each test, each of the last attempt that took it, in the order they ended, with their build. */
   private readonly snaps = new Map<
     string,
-    { buildName?: string; captures: SnapScreenshotInput[] }
+    {
+      buildName?: string;
+      captures: SnapScreenshotInput[];
+      /** Which copy of a new test it is, when the reporter repeats it. */
+      copyOf?: { place: string; index: number };
+    }
   >();
   /** The screenshots of the failures, of every attempt. */
   private readonly snapFailures: { buildName?: string; captures: SnapScreenshotInput[] }[] = [];
@@ -423,6 +436,7 @@ export default class ProbaraPlaywrightReporter implements Reporter {
       const outcome = this.outcome(result);
       const onlyLeftOutFailed = result?.status === 'failed' && outcome?.originalExitCode === 0;
       const summary = await this.probara?.complete(outcome);
+      this.logFlaky(summary?.quarantine);
       const [failure] = await this.uploadSnaps(
         summary?.run?.ulid,
         onlyLeftOutFailed ? { ...result, status: 'passed' } : result,
@@ -446,6 +460,18 @@ export default class ProbaraPlaywrightReporter implements Reporter {
       return undefined;
     } finally {
       this.closeLimits();
+    }
+  }
+
+  /** Core lists what fails a run next to its quarantined failures; a flaky test alone leaves none to list. */
+  private logFlaky(quarantine: QuarantineSummary | undefined): void {
+    if (quarantine?.status !== 'blocked') return;
+    if (quarantine.quarantined.length + quarantine.flakyNewTests.length > 0) return;
+    const flaky = quarantine.otherFailures.find((line) => line.startsWith(FAIL_ON_FLAKY));
+    if (flaky !== undefined) {
+      this.logger?.warn(
+        `${flaky}. Quarantine does not excuse a test that failed and passed on a retry`,
+      );
     }
   }
 
@@ -551,14 +577,32 @@ export default class ProbaraPlaywrightReporter implements Reporter {
     if (captures.length === 0 && failures.length === 0) return;
     const buildName = this.snapBuildNameOf?.(test) ?? this.snapBuildNames[0];
     const build = buildName === undefined ? {} : { buildName };
-    // The repeats of a new test show the screenshots of its first copy again.
-    const again = isCopy(test) && this.repeated.has(placeOf(test));
-    if (captures.length > 0 && !again) {
+    if (captures.length > 0) {
+      const place = placeOf(test);
+      const isRepeated = this.repeated.has(place);
+      const taken = isRepeated ? captures.map(withoutRepeat) : captures;
       const earlier = this.snaps.get(key)?.captures ?? [];
       this.snaps.delete(key);
-      this.snaps.set(key, { ...build, captures: keepLastTaken(earlier, captures) });
+      this.snaps.set(key, {
+        ...build,
+        captures: keepLastTaken(earlier, taken),
+        ...(isRepeated ? { copyOf: { place, index: test.repeatEachIndex } } : {}),
+      });
     }
     if (failures.length > 0) this.snapFailures.push({ ...build, captures: failures });
+  }
+
+  /** Leaves one of each screenshot of a repeated new test: of the first of its copies that took it. */
+  private joinCopies(): void {
+    const copies = [...this.snaps].flatMap(([key, { copyOf, ...taken }]) =>
+      copyOf === undefined ? [] : [{ key, copyOf, build: taken }],
+    );
+    copies.sort((one, other) => other.copyOf.index - one.copyOf.index);
+    for (const { key, copyOf, build } of copies) {
+      const later = this.snaps.get(copyOf.place)?.captures ?? [];
+      this.snaps.delete(key);
+      this.snaps.set(copyOf.place, { ...build, captures: keepLastTaken(later, build.captures) });
+    }
   }
 
   /**
@@ -574,6 +618,7 @@ export default class ProbaraPlaywrightReporter implements Reporter {
   ): Promise<string[]> {
     const { core } = this;
     if (core === undefined) return [];
+    this.joinCopies();
     const builds = new Map<string | undefined, SnapScreenshotInput[]>(
       (this.snapBuildNames.length === 0 ? [undefined] : this.snapBuildNames).map((name) => [
         name,

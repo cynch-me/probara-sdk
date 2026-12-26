@@ -19,7 +19,6 @@ import {
   type Read,
   type ReadTextFile,
 } from './ci.js';
-import { isPullRequestJob } from './fork-credential.js';
 import { isFullCommit } from './snap-contract.js';
 
 /**
@@ -274,20 +273,6 @@ function workflowRunBranch(payload: unknown, repository: string | undefined): st
     source === repository
     ? branch
     : `${owner}:${branch}`;
-}
-
-/** Whether GitHub Actions runs the `pull_request` event of a fork, which gets no secret. */
-export function isForkPullRequest(
-  env: Env = process.env,
-  readFile: ReadTextFile = (path) => readFileSync(path, 'utf8'),
-): boolean {
-  if (!isPullRequestJob(env)) return false;
-  const read = envReader(env);
-  const payload = payloadOf(read('GITHUB_EVENT_PATH'), readFile);
-  // external: GitHub gives a null head repository once the fork was deleted.
-  if (valueAt(payload, 'pull_request', 'head', 'repo') === null) return true;
-  const head = textAt(payload, 'pull_request', 'head', 'repo', 'full_name');
-  return head !== undefined && head.toLowerCase() !== read('GITHUB_REPOSITORY')?.toLowerCase();
 }
 
 /** The branch a ref names, in full or alone: none for a tag, another ref or a commit. */

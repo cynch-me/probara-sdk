@@ -581,11 +581,11 @@ export function completeRun(results?: CypressRunResults): Promise<ReportSummary 
   current.completing = current.reporter
     .complete(current.interactive ? undefined : runOutcomeOf(current.tally, results, env))
     .then(async (summary) => {
+      logRun(summary, current);
+      await uploadSnaps(current, summary, testReportOf(results));
       if (!handOver(summary.quarantine, results, env)) {
         current.logger.warn('Could not hand the quarantine decision to probara run');
       }
-      logRun(summary, current);
-      await uploadSnaps(current, summary, testReportOf(results));
       // Every line of the run is written by now, its last one (`Attached … files to results`) a
       // moment ago, and Cypress ends this process the moment this answers.
       await flushRunOutput();

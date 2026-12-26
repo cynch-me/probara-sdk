@@ -1,4 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createAdapterSession,
   linksOnlyUnlistedProjects,
@@ -8,6 +11,7 @@ import {
 import type { Logger } from './logger.js';
 import { createReporter } from './reporter.js';
 import type { TestResultInput } from './result.js';
+import { readRunVerdicts } from './run-verdict.js';
 import type { SnapSummary } from './snap.js';
 
 const TOKEN = 'probara_app_secret-token';
@@ -31,6 +35,11 @@ function result(status: TestResultInput['status'], ids: string[] = []): TestResu
     ...(ids.length > 1 ? { caseDisplayIds: ids } : {}),
   };
 }
+
+const scratch = mkdtempSync(join(tmpdir(), 'probara-core-adapter-'));
+afterAll(() => {
+  rmSync(scratch, { recursive: true, force: true });
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -132,10 +141,17 @@ describe('resolveAdapterSetup', () => {
   });
 
   it('reports the results of a fork that has a GitHub token, although it could also only sign in to Snap', () => {
+    const eventPath = join(scratch, 'event.json');
+    writeFileSync(
+      eventPath,
+      JSON.stringify({ pull_request: { head: { repo: { full_name: 'octocat/shop' } } } }),
+    );
     const env = {
       GITHUB_ACTIONS: 'true',
       GITHUB_EVENT_NAME: 'pull_request',
       GITHUB_RUN_ID: '9876',
+      GITHUB_REPOSITORY: 'acme/shop',
+      GITHUB_EVENT_PATH: eventPath,
       ACTIONS_ID_TOKEN_REQUEST_URL: 'https://pipelines.actions.test/oidc',
       ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'gh-request-token',
       PROBARA_PROJECT: 'SHOP',
@@ -191,6 +207,21 @@ describe('resolveAdapterSetup', () => {
     }
     const wrong = { ...required, snapProblems: ['snapMode must be ci or monitoring'] };
     expect(failureOf({}, wrong, 'empty')).toContain('snapMode must be ci or monitoring');
+  });
+
+  it('tells probara run of a run that must fail, so quarantine never excuses it', () => {
+    const file = join(scratch, 'verdicts.jsonl');
+    const setup = resolveAdapterSetup(
+      { env: { PROBARA_RUN_VERDICT_FILE: file }, logger: recordingLogger().logger },
+      { ...context, snap: true, snapOffline: true, snapRequired: true },
+    );
+    const summaryOf = (status: string) => ({ status, error: { message: 'x' } }) as SnapSummary;
+    setup.snapFailure(summaryOf('uploaded'), true);
+    expect(existsSync(file)).toBe(false);
+    setup.snapFailure(summaryOf('failed'), true);
+    expect(readRunVerdicts(file)).toEqual([
+      { client: context.clientName, status: 'snap_failed', exitCodes: [] },
+    ]);
   });
 
   it('fails a run on a wrong Snap option only when it takes part, and never on another option', () => {

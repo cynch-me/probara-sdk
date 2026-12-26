@@ -22,7 +22,12 @@ import {
 } from './session-files.js';
 import { probaraNodeEvents } from './setup.js';
 import { VERSION } from './version.js';
-import { SNAP_CONTENT_TYPE, SNAP_IMAGE_CONTENT_TYPE, SNAP_NAME } from '@probara/core';
+import {
+  readRunVerdicts,
+  SNAP_CONTENT_TYPE,
+  SNAP_IMAGE_CONTENT_TYPE,
+  SNAP_NAME,
+} from '@probara/core';
 import { fakePlugin, type FakePlugin } from '../test/support/cypress-fakes.js';
 
 const TOKEN = 'prb_test_T0KEN_must_never_leak_42';
@@ -462,6 +467,20 @@ describe('the plugin of a run whose tests call cy.probaraSnap', () => {
       resetRun();
       await expect(run(withToken('prb_wrong', options), taken())).rejects.toThrow(failure);
       expect(existsSync(DIR)).toBe(false);
+    });
+
+    it('objects to probara run excusing the run, before it says what quarantine decided', async () => {
+      const file = join(scratch, 'verdicts.jsonl');
+      const events = plugin(options);
+      const env = reporterEnv(events);
+      env.PROBARA_RUN_VERDICT_FILE = file;
+      delete env.PROBARA_COMMIT;
+      const results = [resultOf('Cart pays', 'failed', snapped('cart', 1))];
+      const ended = { totalDuration: 1, totalFailed: 1 };
+      await expect(run(events, results, undefined, ended)).rejects.toThrow(failure);
+      const verdicts = readRunVerdicts(file) ?? [];
+      expect(verdicts).toHaveLength(2);
+      expect(verdicts[0]).toMatchObject({ status: 'snap_failed' });
     });
 
     it('rejects without a token, and on a Snap option that cannot be used', async () => {

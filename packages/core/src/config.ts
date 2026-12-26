@@ -24,7 +24,7 @@ import {
 import { isIssueUrlTemplate } from './links.js';
 import { isResultStatus, RESULT_STATUSES } from './result.js';
 import { sanitizeRunSource, type CiSource, type RunSource } from './source.js';
-import { forkJobOf, isPullRequestJob, type ForkJob } from './fork-credential.js';
+import { forkJobOf, pullRequestOrigin, type ForkJob } from './fork-credential.js';
 import { toMultiline, toSingleLine, truncate } from './text.js';
 
 /** A configuration value of a run by name: the value `name` of the configuration group `group`. */
@@ -295,6 +295,12 @@ type Env = Readonly<Record<string, string | undefined>>;
 
 const DEFAULT_BASE_URL = 'https://app.probara.net';
 export const TOKEN_MISSING = 'The API token is not set: pass apiToken or set PROBARA_API_TOKEN';
+/** What a pull request that is not known to come from a fork needs. */
+const NOT_A_FORK = {
+  own: 'This pull request is not from a fork, so the job can have the secret',
+  unknown:
+    'GITHUB_EVENT_PATH does not say whether this pull request is from a fork, whose job needs no API token',
+} as const;
 const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_RETRIES = 4;
 const DEFAULT_ATTACHMENT_CONCURRENCY = 2;
@@ -1134,8 +1140,12 @@ export function resolveConfig(
     settings.read('GITHUB_TOKEN');
   let fork: ForkJob | undefined;
   if (apiToken === undefined && !settings.invalid.has('apiToken')) {
-    if (context.forkReports !== true || !isPullRequestJob(env)) problems.push(TOKEN_MISSING);
-    else {
+    const origin = context.forkReports === true ? pullRequestOrigin(env) : undefined;
+    if (origin !== 'fork') {
+      problems.push(
+        origin === undefined ? TOKEN_MISSING : `${TOKEN_MISSING}. ${NOT_A_FORK[origin]}`,
+      );
+    } else {
       const job = forkJobOf(githubToken, env, baseUrl);
       if (typeof job === 'string') problems.push(`${TOKEN_MISSING}. Or ${job}`);
       else fork = job;

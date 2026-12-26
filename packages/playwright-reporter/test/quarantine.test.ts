@@ -197,6 +197,24 @@ describe('quarantine and repeats in playwright test', () => {
   );
 
   it(
+    'says that failOnFlakyTests fails the run, even for a quarantined test',
+    async () => {
+      const result = await run(
+        {
+          'cart.spec.js':
+            "test('is quarantined', ({}, info) => { expect(info.retry).toBe(1); });\n",
+        },
+        { config: 'retries: 1, failOnFlakyTests: true' },
+      );
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toMatch(
+        /failOnFlakyTests.*is quarantined.*quarantine does not excuse/i,
+      );
+    },
+    TIMEOUT,
+  );
+
+  it(
     'fails a run of quarantined failures whose screenshots had to be sent and were not',
     async () => {
       const files = { 'cart.spec.js': FLAKY + CAPTURES };
@@ -301,6 +319,33 @@ describe('quarantine and repeats in playwright test', () => {
         const [build] = fake.snapBuilds();
         expect(build?.screenshots).toHaveLength(1);
         expect(build?.screenshots[0]).not.toHaveProperty('repeat');
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'sends the screenshots of the next copy when the first one failed before it took them',
+      async () => {
+        fake.setStability('PRB', { repeatNewTests: REPEATS, knownTests: [known('passes')] });
+        const late = CAPTURES.replace(
+          "async () => { await probaraSnap(page, 'cart'); }",
+          "async ({}, info) => { await probaraSnap(page, 'home'); if (info.repeatEachIndex === 0) throw new Error('no'); await probaraSnap(page, 'cart'); }",
+        );
+        const result = await run(
+          { 'cart.spec.js': PASSES + late },
+          {
+            config: 'repeatEach: 11',
+            env: {
+              PROBARA_REPEAT_NEW_TESTS: '1',
+              PROBARA_COMMIT: 'a'.repeat(40),
+              PROBARA_BRANCH: 'feat/cart',
+            },
+          },
+        );
+        expect(result.exitCode).toBe(0);
+        const screenshots = fake.snapBuilds()[0]?.screenshots ?? [];
+        expect(screenshots.map(({ name }) => name).sort()).toEqual(['cart', 'home']);
+        for (const screenshot of screenshots) expect(screenshot).not.toHaveProperty('repeat');
       },
       TIMEOUT,
     );

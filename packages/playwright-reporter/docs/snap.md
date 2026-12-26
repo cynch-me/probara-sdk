@@ -256,7 +256,7 @@ the 50th are left out.
 ## Repeated tests and traces
 
 Each repetition of `--repeat-each` keeps its own screenshots. Of a [new test the reporter
-repeats](quarantine.md#repeat-new-tests), only the first copy sends its own. When Playwright records a trace of a test, its
+repeats](quarantine.md#repeat-new-tests), one of each screenshot is sent, from the first copy that took it. When Playwright records a trace of a test, its
 screenshots carry it, so you can open it beside a change: a ZIP of up to 50 MiB.
 
 ## Credentials in CI

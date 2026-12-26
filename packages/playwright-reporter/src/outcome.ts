@@ -27,6 +27,9 @@ export interface RunFacts {
   repeated?: { groupOf(test: TestCase): string | undefined; failOnFlaky: boolean } | undefined;
 }
 
+/** The option of Playwright that fails a run for a flaky test. */
+export const FAIL_ON_FLAKY = 'failOnFlakyTests';
+
 const EXIT_CODES: Record<FullResult['status'], number> = {
   passed: 0,
   failed: 1,
@@ -93,7 +96,7 @@ export function runOutcomeOf(facts: RunFacts): RunOutcome {
   if (flaky.length > 0 && failOnFlaky !== false) {
     otherFailures.push(
       failOnFlaky === true
-        ? `failOnFlakyTests: ${named(flaky)}`
+        ? `${FAIL_ON_FLAKY}: ${named(flaky)}`
         : `Flaky, and this Playwright does not say whether failOnFlakyTests is on: ${named(flaky)}`,
     );
   }

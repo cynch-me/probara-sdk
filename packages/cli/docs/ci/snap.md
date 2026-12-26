@@ -97,7 +97,8 @@ named `PROBARA_API_TOKEN`. The uploads from forks do not cover it.
 
 ### Test results
 
-These two sign in to Snap alone. The results of a test run still need `PROBARA_API_TOKEN`. Without it,
+These two sign in to Snap alone. The results of a test run still need `PROBARA_API_TOKEN`, or in the pull
+request of a fork its [`GITHUB_TOKEN`](github-actions.md#fork-pull-requests). Without either,
 a reporter with `snap: true` (`PROBARA_SNAP=true`) sends the screenshots, not the results, and its log
 says so.
 

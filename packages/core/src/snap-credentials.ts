@@ -24,14 +24,10 @@ import {
   type ProbaraOptions,
   type ResolvedConfig,
 } from './config.js';
+import { pullRequestOrigin } from './fork-credential.js';
 import type { Logger } from './logger.js';
 import { messageOf, secretsOf, type RuntimeOptions } from './runtime.js';
-import {
-  DEPLOYMENT_BRANCH_PREFIX,
-  DEPLOYMENT_EVENTS,
-  detectSnapCiSource,
-  isForkPullRequest,
-} from './snap-ci.js';
+import { DEPLOYMENT_BRANCH_PREFIX, DEPLOYMENT_EVENTS, detectSnapCiSource } from './snap-ci.js';
 import { SnapProblem } from './snap-contract.js';
 import { resolveSnapSource, type SnapSource } from './snap-source.js';
 
@@ -107,7 +103,7 @@ export function snapCiLogin(env: Env = process.env): SnapLogin | undefined {
   ) {
     return 'github-oidc';
   }
-  return isForkPullRequest(env) ? 'github-tokenless' : undefined;
+  return pullRequestOrigin(env) === 'fork' ? 'github-tokenless' : undefined;
 }
 
 export interface SnapConnection {

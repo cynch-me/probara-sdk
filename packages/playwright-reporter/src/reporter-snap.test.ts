@@ -1,4 +1,5 @@
 /** Probara Snap in the reporter: the screenshots of `probaraSnap` go out as one shard at the end. */
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,7 +11,7 @@ import {
   type FakeProbara,
 } from '@probara/test-support/fake-probara';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fakeConfig, fakeResult, fakeTest } from '../test/support/playwright-fakes.js';
+import { fakeConfig, fakeResult, fakeTest, ROOT_DIR } from '../test/support/playwright-fakes.js';
 import { png, snapped } from '../test/support/snap-fakes.js';
 import ProbaraPlaywrightReporter, { type ProbaraPlaywrightOptions } from './index.js';
 import { VERSION } from './version.js';
@@ -98,6 +99,7 @@ describe('ProbaraPlaywrightReporter with Snap screenshots', () => {
         sdk: { name: '@probara/playwright-reporter', version: VERSION },
         test: {
           automationKey: 'home.spec.ts > home > renders',
+          project: 'chromium',
           caseDisplayIds: ['PRB-7'],
           titlePath: ['home', 'renders'],
           file: 'home.spec.ts',
@@ -157,7 +159,11 @@ describe('ProbaraPlaywrightReporter with Snap screenshots', () => {
         attachments,
         annotations: [
           { type: 'probara_case', description: 'PRB-3' },
-          { type: 'issue', description: 'https://tracker.test/9' },
+          {
+            type: 'issue',
+            description: 'https://tracker.test/9',
+            location: { file: `${ROOT_DIR}/cart.spec.ts`, line: 2, column: 5 },
+          },
           { type: 'slow' },
         ],
       }),
@@ -180,6 +186,7 @@ describe('ProbaraPlaywrightReporter with Snap screenshots', () => {
         automationLibrary: { name: '@playwright/test', version: '1.50.1' },
         test: {
           automationKey: 'cart.spec.ts > cart > renders',
+          project: 'chromium',
           caseDisplayIds: ['PRB-3'],
           titlePath: ['cart', 'renders'],
           file: 'cart.spec.ts',
@@ -188,7 +195,15 @@ describe('ProbaraPlaywrightReporter with Snap screenshots', () => {
           retry: 1,
           retries: 2,
           captureIndex: 0,
-          annotations: [{ type: 'issue', description: 'https://tracker.test/9' }, { type: 'slow' }],
+          annotations: [
+            {
+              type: 'issue',
+              description: 'https://tracker.test/9',
+              file: 'cart.spec.ts',
+              line: 2,
+            },
+            { type: 'slow' },
+          ],
           tags: ['@smoke', '@cart'],
         },
       },
@@ -492,7 +507,7 @@ describe('ProbaraPlaywrightReporter with Snap screenshots', () => {
         );
       }
       await reporter.onEnd();
-      return (fake.snapBuilds()[0]?.screenshots ?? []).map(({ name, test }) => [
+      return (fake.snapBuilds().at(-1)?.screenshots ?? []).map(({ name, test }) => [
         name,
         (test as { project?: string }).project,
       ]);
@@ -514,8 +529,12 @@ describe('ProbaraPlaywrightReporter with Snap screenshots', () => {
       expect(lines.filter((line) => line.startsWith('error'))).toEqual([]);
     });
 
-    it('names no project when the config has one', async () => {
+    it('names the project of a config of one, unless it has no name', async () => {
       expect(await projectsOf(['spanish'])).toEqual([
+        ['home', 'spanish'],
+        ['login > logs in (failed)', 'spanish'],
+      ]);
+      expect(await projectsOf([''])).toEqual([
         ['home', undefined],
         ['login > logs in (failed)', undefined],
       ]);
@@ -571,6 +590,54 @@ describe('ProbaraPlaywrightReporter with Snap screenshots', () => {
       ).toMatchObject([
         { name: 'login > logs in (failed)', kind: 'failure', test: { retry: 0 } },
         { name: 'login > logs in (failed)', kind: 'failure', test: { retry: 1 } },
+      ]);
+    });
+
+    it('follow the order of the pages, whichever Playwright attached first', async () => {
+      const later = Array.from({ length: 9 }, (_, index) =>
+        shot(`test-finished-${index + 3}.png`, index + 10),
+      );
+      const failures = [2, 10].map((page) => shot(`test-failed-${page}.png`, page + 20));
+      const screenshots = await sent(
+        { snapScreenshots: true },
+        { attachments: [...later].reverse().concat(second, first) },
+        { status: 'failed', retry: 1, attachments: [...failures].reverse() },
+      );
+      const seeds = [1, 2, 10, 11, 12, 13, 14, 15, 16, 17, 18, 22, 30];
+      expect(screenshots?.map(({ sha256 }) => sha256)).toEqual(
+        seeds.map((seed) => createHash('sha256').update(png(seed)).digest('hex')),
+      );
+    });
+
+    it('leave their name to a probaraSnap of the test', async () => {
+      const own = await snapped(['login > logs in', 6], ['login > logs in #3', 7]);
+      const screenshots = await sent(
+        { snapScreenshots: true },
+        { attachments: [...own, first, second] },
+      );
+      expect(screenshots?.map(({ name }) => name)).toEqual([
+        'login > logs in',
+        'login > logs in #3',
+        'login > logs in #2',
+        'login > logs in #4',
+      ]);
+      expect(lines.filter((line) => line.startsWith('error'))).toEqual([]);
+    });
+
+    it('are not the files a test attached under their name, in a merged report', async () => {
+      const step = (category: string, attachments: unknown[], steps: unknown[] = []) =>
+        ({ category, attachments, steps }) as never;
+      const theirs = shot(`${'b'.repeat(40)}.png`, 8);
+      const nested = shot(`${'c'.repeat(40)}.png`, 9);
+      const attachments = [theirs, nested, merged];
+      const steps = [
+        step('test.step', [], [step('test.attach', [nested])]),
+        step('test.attach', [theirs]),
+        step('hook', [merged]),
+      ];
+      const screenshots = await sent({ snapScreenshots: true }, { attachments, steps });
+      expect(screenshots?.map(({ name, sha256 }) => [name, sha256])).toEqual([
+        ['login > logs in', createHash('sha256').update(png(4)).digest('hex')],
       ]);
     });
 

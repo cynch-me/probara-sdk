@@ -1,11 +1,13 @@
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
 
-// Two projects that run the same file in the same browser, viewport and color mode.
+const names = (process.env.FIXTURE_PROJECTS ?? 'spanish,english').split(',');
+
+// Projects that run the same file in the same browser, viewport and color mode.
 export default defineConfig({
   test: {
     reporters: ['default', ['@probara/vitest-reporter', {}]],
-    projects: ['spanish', 'english'].map((name) => ({
+    projects: names.map((name) => ({
       test: {
         name,
         include: ['tests/cart.test.ts'],

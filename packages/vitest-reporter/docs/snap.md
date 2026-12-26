@@ -53,8 +53,9 @@ the same name in Chromium and in Firefox, or in the light and the dark scheme, i
 - A name must be unique within a test. Using one twice fails the test with
   `probaraSnap(): the name "checkout" is already used in this test`.
 - Two tests may take the same name: each keeps its own screenshot.
-- With several projects in the config, the project is part of the identity too: the same name in two projects, such as one
-  for each language, is two screenshots. With one project, its name is not sent.
+- The project of the config, when it has a name, is part of the identity too: the same name in two projects, such as one for
+  each language, is two screenshots. It is sent also when the config has only one, so adding a second keeps the history of the
+  first.
 - A retried or repeated test takes its screenshots again. Of each one, the last attempt that took it is sent, with the number of that
   attempt: one that only an earlier attempt reached is kept.
 
@@ -63,7 +64,7 @@ Each screenshot is linked to its test, and to the cases the test links
 
 Each screenshot also carries what Probara shows beside it: the reporter and its version, Vitest and
 its version, the URL of the test's page (`location.href` in the browser), the retry and the
-`retries` of the test (its `retry` option, or the one of the config), its annotations, its tags
+`retries` of the test (its `retry` option, or the one of the config), its annotations with the file and line that make them, its tags
 (Vitest 4.1 and later), and where it is declared when Vitest collects locations
 (`includeTaskLocation`). With the Playwright provider it also carries the version of the browser.
 
@@ -293,7 +294,7 @@ Each value has an override. The option wins over its variable, and the variable 
 | Reference commit | `snapReferenceCommit` | `PROBARA_SNAP_REFERENCE_COMMIT` |
 | Comparison       | `snapDiff`            | `PROBARA_SNAP_DIFF`             |
 
-The commit must be the full 40-character SHA. `false` as the pull request is none, so
+The commit must be a full SHA, of 40 characters or of 64 in a SHA-256 repository. `false` as the pull request is none, so
 `PROBARA_SNAP_PULL_REQUEST` takes the variable of a CI that says `false` outside of one.
 
 One run sends one build, named `default`. To send several builds for one commit (a desktop and a
@@ -314,7 +315,8 @@ The history is read from the checkout, and more of it is fetched from `origin` w
 shallow, so the CI checkout needs no `fetch-depth: 0`. It is fetched in steps up to 5,000 commits, for about a
 minute: with a baseline older than what that reaches, check the whole history out. When git is missing or the history cannot be
 read, the build is still sent, and one warning says why: Probara then only takes an approved build of
-the same commit and branch as its baseline.
+the same commit and branch as its baseline. When the checkout has no history, Probara reads the commits from GitHub or
+GitLab, if the project is connected to it. In a pull request of a fork it always reads them itself.
 
 `snapReferenceBranch` compares the build with the newest baseline of another branch, and
 `snapReferenceCommit` with the build of a commit.

@@ -122,7 +122,13 @@ describe.skipIf(!chromiumInstalled())('probaraSnap on a real Chromium page', () 
       { name: 'full', diff: 'sensitive', viewport: { width: 800, height: 600 }, colorMode: 'dark' },
       { name: 'photo', viewport: { width: 800, height: 600 } },
       { name: 'photo', kind: 'aria', parentName: 'photo' },
+      { name: 'window' },
     ]);
+    const window = fake.snapBuilds()[0]?.screenshots.at(-1) as unknown as {
+      description: string;
+      viewport?: { width: number; height: number };
+    };
+    expect(`${window.viewport?.width}x${window.viewport?.height}`).toBe(window.description);
     const uploads = fake
       .requestsTo('snapUploadFile')
       .map(({ body }) => (body as { type: string }).type);
@@ -131,8 +137,9 @@ describe.skipIf(!chromiumInstalled())('probaraSnap on a real Chromium page', () 
       'image/jpeg',
       'image/png',
       'image/png',
+      'image/png',
     ]);
-    expect(fake.snapFiles()).toHaveLength(4);
+    expect(fake.snapFiles()).toHaveLength(5);
   });
 });
 
@@ -165,18 +172,24 @@ describe.skipIf(!chromiumInstalled())('the screenshots Playwright takes by itsel
         return fake.snapBuilds()[0]?.screenshots;
       };
       const config = ['test', '--config', 'playwright.snap-automatic.config.js'];
+      const chat = 'opens a chat beside the cart';
       const taken = [
         { name: 'shows the cart', browser: 'chromium', viewport: { width: 800, height: 600 } },
+        { name: chat },
+        { name: `${chat} #2` },
+        { name: `${chat} #3` },
         { name: 'pays (failed)', kind: 'failure' },
       ];
 
-      expect(await sent(config, false)).toBeUndefined();
-      expect(await sent(config, true)).toMatchObject(taken);
-      await workspace.playwright([...config, '--reporter=blob'], {});
-      expect(await sent(['merge-reports', 'blob-report'], true)).toMatchObject([
-        { name: 'shows the cart' },
+      expect(await sent(config, false)).toMatchObject([
+        { name: chat },
         { name: 'pays (failed)', kind: 'failure' },
       ]);
+      expect(await sent(config, true)).toMatchObject(taken);
+      await workspace.playwright([...config, '--reporter=blob'], {});
+      expect(await sent(['merge-reports', 'blob-report'], true)).toMatchObject(
+        taken.map(({ name }) => ({ name })),
+      );
     },
     TIMEOUT,
   );

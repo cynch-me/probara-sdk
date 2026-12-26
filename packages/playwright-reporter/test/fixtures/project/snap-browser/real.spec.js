@@ -55,6 +55,13 @@ test('captures a still page and restores it', async ({ page }) => {
 
   await probaraSnap(page, 'photo', { type: 'jpeg', quality: 60, ariaSnapshot: true });
 
+  const opened = await page.context().browser().newContext({ viewport: null });
+  const window = await opened.newPage();
+  await window.setContent('<h1>Window</h1>');
+  const size = await window.evaluate(() => `${innerWidth}x${innerHeight}`);
+  await probaraSnap(window.locator('h1'), 'window', { description: size });
+  await opened.close();
+
   expect(before).toMatchObject({ animation: '1s', clock: 'visible', banner: 'block' });
   expect(during).toEqual([
     {

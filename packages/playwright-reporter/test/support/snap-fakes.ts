@@ -16,6 +16,8 @@ export interface FakePageOptions {
   browser?: { name: string; version?: string } | null;
   userAgent?: string;
   viewport?: { width: number; height: number } | null;
+  /** The size of its window, as the page reads it. */
+  window?: { width: number; height: number };
 }
 
 export function fakePage({
@@ -25,6 +27,7 @@ export function fakePage({
   browser = { name: 'webkit' },
   userAgent = '',
   viewport = { width: 1280, height: 720 },
+  window = { width: 1, height: 1 },
 }: FakePageOptions = {}) {
   const calls: { method: string; argument?: unknown }[] = [];
   const record = (method: string, argument?: unknown) => {
@@ -55,7 +58,7 @@ export function fakePage({
     },
   };
   const page = {
-    evaluate: () => Promise.resolve(false),
+    evaluate: (run: unknown) => Promise.resolve(String(run).includes('innerWidth') && window),
     evaluateHandle: () =>
       Promise.resolve({
         evaluate: (run: (page: SnapPage, argument: unknown) => unknown, argument: unknown) =>

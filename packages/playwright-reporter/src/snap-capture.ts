@@ -238,21 +238,30 @@ function browserOf(
   };
 }
 
+/** The size of the page: its viewport, else the one of its window, as Electron and `viewport: null` have. */
+async function sizeOf(page: Page): Promise<SnapSize | undefined> {
+  const viewport = page.viewportSize();
+  if (viewport !== null) return { width: viewport.width, height: viewport.height };
+  return page
+    .evaluate<SnapSize>('({ width: innerWidth, height: innerHeight })')
+    .catch(() => undefined);
+}
+
 /** What the page and the options say. The URL and the viewport are of the page, also for a frame of it. */
-function describe(
+async function describe(
   page: Page,
   options: SnapDetails,
   facts: SnapPageFacts,
-): Omit<SnapDescription, 'name'> {
+): Promise<Omit<SnapDescription, 'name'>> {
   const said = snapFactsOf(options, facts);
   delete said.viewport;
   delete said.url;
-  const viewport: SnapSize | null = page.viewportSize();
+  const viewport = await sizeOf(page);
   const url = attempt(() => snapPageUrl(page.url()));
   return {
     ...said,
     ...browserOf(page, facts),
-    ...(viewport === null ? {} : { viewport: { width: viewport.width, height: viewport.height } }),
+    ...(viewport === undefined ? {} : { viewport }),
     ...(url === undefined ? {} : { url }),
   };
 }
@@ -563,7 +572,7 @@ export function createSnapHelpers(running: () => SnapAttempt): {
       for (const size of sizes) {
         if (size !== undefined) await page.setViewportSize(size);
         const { facts, image, aria } = await captureOnce(target, options, wanted);
-        const described = { name, captureIndex, ...describe(page, options, facts) };
+        const described = { name, captureIndex, ...(await describe(page, options, facts)) };
         if (image !== undefined) attach(described, SNAP_IMAGE_CONTENT_TYPE, Buffer.from(image));
         if (aria !== undefined) {
           const description: SnapDescription = {

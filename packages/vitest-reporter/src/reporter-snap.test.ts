@@ -232,7 +232,13 @@ describe('ProbaraVitestReporter with Snap screenshots', () => {
           location: { line: 12, column: 3 },
           options: { mode: 'run', retry: 2 },
           tags: ['smoke'],
-          annotations: () => [{ type: 'issue', message: 'SHOP-9' }],
+          annotations: () => [
+            {
+              type: 'issue',
+              message: 'SHOP-9',
+              location: { file: join(ROOT, 'tests/cart.test.ts'), line: 14, column: 9 },
+            },
+          ],
         }),
       ],
       { version: '4.1.11' },
@@ -249,6 +255,7 @@ describe('ProbaraVitestReporter with Snap screenshots', () => {
         automationLibrary: { name: 'vitest', version: '4.1.11' },
         test: {
           automationKey: 'tests/cart.test.ts > renders',
+          project: 'chromium',
           titlePath: ['renders'],
           file: 'tests/cart.test.ts',
           line: 12,
@@ -256,7 +263,9 @@ describe('ProbaraVitestReporter with Snap screenshots', () => {
           retry: 0,
           retries: 2,
           captureIndex: 0,
-          annotations: [{ type: 'issue', description: 'SHOP-9' }],
+          annotations: [
+            { type: 'issue', description: 'SHOP-9', file: 'tests/cart.test.ts', line: 14 },
+          ],
           tags: ['smoke'],
         },
       },
@@ -280,6 +289,7 @@ describe('ProbaraVitestReporter with Snap screenshots', () => {
         sdk: { name: '@probara/vitest-reporter', version: VERSION },
         test: {
           automationKey: 'tests/cart.test.ts > renders',
+          project: 'chromium',
           titlePath: ['renders'],
           file: 'tests/cart.test.ts',
           retry: 0,
@@ -329,9 +339,9 @@ describe('ProbaraVitestReporter with Snap screenshots', () => {
       expect(lines.filter((line) => line.includes('Could not'))).toEqual([]);
     });
 
-    it('names the project of a run that --project narrows to one, and none when the config has one', async () => {
-      await run([inProject('light', 1)], { projects: ['light'], config: { project: ['light'] } });
-      await run([inProject('light', 1)], { projects: ['light'], config: { project: [] } });
+    it('names the project of a config of one, unless it has no name', async () => {
+      await run([inProject('light', 1)], { projects: ['light'] });
+      await run([inProject('', 1)], { projects: [''] });
 
       expect(sentProjects()).toEqual(['light', undefined]);
     });

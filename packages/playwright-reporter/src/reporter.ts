@@ -101,8 +101,6 @@ export default class ProbaraPlaywrightReporter implements Reporter {
   private automationLibrary: SnapScreenshotInput['automationLibrary'];
   /** `config.shard` as Probara Snap counts it: the index from 0. */
   private shard: { index: number; total: number } | undefined;
-  /** Whether the config has several projects: then each screenshot names its own. */
-  private severalProjects = false;
   /** The Snap screenshots of each test, each of the last attempt that took it, in the order they ended, with their build. */
   private readonly snaps = new Map<
     string,
@@ -147,7 +145,6 @@ export default class ProbaraPlaywrightReporter implements Reporter {
       this.snapFailure = setup.snapFailure;
       this.handDefaults(setup);
       this.shard = snapShardOf(config);
-      this.severalProjects = config.projects.length > 1;
       this.automationLibrary =
         typeof config.version === 'string' && config.version !== ''
           ? { name: '@playwright/test', version: config.version }
@@ -288,7 +285,7 @@ export default class ProbaraPlaywrightReporter implements Reporter {
     const { captures, failures } = snapsOfAttempt(test, result, input, {
       rootDir: this.core?.rootDir,
       automationLibrary: this.automationLibrary,
-      project: this.severalProjects ? test.parent.project()?.name : undefined,
+      project: test.parent.project()?.name,
       automatic: this.snapScreenshots,
     });
     const key = (test as { id?: string }).id ?? JSON.stringify(test.titlePath());

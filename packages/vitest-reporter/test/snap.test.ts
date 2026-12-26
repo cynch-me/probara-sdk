@@ -51,6 +51,7 @@ interface Screenshot {
     retry: number;
     retries?: number;
     project?: string;
+    annotations?: { type: string; description?: string; file?: string; line?: number }[];
   };
 }
 
@@ -150,6 +151,9 @@ describe.each(BROWSER_VERSIONS)('probaraSnap in browser mode on $name', (vitest)
     });
     const cart = screenshotsOf(fake).find(({ test }) => test.file === CART);
     expect(cart?.test.automationKey).toBe(`${CART} > renders the cart`);
+    expect(cart?.test.annotations).toEqual([
+      { type: 'issue', description: 'SHOP-9', file: CART, line: 5 },
+    ]);
     expect(cart?.sha256).not.toBe(home?.sha256);
   });
 
@@ -426,12 +430,12 @@ describe('two Vitest projects that run the same files', () => {
   it(
     'send the screenshots of each, also when only one of them runs',
     async () => {
-      const sent = async (...args: string[]) => {
+      const sentOf = async (projects: string, ...args: string[]) => {
         const fake = await startFakeProbara({ token: TOKEN });
-        const run = await workspace.vitest(
-          ['run', '--config', 'projects.config.mts', ...args],
-          snapEnv(fake),
-        );
+        const run = await workspace.vitest(['run', '--config', 'projects.config.mts', ...args], {
+          ...snapEnv(fake),
+          FIXTURE_PROJECTS: projects,
+        });
         requireChromium(run);
         await fake.close();
         expect(run.exitCode, run.stdout + run.stderr).toBe(0);
@@ -440,11 +444,13 @@ describe('two Vitest projects that run the same files', () => {
           .sort();
       };
 
-      expect(await sent()).toEqual([
+      const both = 'spanish,english';
+      expect(await sentOf(both)).toEqual([
         ['page', 'english'],
         ['page', 'spanish'],
       ]);
-      expect(await sent('--project=spanish')).toEqual([['page', 'spanish']]);
+      expect(await sentOf(both, '--project=spanish')).toEqual([['page', 'spanish']]);
+      expect(await sentOf('spanish')).toEqual([['page', 'spanish']]);
     },
     TIMEOUT,
   );

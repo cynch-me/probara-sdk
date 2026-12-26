@@ -1,6 +1,6 @@
 /** What one attempt captured for Probara Snap, read from its attachments in the reporter. */
 import { basename } from 'node:path';
-import type { TestCase, TestResult } from '@playwright/test/reporter';
+import type { TestCase, TestResult, TestStep } from '@playwright/test/reporter';
 import {
   snapCapturesOf,
   snapTestOf,
@@ -19,16 +19,45 @@ export interface AttemptSnaps {
 }
 
 /** How Playwright names the file of each screenshot it takes of a failure, one per page. */
-const FAILURE_FILE = /^test-failed-\d+\.png$/;
+const FAILURE_FILE = /^test-failed-(\d+)\.png$/;
 /** The same of a test that passed, or that failed before its page did. */
-const FINISHED_FILE = /^test-finished-\d+\.png$/;
+const FINISHED_FILE = /^test-finished-(\d+)\.png$/;
 /** What `merge-reports` calls either of them: a digest. */
 const MERGED_FILE = /^[0-9a-f]{40}\.png$/;
 const MAX_NAME = 255;
 
+/** The steps in which a test attaches files of its own, such as `testInfo.attach`. */
+const OWN_STEPS: readonly string[] = ['test.attach', 'attach', 'test.step'];
+
 function nameOf(titlePath: readonly string[], index: number, state = ''): string {
   const suffix = `${state}${index === 0 ? '' : ` #${index + 1}`}`;
   return `${titlePath.join(' > ').slice(0, MAX_NAME - suffix.length)}${suffix}`;
+}
+
+/** The names of the screenshots of `count` pages, without the ones the test gave. */
+function pageNamesOf(
+  titlePath: readonly string[],
+  count: number,
+  given: ReadonlySet<string>,
+): string[] {
+  const names: string[] = [];
+  for (let index = 0; names.length < count; index += 1) {
+    const name = nameOf(titlePath, index);
+    if (!given.has(name)) names.push(name);
+  }
+  return names;
+}
+
+/** The files the test attached itself, where its steps say so: Playwright from 1.50. */
+function attachedByTest(steps: readonly TestStep[]): Set<unknown> {
+  return new Set(
+    steps.flatMap((step) => [
+      ...(OWN_STEPS.includes(step.category)
+        ? ((step as { attachments?: readonly unknown[] }).attachments ?? [])
+        : []),
+      ...attachedByTest(step.steps),
+    ]),
+  );
 }
 
 /** What the project says of the pages of its tests. */
@@ -65,7 +94,14 @@ export function snapsOfAttempt(
     line,
     column,
     retries: test.retries,
-    annotations: annotationsOf(test, result).filter(({ type }) => type !== CASE_ANNOTATION),
+    annotations: annotationsOf(test, result)
+      .filter(({ type }) => type !== CASE_ANNOTATION)
+      .map(({ type, description, location }) => ({
+        type,
+        description,
+        file: location?.file,
+        line: location?.line,
+      })),
     tags: (test as { tags?: readonly string[] }).tags ?? [],
   };
   const attachments = result.attachments.map(({ name, contentType, path, body }) => ({
@@ -76,28 +112,39 @@ export function snapsOfAttempt(
       ? {}
       : { body: typeof body === 'string' ? Buffer.from(body, 'base64') : body }),
   }));
-  const taken = snapTestOf(input, execution);
   const repeat = (test as { repeatEachIndex?: number }).repeatEachIndex ?? 0;
   const trace = attachments.find(({ name, path }) => name === 'trace' && path !== undefined)?.path;
   const attempt = {
     ...(repeat > 0 ? { repeat } : {}),
     ...(trace === undefined ? {} : { trace }),
   };
+  const taken = snapTestOf(input, execution);
   const captures = snapCapturesOf(attachments, taken, execution);
+  const theirs = attachedByTest(result.steps);
+  /** Playwright attaches them in no order: the number in the name of a file is the one of its page. */
   const screenshots = (own: RegExp, isMerged: boolean) =>
-    attachments.flatMap(({ name, path }) => {
-      const file = name === 'screenshot' && path !== undefined ? basename(path) : '';
-      return path !== undefined && (own.test(file) || (isMerged && MERGED_FILE.test(file)))
-        ? [path]
-        : [];
-    });
+    result.attachments
+      .flatMap((attachment) => {
+        const { name, path } = attachment;
+        if (name !== 'screenshot' || path === undefined || theirs.has(attachment)) return [];
+        const page = own.exec(basename(path))?.[1];
+        if (page === undefined && !(isMerged && MERGED_FILE.test(basename(path)))) return [];
+        return [{ path, page: Number(page ?? 0) }];
+      })
+      .sort((one, other) => one.page - other.page)
+      .map(({ path }) => path);
   const failed = result.status !== test.expectedStatus && result.status !== 'skipped';
   const finished = automatic ? screenshots(FINISHED_FILE, !failed) : [];
+  const names = pageNamesOf(
+    taken.titlePath ?? [],
+    finished.length,
+    new Set(captures.map(({ name }) => name)),
+  );
   return {
     captures: [
       ...captures,
       ...finished.map((path, index) => ({
-        name: nameOf(taken.titlePath ?? [], index),
+        name: names[index] ?? '',
         path,
         ...pageFactsOf(test),
         ...(run.automationLibrary === undefined

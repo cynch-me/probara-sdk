@@ -201,7 +201,7 @@ sets them:
 
 On `pull_request` events `GITHUB_SHA` is the merge commit GitHub made, not the branch's last
 commit. To record the latter, add `PROBARA_COMMIT: ${{ github.event.pull_request.head.sha }}`.
-In GitHub Actions the commit must be a 7 to 40 character hex SHA; another value is left out
+In GitHub Actions the commit must be a 7 to 64 character hex SHA; another value is left out
 with a warning.
 
 ## Fork pull requests

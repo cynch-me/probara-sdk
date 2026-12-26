@@ -38,7 +38,7 @@ function pageOf(seed) {
 }
 
 test.describe('pages', () => {
-  test('PRB-7 home', async () => {
+  test('PRB-7 home', { annotation: { type: 'issue', description: 'SHOP-9' } }, async () => {
     await probaraSnap(pageOf(1), 'home');
     await probaraSnap(pageOf(2), 'home-menu', { diff: 'sensitive' });
   });

@@ -5,7 +5,7 @@
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { readdir } from 'node:fs/promises';
+import { cp, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { startFakeProbara, type FakeProbara } from '@probara/test-support/fake-probara';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -102,6 +102,7 @@ describe('playwright test with probaraSnap', () => {
           retry: 0,
           retries: 1,
           captureIndex: 0,
+          annotations: [{ type: 'issue', description: 'SHOP-9', file: 'pages.spec.js', line: 41 }],
         },
       },
       expect.objectContaining({ name: 'home-menu', sha256: sha256Of(2), diff: 'sensitive' }),
@@ -263,6 +264,11 @@ describe('two Playwright projects that run the same tests', () => {
           PLAYWRIGHT_BLOB_OUTPUT_FILE: join(workspace.dir, 'blobs', `${project}.zip`),
         });
       }
+      await cp(join(workspace.dir, 'blobs/spanish.zip'), join(workspace.dir, 'one/spanish.zip'));
+      expect(await sent(['merge-reports', 'one'])).toEqual([
+        ['home', 'spanish'],
+        ['home-menu', 'spanish'],
+      ]);
       expect(await sent(['merge-reports', 'blobs'])).toEqual(both);
     },
     TIMEOUT,

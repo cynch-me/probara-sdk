@@ -152,6 +152,7 @@ describe('probaraSnap', () => {
       {
         name: 'cart',
         browser: 'webkit',
+        viewport: { width: 1, height: 1 },
         document: { width: 1280, height: 2000 },
         mediaType: 'screen',
         colorMode: 'light',
@@ -183,6 +184,14 @@ describe('probaraSnap', () => {
     const [window, persistent] = captures();
     expect(window).toMatchObject({ browser: 'electron', browserVersion: '38.1.2' });
     expect(persistent).not.toHaveProperty('browser');
+  });
+
+  it('reads the size of a page without a viewport, such as an Electron window, in the page', async () => {
+    const { snap, captures } = setup();
+
+    await snap(fakePage({ viewport: null, window: { width: 1100, height: 700 } }).page, 'window');
+
+    expect(captures()[0]).toMatchObject({ viewport: { width: 1100, height: 700 } });
   });
 
   it('throws on a name already used in the test, and takes it again in another test', async () => {

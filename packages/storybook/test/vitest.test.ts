@@ -56,7 +56,7 @@ describe('the stories of a Storybook, run by its Vitest addon', () => {
   it('keeps the results of the stories: only the broken one fails', () => {
     expect(run.exitCode).toBe(1);
     expect(run.output).toContain('the play function failed');
-    expect(run.output).toMatch(/Tests\s+1 failed \| 16 passed/);
+    expect(run.output).toMatch(/Tests\s+1 failed \| 17 passed/);
   });
 
   it('sends the page of the broken story as the failure of its test', () => {

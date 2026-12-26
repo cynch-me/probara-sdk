@@ -42,6 +42,7 @@ export const EXPECTED = [
   'button--clicked-in-modes [dark]',
   'button--clicked-in-modes/open [dark]',
   'button--clicked/open',
+  'button--default-viewport',
   'button--element',
   'button--element/button',
   'button--element/portal',

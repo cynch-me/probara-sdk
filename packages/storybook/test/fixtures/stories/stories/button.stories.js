@@ -66,7 +66,26 @@ export const ClickedInModes = {
   parameters: { probara: { modes: { dark: { theme: 'dark' } } } },
 };
 
+/** The viewport of a story of Storybook 8. */
+export const DefaultViewport = {
+  parameters: { viewport: { defaultViewport: 'phone', defaultOrientation: 'landscape' } },
+};
+
+let visits = 0;
+
+/** Passes the second time it renders. */
+export const Flaky = {
+  args: { width: 70 },
+  tags: ['flaky', 'retried'],
+  play: () => {
+    visits += 1;
+    if (visits === 1) throw new Error('the first render failed');
+  },
+};
+
 export const Broken = {
+  args: { width: 60 },
+  tags: ['retried'],
   play: () => {
     throw new Error('the play function failed');
   },

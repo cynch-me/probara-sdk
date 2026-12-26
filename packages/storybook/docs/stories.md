@@ -124,6 +124,9 @@ A `viewport` is a name of `parameters.viewport.options`, one that comes with Sto
 once. The screenshots share one name: the viewport tells them apart. It takes sizes
 (`{ width: 1280, height: 720 }`) and devices of Probara. A mode with a `viewport` keeps to it.
 
+A story of Storybook 8 with `parameters.viewport.defaultViewport`, and `defaultOrientation: 'landscape'` to turn it, is visited by
+the [test runner](test-runner.md) at that size, unless its `viewport` global or its mode says another.
+
 ## The content or the page
 
 A story is captured fitted to its content: the element that holds it shrinks to it, with a padding

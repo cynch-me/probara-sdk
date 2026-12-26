@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { extname, join } from 'node:path';
@@ -79,7 +79,7 @@ describe('the stories of a built Storybook, visited by its test runner', () => {
     const site = await serve(join(workspace.dir, 'static'));
     ({ server, url } = site);
     run = await workspace.node(
-      [TEST_STORYBOOK, '--url', site.url, '--maxWorkers', '1'],
+      [TEST_STORYBOOK, '--url', site.url, '--maxWorkers', '1', '--excludeTags', 'flaky'],
       probaraEnv(fake),
     );
   }, TIMEOUT);
@@ -103,7 +103,7 @@ describe('the stories of a built Storybook, visited by its test runner', () => {
 
   it('keeps the results of the stories: only the broken one fails', () => {
     expect(run.exitCode).toBe(1);
-    expect(run.output).toContain('1 failed, 16 passed, 17 total');
+    expect(run.output).toContain('1 failed, 17 passed, 18 total');
   });
 
   it('sends the page of the broken story as the failure of its test', () => {
@@ -139,6 +139,7 @@ describe('the stories of a built Storybook, visited by its test runner', () => {
     expect(named('themes [dark]')).toMatchObject({ diff: 'relaxed' });
     expect(named('phone [phone]')?.viewport).toEqual({ width: 390, height: 844 });
     expect(named('phone [turned]')?.viewport).toEqual({ width: 844, height: 390 });
+    expect(named('default-viewport')?.viewport).toEqual({ width: 844, height: 390 });
     expect(named('media [night]')?.colorMode).toBe('dark');
     expect(named('media [day]')?.sha256).not.toBe(named('media [night]')?.sha256);
     expect(named('hooks')).toMatchObject({
@@ -172,6 +173,51 @@ describe('the stories of a built Storybook, visited by its test runner', () => {
       test: { automationKey: 'stories/button.stories.js > Button > Primary' },
     });
   });
+
+  it(
+    'sends of a story Jest retries only pictures of the story itself',
+    async () => {
+      const retrying = await startFakeProbara({ token: TOKEN });
+      const config = join(workspace.dir, 'test-runner-jest.config.js');
+      const original = await readFile(config, 'utf8');
+      await writeFile(join(workspace.dir, 'retries.cjs'), 'jest.retryTimes(1);\n');
+      await writeFile(
+        config,
+        original
+          .replace('export default {', 'const config = {')
+          .concat(
+            "export default { ...config, setupFilesAfterEnv: [...(config.setupFilesAfterEnv ?? []), '<rootDir>/retries.cjs'] };\n",
+          ),
+      );
+      const retried = await workspace
+        .node(
+          [TEST_STORYBOOK, '--url', url, '--maxWorkers', '1', '--includeTags', 'first', 'retried'],
+          probaraEnv(retrying),
+        )
+        .finally(() => writeFile(config, original));
+      await retrying.close();
+
+      expect(
+        screenshotsOf(retrying)
+          .map(({ name }) => name)
+          .sort(),
+        retried.output,
+      ).toEqual(['button--flaky', 'button--primary']);
+      expect(sizeOf(retrying, 'flaky')).toEqual([(70 + 20 + 32) * 2, (20 + 20 + 32) * 2]);
+      const [broken] = failuresOf(fake);
+      const failures = failuresOf(retrying).map(({ name, sha256, test: { retry } }) => ({
+        name,
+        retry,
+        isBroken: sha256 === broken?.sha256,
+      }));
+      expect(failures).toEqual([
+        { name: 'button--broken (failed)', retry: 0, isBroken: true },
+        { name: 'button--broken (failed)', retry: 1, isBroken: true },
+        { name: 'button--flaky (failed)', retry: 0, isBroken: false },
+      ]);
+    },
+    TIMEOUT,
+  );
 
   it.each([
     ['0', 'false', 0],

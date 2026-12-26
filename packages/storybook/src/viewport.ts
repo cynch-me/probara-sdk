@@ -74,3 +74,18 @@ export function viewportOf(
   }
   return isRotated === true ? { width: size.height, height: size.width } : size;
 }
+
+/**
+ * The size of the default viewport of a story of Storybook 8, `viewport.defaultViewport`, turned when its
+ * `defaultOrientation` is `landscape`. None when it is not set.
+ *
+ * @throws as {@link viewportOf} does.
+ */
+export function defaultViewportOf(
+  parameters: Readonly<Record<string, unknown>>,
+): SnapSize | undefined {
+  const { defaultViewport: value, defaultOrientation } = isRecord(parameters.viewport)
+    ? parameters.viewport
+    : {};
+  return viewportOf(parameters, { value, isRotated: defaultOrientation === 'landscape' });
+}

@@ -23,8 +23,8 @@ import {
   type StoryCapture,
   type StoryFacts,
 } from './plan.js';
-import { callHook, markPage, readStory, renderStory } from './test-runner-page.js';
-import { DEFAULT_VIEWPORT, viewportOf } from './viewport.js';
+import { callHook, hasRendered, markPage, readStory, renderStory } from './test-runner-page.js';
+import { DEFAULT_VIEWPORT, defaultViewportOf, viewportOf } from './viewport.js';
 
 export type { ProbaraStoryDefaults, ProbaraStoryTags } from './parameters.js';
 
@@ -83,6 +83,7 @@ interface Visit {
 }
 
 const BINDING = '__probaraStorybookSnap';
+const RENDERS = '__probaraStorybookRenders';
 const ROOT = '#storybook-root';
 
 function newVisit(): Visit {
@@ -101,7 +102,9 @@ async function factsOf(page: RunnerPage, id: string): Promise<StoryFacts & { fil
 /** The size a story asks for. A name nothing defines leaves it at the default one, as Storybook does. */
 function ownViewport({ parameters, globals }: StoryFacts): SnapSize {
   try {
-    return viewportOf(parameters, globals.viewport) ?? DEFAULT_VIEWPORT;
+    return (
+      viewportOf(parameters, globals.viewport) ?? defaultViewportOf(parameters) ?? DEFAULT_VIEWPORT
+    );
   } catch {
     return DEFAULT_VIEWPORT;
   }
@@ -206,6 +209,23 @@ export function probaraTestRunner(options: ProbaraTestRunnerOptions = {}): Proba
     }
   }
 
+  /**
+   * Renders a story the test runner passed without rendering it, as it does with one Jest retries: Storybook shows it
+   * already. Answers whether it passes; the result of the runner stays as it is.
+   */
+  async function renderAgain(page: RunnerPage, visit: Visit, story: StoryFacts): Promise<boolean> {
+    try {
+      await page.evaluate(renderStory, { storyId: story.id, globals: {}, play: true });
+      return true;
+    } catch (error) {
+      console.warn(
+        `[probara] the test runner passed the story ${story.id} on a retry without rendering it, and it fails: ${String(error)}`,
+      );
+      await takeFailure(page, visit, story);
+      return false;
+    }
+  }
+
   function write(
     dir: string,
     page: RunnerPage,
@@ -247,15 +267,24 @@ export function probaraTestRunner(options: ProbaraTestRunnerOptions = {}): Proba
           });
         });
       }
-      await page.evaluate(markPage, { slot: CAPTURE_SLOT, binding: BINDING });
+      await page.evaluate(markPage, {
+        slot: CAPTURE_SLOT,
+        binding: BINDING,
+        renders: RENDERS,
+      });
     },
     async postVisit(target, context) {
       const dir = capturesDir();
       if (dir === undefined) return;
       const page = target as RunnerPage;
       const visit = visits.get(page) ?? newVisit();
+      const visited = { storyId: context.id, renders: RENDERS };
       if (context.hasFailure === true) {
         try {
+          if (!(await page.evaluate(hasRendered, visited))) {
+            warnOfFailure(context.id, 'it did not render');
+            return;
+          }
           const story = await factsOf(page, context.id);
           await takeFailure(page, visit, story);
           write(dir, page, visit, { ...context, file: story.file });
@@ -265,6 +294,11 @@ export function probaraTestRunner(options: ProbaraTestRunnerOptions = {}): Proba
         return;
       }
       const story = await factsOf(page, context.id);
+      const rendered = await page.evaluate(hasRendered, visited);
+      if (!rendered && !(await renderAgain(page, visit, story))) {
+        write(dir, page, visit, { ...context, file: story.file });
+        return;
+      }
       try {
         for (const capture of capturesOf(story, settings)) await take(page, visit, story, capture);
       } catch (error) {

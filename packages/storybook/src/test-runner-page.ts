@@ -41,8 +41,47 @@ interface StorybookPreview {
   };
 }
 
-/** Marks the page as captured, and sends what the play functions ask for to `binding`. */
-export function markPage({ slot, binding }: { slot: string; binding: string }): void {
+/**
+ * Marks the page as captured, sends what the play functions ask for to `binding`, and notes in `renders` the stories that
+ * render from now on.
+ */
+export function markPage({
+  slot,
+  binding,
+  renders,
+}: {
+  slot: string;
+  binding: string;
+  renders: string;
+}): void {
+  const noted = Reflect.get(globalThis, renders) as string[] | undefined;
+  if (noted === undefined) {
+    const ids: string[] = [];
+    Reflect.set(globalThis, renders, ids);
+    const listen = () => {
+      const channel = Reflect.get(globalThis, '__STORYBOOK_ADDONS_CHANNEL__') as
+        StorybookChannel | undefined;
+      if (channel === undefined) {
+        setTimeout(listen, 10);
+        return;
+      }
+      channel.on('storyRenderPhaseChanged', (data) => {
+        const { newPhase, storyId } = data as { newPhase?: string; storyId?: string };
+        if (newPhase === 'rendering' && storyId !== undefined) ids.push(storyId);
+      });
+      channel.on('storyRendered', (id) => {
+        ids.push(String(id));
+      });
+      for (const event of ['storyErrored', 'storyThrewException']) {
+        channel.on(event, () => {
+          ids.push('*');
+        });
+      }
+    };
+    listen();
+  } else {
+    noted.length = 0;
+  }
   Reflect.set(globalThis, slot, {
     snap: ({ id }: { id: string }, name: string, options: unknown) =>
       (Reflect.get(globalThis, binding) as (request: unknown) => Promise<void>)({
@@ -51,6 +90,12 @@ export function markPage({ slot, binding }: { slot: string; binding: string }): 
         options,
       }),
   });
+}
+
+/** Whether the story rendered, or failed to, since `markPage`. */
+export function hasRendered({ storyId, renders }: { storyId: string; renders: string }): boolean {
+  const noted = (Reflect.get(globalThis, renders) ?? []) as string[];
+  return noted.includes(storyId) || noted.includes('*');
 }
 
 export async function readStory(storyId: string): Promise<PageStory> {
@@ -132,7 +177,7 @@ export async function renderStory({
     });
   const kept = (storyStoreValue.userGlobals ?? storyStoreValue.globals)?.globals ?? {};
   const before = Object.fromEntries(Object.keys(globals).map((name) => [name, kept[name]]));
-  await rendered('updateGlobals', { globals });
+  if (!play || Object.keys(globals).length > 0) await rendered('updateGlobals', { globals });
   if (play) await rendered('forceRemount', { storyId });
   return { before };
 }

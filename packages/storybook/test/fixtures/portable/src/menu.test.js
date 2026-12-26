@@ -17,6 +17,15 @@ test('shows the menu', async () => {
   await probaraStorySnap(Primary, { title });
 });
 
+test('refuses a story the test did not run', async () => {
+  const { Primary: idle } = composeStories(stories, project, (story, meta, all, name) =>
+    composeStory(story, meta, all, undefined, name),
+  );
+  await expect(probaraStorySnap(idle, { title })).rejects.toThrow(
+    'the story "menu--primary" did not run: call its run() before',
+  );
+});
+
 test('follows the theme', async () => {
   await InThemes.run();
   await probaraStorySnap(InThemes, { title });

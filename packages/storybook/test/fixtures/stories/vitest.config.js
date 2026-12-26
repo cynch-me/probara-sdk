@@ -6,7 +6,7 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   server: { fs: { strict: false } },
   plugins: [
-    storybookTest({ configDir: '.storybook' }),
+    storybookTest({ configDir: '.storybook', tags: { exclude: ['flaky'] } }),
     probaraStorybook({ parameters: { tag: 'storybook' }, tags: { exclude: ['wip'] } }),
   ],
   test: {

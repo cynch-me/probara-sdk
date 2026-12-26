@@ -102,7 +102,9 @@ the ones of the build, each with its variable:
   (`--onlyChanged`, `--changedSince`, `--onlyFailures`...). With `--includeTags`, `--excludeTags`, a file or
   a name, set `snapSubset` when the filter leaves out stories of the build.
 - A story that fails sends its whole page as it was then, as the failure of its test, once for each visit that failed.
-- A story that is retried sends each screenshot once, of the last visit that took it.
+- A story that is retried sends each screenshot once, of the last visit that took it. The test runner passes a retry (`jest.retryTimes`)
+  without rendering the story again, so the hooks render it: one that fails again is sent as a failure, and its result stays
+  the one of the test runner.
 - With `--watch`, nothing is captured.
 - An upload that fails is logged, and does not change the exit code of the run unless `snapFailOnUploadFailure` is on: the
   stories keep their results, and the run exits 1. It fails on a missing token or project and on a wrong Snap option too, never

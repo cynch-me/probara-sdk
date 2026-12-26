@@ -1318,7 +1318,10 @@ says what that one is. Each field is optional, and wins over the flags:
 
 ```json
 {
+  "$schema": "https://unpkg.com/@probara/cli/schemas/snap-screenshot.schema.json",
   "name": "Cart",
+  "description": "The cart with two items",
+  "tags": ["checkout"],
   "browser": "webkit",
   "viewport": { "width": 390, "height": 844 },
   "colorMode": "dark",
@@ -1330,6 +1333,9 @@ says what that one is. Each field is optional, and wins over the flags:
 }
 ```
 
+- `$schema` is for your editor, which then completes and checks the fields. The schema is also in
+  `node_modules/@probara/cli/schemas/snap-screenshot.schema.json`.
+- `description` is a note of up to 2,000 characters shown in the review, and `tags` up to 50 tags of 128 characters.
 - `baseName` is the name the screenshot had before, or a list of them in order: it is compared with
   the one the baseline holds, instead of counting as added.
 - `diff` says how different the images must be to count as a change: `strict`, `sensitive`, `standard`,
@@ -1337,14 +1343,17 @@ says what that one is. Each field is optional, and wins over the flags:
   it, the setting of the project is used. It took the place of `threshold`, which is an error now.
 - `mediaType` (`screen` or `print`), `locale`, `document` (the size of the whole page), `story`,
   `browserVersion` and `automationLibrary` (`{ "name", "version" }`) are taken too.
+- `sdk` (`{ "name", "version" }`) is the package that writes the file, when a tool of yours does.
 - `repeat`, from 0, tells apart the screenshots of a test you ran several times.
 - `trace` is the path of the Playwright trace of the test, a ZIP of up to 50 MiB, from the directory of
   the screenshot.
 - `"kind": "failure"` marks the screenshot of a failed test. It needs `test` with `titlePath`, `file`,
   `retry` and `retries`.
-- `test` takes `automationKey`, `project` (of the runner), `caseDisplayIds`, `titlePath`, `file`, `line`, `column`, `tags`, `retry`
-  and `retries`.
-- An ARIA snapshot takes the browser, the viewport and the test of the image of the same name.
+- `test` takes `automationKey`, `project` (of the runner), `caseDisplayIds`, `titlePath`, `file`, `line`, `column`, `tags`, `retry`,
+  `retries`, `captureIndex` (the order of the screenshot in its test, from 0) and `annotations`: a list of
+  `{ "type", "description", "file", "line" }`, of which only `type` is required.
+- An ARIA snapshot takes the browser, the viewport and the test of the image of the same name. When the image has another
+  name, `parentName` gives it: both need the same test, browser, viewport, color mode and `repeat`.
 - A value of the wrong type is an error (exit 2) that names the file and the field. An unknown field
   is ignored, with a warning.
 

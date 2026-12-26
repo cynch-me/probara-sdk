@@ -1093,8 +1093,8 @@ A GitHub Actions merge queue run (`GITHUB_EVENT_NAME=merge_group`) builds the br
 (`HEROKU_TEST_RUN_ID`), and on a Jenkins change build takes `CHANGE_BRANCH` as the branch. On a
 `workflow_run` or `check_run` event the branch comes from the payload, after its owner
 (`octocat:main`) when it is of a fork. A `repository_dispatch` run is of the commit and the branch of its
-`client_payload.git` (`sha`, `ref`), and has no branch without a `ref`: the one checked out is of another commit. A
-`deployment` or `deployment_status` run has a `fallbackBranch`, `deployment/<environment>`, for when nothing names its branch. `detectCiSource`, which names the source of a run, reads none
+`client_payload.git` (`sha`, `ref`), and has no branch without a `ref`: the one checked out is of another commit. The branch
+of a `deployment` or `deployment_status` run is always `deployment/<environment>`. `detectCiSource`, which names the source of a run, reads none
 of this.
 
 `resolveSnapSource(options)` is what an upload and a wait resolve their build with: the option, else

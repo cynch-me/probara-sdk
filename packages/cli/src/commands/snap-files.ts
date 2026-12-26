@@ -67,7 +67,9 @@ const TEST_FIELDS: Readonly<Record<string, (value: unknown) => boolean>> = {
       (annotation) =>
         isObject(annotation) &&
         isText(annotation['type']) &&
-        ['string', 'undefined'].includes(typeof annotation['description']),
+        ['string', 'undefined'].includes(typeof annotation['description']) &&
+        (annotation['file'] === undefined || isText(annotation['file'])) &&
+        (annotation['line'] === undefined || isPositive(annotation['line'])),
     ),
 };
 
@@ -121,6 +123,25 @@ const FIELDS: Readonly<Record<string, Field>> = {
   trace: text,
 };
 
+/** The fields a `.probara.json` may have, and the ones of its `test`. */
+export const SIDECAR_FIELDS: readonly string[] = Object.keys(FIELDS);
+export const SIDECAR_TEST_FIELDS: readonly string[] = Object.keys(TEST_FIELDS);
+
+/** What is wrong with the fields of a `.probara.json`, and the ones it does not take. */
+export function sidecarProblems(described: Record<string, unknown>): {
+  problems: string[];
+  unknown: string[];
+} {
+  const names = Object.keys(described).filter((name) => name !== '$schema');
+  return {
+    problems: names.flatMap((name) => {
+      const problem = Object.hasOwn(FIELDS, name) ? FIELDS[name]?.(described[name]) : undefined;
+      return problem === undefined ? [] : [`${name} ${problem}`];
+    }),
+    unknown: names.filter((name) => !Object.hasOwn(FIELDS, name)),
+  };
+}
+
 interface Sidecar {
   fields: Partial<SnapScreenshotInput>;
   problems: string[];
@@ -143,15 +164,13 @@ async function sidecarOf(path: string | undefined, shown: string): Promise<Sidec
     return wrong(`${shown} is not valid JSON`);
   }
   if (!isObject(described)) return wrong(`${shown} must hold a JSON object`);
-  const entries = Object.entries(described).filter(([name]) => name !== '$schema');
-  const known = entries.filter(([name]) => Object.hasOwn(FIELDS, name));
+  const { problems, unknown } = sidecarProblems(described);
   return {
-    fields: Object.fromEntries(known),
-    problems: known.flatMap(([name, value]) => {
-      const problem = FIELDS[name]?.(value);
-      return problem === undefined ? [] : [`${shown}: ${name} ${problem}`];
-    }),
-    unknown: entries.flatMap(([name]) => (Object.hasOwn(FIELDS, name) ? [] : [name])),
+    fields: Object.fromEntries(
+      Object.entries(described).filter(([name]) => Object.hasOwn(FIELDS, name)),
+    ),
+    problems: problems.map((problem) => `${shown}: ${problem}`),
+    unknown,
   };
 }
 

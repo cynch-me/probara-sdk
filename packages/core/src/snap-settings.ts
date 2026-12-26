@@ -337,6 +337,26 @@ export function resolveSnapSubset(
 }
 
 /**
+ * Warns that a run of a part of the tests took no screenshot and sends no build, since a check that requires it would
+ * wait for good: a run whose `subset` was set, or one that picks its tests by what changed or failed and has any Snap
+ * option. Without one, nothing says that the project has visual tests.
+ */
+export function warnUnsentSnapSubset(
+  settings: Readonly<{ [Name in keyof SnapSettings]?: SnapSettings[Name] | undefined }>,
+  { varying }: SnapTestSelection,
+  { remedy, buildNames = [] }: { remedy: string; buildNames?: readonly string[] },
+  logger: Logger | undefined,
+): void {
+  const { subset } = settings;
+  const usesSnap = Object.values(settings).some((value) => value !== undefined);
+  if (subset === false || !(subset === true || (varying !== undefined && usesSnap))) return;
+  const names = buildNames.map((name) => ` "${name}"`).join(',');
+  logger?.warn(
+    `${varying ?? 'snapSubset'}: no visual test${names === '' ? '' : ' of it'} ran, so no Snap build${names} was sent, and a required check would keep waiting for it: ${remedy} to send it without screenshots`,
+  );
+}
+
+/**
  * The nonce the machines of one run join a build by: the one that was set (`nonce`, else
  * `PROBARA_SNAP_NONCE`), else what the CI gives (the run id and attempt on GitHub Actions, else the provider's pipeline id).
  */

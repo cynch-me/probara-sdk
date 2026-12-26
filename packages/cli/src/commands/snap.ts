@@ -14,6 +14,7 @@ import {
   resolveSnapBuildOptions,
   resolveSnapSettings,
   resolveSnapSource,
+  snapFindsBranch,
   snapNonceOf,
   uploadSnapScreenshots,
   waitForSnapBuild,
@@ -67,7 +68,8 @@ export function buildUlidOf(
 /** What a build is of, and what it is compared with, as core's upload takes them. */
 interface BuildTarget {
   commit: string;
-  branch: string;
+  /** Missing where the job signs in and Probara says it. */
+  branch?: string;
   baseBranch?: string;
   pullRequest?: number | false;
   buildName?: string;
@@ -126,13 +128,13 @@ async function targetOf(
     logger.error(COMMIT_UNKNOWN);
     return undefined;
   }
-  if (branch === undefined) {
+  if (branch === undefined && (values.get('dry-run') === true || !snapFindsBranch({}, io.env))) {
     logger.error(BRANCH_UNKNOWN);
     return undefined;
   }
   return {
     commit,
-    branch,
+    ...(branch === undefined ? {} : { branch }),
     ...(baseBranch === undefined ? {} : { baseBranch }),
     ...(pullRequest.value === undefined ? {} : { pullRequest: pullRequest.value }),
     ...(buildName === undefined ? {} : { buildName }),

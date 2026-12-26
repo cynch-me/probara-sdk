@@ -36,10 +36,6 @@ export interface SnapCiInfo extends CiInfo {
   baseBranch?: string;
   /** The default branch of the repository, where the provider says. */
   defaultBranch?: string;
-  /** What stands for the branch of a deployment of a commit when nothing names one: `deployment/<environment>`, never the name of a branch. */
-  fallbackBranch?: string;
-  /** The deployment is of the production environment, so its commit may be one of the default branch. */
-  deploysDefault?: true;
   /**
    * What the jobs of one CI run share: the run id and attempt on GitHub Actions (`9876-2`), else
    * the provider's pipeline id.
@@ -201,8 +197,9 @@ export const FOREIGN_COMMIT_EVENTS: readonly string[] = [
   'repository_dispatch',
 ];
 
-/** The events of a deployment: GitHub names its commit and environment, not always its branch. */
+/** The events of a deployment, whose builds are of its environment and not of a branch. */
 export const DEPLOYMENT_EVENTS: readonly string[] = ['deployment', 'deployment_status'];
+export const DEPLOYMENT_BRANCH_PREFIX = 'deployment/';
 
 /** A JSON value read by path, each step `undefined` when it is missing. */
 function valueAt(value: unknown, ...path: readonly (string | number)[]): unknown {
@@ -224,10 +221,8 @@ interface GitHubEvent {
   branch?: string | undefined;
   baseBranch?: string | undefined;
   defaultBranch?: string | undefined;
-  fallbackBranch?: string | undefined;
-  deploysDefault?: true | undefined;
-  /** The commit is another one than the one of `GITHUB_REF_NAME`, whose branch is then not its own. */
-  foreignCommit?: true | undefined;
+  /** `GITHUB_REF_NAME` is not the branch of the build. */
+  hasForeignRef?: true | undefined;
   pullRequest?: string | undefined;
   commitDetails?: SnapCiInfo['commitDetails'];
 }
@@ -311,6 +306,17 @@ function branchOfRef(ref: string | undefined): string | undefined {
     : branch;
 }
 
+/** `deployment/<environment>`, without what git takes in no branch name. */
+function deploymentBranch(environment: string | undefined): string | undefined {
+  const segments = (environment ?? '')
+    .slice(0, 240)
+    .replace(/(?:[\p{Cc} ~^:?*[\\]|\.{2,}|@\{)+/gu, '-')
+    .split('/')
+    .map((segment) => segment.replace(/^\.+|\.lock$|\.+$/g, ''))
+    .filter((segment) => segment !== '');
+  return segments.length === 0 ? undefined : `${DEPLOYMENT_BRANCH_PREFIX}${segments.join('/')}`;
+}
+
 /** What the event of a GitHub Actions run and its payload say. */
 function gitHubEventOf(
   read: Read,
@@ -346,13 +352,8 @@ function gitHubEventOf(
     };
   }
   if (DEPLOYMENT_EVENTS.includes(name)) {
-    const production = valueAt(payload, 'deployment', 'production_environment') === true;
-    const environment = textAt(payload, 'deployment', 'environment');
-    return {
-      defaultBranch,
-      fallbackBranch: environment === undefined ? undefined : `deployment/${environment}`,
-      deploysDefault: production ? true : undefined,
-    };
+    const branch = deploymentBranch(textAt(payload, 'deployment', 'environment'));
+    return { defaultBranch, branch, hasForeignRef: true };
   }
   if (name === 'repository_dispatch') {
     // external: the client_payload Vercel sends, which GitHub leaves to the sender.
@@ -364,7 +365,7 @@ function gitHubEventOf(
       defaultBranch,
       headCommit: sha,
       branch: branchOfRef(textAt(payload, 'client_payload', 'git', 'ref')),
-      foreignCommit: sha.toLowerCase() === read('GITHUB_SHA')?.toLowerCase() ? undefined : true,
+      hasForeignRef: sha.toLowerCase() === read('GITHUB_SHA')?.toLowerCase() ? undefined : true,
     };
   }
   return { defaultBranch, commitDetails: commitDetailsAt(payload, 'head_commit') };
@@ -382,7 +383,8 @@ function gitHubEventOf(
  * run keeps its commit and its queue branch (`gh-readonly-queue/<base>/pr-<n>-<sha>`), and reports
  * `<base>` as the base branch and `<n>` as the pull request. A `repository_dispatch` run is of the
  * commit and branch its `client_payload.git` names (`sha`, `ref`), as Vercel sends them; without a `ref`,
- * its branch is not known.
+ * its branch is not known. The branch of a `deployment` or `deployment_status` run is always
+ * `deployment/<environment>`: a preview of a commit of the default branch is no reference of it.
  */
 export function detectSnapCiSource(
   env: Env = process.env,
@@ -408,7 +410,7 @@ export function detectSnapCiSource(
     branch:
       read('PROBARA_BRANCH') ??
       event.branch ??
-      (event.foreignCommit === true ? undefined : (rules?.branch?.(read) ?? branch)),
+      (event.hasForeignRef === true ? undefined : (rules?.branch?.(read) ?? branch)),
     pullRequestNumber:
       pullRequest === 'false'
         ? undefined
@@ -422,8 +424,6 @@ export function detectSnapCiSource(
       event.baseBranch ??
       stripPrefix(rules?.baseBranch?.(read), 'refs/heads/'),
     defaultBranch: event.defaultBranch ?? rules?.defaultBranch?.(read),
-    fallbackBranch: event.fallbackBranch,
-    deploysDefault: event.deploysDefault,
     snapNonce: rules?.nonce(read),
     commitDetails:
       event.commitDetails ??

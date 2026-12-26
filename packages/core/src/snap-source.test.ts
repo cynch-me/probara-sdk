@@ -3,7 +3,6 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import type { ReadTextFile } from './snap-ci.js';
 import { resolveSnapSource } from './snap-source.js';
 
 const scratch = mkdtempSync(join(tmpdir(), 'probara-core-snap-source-'));
@@ -153,9 +152,11 @@ describe('resolveSnapSource', () => {
       GITHUB_SHA: HEAD,
       GITHUB_TOKEN,
     };
-    const readFile: ReadTextFile = () => JSON.stringify({ repository: { default_branch: 'main' } });
-
-    function resolving(answer: () => Promise<Response>, extra: Record<string, string> = {}) {
+    function resolving(
+      answer: () => Promise<Response>,
+      extra: Record<string, string> = {},
+      payload: unknown = { repository: { default_branch: 'main' } },
+    ) {
       const requests: { url: string; headers: Headers; signal: AbortSignal | null | undefined }[] =
         [];
       const lines: string[] = [];
@@ -166,7 +167,7 @@ describe('resolveSnapSource', () => {
         source: resolveSnapSource({
           env: { ...env, ...extra },
           cwd: outside,
-          readFile,
+          readFile: () => JSON.stringify(payload),
           findPullRequest: true,
           logger: { debug: write, info: write, warn: write, error: write },
           fetch: (input, init) => {
@@ -205,11 +206,12 @@ describe('resolveSnapSource', () => {
     });
 
     it.each(['deployment_status', 'deployment'])(
-      'is found by the commit, with its branch, for a %s of a commit without a branch',
+      'is found by the commit for a %s, whose branch stays the one of its environment',
       async (event) => {
-        const deployment = {
-          GITHUB_EVENT_NAME: event,
-          GITHUB_REF_NAME: '',
+        const deployment = { GITHUB_EVENT_NAME: event, GITHUB_REF_NAME: 'main' };
+        const payload = {
+          repository: { default_branch: 'main' },
+          deployment: { sha: HEAD, environment: 'Preview' },
         };
         const head = { sha: HEAD, ref: 'feat/cart', repo: { full_name: 'acme/shop' } };
         const { source, requests } = resolving(
@@ -218,22 +220,32 @@ describe('resolveSnapSource', () => {
             { number: 8, state: 'open', head, base: { ref: 'release' } },
           ),
           deployment,
+          payload,
         );
         const found = await source;
         expect(found).toMatchObject({
           commit: HEAD,
-          branch: 'feat/cart',
+          branch: 'deployment/Preview',
           pullRequestNumber: 8,
           baseBranch: 'release',
         });
         expect(found).not.toHaveProperty('builtCommit');
+        expect(found).not.toHaveProperty('isOfFork');
         expect(requests[0]?.url).toBe(
           `https://api.github.com/repos/acme/shop/commits/${HEAD}/pulls?per_page=30`,
         );
 
         const fork = { ...head, repo: { full_name: 'octocat/shop', owner: { login: 'octocat' } } };
-        const forked = resolving(pulls({ number: 9, state: 'open', head: fork }), deployment);
-        expect(await forked.source).toMatchObject({ branch: 'octocat:feat/cart' });
+        const forked = resolving(
+          pulls({ number: 9, state: 'open', head: fork }),
+          deployment,
+          payload,
+        );
+        expect(await forked.source).toMatchObject({
+          branch: 'deployment/Preview',
+          pullRequestNumber: 9,
+          isOfFork: true,
+        });
       },
     );
 
@@ -314,25 +326,24 @@ describe('resolveSnapSource', () => {
         expect(await dispatched(tip).source).toMatchObject({ commit: tip, branch: 'main' });
       });
 
-      it('is a reference of a production deployment only by the history of the default branch', async () => {
-        const deployed = (sha: string, cwd: string) =>
+      it('is never the one checked out for a deployment', async () => {
+        const deployed = (environment?: string) =>
           resolveSnapSource({
             env: {
               ...env,
               GITHUB_EVENT_NAME: 'deployment_status',
-              GITHUB_REF_NAME: '',
-              GITHUB_SHA: sha,
+              GITHUB_REF_NAME: 'main',
+              GITHUB_SHA: tip,
             },
-            cwd,
+            cwd: onMain,
             readFile: () =>
               JSON.stringify({
                 repository: { default_branch: 'main' },
-                deployment: { sha, environment: 'Production', production_environment: true },
+                deployment: { sha: tip, environment, production_environment: true },
               }),
           });
-        expect(await deployed(older, onMain)).toMatchObject({ branch: 'main' });
-        expect(await deployed(HEAD, onMain)).toMatchObject({ branch: 'deployment/Production' });
-        expect(await deployed(HEAD, outside)).toMatchObject({ branch: 'deployment/Production' });
+        expect(await deployed('Production')).toMatchObject({ branch: 'deployment/Production' });
+        expect(await deployed()).not.toHaveProperty('branch');
       });
     });
 

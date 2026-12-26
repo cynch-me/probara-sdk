@@ -66,6 +66,8 @@ export interface SnapSource {
   /** The default branch of the repository, where the CI says it. */
   defaultBranch?: string;
   pullRequestNumber?: number;
+  /** GitHub found the pull request by its commit, and it is of a fork. */
+  isOfFork?: true;
   /** The merge of the base branch and `commit` the CI built, when it built one. */
   testMerge?: string;
   /** Such as `github-actions`. */
@@ -144,6 +146,7 @@ interface OpenPullRequest {
   baseBranch?: string | undefined;
   /** Its own branch, after its owner (`octocat:main`) when it is of a fork. */
   branch?: string | undefined;
+  isOfFork: boolean;
 }
 
 /** The open pull request whose head is `commit`, as the GitHub API lists those of the branch, else of the commit. */
@@ -191,6 +194,7 @@ async function openPullRequestOf(
     number: pull.number,
     baseBranch: pull.base?.ref,
     branch: fork && ref !== undefined ? `${repo.owner?.login ?? ''}:${ref}` : ref,
+    isOfFork: fork,
   };
 }
 
@@ -207,18 +211,20 @@ async function findPullRequest(
   const read = envReader(env);
   const token = read('GITHUB_TOKEN');
   const { repository, defaultBranch } = ci;
-  const { commit, branch } = source;
+  const { commit } = source;
+  const event = read('GITHUB_EVENT_NAME') ?? '';
+  const isDeployment = DEPLOYMENT_EVENTS.includes(event);
+  const branch = isDeployment ? undefined : source.branch;
   if (
     options.findPullRequest !== true ||
     ci.provider !== 'github-actions' ||
-    !LOOKUP_EVENTS.includes(read('GITHUB_EVENT_NAME') ?? '') ||
+    !LOOKUP_EVENTS.includes(event) ||
     token === undefined ||
     repository === undefined ||
     commit === undefined ||
     defaultBranch === undefined ||
     branch === defaultBranch ||
-    (branch === undefined &&
-      ![...DEPLOYMENT_EVENTS, 'repository_dispatch'].includes(read('GITHUB_EVENT_NAME') ?? ''))
+    (branch === undefined && !isDeployment && event !== 'repository_dispatch')
   ) {
     return undefined;
   }
@@ -265,8 +271,9 @@ export async function resolveSnapSource(
   }
   const isCheckedOut =
     commit === undefined || (await git('rev-parse', 'HEAD')) === commit.toLowerCase();
+  const event = ci.provider === 'github-actions' ? (read('GITHUB_EVENT_NAME') ?? '') : '';
   const checkedOut = async () => {
-    if (!isCheckedOut) return undefined;
+    if (!isCheckedOut || DEPLOYMENT_EVENTS.includes(event)) return undefined;
     const branch = await git('rev-parse', '--abbrev-ref', 'HEAD');
     return branch === 'HEAD' ? undefined : branch;
   };
@@ -276,13 +283,10 @@ export async function resolveSnapSource(
     const base = await git('merge-base', commit, `refs/remotes/origin/${ci.defaultBranch}`);
     return base === commit.toLowerCase() ? ci.defaultBranch : undefined;
   };
-  const dispatched = read('GITHUB_EVENT_NAME') === 'repository_dispatch';
   const named =
     text(options.branch, 'PROBARA_BRANCH') ??
     ci.branch ??
-    (ci.provider === 'github-actions' && (dispatched || ci.deploysDefault === true)
-      ? await heldByDefault()
-      : undefined);
+    (event === 'repository_dispatch' ? await heldByDefault() : undefined);
   const repository =
     ci.repository ??
     (ci.provider === undefined
@@ -294,7 +298,7 @@ export async function resolveSnapSource(
     pullRequest.value === undefined && ci.pullRequestNumber === undefined
       ? await findPullRequest(ci, { commit, branch: named ?? (await checkedOut()) }, options, env)
       : undefined;
-  const branch = named ?? found?.branch ?? (await checkedOut()) ?? ci.fallbackBranch;
+  const branch = named ?? found?.branch ?? (await checkedOut());
   const number =
     pullRequest.value === false
       ? undefined
@@ -314,6 +318,7 @@ export async function resolveSnapSource(
     baseBranch,
     defaultBranch: ci.defaultBranch,
     pullRequestNumber: number,
+    isOfFork: found?.isOfFork === true && number === found.number ? true : undefined,
     testMerge: mergesBase ? ci.commit?.toLowerCase() : undefined,
     ciProvider: ci.provider,
     repository,

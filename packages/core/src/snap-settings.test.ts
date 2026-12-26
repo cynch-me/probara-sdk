@@ -6,7 +6,9 @@ import {
   snapSetupOf,
   snapUploadSettings,
   splitSnapOptions,
+  warnUnsentSnapSubset,
   type SnapSettingsInput,
+  type SnapTestSelection,
 } from './snap-settings.js';
 
 describe('resolveSnapSettings', () => {
@@ -164,6 +166,32 @@ describe('resolveSnapSubset', () => {
     expect(lines).toEqual([expect.stringContaining('set snapSubset: true')]);
     expect(resolveSnapSubset(undefined, {}, logger)).toBeUndefined();
     expect(lines).toHaveLength(1);
+  });
+});
+
+describe('warnUnsentSnapSubset', () => {
+  const said = (
+    settings: Parameters<typeof warnUnsentSnapSubset>[0],
+    selection: SnapTestSelection = {},
+  ) => {
+    const lines: string[] = [];
+    const say = (line: string) => void lines.push(line);
+    const logger = { debug: say, info: say, warn: say, error: say };
+    warnUnsentSnapSubset(settings, selection, { remedy: 'set snap: true' }, logger);
+    return lines;
+  };
+
+  it('says that a part of the tests without screenshots sent no build, and what sends it', () => {
+    const line = expect.stringMatching(/no Snap build.*required check.*set snap: true/) as unknown;
+    expect(said({ subset: true })).toEqual([line]);
+    expect(said({ buildName: 'mobile' }, { varying: '--changed' })).toEqual([line]);
+  });
+
+  it('says nothing of a whole run, nor of one no option says has visual tests', () => {
+    expect(said({}, { varying: '--changed' })).toEqual([]);
+    expect(said({ defaults: undefined }, { varying: '--changed' })).toEqual([]);
+    expect(said({ subset: false }, { varying: '--changed' })).toEqual([]);
+    expect(said({ buildName: 'mobile' }, { fixed: '--grep' })).toEqual([]);
   });
 });
 

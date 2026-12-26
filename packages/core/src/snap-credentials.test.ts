@@ -218,13 +218,165 @@ describe('the credentials of a Snap build', () => {
       GITHUB_SHA: HEAD,
     };
 
-    it('leaves the branch to Probara, and sends the build with the branch and the pull request it answers', async () => {
-      const { upload, to, sent } = setup(DEPLOYED);
-      await upload();
+    const eventFile = (name: string, payload: unknown) => {
+      const file = join(scratch, `${name}.json`);
+      writeFileSync(file, JSON.stringify(payload));
+      return file;
+    };
+    const TAGGED = { GITHUB_REF: 'refs/tags/v1', GITHUB_REF_NAME: 'v1', GITHUB_REF_TYPE: 'tag' };
+    const repository = { default_branch: 'main' };
+    const UNBRANCHED: [string, Record<string, string | undefined>][] = [
+      ['the push of a tag', { ...PUSH, ...TAGGED }],
+      ['a release', { ...PUSH, ...TAGGED, GITHUB_EVENT_NAME: 'release' }],
+      ['the creation of a tag', { ...PUSH, ...TAGGED, GITHUB_EVENT_NAME: 'create' }],
+      [
+        'a dispatch with a commit and no ref',
+        {
+          ...PUSH,
+          GITHUB_EVENT_NAME: 'repository_dispatch',
+          GITHUB_REF_NAME: 'main',
+          GITHUB_EVENT_PATH: eventFile('dispatch', {
+            repository,
+            client_payload: { git: { sha: HEAD } },
+          }),
+        },
+      ],
+      [
+        'a deployment without an environment',
+        {
+          ...DEPLOYED,
+          GITHUB_REF: 'refs/heads/main',
+          GITHUB_REF_NAME: 'main',
+          GITHUB_EVENT_PATH: eventFile('unnamed', { repository, deployment: { sha: HEAD } }),
+        },
+      ],
+    ];
 
-      expect(to(EXCHANGE)[0]?.body).toMatchObject({ commit: HEAD });
+    it.each(UNBRANCHED)('asks Probara for the branch of %s', async (_event, env) => {
+      const asked = setup(env);
+      expect(await asked.upload()).toMatchObject({ status: 'uploaded' });
+      expect(asked.to(EXCHANGE)[0]?.body).not.toHaveProperty('branch');
+      expect(asked.sent()).toMatchObject({ branch: 'feat/found', pullRequestNumber: 12 });
+
+      const unresolved = setup(env);
+      unresolved.scripted.exchange.push(refusal(422, 'snap_branch_unresolved'));
+      expect((await unresolved.upload()).error?.message).toContain('set PROBARA_BRANCH');
+
+      const withToken = setup({ ...env, PROBARA_API_TOKEN: 'app', PROBARA_PROJECT: 'SHOP' });
+      expect((await withToken.upload()).error?.message).toBe(
+        'the branch is not known: set PROBARA_BRANCH',
+      );
+      const dry = setup(env);
+      expect((await dry.upload({ dryRun: true })).error?.message).toContain(
+        'a dry run asks nothing',
+      );
+      expect([...withToken.requests, ...dry.requests]).toEqual([]);
+    });
+
+    it('signs a command that sends no build in for the branch Probara answers', async () => {
+      const { seams, to } = setup(UNBRANCHED[0]?.[1] ?? {});
+      const summary = await waitForSnapBuild({ ...seams, cwd: scratch });
+      expect(summary.error).toBeUndefined();
       expect(to(EXCHANGE)[0]?.body).not.toHaveProperty('branch');
-      expect(sent()).toMatchObject({ commit: HEAD, branch: 'feat/found', pullRequestNumber: 12 });
+    });
+
+    it('names the environment of a deployment as its branch, also of a commit of the default one', async () => {
+      const onMain = { ...DEPLOYED, GITHUB_REF: 'refs/heads/main', GITHUB_REF_NAME: 'main' };
+      const signedIn = setup(onMain);
+      await signedIn.upload();
+      expect(signedIn.to(EXCHANGE)[0]?.body).toMatchObject({
+        commit: HEAD,
+        branch: 'deployment/Preview',
+      });
+
+      const withToken = setup({ ...onMain, PROBARA_API_TOKEN: 'app', PROBARA_PROJECT: 'SHOP' });
+      await withToken.upload();
+      expect(withToken.sent()).toMatchObject({ commit: HEAD, branch: 'deployment/Preview' });
+    });
+
+    it('sends the pull request of a deployment only with an API token', async () => {
+      const pull = {
+        number: 8,
+        state: 'open',
+        head: { sha: HEAD, ref: 'feat/cart', repo: { full_name: 'acme/shop' } },
+        base: { ref: 'main' },
+      };
+      const run = async (env: Record<string, string>) => {
+        const made = setup({ ...DEPLOYED, ...env, GITHUB_TOKEN: 'github' });
+        await made.upload({
+          fetch: (input, init) =>
+            (input as string).startsWith('https://api.github.com')
+              ? Promise.resolve(json(200, [pull]))
+              : made.seams.fetch(input, init),
+        });
+        return made;
+      };
+
+      const signedIn = await run({});
+      expect(signedIn.to(EXCHANGE)[0]?.body).toMatchObject({ branch: 'deployment/Preview' });
+      expect(signedIn.to(EXCHANGE)[0]?.body).not.toHaveProperty('pullRequestNumber');
+      expect(signedIn.lines.join('\n')).toMatch(/info: .*pull request #8 .*PROBARA_API_TOKEN/);
+      const withToken = await run({ PROBARA_API_TOKEN: 'app', PROBARA_PROJECT: 'SHOP' });
+      expect(withToken.sent()).toMatchObject({
+        branch: 'deployment/Preview',
+        pullRequestNumber: 8,
+        baseBranch: 'main',
+      });
+    });
+
+    it('renews the token with the branch Probara answered first', async () => {
+      const { upload, to, clock } = setup(UNBRANCHED[0]?.[1] ?? {});
+      clock.uploadMs = 100_000;
+      await upload({ screenshots: Array.from({ length: 6 }, (_, index) => shot(index)) });
+
+      const [first, renewal, ...others] = to('/github-oidc').map(({ body }) => body);
+      expect(others).toEqual([]);
+      expect(first).not.toHaveProperty('branch');
+      expect(renewal).toMatchObject({ branch: 'feat/found' });
+    });
+
+    describe('of the pull request of a fork', () => {
+      const pull = {
+        number: 9,
+        state: 'open',
+        head: {
+          sha: HEAD,
+          ref: 'main',
+          repo: { full_name: 'octocat/shop', owner: { login: 'octocat' } },
+        },
+      };
+      const ofFork = (env: Record<string, string | undefined>) => {
+        const run = setup({ ...env, GITHUB_TOKEN: 'github' });
+        const fetchImpl: typeof fetch = (input, init) =>
+          (input as string).startsWith('https://api.github.com')
+            ? Promise.resolve(json(200, [pull]))
+            : run.seams.fetch(input, init);
+        return { ...run, upload: () => run.upload({ fetch: fetchImpl }) };
+      };
+      const withToken = { PROBARA_API_TOKEN: 'app', PROBARA_PROJECT: 'SHOP' };
+
+      it('sends a deployment without the pull request where the job signs in, and says so', async () => {
+        const signedIn = ofFork(DEPLOYED);
+        expect(await signedIn.upload()).toMatchObject({ status: 'uploaded' });
+        expect(signedIn.to(EXCHANGE)[0]?.body).toMatchObject({ branch: 'deployment/Preview' });
+        expect(signedIn.to(EXCHANGE)[0]?.body).not.toHaveProperty('pullRequestNumber');
+        expect(signedIn.lines.join('\n')).toMatch(
+          /info: .*pull request #9 .*fork.*PROBARA_API_TOKEN/,
+        );
+
+        const named = ofFork({ ...DEPLOYED, ...withToken });
+        await named.upload();
+        expect(named.sent()).toMatchObject({ branch: 'deployment/Preview', pullRequestNumber: 9 });
+      });
+
+      it('says why another event cannot send its build, before any request to Probara', async () => {
+        const dispatched = UNBRANCHED.find(([event]) => event.startsWith('a dispatch'))?.[1] ?? {};
+        for (const env of [dispatched, { ...dispatched, ...withToken }]) {
+          const { upload, requests } = ofFork(env);
+          expect((await upload()).error?.message).toMatch(/octocat:main.*fork.*PROBARA_BRANCH/);
+          expect(requests).toEqual([]);
+        }
+      });
     });
 
     it('sends the branch that was set', async () => {
@@ -241,6 +393,16 @@ describe('the credentials of a Snap build', () => {
         const { upload, to } = setup(env);
         await upload();
         expect(to(EXCHANGE)[0]?.body).toMatchObject({ branch: 'feat/cart' });
+      }
+    });
+
+    it('sends the branch that was set also where the event names one, which Probara refuses', async () => {
+      for (const env of [PUSH, OIDC]) {
+        const { upload, to, scripted } = setup({ ...env, PROBARA_BRANCH: 'other' });
+        scripted.exchange.push(refusal(403, 'snap_branch_mismatch'));
+        const summary = await upload();
+        expect(to(EXCHANGE)[0]?.body).toMatchObject({ branch: 'other' });
+        expect(summary.error?.message).toContain('leave PROBARA_COMMIT, PROBARA_BRANCH');
       }
     });
 

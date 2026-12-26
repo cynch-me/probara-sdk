@@ -51,7 +51,7 @@ jobs:
 
 `PROBARA_PROJECT` is needed only when several projects use the repository. It works on `push`,
 `pull_request`, `merge_group`, `schedule` and `workflow_dispatch` of a branch, and on `deployment`, `deployment_status`,
-`release`, `create`, `repository_dispatch` and tags, whose branch and pull request Probara takes from GitHub when the job knows
+`release`, `create`, `repository_dispatch` and tags: Probara takes the branch and the pull request from GitHub when the job knows
 none; not on `pull_request_target` or `workflow_run`, nor on GitHub Enterprise Server.
 
 The job gets a token of 10 minutes, renewed while it uploads. It reaches only the Snap builds of its
@@ -89,6 +89,11 @@ code of the fork with your secrets.
   commit is refused.
 - It becomes a baseline only once a person accepts it, and its screenshots count in your plan.
 - The job reads nothing of Probara: `probara snap wait` needs one of the other credentials.
+
+A pull request of **Dependabot** is not from a fork, since its branch is in your repository, but GitHub gives its runs no
+Actions secret and a read-only token. Let the job sign in with `id-token: write`, as above, or save the token again as a
+[Dependabot secret](https://docs.github.com/en/code-security/dependabot/troubleshooting-dependabot/troubleshooting-dependabot-on-github-actions)
+named `PROBARA_API_TOKEN`. The uploads from forks do not cover it.
 
 ### Test results
 
@@ -132,12 +137,11 @@ of the repository.
 
 ### After a deployment
 
-A run of `deployment`, `deployment_status` or `repository_dispatch` knows its commit, not always its branch. Probara takes the commit
-that was deployed, or the one Vercel names in the `client_payload`. With `GITHUB_TOKEN` in the environment of the step,
-it also finds the open pull request of that commit, and its branch. Without one, a production deployment of a
-commit that the default branch holds in the checkout is of the default branch, and any other is of the branch
-`deployment/<environment>`, which no other branch compares with. A dispatch without a `ref` has no branch then, and the command exits 2: set
-`PROBARA_BRANCH`. The branch checked out is never taken for a commit it does not have checked out.
+A run of `deployment` or `deployment_status` is of the commit that was deployed and of the branch
+`deployment/<environment>`, such as `deployment/Preview`, whatever branch holds the commit: the preview of a commit of
+`main` is never a baseline of `main`. It is compared as any other branch. With a
+`PROBARA_API_TOKEN`, and `GITHUB_TOKEN` in the environment of the step, the build is also linked to the open pull request
+of the commit. A job that [signs in](#credentials) sends the deployment alone.
 
 ```yaml
 on: deployment_status
@@ -157,6 +161,15 @@ jobs:
           PROBARA_API_TOKEN: ${{ secrets.PROBARA_API_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
 ```
+
+A run of `repository_dispatch` is of the commit and the branch its `client_payload.git` names (`sha`, `ref`), as Vercel
+sends them. Without a `ref`, the branch is the one of the open pull request of the commit, else the default one when the
+checkout says that it holds the commit; else a job that signs in asks Probara, and with a token you set
+`PROBARA_BRANCH`.
+
+> Whoever can send a `repository_dispatch` chooses its whole payload: the commit, the branch and the address. A workflow
+> that opens an address of the payload must not send builds of a branch whose builds are baselines, or anybody who can
+> send the event chooses what your next screenshots are compared with. Use `deployment_status` for it.
 
 ## Parallel jobs
 

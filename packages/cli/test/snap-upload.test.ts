@@ -332,6 +332,51 @@ describe('probara snap upload', () => {
     }
   });
 
+  it('takes a build name with spaces and letters of any language, and finalizes it by that name', async () => {
+    const name = 'Diseño system (dark)';
+    const sent = await probara([
+      ...['snap', 'upload', 'stories', '--build-name', name],
+      ...['--parallel', '--nonce', 'pipeline-9'],
+    ]);
+    expect(sent.exitCode, sent.stderr).toBe(0);
+    const finalized = await probara([
+      ...['snap', 'finalize', '--nonce', 'pipeline-9', '--build-name', name.normalize('NFD')],
+    ]);
+    expect(finalized.exitCode, finalized.stderr).toBe(0);
+    expect(fake.snapBuilds().map((build) => build.name)).toEqual([name]);
+    fake.concludeSnapBuild(fake.snapBuilds()[0]?.ulid ?? '', {
+      jobStatus: 'complete',
+      conclusion: 'no-changes',
+    });
+    const waited = await probara(['snap', 'wait', '--build-name', name]);
+    expect(waited.exitCode, waited.stderr).toBe(0);
+
+    const refused = await probara(['snap', 'upload', 'stories', '--build-name', 'dark\u200b']);
+    expect(refused.exitCode).toBe(1);
+  });
+
+  it('asks Probara for the branch of a tag, where the job signs in with its identity', async () => {
+    await fake.close();
+    fake = await startFakeProbara({ token: TOKEN, snapCi: { project: 'PRB', oidc: true } });
+    const tagged = env({
+      PROBARA_API_TOKEN: undefined,
+      PROBARA_BRANCH: undefined,
+      ...githubOidcEnv(fake.githubOidcUrl),
+      GITHUB_REF: 'refs/tags/v1',
+      GITHUB_REF_NAME: 'v1',
+      GITHUB_REF_TYPE: 'tag',
+    });
+
+    const sent = await probara(['snap', 'upload', 'stories'], tagged);
+    expect(sent.exitCode, sent.stderr).toBe(0);
+    expect(created()).toMatchObject([{ commit: COMMIT, branch: 'feat/cart' }]);
+    const skipped = await probara(['snap', 'skip'], tagged);
+    expect(skipped.exitCode, skipped.stderr).toBe(0);
+    const dry = await probara(['snap', 'upload', 'stories', '--dry-run'], tagged);
+    expect(dry.exitCode).toBe(2);
+    expect(dry.stderr).toContain('The branch is not known: set PROBARA_BRANCH');
+  });
+
   it('is a usage error (2) without a full commit or a branch: nothing is sent', async () => {
     const noCommit = await probara(
       ['snap', 'upload', 'stories'],

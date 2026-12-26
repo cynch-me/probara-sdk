@@ -26,9 +26,14 @@ import {
 } from './config.js';
 import type { Logger } from './logger.js';
 import { messageOf, secretsOf, type RuntimeOptions } from './runtime.js';
-import { DEPLOYMENT_EVENTS, detectSnapCiSource, isForkPullRequest } from './snap-ci.js';
+import {
+  DEPLOYMENT_BRANCH_PREFIX,
+  DEPLOYMENT_EVENTS,
+  detectSnapCiSource,
+  isForkPullRequest,
+} from './snap-ci.js';
 import { SnapProblem } from './snap-contract.js';
-import { resolveSnapSource } from './snap-source.js';
+import { resolveSnapSource, type SnapSource } from './snap-source.js';
 
 export type SnapLogin = 'github-oidc' | 'github-tokenless';
 
@@ -169,8 +174,55 @@ export interface SnapLoginBuild {
   commit: string;
   /** The merge commit the CI built, when it is another one. */
   builtCommit?: string | undefined;
-  branch: string;
+  /** Missing where Probara is to say it: see {@link asksForBranch}. */
+  branch?: string | undefined;
   pullRequestNumber?: number | undefined;
+}
+
+/** Whether the identity of the job names no branch, so the answer to its sign-in says the one of the build. */
+export function asksForBranch(login: SnapLogin | undefined, env: Env): boolean {
+  const read = envReader(env);
+  return (
+    login === 'github-oidc' &&
+    (BRANCHLESS_EVENTS.includes(read('GITHUB_EVENT_NAME') ?? '') ||
+      read('GITHUB_REF')?.startsWith('refs/tags/') === true)
+  );
+}
+
+/** Whether a Snap build needs no branch, since the job signs in and Probara answers it. */
+export function snapFindsBranch(options: { apiToken?: unknown }, env: Env = process.env): boolean {
+  return !hasToken(options, env) && asksForBranch(snapCiLogin(env), env);
+}
+
+/**
+ * The branch and the pull request a job may send: the ones of a fork are of another repository, where the job
+ * proves nothing, and no branch of git is called `octocat:main`.
+ */
+export function sendableSource(
+  source: Pick<SnapSource, 'branch' | 'pullRequestNumber' | 'isOfFork'>,
+  login: SnapLogin | undefined,
+  logger: Logger,
+): { branch: string | undefined; pullRequestNumber: number | undefined } {
+  const { branch, pullRequestNumber, isOfFork } = source;
+  if (branch?.includes(':') === true) {
+    const token =
+      login === undefined
+        ? ''
+        : ', and PROBARA_API_TOKEN, since a job signs in only for the commits of its own repository';
+    throw new SnapProblem(
+      `the commit is of ${branch}, the branch of a fork: set PROBARA_BRANCH to a name for its builds${token}`,
+    );
+  }
+  const isRefused = isOfFork === true || branch?.startsWith(DEPLOYMENT_BRANCH_PREFIX) === true;
+  if (login !== 'github-oidc' || pullRequestNumber === undefined || !isRefused) {
+    return { branch, pullRequestNumber };
+  }
+  const reason =
+    isOfFork === true ? 'which is of a fork' : 'since a job signs in for a deployment alone';
+  logger.info(
+    `The build is not linked to the pull request #${pullRequestNumber} of its commit, ${reason}: set PROBARA_API_TOKEN to link it`,
+  );
+  return { branch, pullRequestNumber: undefined };
 }
 
 export interface SnapSession {
@@ -250,6 +302,8 @@ class GitHubSignIn {
   readonly #env: Env;
   #grant: { token: string; renewAt: number; endsAt: number } | undefined;
   #renewal: Promise<SnapCiTokenResponse> | undefined;
+  /** The branch of the first answer, which every renewal keeps. */
+  #answered: string | undefined;
 
   constructor(login: SnapLogin, signIn: SignIn) {
     this.#login = login;
@@ -304,7 +358,8 @@ class GitHubSignIn {
       deadline,
     );
     if (answer.status !== 201 || !isTokenResponse(answer.body)) throw this.#refused(answer);
-    const { token, expiresAt } = answer.body;
+    const { token, expiresAt, branch } = answer.body;
+    this.#answered ??= branch;
     this.#signIn.secrets.push(token);
     // The clock of the runner may be wrong: the life of the token is what the clock of Probara says.
     const said = expiresAt - (answer.date ?? answer.sentAt);
@@ -329,19 +384,18 @@ class GitHubSignIn {
 
   /** Whether the event names no branch: then the answer says the one of the build. */
   get isBranchless(): boolean {
-    const read = envReader(this.#env);
-    return (
-      this.#login === 'github-oidc' &&
-      (BRANCHLESS_EVENTS.includes(read('GITHUB_EVENT_NAME') ?? '') ||
-        read('GITHUB_REF')?.startsWith('refs/tags/') === true)
-    );
+    return asksForBranch(this.#login, this.#env);
   }
 
-  /** The branch the job knows and its identity does not: never the name of an environment. */
+  /** The branch the identity of the job does not name, or another one that was set, for Probara to check. */
   #branch(): { branch?: string } {
     const { branch } = this.#signIn.build;
-    const known = this.isBranchless && branch !== detectSnapCiSource(this.#env).fallbackBranch;
-    return known ? { branch } : {};
+    if (this.isBranchless) {
+      const known = this.#answered ?? branch;
+      return known === undefined ? {} : { branch: known };
+    }
+    const named = detectSnapCiSource({ ...this.#env, PROBARA_BRANCH: undefined }).branch;
+    return branch === undefined || branch === named ? {} : { branch };
   }
 
   #project(): { project?: string } {
@@ -390,7 +444,7 @@ class GitHubSignIn {
     if (repository === '' || runId === undefined || job === undefined) {
       throw new SnapProblem('GitHub Actions does not say which job this is: set PROBARA_API_TOKEN');
     }
-    if (pullRequestNumber === undefined) {
+    if (pullRequestNumber === undefined || branch === undefined) {
       throw new SnapProblem(
         'a fork uploads without a token only for its pull request: leave PROBARA_SNAP_PULL_REQUEST unset',
       );
@@ -510,8 +564,10 @@ export async function signInForCommit({
     findPullRequest: true,
     logger,
   });
-  const { commit, branch } = source;
-  if (commit === undefined || branch === undefined) {
+  const { commit } = source;
+  const { branch, pullRequestNumber } = sendableSource(source, login, logger);
+  const isAnswered = asksForBranch(login, options.env ?? process.env);
+  if (commit === undefined || (branch === undefined && !isAnswered)) {
     throw new SnapProblem(
       'the commit or the branch of the job is not known: set PROBARA_API_TOKEN',
     );
@@ -523,7 +579,7 @@ export async function signInForCommit({
       commit,
       builtCommit: login === 'github-tokenless' ? undefined : source.builtCommit,
       branch,
-      pullRequestNumber: source.pullRequestNumber,
+      pullRequestNumber,
     },
     options,
     logger,

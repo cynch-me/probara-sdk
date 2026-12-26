@@ -19,8 +19,10 @@ import {
   type SnapBuildOptionsResolution,
 } from './snap-build-options.js';
 import {
+  asksForBranch,
   explainSnapRefusal,
   resolveSnapConnection,
+  sendableSource,
   signInToSnap,
   snapForkNonce,
   snapSecretsOf,
@@ -410,7 +412,11 @@ function joinOf(options: UploadSnapOptions, env: Env): Join & { problem?: string
  * neither the options nor the pull request name the branch.
  */
 async function historyOf(
-  source: SnapSource & { commit: string; branch: string },
+  source: Omit<SnapSource, 'pullRequestNumber'> & {
+    commit: string;
+    branch: string;
+    pullRequestNumber: number | undefined;
+  },
   build: SnapBuildOptionsResolution,
   {
     cwd,
@@ -576,8 +582,11 @@ async function upload(
   if (commit === undefined || !isFullCommit(commit)) {
     throw new SnapProblem('the commit must be a full SHA: set PROBARA_COMMIT');
   }
-  if (named.branch === undefined) {
-    throw new SnapProblem('the branch is not known: set PROBARA_BRANCH');
+  const found = sendableSource(named, login, logger);
+  const isAnswered = asksForBranch(login, env);
+  if (found.branch === undefined && (dryRun || !isAnswered)) {
+    const reason = isAnswered ? ', and a dry run asks nothing' : '';
+    throw new SnapProblem(`the branch is not known${reason}: set PROBARA_BRANCH`);
   }
   if (problem !== undefined) throw new SnapProblem(problem);
   const { nonce, shard, parallel } = fork ? forkJoinOf(given, env) : given;
@@ -591,21 +600,18 @@ async function upload(
         build: {
           commit,
           builtCommit,
-          branch: named.branch,
-          pullRequestNumber: named.pullRequestNumber,
+          ...found,
         },
         options,
         logger,
         secrets,
       });
-  const { branch, pullRequestNumber } = session?.source ?? {
-    branch: named.branch,
-    pullRequestNumber: named.pullRequestNumber,
-  };
+  const { branch, pullRequestNumber } = session?.source ?? found;
+  if (branch === undefined) throw new SnapProblem('the branch is not known: set PROBARA_BRANCH');
   const parentCommits =
     session === undefined
       ? undefined
-      : await historyOf({ ...named, commit, branch }, chosen, {
+      : await historyOf({ ...named, commit, branch, pullRequestNumber }, chosen, {
           cwd,
           logger,
           read: () => (fork ? Promise.resolve({}) : snapProjectBranches(session, options, logger)),

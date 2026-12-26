@@ -405,29 +405,28 @@ describe('detectSnapCiSource', () => {
     });
 
     it.each(['deployment_status', 'deployment'])(
-      'reads the commit of a %s, and the branch GitHub or the environment names',
+      'reads the commit of a %s, whose branch is its environment and never the one GitHub names',
       (event) => {
         const env = { ...onDefault, GITHUB_EVENT_NAME: event, GITHUB_SHA: HEAD };
-        const deployed = (environment: string, production = false) =>
+        const deployed = (environment?: string) =>
           payload({
             repository: { default_branch: 'main' },
-            deployment: { sha: HEAD, environment, production_environment: production },
+            deployment: { sha: HEAD, environment, production_environment: true },
           });
+        const branchOf = (environment?: string, extra = {}) =>
+          detectSnapCiSource({ ...env, ...extra }, deployed(environment)).branch;
 
         expect(
-          detectSnapCiSource({ ...env, GITHUB_REF_NAME: 'feat/cart' }, deployed('Preview')),
-        ).toMatchObject({ headCommit: HEAD, branch: 'feat/cart', defaultBranch: 'main' });
-        const bySha = { ...env, GITHUB_REF: '', GITHUB_REF_NAME: '' };
-        const preview = detectSnapCiSource(bySha, deployed('Preview'));
-        expect(preview).toMatchObject({ headCommit: HEAD, fallbackBranch: 'deployment/Preview' });
-        expect(preview).not.toHaveProperty('branch');
-        const production = detectSnapCiSource(bySha, deployed('Production', true));
-        expect(production).toMatchObject({
-          fallbackBranch: 'deployment/Production',
-          deploysDefault: true,
+          detectSnapCiSource({ ...env, GITHUB_REF_NAME: 'main' }, deployed('Production')),
+        ).toMatchObject({
+          headCommit: HEAD,
+          branch: 'deployment/Production',
+          defaultBranch: 'main',
         });
-        expect(preview).not.toHaveProperty('deploysDefault');
-        expect(detectSnapCiSource(bySha, deployed('main')).fallbackBranch).toBe('deployment/main');
+        expect(branchOf('main', { GITHUB_REF: '', GITHUB_REF_NAME: '' })).toBe('deployment/main');
+        expect(branchOf('Preview – shop: a..b')).toBe('deployment/Preview-–-shop-a-b');
+        expect(branchOf('Preview', { PROBARA_BRANCH: 'feat/cart' })).toBe('feat/cart');
+        expect(branchOf(undefined, { GITHUB_REF_NAME: 'main' })).toBeUndefined();
       },
     );
 

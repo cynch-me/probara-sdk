@@ -8,8 +8,9 @@
 ---
 
 Send Probara Snap screenshots from GitHub Actions without storing a token. A job with the permission `id-token: write`
-signs in with its own identity, and the pull request of a fork as itself, once the Snap settings of the project allow it. On a deployment, a release, a tag or a `repository_dispatch`, Probara answers the
-branch and the pull request of the build.
+signs in with its own identity, and the pull request of a fork as itself, once the Snap settings of the project allow it. On a release, a tag or a `repository_dispatch`, Probara answers the
+branch and the pull request of the build when the job knows none. A `PROBARA_BRANCH` that is not the one of the job is
+refused, not ignored.
 A `PROBARA_API_TOKEN`, an app token or an upload key of the project, is always used first.
 
 A job without a token and with the `snap` option sends only its screenshots, and its log says that the test results

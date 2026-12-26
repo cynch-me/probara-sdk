@@ -490,7 +490,7 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /** @enum {string} */
-        ApiErrorCode: "validation_failed" | "invalid_json" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "service_unavailable" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "payload_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "slack_app_not_configured" | "slack_install_state_invalid" | "slack_install_rejected" | "slack_unavailable" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "snap_oidc_token_invalid" | "snap_oidc_event_unsupported" | "snap_oidc_not_enabled" | "snap_tokenless_unavailable" | "snap_github_run_not_found" | "snap_github_run_not_active" | "snap_commit_mismatch" | "snap_branch_mismatch" | "snap_branch_unresolved" | "snap_pull_request_mismatch" | "snap_project_ambiguous" | "snap_ci_token_mismatch" | "github_app_not_installed" | "image_processing_unavailable" | "waitlist_required" | "password_login_disabled" | "linear_integration_not_found" | "gitlab_integration_not_found" | "bitbucket_integration_not_found" | "azure_devops_integration_not_found" | "linear_issue_creation_in_progress" | "gitlab_issue_creation_in_progress" | "bitbucket_issue_creation_in_progress" | "azure_devops_work_item_creation_in_progress" | "linear_unreachable" | "gitlab_unreachable" | "bitbucket_unreachable" | "azure_devops_unreachable" | "linear_issue_rejected" | "gitlab_token_rejected" | "gitlab_project_not_found" | "gitlab_issue_not_found" | "bitbucket_token_rejected" | "bitbucket_repository_outside_workspace" | "bitbucket_repository_not_found" | "bitbucket_issue_tracker_disabled" | "bitbucket_issue_not_found" | "azure_devops_token_rejected" | "azure_devops_project_not_found" | "azure_devops_work_item_rejected" | "azure_devops_work_item_not_found" | "custom_integration_issue_creation_in_progress" | "custom_integration_rejected" | "custom_integration_answer_invalid" | "custom_integration_unreachable" | "scm_integration_disabled" | "gitlab_unavailable" | "azure_devops_unavailable" | "bitbucket_unavailable" | "github_repository_not_linked" | "github_commit_not_found" | "no_code_mapping" | "codeowners_not_found" | "invalid_reporter" | "reporter_required" | "tracker_token_rejected" | "tracker_permission_denied" | "tracker_issue_not_found" | "tracker_rate_limited" | "tracker_unavailable" | "tracker_address_refused" | "tracker_rejected" | "tracker_issue_already_linked" | "tracker_issue_creation_in_progress";
+        ApiErrorCode: "validation_failed" | "invalid_json" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "service_unavailable" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "payload_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "tracker_token_rejected" | "tracker_permission_denied" | "tracker_issue_not_found" | "tracker_rate_limited" | "tracker_unavailable" | "tracker_address_refused" | "tracker_rejected" | "tracker_issue_already_linked" | "tracker_issue_creation_in_progress" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "slack_app_not_configured" | "slack_install_state_invalid" | "slack_install_rejected" | "slack_unavailable" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "snap_oidc_token_invalid" | "snap_oidc_event_unsupported" | "snap_oidc_not_enabled" | "snap_tokenless_unavailable" | "snap_github_run_not_found" | "snap_github_run_not_active" | "snap_commit_mismatch" | "snap_branch_mismatch" | "snap_branch_unresolved" | "snap_pull_request_mismatch" | "snap_project_ambiguous" | "snap_ci_token_mismatch" | "github_app_not_installed" | "image_processing_unavailable" | "waitlist_required" | "password_login_disabled" | "linear_integration_not_found" | "gitlab_integration_not_found" | "bitbucket_integration_not_found" | "azure_devops_integration_not_found" | "linear_issue_creation_in_progress" | "gitlab_issue_creation_in_progress" | "bitbucket_issue_creation_in_progress" | "azure_devops_work_item_creation_in_progress" | "linear_unreachable" | "gitlab_unreachable" | "bitbucket_unreachable" | "azure_devops_unreachable" | "linear_issue_rejected" | "gitlab_token_rejected" | "gitlab_project_not_found" | "gitlab_issue_not_found" | "bitbucket_token_rejected" | "bitbucket_repository_outside_workspace" | "bitbucket_repository_not_found" | "bitbucket_issue_tracker_disabled" | "bitbucket_issue_not_found" | "azure_devops_token_rejected" | "azure_devops_project_not_found" | "azure_devops_work_item_rejected" | "azure_devops_work_item_not_found" | "custom_integration_issue_creation_in_progress" | "custom_integration_rejected" | "custom_integration_answer_invalid" | "custom_integration_unreachable" | "scm_integration_disabled" | "gitlab_unavailable" | "azure_devops_unavailable" | "bitbucket_unavailable" | "github_repository_not_linked" | "github_commit_not_found" | "no_code_mapping" | "codeowners_not_found" | "invalid_reporter" | "reporter_required";
         ApiTokenUserRef: {
             /** @enum {string} */
             kind: "api_token";
@@ -1168,10 +1168,10 @@ export interface components {
                 ciJob: string | null;
                 buildUrl: string | null;
             } | null;
-            /** @description Only in the answer to a run create from a test plan or a run clone, when the project lets only approved test cases into runs: how many cases of the plan or of the source run were left out because they are not approved. */
-            notApprovedSkippedCount?: number;
             /** @description True when the job of a forked pull request reported it. Its results count nowhere else: no test, defect, release, environment or project changes with them. */
             fromFork?: boolean;
+            /** @description Only in the answer to a run create from a test plan or a run clone, when the project lets only approved test cases into runs: how many cases of the plan or of the source run were left out because they are not approved. */
+            notApprovedSkippedCount?: number;
         };
         RunStatusCounts: {
             passed: number;
@@ -1650,8 +1650,6 @@ export interface components {
             } | null;
             createdAt: number;
             finalizedAt: number | null;
-            /** @description The baseline build this build is compared with. */
-            baseBuildUlid?: string | null;
         };
         SnapCiTokenResponse: {
             /** @description The bearer token, valid for 10 minutes. */
@@ -2129,7 +2127,6 @@ export interface components {
                 name: string;
                 version: string;
             };
-            threshold?: number;
         };
         SnapSettings: {
             /** @description The stored branch; null when not set. */
@@ -2341,6 +2338,7 @@ export interface components {
             };
             /** @description The results to record, 1–500 entries — or none with an `upload`, to finish it, or when `options.close` is true: such a report records nothing and only closes its run (how the final job of a grouped CI run closes it). Across all entries, one report carries at most 10000 result steps (`steps`, every level counted), at most 10000 case steps (`case.steps`) and at most 1000 case tag names (`case.tags`), case steps and tags counted whether or not the entry creates its case; a report over a total is refused with 422 and nothing is written. Send larger batches in chunks that reuse the run the first chunk returned. */
             results: components["schemas"]["ReportResultEntry"][];
+            upload?: components["schemas"]["ReportUploadInput"];
             /** @default {} */
             options?: {
                 /** @default true */
@@ -2351,7 +2349,6 @@ export interface components {
                 /** @description Emails of organization members, 1–20, trimmed and compared ignoring case; a repeated email counts once. Every run case whose result from this report is `failed` (the last entry for the case decides) and that has no assignee is assigned to one of them, round-robin in the order given, following the order of the entries. A run case that already has an assignee keeps it; passed, skipped and blocked run cases are never touched. An email that is not an active member of the organization whose role can execute runs and who can access the project is skipped with one warning that gives only how many did not match; assignment never fails the report. */
                 assignFailedTo?: string[];
             };
-            upload?: components["schemas"]["ReportUploadInput"];
         };
         SubmitReportResponse: {
             run: {
@@ -2365,12 +2362,12 @@ export interface components {
                 created: number;
                 unmatched: number;
             };
-            /** @description What the report skipped without failing — for example a case field it could not resolve (`Unknown field "Sevrity" was skipped`). Present only when there is one; deduplicated, at most 20 items of at most 300 characters, the last one counting those left out. */
-            warnings?: string[];
             /** @description The stored upload; read it with `GET …/stability/uploads/{uploadUlid}`. Null when the report only closed its run. */
             upload: {
                 ulid: string;
             } | null;
+            /** @description What the report skipped without failing — for example a case field it could not resolve (`Unknown field "Sevrity" was skipped`). Present only when there is one; deduplicated, at most 20 items of at most 300 characters, the last one counting those left out. */
+            warnings?: string[];
         };
         /** @enum {string} */
         TestOutcomeStatus: "untested" | "retested" | "passed" | "failed" | "skipped" | "blocked";
@@ -3533,7 +3530,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description No project with this code, or no build can be the baseline there (`not_found`) */
+            /** @description No project with this code, or no build can be the baseline there; when a pattern has more branches than the 10 tried, the message says so and asks for one branch (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;

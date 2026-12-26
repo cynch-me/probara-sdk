@@ -2002,7 +2002,7 @@
             }
           },
           "404": {
-            "description": "No project with this code, or no build can be the baseline there (`not_found`)",
+            "description": "No project with this code, or no build can be the baseline there; when a pattern has more branches than the 10 tried, the message says so and asks for one branch (`not_found`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3202,6 +3202,15 @@
           "github_issue_not_found",
           "github_issue_is_pull_request",
           "github_issue_already_linked",
+          "tracker_token_rejected",
+          "tracker_permission_denied",
+          "tracker_issue_not_found",
+          "tracker_rate_limited",
+          "tracker_unavailable",
+          "tracker_address_refused",
+          "tracker_rejected",
+          "tracker_issue_already_linked",
+          "tracker_issue_creation_in_progress",
           "github_issues_disabled",
           "github_issue_rejected",
           "github_issue_creation_in_progress",
@@ -3281,16 +3290,7 @@
           "no_code_mapping",
           "codeowners_not_found",
           "invalid_reporter",
-          "reporter_required",
-          "tracker_token_rejected",
-          "tracker_permission_denied",
-          "tracker_issue_not_found",
-          "tracker_rate_limited",
-          "tracker_unavailable",
-          "tracker_address_refused",
-          "tracker_rejected",
-          "tracker_issue_already_linked",
-          "tracker_issue_creation_in_progress"
+          "reporter_required"
         ]
       },
       "ApiTokenUserRef": {
@@ -6097,14 +6097,14 @@
               "buildUrl"
             ]
           },
+          "fromFork": {
+            "type": "boolean",
+            "description": "True when the job of a forked pull request reported it. Its results count nowhere else: no test, defect, release, environment or project changes with them."
+          },
           "notApprovedSkippedCount": {
             "type": "integer",
             "minimum": 0,
             "description": "Only in the answer to a run create from a test plan or a run clone, when the project lets only approved test cases into runs: how many cases of the plan or of the source run were left out because they are not approved."
-          },
-          "fromFork": {
-            "type": "boolean",
-            "description": "True when the job of a forked pull request reported it. Its results count nowhere else: no test, defect, release, environment or project changes with them."
           }
         },
         "required": [
@@ -7966,14 +7966,6 @@
               "null"
             ],
             "minimum": 0
-          },
-          "baseBuildUlid": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
-            "description": "The baseline build this build is compared with."
           }
         },
         "required": [
@@ -10174,11 +10166,6 @@
               "version"
             ],
             "description": "The test framework that drove the browser, such as @playwright/test."
-          },
-          "threshold": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 1
           }
         },
         "required": [
@@ -11203,6 +11190,9 @@
             "maxItems": 500,
             "description": "The results to record, 1–500 entries — or none with an `upload`, to finish it, or when `options.close` is true: such a report records nothing and only closes its run (how the final job of a grouped CI run closes it). Across all entries, one report carries at most 10000 result steps (`steps`, every level counted), at most 10000 case steps (`case.steps`) and at most 1000 case tag names (`case.tags`), case steps and tags counted whether or not the entry creates its case; a report over a total is refused with 422 and nothing is written. Send larger batches in chunks that reuse the run the first chunk returned."
           },
+          "upload": {
+            "$ref": "#/components/schemas/ReportUploadInput"
+          },
           "options": {
             "type": "object",
             "properties": {
@@ -11233,9 +11223,6 @@
             },
             "default": {},
             "additionalProperties": false
-          },
-          "upload": {
-            "$ref": "#/components/schemas/ReportUploadInput"
           }
         },
         "required": [
@@ -11297,15 +11284,6 @@
             ],
             "additionalProperties": false
           },
-          "warnings": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "maxLength": 300
-            },
-            "maxItems": 20,
-            "description": "What the report skipped without failing — for example a case field it could not resolve (`Unknown field \"Sevrity\" was skipped`). Present only when there is one; deduplicated, at most 20 items of at most 300 characters, the last one counting those left out."
-          },
           "upload": {
             "type": [
               "object",
@@ -11322,6 +11300,15 @@
             ],
             "additionalProperties": false,
             "description": "The stored upload; read it with `GET …/stability/uploads/{uploadUlid}`. Null when the report only closed its run."
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "maxItems": 20,
+            "description": "What the report skipped without failing — for example a case field it could not resolve (`Unknown field \"Sevrity\" was skipped`). Present only when there is one; deduplicated, at most 20 items of at most 300 characters, the last one counting those left out."
           }
         },
         "required": [

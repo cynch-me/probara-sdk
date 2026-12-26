@@ -414,3 +414,15 @@ describe('failureToResultInput, for the Vitest project of a failure', () => {
     expect(input.identity.parameters).toBeUndefined();
   });
 });
+
+describe('toResultInput with the statuses of an organization', () => {
+  it("names Vitest's own status of a test that did not run, for statusMapping", () => {
+    const nativeOf = (test: Partial<ReportedTest>) =>
+      resultOf(reported(test), context).nativeStatus;
+    expect(nativeOf({ state: 'pending' })).toBe('pending');
+    expect(nativeOf({ state: 'skipped', todo: true })).toBe('todo');
+    expect(nativeOf({ state: 'passed' })).toBeUndefined();
+    expect(nativeOf({ state: 'failed' })).toBeUndefined();
+    expect(nativeOf({ state: 'skipped' })).toBeUndefined();
+  });
+});

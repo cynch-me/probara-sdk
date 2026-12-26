@@ -69,6 +69,20 @@ const read = (events: readonly object[], text = events.map((e) => JSON.stringify
   readBazelBuild(readBazelEvents(Buffer.from(text)), { filePath: 'bep.json', cwd: dir });
 
 describe('readBazelBuild', () => {
+  it('names how Bazel ended a target without a test.xml, for the status mapping', async () => {
+    const { results } = await read([
+      testResult('//shop:slow_test', { status: 'TIMEOUT' }),
+      testSummary('//shop:slow_test', 'TIMEOUT'),
+      testResult('//shop:cart_test', { status: 'FAILED' }),
+      testSummary('//shop:cart_test', 'FAILED'),
+      finished('TESTS_FAILED', 3),
+    ]);
+    expect(results.map(({ status, nativeStatus }) => [status, nativeStatus])).toEqual([
+      ['failed', 'timeout'],
+      ['failed', undefined],
+    ]);
+  });
+
   it('reads the test.xml of a target, whose label is the file of the tests without one', async () => {
     const { results, outsideFailures } = await read([
       testResult('//shop:cart_test', { xml: PASSES }),

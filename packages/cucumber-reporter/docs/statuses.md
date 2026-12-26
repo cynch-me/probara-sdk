@@ -1,7 +1,8 @@
 # Statuses
 
-Every result has one of four statuses: `passed`, `failed`, `skipped` or `blocked`. The formatter
-sends `passed`, `failed` and `skipped`; `blocked` comes from [status mapping](#status-mapping-and-filter).
+The formatter sends every result as `passed`, `failed` or `skipped`. Any other status comes from
+[status mapping](#status-mapping-and-filter) or from a tag of the scenario
+([your organization's statuses](#your-organizations-statuses)).
 
 ## Step statuses
 
@@ -28,6 +29,40 @@ A scenario, or one row of an outline, is:
 `statusMapping` sends a status as another, and `statusFilter` leaves results with those statuses out
 of the report, after the mapping. For example, `PROBARA_STATUS_MAPPING=failed=blocked` and
 `PROBARA_STATUS_FILTER=skipped` send every failed scenario as blocked and send no skipped one.
+
+## Your organization's statuses
+
+Besides `passed`, `failed`, `skipped`, `blocked` and `invalid`, an organization can have result
+statuses of its own. Each has a slug (`known_issue`) and an outcome: a success, a failure or neither.
+Use the slug wherever a status goes.
+
+**With `statusMapping`**, for every scenario: `{ failed: 'known_issue' }`, or
+`PROBARA_STATUS_MAPPING=failed=known_issue`. The status on the left can also be Cucumber's own, in any
+case, which wins over the one it becomes. With `{ failed: 'blocked', undefined: 'not_written' }`, a result
+Cucumber calls `undefined` is sent as `not_written`. These are the ones it has:
+
+- `undefined`: a step has no definition.
+- `pending`: a step returned `pending`.
+- `ambiguous`: more than one definition matches a step.
+- `unknown`: a step has no result.
+
+**From a scenario**, for its own result, whatever Cucumber says: it wins over the mapping.
+A `@probara_status:<slug>` tag sets it. A scenario takes the tag of its Feature, its Rule or its
+Examples too, and the closest one wins:
+
+```gherkin
+@probara_status:known_issue
+Scenario: Pay with an expired card
+```
+
+- The reporter asks Probara for the statuses once per report, and only to send one that is not built
+  in. A slug the organization does not have is named in one warning, with the ones it has, and its
+  results keep their original status.
+- A hidden status is recorded, with a warning.
+- When the statuses cannot be read, the results keep their original status, with one warning.
+- What a status means is its outcome, never its name: the error of a result sent as a success, or
+  as neither, is only in its notes. The exit code does not change, and a quarantined scenario is excused only when
+  its failure is recorded as a failure.
 
 ## Durations
 

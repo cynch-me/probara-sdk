@@ -261,3 +261,22 @@ describe('readMetadata', () => {
     expect(parseStepTitle('Pay [probara:0]')).toBeUndefined();
   });
 });
+
+describe('probara.status()', () => {
+  it('sets the status of the attempt through a probara_status annotation', () => {
+    const { info, helpers, warnings } = setup();
+    expect(helpers.status('known_issue')).toBe(helpers);
+    expect(info.annotations).toEqual([{ type: 'probara_status', description: 'known_issue' }]);
+    expect(info.attachments).toEqual([]);
+    expect(warnings).toEqual([]);
+  });
+
+  it('warns about a value that is not a slug, and sets nothing', () => {
+    const { info, helpers, warnings } = setup();
+    helpers.status('Known issue');
+    expect(info.annotations).toEqual([]);
+    expect(warnings).toEqual([
+      'probara.status() takes the slug of a result status, such as known_issue',
+    ]);
+  });
+});

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { cucumberStepStatus, scenarioStatus } from './gherkin-status.js';
+import {
+  cucumberStepStatus,
+  nativeScenarioStatus,
+  ownStatusOfTags,
+  scenarioStatus,
+} from './gherkin-status.js';
 
 describe('cucumberStepStatus', () => {
   it('maps a passed step to passed, in the JSON and the Cucumber Messages spelling', () => {
@@ -49,5 +54,29 @@ describe('scenarioStatus', () => {
   it('is failed whenever any step failed, whatever the other steps did', () => {
     expect(scenarioStatus(['skipped', 'failed', 'passed'])).toBe('failed');
     expect(scenarioStatus(['failed', 'skipped'])).toBe('failed');
+  });
+});
+
+describe('nativeScenarioStatus', () => {
+  it('is the status Cucumber gives the scenario: the worst of those that decided it, in lowercase', () => {
+    expect(nativeScenarioStatus(['PASSED', 'UNDEFINED', 'SKIPPED'])).toBe('undefined');
+    expect(nativeScenarioStatus(['passed', 'pending', 'skipped'])).toBe('pending');
+    expect(nativeScenarioStatus(['PENDING', 'UNDEFINED'])).toBe('undefined');
+    expect(nativeScenarioStatus(['SKIPPED', 'AMBIGUOUS', 'FAILED'])).toBe('failed');
+    expect(nativeScenarioStatus(['PASSED', 'UNKNOWN'])).toBe('unknown');
+  });
+
+  it('is undefined for a scenario with no status to tell', () => {
+    expect(nativeScenarioStatus([])).toBeUndefined();
+    expect(nativeScenarioStatus([undefined])).toBeUndefined();
+  });
+});
+
+describe('ownStatusOfTags', () => {
+  it('reads the last @probara_status tag, with or without its @', () => {
+    expect(
+      ownStatusOfTags(['@smoke', '@probara_status:flaky', 'probara_status:known_issue']),
+    ).toEqual({ ownStatus: 'known_issue', problems: [] });
+    expect(ownStatusOfTags(['@smoke', '@probara:SHOP-1'])).toEqual({ problems: [] });
   });
 });

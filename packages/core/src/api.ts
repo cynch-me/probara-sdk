@@ -34,8 +34,16 @@ export type ReportOptions = NonNullable<ReportRequest['options']>;
 /** The reporter process a report comes from (`upload`): every report of the process repeats it. */
 export type ReportUpload = NonNullable<ReportRequest['upload']>;
 
-/** Outcome of one test: `passed`, `failed`, `skipped` or `blocked`. */
-export type ResultStatus = ReportResultEntry['status'];
+export type { ResultStatus, StatusOutcome } from './result-statuses.js';
+
+type ListResultStatuses = paths['/api/v1/projects/{projectId}/result-statuses']['get'];
+
+/** The `200` body of the result statuses of a project: the catalog of its organization. */
+export type ResultStatusCatalog =
+  ListResultStatuses['responses'][200]['content']['application/json'];
+
+/** One status of the catalog, built in or added by the organization. */
+export type ResultStatusEntry = ResultStatusCatalog['items'][number];
 
 /** The `201` body of a recorded report. */
 export type ReportResponse = SubmitReport['responses'][201]['content']['application/json'];

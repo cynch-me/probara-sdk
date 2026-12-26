@@ -1,7 +1,7 @@
 /**
  * How the `probara.*` helpers, which run in Playwright's workers, hand metadata to the reporter,
- * which runs in the main process. Case ids travel as `probara_case` annotations (the JUnit import
- * reads them too). Everything else travels as one small attachment per call, named `_probara` and
+ * which runs in the main process. Case ids travel as `probara_case` annotations, and the status of
+ * `probara.status()` as a `probara_status` one (the JUnit import reads them too). Everything else travels as one small attachment per call, named `_probara` and
  * typed {@link METADATA_CONTENT_TYPE}: attachments belong to one attempt (so every retry carries
  * its own), survive blob reports and `merge-reports`, and are never uploaded to Probara.
  * The metadata model and its merge rules are core's; this is the Playwright transport.
@@ -11,6 +11,7 @@ import { readMetadataMessages, type AttemptMetadata } from '@probara/core';
 export {
   CASE_ANNOTATION,
   NO_REPEAT_ANNOTATION,
+  STATUS_ANNOTATION,
   type AttemptMetadata,
   type CaseStep,
   type MetadataMessage,

@@ -57,6 +57,13 @@ export const MAX_STEPS_PER_RESULT = 200;
 /** Levels of a result's step tree; a top-level step is level 1. Stated in the description only. */
 export const MAX_STEP_DEPTH = 10;
 
+/**
+ * The slug of a result status (`status` of an entry): the built-in ones and those an organization
+ * adds, at most 40 characters. An unknown one refuses the whole report with 422.
+ */
+export const RESULT_STATUS_PATTERN = /^[a-z][a-z0-9_-]*$/;
+export const MAX_RESULT_STATUS_LENGTH = 40;
+
 /** The action of a result step or a case step, after trimming (1..2000). */
 export const MAX_STEP_ACTION_LENGTH = 2000;
 

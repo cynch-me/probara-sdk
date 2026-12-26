@@ -295,3 +295,32 @@ describe('toResultInput with the probara.* details of the attempt', () => {
     expect(input).not.toHaveProperty('caseDisplayId');
   });
 });
+
+describe('toResultInput with the statuses of an organization', () => {
+  it("names Jest's own status of a test that did not run, for statusMapping", () => {
+    const nativeOf = (status: 'passed' | 'failed' | 'skipped' | 'pending' | 'todo' | 'disabled') =>
+      toResultInput(FILE, fakeCaseResult(30, { status }), withFile).nativeStatus;
+    expect(nativeOf('pending')).toBe('pending');
+    expect(nativeOf('todo')).toBe('todo');
+    expect(nativeOf('disabled')).toBe('disabled');
+    expect(nativeOf('passed')).toBeUndefined();
+    expect(nativeOf('failed')).toBeUndefined();
+    expect(nativeOf('skipped')).toBeUndefined();
+  });
+
+  it('takes the status of probara.status(), and keeps how Jest ended the test', () => {
+    const input = toResultInput(
+      FILE,
+      fakeCaseResult(30, { status: 'failed' }),
+      withFile,
+      undefined,
+      {
+        ...readMetadataMessages([{ type: 'status', value: 'known_issue' }]),
+        steps: [],
+        caseSteps: [],
+        attachments: [],
+      },
+    );
+    expect(input).toMatchObject({ status: 'failed', ownStatus: 'known_issue' });
+  });
+});

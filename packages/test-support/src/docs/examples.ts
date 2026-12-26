@@ -248,6 +248,8 @@ function langOf(lang: string): string {
 
 /** Why the docs tests would not run a block no example uses, or `undefined` for a command block. */
 function unusedProblem(block: UnusedBlock, languages: ReadonlySet<string>): string | undefined {
+  // A diff compares two versions of a snippet: there is no single program to run.
+  if (block.lang === 'diff' && block.marker === undefined) return undefined;
   const lang = langOf(block.lang);
   const mark = `mark it (${EXAMPLE_MARKERS.join(', ')})`;
   if (COMMAND_LANGUAGES.has(block.lang)) {

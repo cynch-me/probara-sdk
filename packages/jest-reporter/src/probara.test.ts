@@ -555,3 +555,19 @@ describe('probara with a channel that went away', () => {
     expect(probara.step('Pay', () => 1)).toBe(1);
   });
 });
+
+describe('probara.status()', () => {
+  it('sets the status of the running attempt: the last call wins', () => {
+    expect(probara.status('flaky').status('known_issue')).toBe(probara);
+    expect(detailsOf()?.metadata.status).toBe('known_issue');
+    expect(warnings).toEqual([]);
+  });
+
+  it('warns about a value that is not a slug, and sets nothing', () => {
+    probara.status('Known issue');
+    expect(detailsOf()?.metadata.status).toBeUndefined();
+    expect(warnings.map(({ message }) => message)).toEqual([
+      'probara.status() takes the slug of a result status, such as known_issue',
+    ]);
+  });
+});

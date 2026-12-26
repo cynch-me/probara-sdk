@@ -6,7 +6,9 @@
  * with the first issue, like the server refuses a whole request for one field.
  */
 
-const STATUSES = new Set(['passed', 'failed', 'skipped', 'blocked']);
+/** The slug of a result status; whether the organization has it is the fake's to say. */
+const STATUS_SLUG = /^[a-z][a-z0-9_-]{0,39}$/;
+const isStatusSlug = (status: unknown) => typeof status === 'string' && STATUS_SLUG.test(status);
 const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 // eslint-disable-next-line no-control-regex -- the class IS the set the server refuses in a key
 const CONTROL = /[\u0000-\u001f\u007f]/;
@@ -199,7 +201,7 @@ function checkSteps(issues: Issues, steps: unknown, path: string, level: number)
     if (!issues.strict(step, at, keys)) return;
     issues.text(step.action, `${at}.action`, { min: 1, max: 2000, trim: true });
     if (step.action === undefined) issues.add(`${at}.action`, 'is required');
-    if (!STATUSES.has(step.status as string)) issues.add(`${at}.status`, 'is not a status');
+    if (!isStatusSlug(step.status)) issues.add(`${at}.status`, 'is not a status');
     if (step.keyword !== undefined && !STEP_KEYWORDS.has(step.keyword as string)) {
       issues.add(`${at}.keyword`, 'is not a Gherkin keyword');
     }
@@ -444,7 +446,7 @@ function checkEntry(issues: Issues, entry: unknown, path: string): void {
       issues.text(level, `${path}.suitePath[${index}]`, { min: 1, max: 255, trim: true });
     });
   }
-  if (!STATUSES.has(entry.status as string)) issues.add(`${path}.status`, 'is not a status');
+  if (!isStatusSlug(entry.status)) issues.add(`${path}.status`, 'is not a status');
   checkExecution(issues, entry, path);
   issues.integer(entry.durationMs, `${path}.durationMs`);
   issues.text(entry.notes, `${path}.notes`, { max: 4000 });

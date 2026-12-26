@@ -6,6 +6,7 @@
 import { MAX_LINK_URL_LENGTH } from './limits.js';
 import { httpUrlOf } from './links.js';
 import type { CaseStep, MetadataMessage } from './metadata.js';
+import { isStatusSlug } from './result-statuses.js';
 
 /** Values of `probara.parameters()` and `probara.fields()`; numbers and booleans become strings. */
 export type MetadataValues = Record<string, string | number | boolean>;
@@ -23,6 +24,11 @@ export interface MetadataRecorder {
   suite(path: string | readonly string[]): void;
   /** `probara.comment()`: a `comment` message. */
   comment(comment: string): void;
+  /**
+   * `probara.status('known_issue')`: a `status` message, the slug trimmed. The result is sent with
+   * that status whatever the framework and `statusMapping` say; the test run ends as it would.
+   */
+  status(slug: string): void;
   /** `probara.ignore()`: an `ignore` message. */
   ignore(): void;
   /** `probara.noRepeat()`: a `noRepeat` message. */
@@ -113,6 +119,12 @@ export function createMetadataRecorder(
     comment(comment) {
       if (typeof comment !== 'string') warn('probara.comment() takes a string');
       else send({ type: 'comment', value: comment });
+    },
+    status(slug) {
+      const given: unknown = typeof slug === 'string' ? slug.trim() : slug;
+      if (!isStatusSlug(given)) {
+        warn('probara.status() takes the slug of a result status, such as known_issue');
+      } else send({ type: 'status', value: given });
     },
     ignore() {
       send({ type: 'ignore' });

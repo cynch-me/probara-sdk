@@ -8,6 +8,7 @@ import {
   extractTitlePathCaseIds,
   linkedCaseIds,
   metadataResultFields,
+  nativeStatusField,
   nativeTagsOf,
   normalizeTestFile,
   type ResultStatus,
@@ -55,6 +56,11 @@ export function statusOf(outcome: CypressOutcome): ResultStatus {
   if (outcome === 'pass') return 'passed';
   if (outcome === 'pending') return 'skipped';
   return 'failed';
+}
+
+/** Cypress's own name of an outcome that has no status of its own, for `statusMapping`. */
+function nativeNameOf(outcome: CypressOutcome): string | undefined {
+  return outcome === 'retry' || outcome === 'pending' ? outcome : undefined;
 }
 
 /**
@@ -119,6 +125,7 @@ export function toResultInput(
     identity:
       Object.keys(framework).length === 0 ? identity : { ...identity, parameters: framework },
     status: statusOf(test.outcome),
+    ...nativeStatusField(nativeNameOf(test.outcome)),
     suitePath,
     file: relativeFile(path, context.rootDir),
     ...(typeof test.attempt === 'number' ? { attempt: test.attempt } : {}),

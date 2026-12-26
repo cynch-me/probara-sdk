@@ -159,7 +159,8 @@ Fix the file: Vitest's own output shows the error in full.
 ## Status mapping and filter
 
 `statusMapping` sends a status as another; `statusFilter` sends no result with the given statuses,
-after the mapping. Both take `passed`, `failed`, `skipped` and `blocked`:
+after the mapping. Both take the slugs of the statuses of the organization: `passed`, `failed`,
+`skipped`, `blocked`, `invalid`, and [its own](#your-organizations-statuses):
 
 <!-- project: mapping, exit: 1 -->
 
@@ -198,10 +199,48 @@ $ npx vitest run
 ```
 
 As variables: `PROBARA_STATUS_MAPPING=failed=blocked,skipped=passed` and
-`PROBARA_STATUS_FILTER=skipped,blocked`. A value that is not a status, or a status mapped twice, is
+`PROBARA_STATUS_FILTER=skipped,blocked`. A value that cannot be a slug, or a status mapped twice, is
 a configuration problem that turns reporting off. `statusFilter: ['skipped']` leaves out todo tests
 too: they are skipped results. The mapping changes what Probara records only: Vitest's exit code
 stays the tests' own.
+
+## Your organization's statuses
+
+Besides `passed`, `failed`, `skipped`, `blocked` and `invalid`, an organization can have result
+statuses of its own. Each has a slug (`known_issue`) and an outcome: a success, a failure or neither.
+Use the slug wherever a status goes.
+
+**With `statusMapping`**, for every test: `{ failed: 'known_issue' }`, or
+`PROBARA_STATUS_MAPPING=failed=known_issue`. The status on the left can also be Vitest's own, in any
+case, which wins over the one it becomes. With `{ failed: 'blocked', todo: 'not_written' }`, a result
+Vitest calls `todo` is sent as `not_written`. These are the ones it has:
+
+- `todo`: `test.todo`.
+- `pending`: a test Vitest never started, after `--bail` or Ctrl-C.
+
+**From a test**, for its own result, whatever Vitest says: it wins over the mapping.
+`probara.status()` sets it:
+
+<!-- project: own-status, exit: 1 -->
+
+```ts
+import { probara } from '@probara/vitest-reporter';
+import { expect, test } from 'vitest';
+
+test('pays with an expired card', () => {
+  probara.status('known_issue');
+  expect(true).toBe(false);
+});
+```
+
+- The reporter asks Probara for the statuses once per report, and only to send one that is not built
+  in. A slug the organization does not have is named in one warning, with the ones it has, and its
+  results keep their original status.
+- A hidden status is recorded, with a warning.
+- When the statuses cannot be read, the results keep their original status, with one warning.
+- What a status means is its outcome, never its name: the error of a result sent as a success, or
+  as neither, is only in its notes. The exit code does not change, and a quarantined test is excused only when
+  its failure is recorded as a failure.
 
 ## See also
 

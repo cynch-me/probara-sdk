@@ -10,6 +10,7 @@ import {
   hasFileExtension,
   linkedCaseIds,
   metadataResultFields,
+  nativeStatusField,
   nativeTagsOf,
   type AttachmentInput,
   type ChannelLine,
@@ -290,6 +291,7 @@ export function toResultInput(
     identity:
       Object.keys(framework).length === 0 ? identity : { ...identity, parameters: framework },
     status: statusOf(test.state),
+    ...nativeStatusField(test.todo ? 'todo' : test.state),
     ...metadataFields,
     ...(Object.keys(own).length === 0 ? {} : { parameters: own }),
     file: test.file,

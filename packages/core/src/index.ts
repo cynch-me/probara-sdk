@@ -30,6 +30,9 @@ export type {
   StabilityPolicyPage,
   StabilityPolicyRequest,
   ResultStatus,
+  ResultStatusCatalog,
+  ResultStatusEntry,
+  StatusOutcome,
   RunCaseKey,
   ListSnapBuildDiffsQuery,
   ListSnapBuildsQuery,
@@ -299,7 +302,12 @@ export {
   type StatusRules,
   type UrlTemplateSettingResolution,
 } from './config.js';
-export { cucumberStepStatus, scenarioStatus } from './gherkin-status.js';
+export {
+  cucumberStepStatus,
+  nativeScenarioStatus,
+  ownStatusOfTags,
+  scenarioStatus,
+} from './gherkin-status.js';
 export { isStepKeyword, tableText } from './gherkin-steps.js';
 export * from './limits.js';
 export { issueLink, type ResultLink } from './links.js';
@@ -310,6 +318,7 @@ export {
   NO_REPEAT_ANNOTATION,
   emptyMetadata,
   readMetadataMessages,
+  STATUS_ANNOTATION,
   type AttemptMetadata,
   type CaseStep,
   type MetadataLink,
@@ -350,6 +359,7 @@ export {
   type TestResultInput,
   type TestStepInput,
 } from './result.js';
+export { isResultStatus, isStatusSlug, nativeStatusField } from './result-statuses.js';
 export {
   createReporter,
   previewQuarantine,

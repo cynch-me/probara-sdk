@@ -45,6 +45,17 @@ describe('createMetadataRecorder', () => {
     ]);
   });
 
+  it('hands the slug of probara.status() to the sink, and warns about anything else', () => {
+    const { messages, warnings, recorder } = setup();
+    recorder.status(' known_issue ');
+    recorder.status('Known issue');
+    loose(recorder).status?.(3);
+
+    expect(messages).toEqual([{ type: 'status', value: 'known_issue' }]);
+    const line = 'probara.status() takes the slug of a result status, such as known_issue';
+    expect(warnings).toEqual([line, line]);
+  });
+
   it('turns numbers and booleans of parameters and fields into strings', () => {
     const { messages, recorder } = setup();
     recorder.parameters({ browser: 'chromium', retries: 2, headless: true });

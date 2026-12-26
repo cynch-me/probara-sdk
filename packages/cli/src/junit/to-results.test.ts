@@ -386,3 +386,49 @@ describe('junitToResults', () => {
     ]);
   });
 });
+
+describe('junitToResults with the statuses of an organization', () => {
+  const read = (testcase: string, options = {}) =>
+    junitToResults(`<testsuite name="s">${testcase}</testsuite>`, {
+      filePath: 'report.xml',
+      ...options,
+    });
+
+  it('names what the report says of a test that did not pass, for the status mapping', () => {
+    const { results } = read(
+      `<testcase name="fails"><failure message="no"/></testcase>
+<testcase name="breaks"><error message="no"/></testcase>
+<testcase name="is off" status="notrun"/>
+<testcase name="is disabled" status="disabled"/>
+<testcase name="is skipped"><skipped/></testcase>
+<testcase name="passes" status="run"/>`,
+    );
+    expect(results.map(({ nativeStatus }) => nativeStatus)).toEqual([
+      'failure',
+      'error',
+      'notrun',
+      'disabled',
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it('takes the status of a probara_status property for how the test ended', () => {
+    const property = (value: string) =>
+      `<properties><property name="probara_status" value="${value}"/></properties>`;
+    const { results, warnings } = read(
+      `<testcase name="is known">${property('known_issue')}<failure message="no"/></testcase>
+<testcase name="is flaky">${property('flaky')}<flakyFailure message="no"/></testcase>
+<testcase name="is wrong">${property('Known issue')}</testcase>`,
+    );
+    expect(results.map(({ status, ownStatus }) => [status, ownStatus])).toEqual([
+      ['failed', 'known_issue'],
+      ['failed', undefined],
+      ['passed', 'flaky'],
+      ['passed', undefined],
+    ]);
+    expect(warnings).toEqual([
+      'report.xml: ignored the probara_status property of "is wrong": it is not the slug of a result status, such as known_issue',
+    ]);
+  });
+});

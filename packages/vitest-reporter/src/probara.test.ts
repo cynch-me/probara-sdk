@@ -253,6 +253,7 @@ interface JestProbara {
   title(title: string): JestProbara;
   suite(path: string | readonly string[]): JestProbara;
   comment(comment: string): JestProbara;
+  status(slug: string): JestProbara;
   ignore(): JestProbara;
   noRepeat(): JestProbara;
   parameters(parameters: ProbaraValues): JestProbara;
@@ -276,6 +277,7 @@ describe('probara.* against the Jest reporter', () => {
       'link',
       'noRepeat',
       'parameters',
+      'status',
       'step',
       'suite',
       'tags',
@@ -384,5 +386,24 @@ describe('probara.attach() in a running test', () => {
     expect(notesOf(test)).toEqual([
       'probara.attach() could not attach "receipt": this run has no attachments folder',
     ]);
+  });
+});
+
+describe('probara.status()', () => {
+  it('sets the status of the running test: the last call wins', () => {
+    const test = taskNamed('is known');
+    runWith(test);
+    expect(probara.status('flaky').status('known_issue')).toBe(probara);
+    expect(detailsOfTest(test).metadata.status).toBe('known_issue');
+  });
+
+  it('warns about a value that is not a slug, and sets nothing', () => {
+    const test = taskNamed('is wrong');
+    runWith(test);
+    probara.status('Known issue');
+    expect(detailsOfTest(test).metadata.status).toBeUndefined();
+    expect(JSON.stringify([warnings(), linesOf(test)])).toContain(
+      'probara.status() takes the slug of a result status, such as known_issue',
+    );
   });
 });

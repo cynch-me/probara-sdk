@@ -23,6 +23,7 @@ export {
   NO_REPEAT_ANNOTATION,
   emptyMetadata,
   readMetadataMessages,
+  STATUS_ANNOTATION,
   type AttemptMetadata,
   type CaseStep,
   type MetadataLink,

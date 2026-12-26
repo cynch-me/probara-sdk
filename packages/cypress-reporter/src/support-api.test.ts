@@ -819,3 +819,53 @@ describe('the helpers of a browser', () => {
 function probaraStep(fake: FakeBrowser, title: string): void {
   fake.helpers().step(title);
 }
+
+describe('probara.status()', () => {
+  it('says the last status again when the test ended, for the commands a failure left unrun', () => {
+    const fake = browser();
+    installSupport(fake.context);
+    fake.beforeEach();
+    fake.helpers().status('flaky').status('known_issue').comment('from the cart');
+    fake.sent.length = 0;
+
+    fake.afterEach();
+
+    expect(linesOf(fake, 'message')).toEqual([
+      {
+        file: SPEC,
+        test: TEST,
+        type: 'message',
+        message: { type: 'status', value: 'known_issue' },
+      },
+    ]);
+  });
+
+  it('says nothing after a test that set no status', () => {
+    const fake = browser();
+    installSupport(fake.context);
+    fake.beforeEach();
+    fake.helpers().status('known_issue');
+    fake.afterEach();
+    fake.beforeEach();
+    fake.sent.length = 0;
+
+    fake.afterEach();
+
+    expect(fake.sent).toEqual([]);
+  });
+
+  it('sends the status of the running test, and warns about a value that is not a slug', () => {
+    const fake = browser();
+    installSupport(fake.context);
+    fake.beforeEach();
+
+    fake.helpers().status('known_issue').status('Known issue');
+
+    expect(linesOf(fake, 'message').map(({ message }) => message)).toEqual([
+      { type: 'status', value: 'known_issue' },
+    ]);
+    expect(linesOf(fake, 'warning').map(({ message }) => message)).toEqual([
+      'probara.status() takes the slug of a result status, such as known_issue',
+    ]);
+  });
+});

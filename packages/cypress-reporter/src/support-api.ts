@@ -164,6 +164,11 @@ export interface Probara {
   suite(path: string | readonly string[]): Probara;
   /** A comment, written first in the notes of the result, before the error. */
   comment(comment: string): Probara;
+  /**
+   * The status the result is sent with, by its slug in the organization (`'known_issue'`), whatever
+   * the test does: it wins over `statusMapping`. The last call wins.
+   */
+  status(slug: string): Probara;
   /** Leaves this attempt out: it is not reported. */
   ignore(): Probara;
   /**
@@ -505,6 +510,12 @@ export function createProbara(
       });
       return probara;
     },
+    status(slug) {
+      guarded('status', () => {
+        recorder.status(slug);
+      });
+      return probara;
+    },
     ignore() {
       guarded('ignore', () => {
         recorder.ignore();
@@ -810,7 +821,31 @@ export function installSupport(context: SupportContext): void {
       return found;
     };
     let repeats: NewTestRepeats | undefined;
-    context.publish(createProbara(context, settings, (message) => repeats?.told(message)));
+    /** The status the running test set last: said again when it ends (see {@link repeatStatus}). */
+    let lastStatus: BrowserLine | undefined;
+    context.publish(
+      createProbara(context, settings, (message) => {
+        if (message.type === 'status') {
+          lastStatus = { ...identityOf(context), type: 'message', message };
+        }
+        repeats?.told(message);
+      }),
+    );
+    /**
+     * A test that throws in the browser drops the commands it had queued, the task that carries its
+     * status among them, so the status is sent once more where commands still run. It is the same
+     * line, and the last one wins, so a status that did arrive does not change.
+     */
+    const repeatStatus = (): void => {
+      const line = lastStatus;
+      lastStatus = undefined;
+      if (line === undefined || settings() === undefined) return;
+      try {
+        context.cy()?.task('probara', { kind: 'line', line }, { log: false });
+      } catch {
+        // The status of this test is lost, never the test.
+      }
+    };
     installSnapCommand(context, settings, identityOf);
     /** What the settings ask for, turned on once, wherever they are first read. */
     let turned = false;
@@ -847,6 +882,7 @@ export function installSupport(context: SupportContext): void {
     }
     hooks.before(check);
     hooks.beforeEach(check);
+    hooks.afterEach(repeatStatus);
   } catch {
     // The helpers are off for this spec; the reporter, its screenshots and its video never need them.
   }

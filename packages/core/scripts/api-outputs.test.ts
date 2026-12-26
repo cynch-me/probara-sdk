@@ -36,6 +36,12 @@ function publishedSpec(): OpenApiDocument {
         },
         get: { operationId: 'listRuns', responses: { '200': { description: 'ok' } } },
       },
+      '/api/v1/projects/{projectId}/result-statuses': {
+        get: {
+          operationId: 'listResultStatuses',
+          responses: { '200': { description: 'Result statuses' } },
+        },
+      },
       '/api/v1/runs/{runUlid}/close': {
         post: {
           operationId: 'closeRun',
@@ -195,6 +201,7 @@ describe('renderApiOutputs', () => {
     expect(Object.keys(spec.paths)).toEqual([
       '/api/v1/projects/{projectId}/gherkin-sync',
       '/api/v1/projects/{projectId}/reports',
+      '/api/v1/projects/{projectId}/result-statuses',
       '/api/v1/projects/{projectId}/runs',
       '/api/v1/projects/{projectId}/snap/builds',
       '/api/v1/projects/{projectId}/snap/builds/{buildUlid}',
@@ -280,7 +287,7 @@ describe('renderApiOutputs', () => {
     expect(types).toContain('close?: boolean');
   });
 
-  it('asks for the report, run creation, run close, result attachment, run case key, stability, Gherkin sync and Snap operations', () => {
+  it('asks for the report, run creation, run close, result attachment, run case key, stability, result status, Gherkin sync and Snap operations', () => {
     expect(API_OPERATIONS).toEqual([
       { path: '/api/v1/projects/{projectId}/reports', method: 'post' },
       { path: '/api/v1/projects/{projectId}/runs', method: 'post' },
@@ -291,6 +298,7 @@ describe('renderApiOutputs', () => {
       { path: '/api/v1/projects/{projectId}/stability/ci-policy', method: 'post' },
       { path: '/api/v1/projects/{projectId}/stability/ci-known-tests', method: 'get' },
       { path: '/api/v1/public/stability/fork-credentials', method: 'post' },
+      { path: '/api/v1/projects/{projectId}/result-statuses', method: 'get' },
       { path: '/api/v1/projects/{projectId}/gherkin-sync', method: 'post' },
       { path: '/api/v1/projects/{projectId}/snap/settings', method: 'get' },
       { path: '/api/v1/projects/{projectId}/snap/builds', method: 'post' },

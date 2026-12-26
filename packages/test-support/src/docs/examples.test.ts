@@ -89,6 +89,10 @@ describe('unusedProblems', () => {
     ).toEqual([]);
   });
 
+  it('lets a diff through: it compares two versions of a snippet', () => {
+    expect(problemsOf("```diff\n- test('a');\n+ test('b');\n```\n")).toEqual([]);
+  });
+
   it.each([
     [
       'a block with a detached marker',

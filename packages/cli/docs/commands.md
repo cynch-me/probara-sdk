@@ -356,11 +356,12 @@ Options:
   --error-status <status>          Status of a testcase with an <error>
                                    values: failed, blocked
                                    default: failed
-  --status-mapping <from=to>       Send the results of one status with another, such as
-                                   failed=blocked (repeatable, or comma-separated)
-                                   env: PROBARA_STATUS_MAPPING
-  --status-filter <status>         Send no result with this status, after --status-mapping
+  --status-mapping <from=to>       Send the results of a status, or of a word of the report such as
+                                   error, with the slug of another, such as failed=known_issue
                                    (repeatable, or comma-separated)
+                                   env: PROBARA_STATUS_MAPPING
+  --status-filter <status>         Send no result with this status (its slug), after
+                                   --status-mapping (repeatable, or comma-separated)
                                    env: PROBARA_STATUS_FILTER
   --assign-failed-to <email>       Assign failed results without an assignee to this member, in turn
                                    (repeatable, or comma-separated)
@@ -579,11 +580,12 @@ Options:
   --error-status <status>          Status of a testcase with an <error>
                                    values: failed, blocked
                                    default: failed
-  --status-mapping <from=to>       Send the results of one status with another, such as
-                                   failed=blocked (repeatable, or comma-separated)
-                                   env: PROBARA_STATUS_MAPPING
-  --status-filter <status>         Send no result with this status, after --status-mapping
+  --status-mapping <from=to>       Send the results of a status, or of a word of the report such as
+                                   error, with the slug of another, such as failed=known_issue
                                    (repeatable, or comma-separated)
+                                   env: PROBARA_STATUS_MAPPING
+  --status-filter <status>         Send no result with this status (its slug), after
+                                   --status-mapping (repeatable, or comma-separated)
                                    env: PROBARA_STATUS_FILTER
   --assign-failed-to <email>       Assign failed results without an assignee to this member, in turn
                                    (repeatable, or comma-separated)
@@ -805,11 +807,12 @@ Options:
   --[no-]attachments            Upload the files the reports reference
                                 env: PROBARA_UPLOAD_ATTACHMENTS
                                 default: true
-  --status-mapping <from=to>    Send the results of one status with another, such as failed=blocked
+  --status-mapping <from=to>    Send the results of a status, or of a word of the report such as
+                                error, with the slug of another, such as failed=known_issue
                                 (repeatable, or comma-separated)
                                 env: PROBARA_STATUS_MAPPING
-  --status-filter <status>      Send no result with this status, after --status-mapping (repeatable,
-                                or comma-separated)
+  --status-filter <status>      Send no result with this status (its slug), after --status-mapping
+                                (repeatable, or comma-separated)
                                 env: PROBARA_STATUS_FILTER
   --assign-failed-to <email>    Assign failed results without an assignee to this member, in turn
                                 (repeatable, or comma-separated)
@@ -1049,11 +1052,12 @@ Options:
                                    env: PROBARA_CLOSE_RUN
                                    default: true for a new run, false for an existing one
                                    (--run-ulid)
-  --status-mapping <from=to>       Send the results of one status with another, such as
-                                   failed=blocked (repeatable, or comma-separated)
-                                   env: PROBARA_STATUS_MAPPING
-  --status-filter <status>         Send no result with this status, after --status-mapping
+  --status-mapping <from=to>       Send the results of a status, or of a word of the report such as
+                                   error, with the slug of another, such as failed=known_issue
                                    (repeatable, or comma-separated)
+                                   env: PROBARA_STATUS_MAPPING
+  --status-filter <status>         Send no result with this status (its slug), after
+                                   --status-mapping (repeatable, or comma-separated)
                                    env: PROBARA_STATUS_FILTER
   --assign-failed-to <email>       Assign failed results without an assignee to this member, in turn
                                    (repeatable, or comma-separated)
@@ -1299,11 +1303,12 @@ Options:
   --error-status <status>          Status of a testcase with an <error>
                                    values: failed, blocked
                                    default: failed
-  --status-mapping <from=to>       Send the results of one status with another, such as
-                                   failed=blocked (repeatable, or comma-separated)
-                                   env: PROBARA_STATUS_MAPPING
-  --status-filter <status>         Send no result with this status, after --status-mapping
+  --status-mapping <from=to>       Send the results of a status, or of a word of the report such as
+                                   error, with the slug of another, such as failed=known_issue
                                    (repeatable, or comma-separated)
+                                   env: PROBARA_STATUS_MAPPING
+  --status-filter <status>         Send no result with this status (its slug), after
+                                   --status-mapping (repeatable, or comma-separated)
                                    env: PROBARA_STATUS_FILTER
   --assign-failed-to <email>       Assign failed results without an assignee to this member, in turn
                                    (repeatable, or comma-separated)
@@ -1519,11 +1524,12 @@ Options:
                                    env: PROBARA_CLOSE_RUN
                                    default: true for a new run, false for an existing one
                                    (--run-ulid)
-  --status-mapping <from=to>       Send the results of one status with another, such as
-                                   failed=blocked (repeatable, or comma-separated)
-                                   env: PROBARA_STATUS_MAPPING
-  --status-filter <status>         Send no result with this status, after --status-mapping
+  --status-mapping <from=to>       Send the results of a status, or of a word of the report such as
+                                   error, with the slug of another, such as failed=known_issue
                                    (repeatable, or comma-separated)
+                                   env: PROBARA_STATUS_MAPPING
+  --status-filter <status>         Send no result with this status (its slug), after
+                                   --status-mapping (repeatable, or comma-separated)
                                    env: PROBARA_STATUS_FILTER
   --assign-failed-to <email>       Assign failed results without an assignee to this member, in turn
                                    (repeatable, or comma-separated)

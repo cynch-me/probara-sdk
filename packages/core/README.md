@@ -81,26 +81,28 @@ The reporter API:
 
 ### `TestResultInput`
 
-| Field            | Required | Notes                                                                                       |
-| ---------------- | -------- | ------------------------------------------------------------------------------------------- |
-| `identity`       | yes      | `{ file?, titlePath, parameters? }`: the key comes from `file` and `titlePath`              |
-| `status`         | yes      | `passed`, `failed`, `skipped` or `blocked`                                                  |
-| `caseDisplayId`  | no       | Explicit link such as `PRB-12`. The server treats it as authoritative.                      |
-| `caseDisplayIds` | no       | More links: the result is sent once per case (see [several cases](#one-test-several-cases)) |
-| `automationKey`  | no       | Replaces the built key (see below)                                                          |
-| `title`          | no       | Title of a created case. Defaults to the last title segment.                                |
-| `line`           | no       | The line of the file the test begins at: only the summary has it, it is never sent          |
-| `suitePath`      | no       | Suites of a created case. Defaults to the file, then the describes.                         |
-| `durationMs`     | no       | Rounded, never negative                                                                     |
-| `startedAt`      | no       | `Date`, ISO string or epoch ms, sent as `executedAt` (see below)                            |
-| `error`          | no       | A string or `{ message?, stack? }`, or a list of them in order, written into the notes      |
-| `comment`        | no       | A comment, written first in the notes, before the error                                     |
-| `notes`          | no       | Extra text, added after the error                                                           |
-| `attachments`    | no       | Files `{ name?, fileName?, contentType?, path?, body? }` (see [Attachments](#attachments))  |
-| `parameters`     | no       | `{ browser: 'chromium' }`: sent with the result, never part of the key (see below)          |
-| `steps`          | no       | The step tree (see [steps](#steps-parameters-and-the-created-case))                         |
-| `case`           | no       | `{ description?, tags?, fields?, steps? }` of a case the report creates (tags: of any case) |
-| `links`          | no       | `[{ url, name? }]`: an issue, a TMS page, a build log (see [links](#links))                 |
+| Field            | Required | Notes                                                                                                                               |
+| ---------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `identity`       | yes      | `{ file?, titlePath, parameters? }`: the key comes from `file` and `titlePath`                                                      |
+| `status`         | yes      | How the framework ended the test: `passed`, `failed`, `skipped`, `blocked` or `invalid`                                             |
+| `nativeStatus`   | no       | The framework's own name of that status (`timedOut`), which `statusMapping` looks up first ([statuses](#status-mapping-and-filter)) |
+| `ownStatus`      | no       | The slug of the status the test set for itself. It wins over `statusMapping`.                                                       |
+| `caseDisplayId`  | no       | Explicit link such as `PRB-12`. The server treats it as authoritative.                                                              |
+| `caseDisplayIds` | no       | More links: the result is sent once per case (see [several cases](#one-test-several-cases))                                         |
+| `automationKey`  | no       | Replaces the built key (see below)                                                                                                  |
+| `title`          | no       | Title of a created case. Defaults to the last title segment.                                                                        |
+| `line`           | no       | The line of the file the test begins at: only the summary has it, it is never sent                                                  |
+| `suitePath`      | no       | Suites of a created case. Defaults to the file, then the describes.                                                                 |
+| `durationMs`     | no       | Rounded, never negative                                                                                                             |
+| `startedAt`      | no       | `Date`, ISO string or epoch ms, sent as `executedAt` (see below)                                                                    |
+| `error`          | no       | A string or `{ message?, stack? }`, or a list of them in order, written into the notes                                              |
+| `comment`        | no       | A comment, written first in the notes, before the error                                                                             |
+| `notes`          | no       | Extra text, added after the error                                                                                                   |
+| `attachments`    | no       | Files `{ name?, fileName?, contentType?, path?, body? }` (see [Attachments](#attachments))                                          |
+| `parameters`     | no       | `{ browser: 'chromium' }`: sent with the result, never part of the key (see below)                                                  |
+| `steps`          | no       | The step tree (see [steps](#steps-parameters-and-the-created-case))                                                                 |
+| `case`           | no       | `{ description?, tags?, fields?, steps? }` of a case the report creates (tags: of any case)                                         |
+| `links`          | no       | `[{ url, name? }]`: an issue, a TMS page, a build log (see [links](#links))                                                         |
 
 #### Steps, parameters and the created case
 
@@ -194,14 +196,14 @@ What the official adapters do around `createReporter`, so a new one behaves the 
 `summaryLine()` is the line to log at info before `complete()`, while the reporter is `enabled`
 (core logs the results file it writes instead):
 `Sending 3 results of 2 tests (1 passed, 1 failed, 0 skipped, 1 blocked); 1 left out by statusFilter; 1 ignored with probara.ignore(); 1 linked only to cases of unlisted projects`.
-It counts the statuses core sends (after `statusMapping`), every attempt of a test as one test, and
+It counts the statuses core would send (after `statusMapping`), the organization's own after the four, every attempt of a test as one test, and
 says nothing when nothing was counted. `warnOnce` warns about a problem the first time, `(first seen
 in "pays"; repeats are logged at debug)`, then logs it at debug.
 
 ### What a test says about itself (`probara.*`)
 
 The official adapters give tests the same helpers (`probara.id()`, `title()`, `suite()`,
-`comment()`, `ignore()`, `noRepeat()`, `parameters()`, `tags()`, `fields()`, `step()`, and, where the adapter
+`comment()`, `status()`, `ignore()`, `noRepeat()`, `parameters()`, `tags()`, `fields()`, `step()`, and, where the adapter
 offers them, `link()` and `issue()`). Each call is one
 `MetadataMessage` (`{ type: 'title', value: 'Pays with a card' }`), which the adapter carries as
 JSON from the test to the reporter however its framework allows. `readMetadataMessages(messages)`
@@ -213,6 +215,7 @@ merges the messages of one attempt, in call order, into its `AttemptMetadata`:
 | `title`      | The last non-blank one wins                                                       |
 | `suite`      | The last non-empty list wins (`suitePath`); blank levels are dropped              |
 | `comment`    | The last non-blank one wins                                                       |
+| `status`     | The last slug wins (`status`), sent as `ownStatus`                                |
 | `ignore`     | `ignored: true`: the attempt is not reported                                      |
 | `noRepeat`   | `noRepeat: true`: the test runs once, new or not                                  |
 | `parameters` | Merged by name, the last value wins                                               |
@@ -228,7 +231,8 @@ pass `undefined` for a message whose JSON could not be parsed. `applyMetadataMes
 message)` merges one message and says whether it was well formed, for an adapter with messages of
 its own. `CASE_ANNOTATION` is `probara_case`, the Playwright annotation and JUnit property that
 link a test to cases; `NO_REPEAT_ANNOTATION` is `probara_no_repeat`, the Playwright annotation of a test
-that is never repeated.
+that is never repeated; `STATUS_ANNOTATION` is `probara_status`, the annotation and property that hold the
+slug of the status a test sets.
 
 `createMetadataRecorder(sink, warn)` gives an adapter the checks of those helpers, so every adapter
 accepts the same arguments and warns with the same words. Each call becomes one well-formed
@@ -532,14 +536,27 @@ createReporter({
 });
 ```
 
+A key is one of the statuses every organization has (`passed`, `failed`, `skipped`, `blocked`,
+`invalid`), or the framework's own name of a status (`nativeStatus`: `timedOut`, `todo`), in any case.
+The framework's name wins over the status it became. A value, and an entry of `statusFilter`, is the
+slug of any status of the organization: `{ failed: 'known_issue', timedOut: 'environment' }`. A result
+with an `ownStatus` is sent with it, whatever the mapping says.
+
 The same as variables: `PROBARA_STATUS_MAPPING=failed=blocked,skipped=passed` and
-`PROBARA_STATUS_FILTER=passed` (comma-separated, trimmed, in any case). Both take the four statuses
-`passed`, `failed`, `skipped` and `blocked`. An unknown status, an entry that is not
-`<status>=<status>`, or a status mapped twice is an invalid value: reporting is off with a problem.
+`PROBARA_STATUS_FILTER=passed` (comma-separated, trimmed, in any case). A value that cannot be a slug
+(a lowercase letter, then lowercase letters, digits, `_` or `-`), an entry that is not `<status>=<slug>`, or a status mapped twice is an
+invalid value: reporting is off with a problem. A status on the left that no framework uses (`faild`) is a
+warning.
+
+Before it sends a status that is not built in, core reads the organization's statuses, once per report. A slug
+the organization does not have is named in one warning, with the ones it has, and its results are sent with
+their original status. So are all of them, with one warning, when the statuses cannot be read. A hidden status is recorded, and Probara warns about it. What a status means is its outcome
+(`success`, `failure` or `none`), never its slug: only a result sent as a failure carries its error and output,
+and quarantine excuses only a failure that Probara recorded as one.
 Filtered results are counted in the summary's `filtered` (one per case) and logged at info; they
 upload no attachment.
 
-`applyStatusRules(status, config)` gives `{ status, filtered }` for one status, for an adapter
+`applyStatusRules(status, config, { nativeStatus, ownStatus })` gives `{ status, filtered }` for one result, for an adapter
 that prints what would be sent (the CLI's dry run does).
 
 `createReporter` also accepts test seams: `logger`, `env`, `fetch`, `sleep`, `random` and `now`.
@@ -729,7 +746,7 @@ into the same runs.
   run to create (`name`, `tags`, ...), and `close`: whether to close the run of each project
   (`{ "SHOP": true, "WEB": false }`, read back as `closeRuns`), so the runs the reporter created
   are closed and the ones it reused stay open. Each result is the
-  `TestResultInput` the adapter gave, one per case, with its own status (`statusMapping` applies
+  `TestResultInput` the adapter gave, one per case, with its original status (`statusMapping` applies
   when the file is sent). An in-memory `body`, and a copy of a `temporary` file (one the adapter
   removes after the run), are written to `<file name>-attachments/` next to the file. The files of
   that folder, those of steps too, are referenced relative to the file, with `/`
@@ -1028,9 +1045,13 @@ staged refs to the result at positions `0..n-1`.
 | `tableText(rows)`                                | A Gherkin Data Table as lines of pipes (`\| a \| b \|`), the data of a step                                                                                                  |
 | `cucumberStepStatus(status)`                     | A Cucumber step status, in the JSON or the Messages spelling, as a result status                                                                                             |
 | `scenarioStatus(statuses)`                       | A scenario's status from its steps and failed hooks: failed, else skipped, else passed                                                                                       |
+| `nativeScenarioStatus(statuses)`                 | Cucumber's own name of a scenario's status (`undefined`, `pending`), from its steps and failed hooks                                                                         |
+| `ownStatusOfTags(tags)`                          | The status a `@probara_status:<slug>` tag sets, and the problems of the tags without a slug                                                                                  |
+| `nativeStatusField(name)`                        | The `nativeStatus` of a result, left out when the name is a status already                                                                                                   |
+| `isResultStatus(value)`, `isStatusSlug(value)`   | Whether a value is a status every organization has, and whether it can be the slug of one                                                                                    |
 | `buildAutomationKey(identity, options)`          | The automation key v1 of a test                                                                                                                                              |
 | `toReportEntry(input, context)`                  | One report entry from a `TestResultInput` of at most one case, inside the API limits                                                                                         |
-| `applyStatusRules(status, config)`               | The status a result is sent with, and whether the filter leaves it out ([statuses](#status-mapping-and-filter))                                                              |
+| `applyStatusRules(status, config, input?)`       | The status a result asks for, and whether the filter leaves it out ([statuses](#status-mapping-and-filter))                                                                  |
 | `fanOutByCase(input)`                            | One `TestResultInput` per linked case ([several cases](#one-test-several-cases))                                                                                             |
 | `entryTotals(entry)`                             | The result steps, case steps and case tags an entry adds to the per-report totals                                                                                            |
 | `extractCaseIds`, `parseCaseIdList`, …           | Case ids in titles and lists ([case ids in titles](#case-ids-in-titles))                                                                                                     |
@@ -1054,7 +1075,7 @@ staged refs to the result at positions `0..n-1`.
 | `waitForSnapBuild(options)`                      | Waits until Probara has compared a Snap build, and says whether it has changes its review did not accept ([Probara Snap](#waiting-for-a-build)). Never rejects.              |
 | `sha256Of(bytes)`                                | The SHA-256 of a file in lowercase hex: how the Snap API names it. Node only, like the two above.                                                                            |
 | `resolveTextSetting(...)`                        | A text setting of an adapter (the option, else its variable), such as a Snap build name                                                                                      |
-| `createClient(options)`                          | The HTTP client: `submitReport`, `createRun`, `closeRun`, `listRunCaseKeys`, `syncGherkin`, the result attachment methods and the Snap methods                               |
+| `createClient(options)`                          | The HTTP client: `submitReport`, `createRun`, `closeRun`, `listRunCaseKeys`, `listResultStatuses`, `syncGherkin`, the result attachment methods and the Snap methods         |
 | `createIdempotencyKey()`                         | A fresh `Idempotency-Key`. Reuse it on every attempt of one request.                                                                                                         |
 | `ProbaraApiError`, `ProbaraNetworkError`         | What the client throws: an error response, or no response after the retries                                                                                                  |
 | `createConsoleLogger`, `redact`                  | The default logger (`[probara] ` prefix; `stderr: true` or `stdout: true` writes every level to that stream) and the token redaction                                         |

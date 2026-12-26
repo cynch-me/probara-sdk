@@ -7,6 +7,7 @@ import {
   endOfOutputFiles,
   linkedCaseIds,
   metadataResultFields,
+  nativeStatusField,
   normalizeTestFile,
   type ResultStatus,
   type TestResultInput,
@@ -70,6 +71,7 @@ export function toResultInput(
   return {
     identity,
     status: statusOf(attempt.status),
+    ...nativeStatusField(attempt.status),
     suitePath,
     attempt: Math.max(1, attempt.invocations ?? 1),
     file: path,

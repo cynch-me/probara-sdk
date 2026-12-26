@@ -18,6 +18,7 @@ import type {
   ReportRequest,
   ReportResponse,
   ListSnapBuildDiffsQuery,
+  ResultStatusCatalog,
   ListSnapBuildsQuery,
   RunCaseKeysPage,
   SnapBuild,
@@ -278,6 +279,12 @@ export interface ProbaraClient {
     projectId: string,
     options?: SignalOptions & { cursor?: string },
   ): Promise<StabilityKnownTestsPage>;
+
+  /**
+   * Reads the result statuses the organization of a project has
+   * (`GET /api/v1/projects/{projectId}/result-statuses`), like {@link readStabilityPolicy}.
+   */
+  listResultStatuses(projectId: string, options?: SignalOptions): Promise<ResultStatusCatalog>;
 
   /**
    * Syncs the Gherkin scenarios of a project (`POST /api/v1/projects/{projectId}/gherkin-sync`),
@@ -758,6 +765,22 @@ function isStabilityKnownTestsPage(value: unknown): value is StabilityKnownTests
   );
 }
 
+const STATUS_OUTCOMES: ReadonlySet<unknown> = new Set(['success', 'failure', 'none']);
+
+function isResultStatusCatalog(value: unknown): value is ResultStatusCatalog {
+  if (typeof value !== 'object' || value === null) return false;
+  const { items } = value as Record<string, unknown>;
+  return (
+    Array.isArray(items) &&
+    items.every((item: unknown) => {
+      const { slug, outcome, visible } = (item ?? {}) as Record<string, unknown>;
+      return (
+        typeof slug === 'string' && STATUS_OUTCOMES.has(outcome) && typeof visible === 'boolean'
+      );
+    })
+  );
+}
+
 function isQuarantinedTest(value: unknown): boolean {
   if (!isKnownTest(value)) return false;
   const { parameters, parameterNames, exceptParameters } = value as Record<string, unknown>;
@@ -1066,6 +1089,12 @@ const STABILITY_KNOWN_TESTS: Operation<StabilityKnownTestsPage> = {
   name: 'known tests request',
   expected: 'a page of known tests',
   isResponse: isStabilityKnownTestsPage,
+};
+
+const RESULT_STATUSES: Operation<ResultStatusCatalog> = {
+  name: 'result statuses request',
+  expected: 'the result statuses',
+  isResponse: isResultStatusCatalog,
 };
 
 const FORK_CREDENTIAL: Operation<ForkCredential> = {
@@ -1426,6 +1455,15 @@ export function createClient(options: ClientOptions): ProbaraClient {
       return send(STABILITY_KNOWN_TESTS, {
         method: 'GET',
         path: `/api/v1/projects/${encodeURIComponent(projectId)}/stability/ci-known-tests${search}`,
+        projectId,
+        signal,
+        timeoutMs,
+      });
+    },
+    async listResultStatuses(projectId, { signal } = {}) {
+      return send(RESULT_STATUSES, {
+        method: 'GET',
+        path: `/api/v1/projects/${encodeURIComponent(projectId)}/result-statuses`,
         projectId,
         signal,
         timeoutMs,

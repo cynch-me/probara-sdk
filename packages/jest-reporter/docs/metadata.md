@@ -17,20 +17,21 @@ test('pays with a card', () => {
 In a test file compiled from ES modules (Babel, `ts-jest`), `import { probara } from
 '@probara/jest-reporter'` gives the same helpers.
 
-| Helper                                | What it does                                                                       | Repeated calls     |
-| ------------------------------------- | ---------------------------------------------------------------------------------- | ------------------ |
-| `id(id \| ids)`                       | Links existing cases ([linking](linking.md))                                       | Add up             |
-| `title(text)`                         | Title of the case the report creates                                               | The last one wins  |
-| `suite(title \| titles)`              | Suite path of the case the report creates                                          | The last one wins  |
-| `comment(text)`                       | A comment, first in the notes of the result, before the error                      | The last one wins  |
-| `ignore()`                            | Leaves this attempt out: it is not reported                                        | —                  |
-| `noRepeat()`                          | Runs the test once, even when it is [new](quarantine.md#repeat-new-tests)          | —                  |
-| `tags(...names)`                      | Tags of the case ([created cases only](#created-cases-only))                       | Add up, each once  |
-| `fields(record)`                      | Fields of the case the report creates: system fields, custom fields, `description` | Merged by name     |
-| `parameters(record)`                  | Parameters of the result, shown with it                                            | Merged by name     |
-| `link(url, name?)`, `issue(id)`       | Links of the result ([links](links.md))                                            | Add up             |
-| `attach({ name, path \| body, ... })` | Attaches a file ([attachments](attachments.md#probaraattach))                      | Each one attaches  |
-| `step(title, body?, options?)`        | A step of the result, and of the new case ([steps](steps.md))                      | Each one is a step |
+| Helper                                | What it does                                                                                          | Repeated calls     |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------ |
+| `id(id \| ids)`                       | Links existing cases ([linking](linking.md))                                                          | Add up             |
+| `title(text)`                         | Title of the case the report creates                                                                  | The last one wins  |
+| `suite(title \| titles)`              | Suite path of the case the report creates                                                             | The last one wins  |
+| `comment(text)`                       | A comment, first in the notes of the result, before the error                                         | The last one wins  |
+| `status(slug)`                        | The status the result is sent with, by its slug ([statuses](statuses.md#your-organizations-statuses)) | The last one wins  |
+| `ignore()`                            | Leaves this attempt out: it is not reported                                                           | —                  |
+| `noRepeat()`                          | Runs the test once, even when it is [new](quarantine.md#repeat-new-tests)                             | —                  |
+| `tags(...names)`                      | Tags of the case ([created cases only](#created-cases-only))                                          | Add up, each once  |
+| `fields(record)`                      | Fields of the case the report creates: system fields, custom fields, `description`                    | Merged by name     |
+| `parameters(record)`                  | Parameters of the result, shown with it                                                               | Merged by name     |
+| `link(url, name?)`, `issue(id)`       | Links of the result ([links](links.md))                                                               | Add up             |
+| `attach({ name, path \| body, ... })` | Attaches a file ([attachments](attachments.md#probaraattach))                                         | Each one attaches  |
+| `step(title, body?, options?)`        | A step of the result, and of the new case ([steps](steps.md))                                         | Each one is a step |
 
 The helpers that return nothing else return `probara`, so calls chain. Each applies to the running
 attempt only: a retry starts empty.

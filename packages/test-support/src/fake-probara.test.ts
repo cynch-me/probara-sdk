@@ -51,6 +51,42 @@ describe('the fake Probara', () => {
     expect(fake.runs()).toEqual([]);
   });
 
+  it('lists the result statuses, refuses a report with an unknown one, and warns about a hidden one', async () => {
+    await fake.close();
+    fake = await startFakeProbara({
+      statuses: [
+        { slug: 'known_issue', outcome: 'none' },
+        { slug: 'old_status', outcome: 'failure', visible: false },
+      ],
+    });
+    const report = (status: string) =>
+      post('/api/v1/projects/PRB/reports', {
+        run: { name: 'Nightly' },
+        results: [{ ...pays, status, case: undefined }],
+      });
+    const listed = await fetch(`${fake.baseUrl}/api/v1/projects/PRB/result-statuses`);
+
+    const { items } = (await listed.json()) as { items: { slug: string; visible: boolean }[] };
+    expect(items.map(({ slug, visible }) => [slug, visible])).toEqual([
+      ['passed', true],
+      ['failed', true],
+      ['skipped', true],
+      ['blocked', true],
+      ['invalid', true],
+      ['known_issue', true],
+      ['old_status', false],
+    ]);
+    expect(await report('nope')).toMatchObject({
+      status: 422,
+      body: { error: { message: 'Unknown result status "nope"' } },
+    });
+    expect(await report('known_issue')).not.toHaveProperty('body.warnings');
+    expect(await report('old_status')).toMatchObject({
+      status: 201,
+      body: { warnings: ['The result status "old_status" is hidden'] },
+    });
+  });
+
   it('groups the reports of one GitHub Actions run attempt into one run, which only a person closes for good', async () => {
     const source = { provider: 'github_actions', repository: 'acme/shop', ciRunId: '9' };
     const shard = (key: string, attempt?: number) => ({

@@ -12,19 +12,20 @@ test('pays with a card', async () => {
 });
 ```
 
-| Helper                                | What it does                                                                       | Repeated calls           |
-| ------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------ |
-| `id(id \| ids)`                       | Links existing cases ([linking](linking.md))                                       | Add up                   |
-| `title(text)`                         | Title of the case the report creates                                               | The last one wins        |
-| `suite(title \| titles)`              | Suite path of the case the report creates                                          | The last one wins        |
-| `comment(text)`                       | A comment, first in the notes of the result, before the error                      | The last one wins        |
-| `ignore()`                            | Leaves this attempt out: it is not reported                                        | —                        |
-| `noRepeat()`                          | Runs the test once, even when it is [new](quarantine.md#repeat-new-tests)          | —                        |
-| `tags(...names)`                      | Tags of the case ([created cases only](#created-cases-only))                       | Add up, each once        |
-| `fields(record)`                      | Fields of the case the report creates: system fields, custom fields, `description` | Merged by name           |
-| `parameters(record)`                  | Parameters of the result, shown with it                                            | Merged by name           |
-| `attach({ name, path \| body, ... })` | Attaches a file ([attachments](attachments.md#probaraattach))                      | Each one attaches        |
-| `step(action, expected?, data?)`      | A `test.step` title that declares a step of the new case ([steps](steps.md))       | Each one declares a step |
+| Helper                                | What it does                                                                                          | Repeated calls           |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------ |
+| `id(id \| ids)`                       | Links existing cases ([linking](linking.md))                                                          | Add up                   |
+| `title(text)`                         | Title of the case the report creates                                                                  | The last one wins        |
+| `suite(title \| titles)`              | Suite path of the case the report creates                                                             | The last one wins        |
+| `comment(text)`                       | A comment, first in the notes of the result, before the error                                         | The last one wins        |
+| `status(slug)`                        | The status the result is sent with, by its slug ([statuses](statuses.md#your-organizations-statuses)) | The last one wins        |
+| `ignore()`                            | Leaves this attempt out: it is not reported                                                           | —                        |
+| `noRepeat()`                          | Runs the test once, even when it is [new](quarantine.md#repeat-new-tests)                             | —                        |
+| `tags(...names)`                      | Tags of the case ([created cases only](#created-cases-only))                                          | Add up, each once        |
+| `fields(record)`                      | Fields of the case the report creates: system fields, custom fields, `description`                    | Merged by name           |
+| `parameters(record)`                  | Parameters of the result, shown with it                                                               | Merged by name           |
+| `attach({ name, path \| body, ... })` | Attaches a file ([attachments](attachments.md#probaraattach))                                         | Each one attaches        |
+| `step(action, expected?, data?)`      | A `test.step` title that declares a step of the new case ([steps](steps.md))                          | Each one declares a step |
 
 Every synchronous helper returns `probara`, so calls chain. Each applies to the running attempt
 only: a retry starts empty.

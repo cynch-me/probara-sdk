@@ -1340,6 +1340,40 @@ describe('probara import junit: status mapping and filter', () => {
     expect(fake.requests).toHaveLength(0);
   });
 
+  it("sends the organization's own statuses, and the words of the report win in the mapping", async () => {
+    await fake.close();
+    fake = await startFakeProbara({
+      token: TOKEN,
+      statuses: [
+        { slug: 'known_issue', outcome: 'none' },
+        { slug: 'environment', outcome: 'failure' },
+      ],
+    });
+    const result = await importJunit([
+      'jest/junit.xml',
+      '--status-mapping',
+      'failed=environment,failure=known_issue,skipped=nope',
+    ]);
+
+    expect(result.exitCode).toBe(0);
+    expect(new Set(entries().map((entry) => entry.status))).toEqual(
+      new Set(['passed', 'known_issue', 'skipped']),
+    );
+    expect(result.stderr).toContain('Unknown result status "nope"');
+    expect(fake.requestsTo('resultStatuses')).toHaveLength(1);
+  });
+
+  it("shows the organization's own statuses in a dry run, without asking Probara", async () => {
+    const result = await cli(
+      ['import', 'junit', 'jest/junit.xml', '--dry-run', '--status-mapping', 'failure=known_issue'],
+      { env: { PROBARA_PROJECT: 'PRB' } },
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain(`known_issue\t-\t${JEST_LINES[1]}`);
+    expect(fake.requests).toHaveLength(0);
+  });
+
   it('lists the filtered entries apart in a JSON dry run', async () => {
     const result = await cli(
       ['import', 'junit', 'jest/junit.xml', '--dry-run', '--json', '--status-filter', 'failed'],
@@ -1360,24 +1394,24 @@ describe('probara import junit: status mapping and filter', () => {
   it.each([
     [
       ['--status-mapping', 'failed'],
-      '--status-mapping takes <status>=<status> pairs, such as failed=blocked',
+      '--status-mapping takes <status>=<slug> pairs, such as failed=known_issue',
     ],
     [['--status-mapping', 'failed=blocked,failed=passed'], '--status-mapping maps a status twice'],
     [
-      ['--status-mapping', 'failed=nope'],
-      'statusMapping must map statuses to statuses (passed, failed, skipped, blocked)',
+      ['--status-mapping', 'failed=Not a slug'],
+      "statusMapping must map statuses to the slugs of result statuses, such as { failed: 'known_issue' }",
     ],
     [
       ['--status-mapping', '__proto__=failed'],
-      'statusMapping must map statuses to statuses (passed, failed, skipped, blocked)',
+      "statusMapping must map statuses to the slugs of result statuses, such as { failed: 'known_issue' }",
     ],
     [
-      ['--status-filter', 'flaky'],
-      'statusFilter must be a list of statuses (passed, failed, skipped, blocked)',
+      ['--status-filter', 'not a slug'],
+      "statusFilter must be a list of slugs of result statuses, such as ['skipped', 'known_issue']",
     ],
     [
-      ['--dry-run', '--status-mapping', 'failed=nope'],
-      'statusMapping must map statuses to statuses (passed, failed, skipped, blocked)',
+      ['--dry-run', '--status-mapping', 'failed=Not a slug'],
+      "statusMapping must map statuses to the slugs of result statuses, such as { failed: 'known_issue' }",
     ],
   ])('exits 2 on %j', async (flags, message) => {
     const result = await importJunit(['jest/junit.xml', ...flags]);

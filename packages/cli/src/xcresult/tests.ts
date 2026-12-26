@@ -5,6 +5,7 @@
 import {
   fanOutByCase,
   extractTitlePathCaseIds,
+  nativeStatusField,
   type ResultStatus,
   type TestResultInput,
 } from '@probara/core';
@@ -110,6 +111,11 @@ function statusOf(result: string | undefined): ResultStatus {
   }
 }
 
+/** Xcode's own name of a result as the key of a status mapping: `Expected Failure` as `expected_failure`. */
+function nativeNameOf(result: string | undefined): string | undefined {
+  return result?.trim().toLowerCase().replaceAll(/\s+/g, '_');
+}
+
 /** Every message of a kind under a node, once each. */
 function messagesOf(node: Node, kind = FAILURE): string[] {
   const own = node.type === kind && node.name !== '' ? [node.name] : [];
@@ -119,6 +125,7 @@ function messagesOf(node: Node, kind = FAILURE): string[] {
 interface Execution {
   parameters: Record<string, string>;
   status: ResultStatus;
+  nativeStatus?: string;
   messages: string[];
   attempt?: number;
   durationMs?: number;
@@ -149,6 +156,7 @@ function executionsOf(
     return repetitions.map((repetition, index) => ({
       parameters,
       status: statusOf(repetition.result),
+      ...nativeStatusField(nativeNameOf(repetition.result)),
       messages: messagesOf(repetition),
       attempt: index + 1,
       ...(repetition.durationMs === undefined ? {} : { durationMs: repetition.durationMs }),
@@ -159,6 +167,7 @@ function executionsOf(
     {
       parameters,
       status: statusOf(ended),
+      ...nativeStatusField(nativeNameOf(ended)),
       messages: messagesOf(node),
       ...(node.durationMs === undefined ? {} : { durationMs: node.durationMs }),
       last: true,
@@ -199,7 +208,7 @@ export function readXcresultTests(
     const outside = path.includes(SYSTEM_FAILURES);
     const [skipped] = messagesOf(node, SKIP);
     for (const execution of executionsOf(node, {})) {
-      const { parameters, status, messages, attempt, durationMs } = execution;
+      const { parameters, status, nativeStatus, messages, attempt, durationMs } = execution;
       const failed = status === 'failed' || status === 'blocked';
       const results = fanOutByCase({
         identity: {
@@ -207,6 +216,7 @@ export function readXcresultTests(
           ...(Object.keys(parameters).length === 0 ? {} : { parameters }),
         },
         status,
+        ...(nativeStatus === undefined ? {} : { nativeStatus }),
         ...(path.length === 0 ? {} : { suitePath: path }),
         ...(attempt === undefined ? {} : { attempt }),
         ...(durationMs === undefined ? {} : { durationMs }),

@@ -504,3 +504,41 @@ describe('toAttempt metadata of probara.*', () => {
     expect(attempt.input).not.toHaveProperty('title');
   });
 });
+
+describe('toAttempt with the statuses of an organization', () => {
+  it("names Playwright's own status of an attempt that did not pass, for statusMapping", () => {
+    const nativeOf = (status: 'passed' | 'failed' | 'timedOut' | 'interrupted' | 'skipped') =>
+      toResultInput(fakeTest(), fakeResult({ status }), context).nativeStatus;
+    expect(nativeOf('timedOut')).toBe('timedOut');
+    expect(nativeOf('interrupted')).toBe('interrupted');
+    expect(nativeOf('passed')).toBeUndefined();
+    expect(nativeOf('failed')).toBeUndefined();
+    expect(nativeOf('skipped')).toBeUndefined();
+  });
+
+  it('takes the status of the last probara_status annotation', () => {
+    const annotations = [
+      { type: 'probara_status', description: 'flaky' },
+      { type: 'probara_status', description: ' known_issue ' },
+    ];
+    const { input, problems } = toAttempt(
+      fakeTest(),
+      fakeResult({ status: 'failed', annotations }),
+      context,
+    );
+    expect(input).toMatchObject({ status: 'failed', ownStatus: 'known_issue' });
+    expect(problems).toEqual([]);
+  });
+
+  it('leaves out an annotation that holds no slug, and says so', () => {
+    const { input, problems } = toAttempt(
+      fakeTest(),
+      fakeResult({ annotations: [{ type: 'probara_status', description: 'Known issue' }] }),
+      context,
+    );
+    expect(input).not.toHaveProperty('ownStatus');
+    expect(problems).toEqual([
+      'ignored a probara_status annotation that does not hold the slug of a result status, such as known_issue',
+    ]);
+  });
+});

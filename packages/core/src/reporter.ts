@@ -6,6 +6,7 @@ import type {
   ReportResultEntry,
   ReportUpload,
   StagedAttachment,
+  StatusOutcome,
   UnmatchedReason,
 } from './api.js';
 import {
@@ -51,6 +52,8 @@ import {
 } from './quarantine.js';
 import { createQuarantineDecider } from './quarantine-decision.js';
 import { isWrappedDryRun } from './run-verdict.js';
+import { isResultStatus, outcomeOf } from './result-statuses.js';
+import { createStatusCatalog } from './status-catalog.js';
 import { groupsCiRun } from './source.js';
 import {
   entryTotals,
@@ -163,7 +166,9 @@ export interface ReportSummary {
   /**
    * What Probara skipped without failing a report, such as a case field it could not resolve
    * (`Unknown field "Sevrity" was skipped`): the `warnings` of every report, once each, prefixed
-   * with the project when results may go to several. Each is logged once, as it arrives.
+   * with the project when results may go to several; and why results kept their original status (a
+   * slug the organization does not have, or a catalog that could not be read). Each is logged once,
+   * as it arrives.
    */
   warnings: string[];
   /**
@@ -181,7 +186,7 @@ export interface ReportSummary {
   resultsFile?: { path: string; results: number; error?: string };
   /**
    * The tests that failed in the end, of those Probara recorded: with the `outcome` of `complete`,
-   * its `failures`; without it, those whose last result failed or was blocked. A test linked to
+   * its `failures`; without it, those whose last result has a status that is a failure. A test linked to
    * several cases is there once per case.
    */
   failedTests: FailedTest[];
@@ -258,6 +263,8 @@ interface QueuedAttachment extends PreparedAttachment {
 
 interface Pending {
   entry: ReportResultEntry;
+  /** What the status of the entry means; settled with the catalog when it is not built in. */
+  outcome: StatusOutcome;
   /** What the entry adds to the per-report totals. */
   totals: EntryTotals;
   label: Label;
@@ -694,9 +701,8 @@ export async function previewQuarantine(
   );
   const entriesOf = (input: TestResultInput): ReportResultEntry[] => {
     try {
-      const { status, filtered } = applyStatusRules(input.status, config);
-      if (filtered) return [];
-      return fanOutByCase({ ...input, status }).map(
+      if (applyStatusRules(input.status, config, input).filtered) return [];
+      return fanOutByCase(input).map(
         (copy) => toReportEntry(copy, { rootDir: config.rootDir }).entry,
       );
     } catch {
@@ -764,10 +770,6 @@ type LastReport = Pick<ReportUpload, 'originalExitCode' | 'exitCode'>;
 /** An exit code as Probara takes it: a tool may exit with a signal or a negative number. */
 function exitCodeOf(code: number): number {
   return Number.isInteger(code) ? code & 0xff || (code === 0 ? 0 : 1) : 1;
-}
-
-function isFailure(status: ReportResultEntry['status']): boolean {
-  return status === 'failed' || status === 'blocked';
 }
 
 type AttachmentCount = keyof ReportSummary['attachments'];
@@ -858,6 +860,15 @@ function activeReporter(
       return clean(messageOf(error));
     },
   });
+  /** The statuses of the organization, read once, when a result asks for one that is not built in. */
+  const lookUpStatus = createStatusCatalog(
+    async () =>
+      (await policyClientOf(config, options, logger).listResultStatuses(config.projectId)).items,
+    (error) =>
+      clean(
+        `Could not read the result statuses of ${config.projectId}, so custom statuses are not sent, and their results keep their original status: ${messageOf(error)}`,
+      ),
+  );
   const summary = emptySummary('empty');
   const warned = new Set<string>();
   /** Whether results may go to other projects: log lines and errors then name the project. */
@@ -875,10 +886,48 @@ function activeReporter(
   /** The results of every report that was not sent, in order: what a results file keeps. */
   const unsent: TestResultInput[] = [];
 
+  /** Adds `text` to the warnings of the summary; `false` when it is there already. */
+  function addWarning(text: string): boolean {
+    if (summary.warnings.includes(text)) return false;
+    summary.warnings.push(text);
+    return true;
+  }
+
+  /**
+   * `batch` with the statuses it is sent with: one the organization does not have, or a catalog that
+   * cannot be read, leaves a result its original status, which `statusFilter` may leave out.
+   */
+  async function settleStatuses(batch: readonly Pending[]): Promise<Pending[]> {
+    const settled: Pending[] = [];
+    for (const pending of batch) {
+      const { entry, input } = pending;
+      if (isResultStatus(entry.status)) {
+        settled.push(pending);
+        continue;
+      }
+      const found = await lookUpStatus(entry.status);
+      if ('problem' in found) {
+        if (addWarning(found.problem)) logger.warn(found.problem);
+        if (config.statusFilter.includes(input.status)) {
+          summary.filtered += 1;
+          continue;
+        }
+      }
+      const sentAs =
+        'problem' in found ? { status: input.status, outcome: outcomeOf(input.status) } : found;
+      settled.push({
+        ...pending,
+        entry: entryOf(input, sentAs).entry,
+        outcome: sentAs.outcome,
+      });
+    }
+    return settled;
+  }
+
   /** Marks the failures of `batch` that do not block because their test is quarantined. */
   async function markQuarantined(session: Session, batch: readonly Pending[]): Promise<void> {
     if (config.quarantine !== 'on') return;
-    const failed = batch.filter(({ entry }) => isFailure(entry.status));
+    const failed = batch.filter(({ outcome }) => outcome === 'failure');
     if (failed.length === 0) return;
     const matcher = await quarantinedIn(session.projectId).catch(() => undefined);
     if (matcher === undefined) return;
@@ -988,9 +1037,7 @@ function activeReporter(
     for (const warning of Array.isArray(warnings) ? warnings : []) {
       if (typeof warning !== 'string') continue;
       const text = clean(multi ? `${session.projectId}: ${warning}` : warning);
-      if (summary.warnings.includes(text)) continue;
-      summary.warnings.push(text);
-      logger.warn(`Probara warned: ${text}`);
+      if (addWarning(text)) logger.warn(`Probara warned: ${text}`);
     }
     const { ulid, displayId, state } = response.run;
     batch.forEach((pending, index) => {
@@ -1002,7 +1049,7 @@ function activeReporter(
       if (outcome?.outcome === 'recorded') {
         const { entry, input } = pending;
         const identity = identityOf(entry);
-        if (isFailure(entry.status)) {
+        if (pending.outcome === 'failure') {
           recordedFailures.add(identity);
           if (entry.quarantined === true) recordedQuarantined.add(identity);
           const { projectId } = session;
@@ -1175,13 +1222,16 @@ function activeReporter(
 
   async function send(
     session: Session,
-    batch: readonly Pending[],
+    queued: readonly Pending[],
     last: LastReport | undefined,
   ): Promise<void> {
     if (session.failed) {
-      notSent(session, batch);
+      notSent(session, queued);
       return;
     }
+    const batch = await settleStatuses(queued);
+    // Nothing is left to say, but for how a run that has results ended.
+    if (batch.length === 0 && (last === undefined || session.reportsSent === 0)) return;
     session.reportsSent += 1;
     try {
       const [{ source, upload }] = await Promise.all([facts, markQuarantined(session, batch)]);
@@ -1228,6 +1278,22 @@ function activeReporter(
     logger.warn(`${message} (first seen in ${title}; repeats are logged at debug)`);
   }
 
+  /** The entry of `input`, which links at most one case, sent with the status `sentAs`. */
+  function entryOf(
+    input: TestResultInput,
+    sentAs: { status: string; outcome?: StatusOutcome },
+  ): ReportEntryConversion {
+    const conversion = toReportEntry(input, {
+      rootDir: config.rootDir,
+      repositoryRoot,
+      ownersOf,
+      sentAs,
+    });
+    const { output } = conversion.entry;
+    if (output !== undefined) conversion.entry.output = redact(output, configSecrets(config));
+    return conversion;
+  }
+
   /**
    * The entries of `input`, one per linked case (see {@link fanOutByCase}), or `undefined` (counted
    * once and logged) when it cannot be converted: the copies differ only in the case, so one invalid
@@ -1236,24 +1302,17 @@ function activeReporter(
   function convert(input: TestResultInput):
     | {
         copy: TestResultInput;
-        original: TestResultInput;
         conversion: ReportEntryConversion;
         filtered: boolean;
       }[]
     | undefined {
     try {
-      const { status, filtered } = applyStatusRules(input.status, config);
+      const { status, filtered } = applyStatusRules(input.status, config, input);
       const warnings: string[] = [];
-      return fanOutByCase({ ...input, status }, warnings).map((copy) => {
-        const conversion = toReportEntry(copy, {
-          rootDir: config.rootDir,
-          repositoryRoot,
-          ownersOf,
-        });
+      return fanOutByCase({ ...input }, warnings).map((copy) => {
+        const conversion = entryOf(copy, { status });
         conversion.warnings.unshift(...warnings);
-        const { output } = conversion.entry;
-        if (output !== undefined) conversion.entry.output = redact(output, configSecrets(config));
-        return { copy, original: { ...copy, status: input.status }, conversion, filtered };
+        return { copy, conversion, filtered };
       });
     } catch (error) {
       summary.invalid += 1;
@@ -1300,7 +1359,7 @@ function activeReporter(
       const conversions = convert(input);
       if (conversions === undefined) return;
       const description = describeInput(input);
-      for (const { copy, original, conversion, filtered } of conversions) {
+      for (const { copy, conversion, filtered } of conversions) {
         if (filtered) {
           summary.filtered += 1;
           continue;
@@ -1330,13 +1389,15 @@ function activeReporter(
           enqueue(session, session.buffer.splice(0));
           session.bufferTotals = noTotals();
         }
+        const { status } = conversion.entry;
         session.buffer.push({
           entry: conversion.entry,
+          outcome: outcomeOf(isResultStatus(status) ? status : copy.status),
           totals,
           label: labelOf(conversion.entry),
           description,
           attachments: attachmentsOf(session, copy, conversion, description),
-          input: original,
+          input: copy,
         });
         addTotals(session.bufferTotals, totals);
         if (session.buffer.length > config.chunkSize) {
@@ -1623,7 +1684,9 @@ function activeReporter(
           : { automationKey: clean(result.automationKey) }),
         ...(result.title === undefined ? {} : { title: clean(result.title) }),
       }));
-      summary.projects = ordered.map((session) => session.summary);
+      summary.projects = ordered
+        .filter((session) => session.reportsSent > 0)
+        .map((session) => session.summary);
       logOutcome(ordered);
     } catch (error) {
       const recorded = ordered.some((session) => session.reportsRecorded > 0);

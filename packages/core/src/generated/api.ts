@@ -41,6 +41,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectId}/result-statuses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the result statuses a project can use
+         * @description The organization’s result statuses in display order: the built-in ones first, then the custom ones. `outcome` says what a result with the status stands for. A hidden status (`visible: false`) stays in the list, because past results can have it. Any caller that can read the project’s runs can read it. Statuses are managed as the options of the `result_status` system field.
+         */
+        get: operations["listResultStatuses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectId}/runs": {
         parameters: {
             query?: never;
@@ -356,7 +376,7 @@ export interface paths {
         put?: never;
         /**
          * Exchange the GitHub token of a forked pull request
-         * @description Lets a GitHub Actions job of a pull request from a fork, which has no secrets, report its results. Probara asks GitHub whether the `GITHUB_TOKEN` belongs to one repository connected to the project and whether the workflow run is running now for a pull request from another repository. The credential lasts at most six hours and only reads the quarantine policy and the known tests and sends reports, for this project and this workflow run attempt. Its reports never change the state of a test nor create test cases. Needs no Probara key and the project setting `acceptForkUploads`.
+         * @description Lets a GitHub Actions job of a pull request from a fork, which has no secrets, report its results. Probara asks GitHub whether the `GITHUB_TOKEN` belongs to one repository connected to the project and whether the workflow run is running now for a pull request from another repository. The credential lasts at most six hours and only reads the quarantine policy, the known tests and the result statuses and sends reports, for this project and this workflow run attempt. Its reports never change the state of a test nor create test cases. Needs no Probara key and the project setting `acceptForkUploads`.
          */
         post: operations["createStabilityForkCredential"];
         delete?: never;
@@ -490,7 +510,7 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /** @enum {string} */
-        ApiErrorCode: "validation_failed" | "invalid_json" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "service_unavailable" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "payload_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "tracker_token_rejected" | "tracker_permission_denied" | "tracker_issue_not_found" | "tracker_rate_limited" | "tracker_unavailable" | "tracker_address_refused" | "tracker_rejected" | "tracker_issue_already_linked" | "tracker_issue_creation_in_progress" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "slack_app_not_configured" | "slack_install_state_invalid" | "slack_install_rejected" | "slack_unavailable" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "snap_oidc_token_invalid" | "snap_oidc_event_unsupported" | "snap_oidc_not_enabled" | "snap_tokenless_unavailable" | "snap_github_run_not_found" | "snap_github_run_not_active" | "snap_commit_mismatch" | "snap_branch_mismatch" | "snap_branch_unresolved" | "snap_pull_request_mismatch" | "snap_project_ambiguous" | "snap_ci_token_mismatch" | "github_app_not_installed" | "image_processing_unavailable" | "waitlist_required" | "password_login_disabled" | "linear_integration_not_found" | "gitlab_integration_not_found" | "bitbucket_integration_not_found" | "azure_devops_integration_not_found" | "linear_issue_creation_in_progress" | "gitlab_issue_creation_in_progress" | "bitbucket_issue_creation_in_progress" | "azure_devops_work_item_creation_in_progress" | "linear_unreachable" | "gitlab_unreachable" | "bitbucket_unreachable" | "azure_devops_unreachable" | "linear_issue_rejected" | "gitlab_token_rejected" | "gitlab_project_not_found" | "gitlab_issue_not_found" | "bitbucket_token_rejected" | "bitbucket_repository_outside_workspace" | "bitbucket_repository_not_found" | "bitbucket_issue_tracker_disabled" | "bitbucket_issue_not_found" | "azure_devops_token_rejected" | "azure_devops_project_not_found" | "azure_devops_work_item_rejected" | "azure_devops_work_item_not_found" | "custom_integration_issue_creation_in_progress" | "custom_integration_rejected" | "custom_integration_answer_invalid" | "custom_integration_unreachable" | "scm_integration_disabled" | "gitlab_unavailable" | "azure_devops_unavailable" | "bitbucket_unavailable" | "github_repository_not_linked" | "github_commit_not_found" | "no_code_mapping" | "codeowners_not_found" | "invalid_reporter" | "reporter_required";
+        ApiErrorCode: "validation_failed" | "invalid_json" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "service_unavailable" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "result_status_in_use" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "payload_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "tracker_token_rejected" | "tracker_permission_denied" | "tracker_issue_not_found" | "tracker_rate_limited" | "tracker_unavailable" | "tracker_address_refused" | "tracker_rejected" | "tracker_issue_already_linked" | "tracker_issue_creation_in_progress" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "slack_app_not_configured" | "slack_install_state_invalid" | "slack_install_rejected" | "slack_unavailable" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "snap_oidc_token_invalid" | "snap_oidc_event_unsupported" | "snap_oidc_not_enabled" | "snap_tokenless_unavailable" | "snap_github_run_not_found" | "snap_github_run_not_active" | "snap_commit_mismatch" | "snap_branch_mismatch" | "snap_branch_unresolved" | "snap_pull_request_mismatch" | "snap_project_ambiguous" | "snap_ci_token_mismatch" | "github_app_not_installed" | "image_processing_unavailable" | "waitlist_required" | "password_login_disabled" | "linear_integration_not_found" | "gitlab_integration_not_found" | "bitbucket_integration_not_found" | "azure_devops_integration_not_found" | "linear_issue_creation_in_progress" | "gitlab_issue_creation_in_progress" | "bitbucket_issue_creation_in_progress" | "azure_devops_work_item_creation_in_progress" | "linear_unreachable" | "gitlab_unreachable" | "bitbucket_unreachable" | "azure_devops_unreachable" | "linear_issue_rejected" | "gitlab_token_rejected" | "gitlab_project_not_found" | "gitlab_issue_not_found" | "bitbucket_token_rejected" | "bitbucket_repository_outside_workspace" | "bitbucket_repository_not_found" | "bitbucket_issue_tracker_disabled" | "bitbucket_issue_not_found" | "azure_devops_token_rejected" | "azure_devops_project_not_found" | "azure_devops_work_item_rejected" | "azure_devops_work_item_not_found" | "custom_integration_issue_creation_in_progress" | "custom_integration_rejected" | "custom_integration_answer_invalid" | "custom_integration_unreachable" | "scm_integration_disabled" | "gitlab_unavailable" | "azure_devops_unavailable" | "bitbucket_unavailable" | "github_repository_not_linked" | "github_commit_not_found" | "no_code_mapping" | "codeowners_not_found" | "invalid_reporter" | "reporter_required";
         ApiTokenUserRef: {
             /** @enum {string} */
             kind: "api_token";
@@ -784,8 +804,6 @@ export interface components {
         };
         /** @enum {string} */
         GithubIssueState: "open" | "closed";
-        /** @enum {string} */
-        MarkStatus: "passed" | "failed" | "skipped" | "blocked";
         MemberUserRef: {
             /** @enum {string} */
             kind: "user";
@@ -797,6 +815,14 @@ export interface components {
             /** @description The glyph the member picked for their avatar; null when they have none. */
             avatarGlyph: string | null;
             status: components["schemas"]["UserRefStatus"];
+        };
+        /** @description How many cases ended in each outcome, and how many are still `untested` or `retested`. */
+        OutcomeCounts: {
+            success: number;
+            failure: number;
+            none: number;
+            untested: number;
+            retested: number;
         };
         ParameterValue: {
             name: string;
@@ -839,7 +865,8 @@ export interface components {
             automationKey?: string;
             title?: string;
             suitePath?: string[];
-            status: components["schemas"]["MarkStatus"];
+            /** @description The slug of a result status of the organization. An unknown slug is refused with 422 and nothing is written; a hidden one is recorded with a warning. */
+            status: string;
             durationMs?: number;
             /** @description The result comment as Markdown: paragraphs, headings, lists, task lists, tables, links and images (`![alt](attachment:<ULID>)`). At most 4000 characters of plain text. Send `notes` or `notesDocument`, not both; `null` clears the comment. */
             notes?: string;
@@ -854,7 +881,8 @@ export interface components {
             /** @description The steps this execution ran, as a tree: each step may nest its own `steps`. At most 200 steps per result counted across all levels, nested at most 10 levels deep (a top-level step is level 1). `action` is trimmed, 1–2000 characters; `keyword` is an optional Gherkin keyword (`Given`, `When`, `Then`, `And`, `But` or `*`), any other value is refused with 422; `expected` and `data` at most 2000; `error` at most 4000. A step's index is its position in a depth-first, pre-order walk of the tree, starting at 0. */
             steps?: {
                 action: string;
-                status: components["schemas"]["MarkStatus"];
+                /** @description The slug of a result status of the organization, such as `passed` or `failed`. `GET /projects/{projectId}/result-statuses` lists them, `list_result_statuses` in MCP. */
+                status: string;
                 /**
                  * @description The Gherkin keyword the step was written with (`Given`, `When`, `Then`, `And`, `But` or `*`), shown before the action. Cucumber and other Gherkin reporters send it; a plain step omits it.
                  * @enum {string}
@@ -866,7 +894,8 @@ export interface components {
                 data?: string;
                 steps?: {
                     action: string;
-                    status: components["schemas"]["MarkStatus"];
+                    /** @description The slug of a result status of the organization, such as `passed` or `failed`. `GET /projects/{projectId}/result-statuses` lists them, `list_result_statuses` in MCP. */
+                    status: string;
                     /**
                      * @description The Gherkin keyword the step was written with (`Given`, `When`, `Then`, `And`, `But` or `*`), shown before the action. Cucumber and other Gherkin reporters send it; a plain step omits it.
                      * @enum {string}
@@ -878,7 +907,8 @@ export interface components {
                     data?: string;
                     steps?: {
                         action: string;
-                        status: components["schemas"]["MarkStatus"];
+                        /** @description The slug of a result status of the organization, such as `passed` or `failed`. `GET /projects/{projectId}/result-statuses` lists them, `list_result_statuses` in MCP. */
+                        status: string;
                         /**
                          * @description The Gherkin keyword the step was written with (`Given`, `When`, `Then`, `And`, `But` or `*`), shown before the action. Cucumber and other Gherkin reporters send it; a plain step omits it.
                          * @enum {string}
@@ -890,7 +920,8 @@ export interface components {
                         data?: string;
                         steps?: {
                             action: string;
-                            status: components["schemas"]["MarkStatus"];
+                            /** @description The slug of a result status of the organization, such as `passed` or `failed`. `GET /projects/{projectId}/result-statuses` lists them, `list_result_statuses` in MCP. */
+                            status: string;
                             /**
                              * @description The Gherkin keyword the step was written with (`Given`, `When`, `Then`, `And`, `But` or `*`), shown before the action. Cucumber and other Gherkin reporters send it; a plain step omits it.
                              * @enum {string}
@@ -902,7 +933,8 @@ export interface components {
                             data?: string;
                             steps?: {
                                 action: string;
-                                status: components["schemas"]["MarkStatus"];
+                                /** @description The slug of a result status of the organization, such as `passed` or `failed`. `GET /projects/{projectId}/result-statuses` lists them, `list_result_statuses` in MCP. */
+                                status: string;
                                 /**
                                  * @description The Gherkin keyword the step was written with (`Given`, `When`, `Then`, `And`, `But` or `*`), shown before the action. Cucumber and other Gherkin reporters send it; a plain step omits it.
                                  * @enum {string}
@@ -914,7 +946,8 @@ export interface components {
                                 data?: string;
                                 steps?: {
                                     action: string;
-                                    status: components["schemas"]["MarkStatus"];
+                                    /** @description The slug of a result status of the organization, such as `passed` or `failed`. `GET /projects/{projectId}/result-statuses` lists them, `list_result_statuses` in MCP. */
+                                    status: string;
                                     /**
                                      * @description The Gherkin keyword the step was written with (`Given`, `When`, `Then`, `And`, `But` or `*`), shown before the action. Cucumber and other Gherkin reporters send it; a plain step omits it.
                                      * @enum {string}
@@ -926,7 +959,8 @@ export interface components {
                                     data?: string;
                                     steps?: {
                                         action: string;
-                                        status: components["schemas"]["MarkStatus"];
+                                        /** @description The slug of a result status of the organization, such as `passed` or `failed`. `GET /projects/{projectId}/result-statuses` lists them, `list_result_statuses` in MCP. */
+                                        status: string;
                                         /**
                                          * @description The Gherkin keyword the step was written with (`Given`, `When`, `Then`, `And`, `But` or `*`), shown before the action. Cucumber and other Gherkin reporters send it; a plain step omits it.
                                          * @enum {string}
@@ -938,7 +972,8 @@ export interface components {
                                         data?: string;
                                         steps?: {
                                             action: string;
-                                            status: components["schemas"]["MarkStatus"];
+                                            /** @description The slug of a result status of the organization, such as `passed` or `failed`. `GET /projects/{projectId}/result-statuses` lists them, `list_result_statuses` in MCP. */
+                                            status: string;
                                             /**
                                              * @description The Gherkin keyword the step was written with (`Given`, `When`, `Then`, `And`, `But` or `*`), shown before the action. Cucumber and other Gherkin reporters send it; a plain step omits it.
                                              * @enum {string}
@@ -950,7 +985,8 @@ export interface components {
                                             data?: string;
                                             steps?: {
                                                 action: string;
-                                                status: components["schemas"]["MarkStatus"];
+                                                /** @description The slug of a result status of the organization, such as `passed` or `failed`. `GET /projects/{projectId}/result-statuses` lists them, `list_result_statuses` in MCP. */
+                                                status: string;
                                                 /**
                                                  * @description The Gherkin keyword the step was written with (`Given`, `When`, `Then`, `And`, `But` or `*`), shown before the action. Cucumber and other Gherkin reporters send it; a plain step omits it.
                                                  * @enum {string}
@@ -962,7 +998,8 @@ export interface components {
                                                 data?: string;
                                                 steps?: {
                                                     action: string;
-                                                    status: components["schemas"]["MarkStatus"];
+                                                    /** @description The slug of a result status of the organization, such as `passed` or `failed`. `GET /projects/{projectId}/result-statuses` lists them, `list_result_statuses` in MCP. */
+                                                    status: string;
                                                     /**
                                                      * @description The Gherkin keyword the step was written with (`Given`, `When`, `Then`, `And`, `But` or `*`), shown before the action. Cucumber and other Gherkin reporters send it; a plain step omits it.
                                                      * @enum {string}
@@ -1094,6 +1131,26 @@ export interface components {
             url: string;
             name?: string;
         };
+        ResultStatusEntry: {
+            /** @description Identifies the status in the API. It never changes once the status exists. */
+            slug: string;
+            /** @description The name in the request locale (`Accept-Language`), or in English without one. */
+            name: string;
+            /**
+             * @description What a result with this status stands for: `success`, `failure`, or `none` when it counts as neither.
+             * @enum {string}
+             */
+            outcome: "success" | "failure" | "none";
+            icon: string;
+            color: string;
+            /** @description `false` when the status is hidden: past results keep it. */
+            visible: boolean;
+            /** @description Whether Probara ships the status, so nobody can change it. */
+            builtIn: boolean;
+        };
+        ResultStatusListResponse: {
+            items: components["schemas"]["ResultStatusEntry"][];
+        };
         RunCaseKey: {
             caseDisplayId: string;
             automationKey: string | null;
@@ -1136,13 +1193,16 @@ export interface components {
             finishedAt: number | null;
             closedAt: number | null;
             abortedAt: number | null;
-            status: components["schemas"]["TestOutcomeStatus"];
+            status: components["schemas"]["RunVerdict"];
             total: number;
             executed: number;
-            passRate: number;
+            /** @description How many cases have each status, in the order of the result statuses of the organization, with `untested` and `retested` last. A status without cases is left out. */
+            statusCounts: components["schemas"]["StatusCount"][];
+            outcomeCounts: components["schemas"]["OutcomeCounts"];
+            /** @description The share of results with outcome `success` among those with outcome `success` or `failure`, from 0 to 1. Null while there is neither. */
+            passRate: number | null;
             /** @description Who created the run: a member or an API token. Null when the member or token no longer resolves (an erased account or a deleted token). */
             author: components["schemas"]["MemberUserRef"] | components["schemas"]["ApiTokenUserRef"] | null;
-            counts: components["schemas"]["RunStatusCounts"];
             firstResultAt: number | null;
             lastResultAt: number | null;
             totalDurationMs: number;
@@ -1173,14 +1233,11 @@ export interface components {
             /** @description Only in the answer to a run create from a test plan or a run clone, when the project lets only approved test cases into runs: how many cases of the plan or of the source run were left out because they are not approved. */
             notApprovedSkippedCount?: number;
         };
-        RunStatusCounts: {
-            passed: number;
-            failed: number;
-            blocked: number;
-            skipped: number;
-            untested: number;
-            retested?: number;
-        };
+        /**
+         * @description The verdict of the run: `failed` when any case has a status with outcome `failure`, `untested` while a case is pending or nothing is done, and otherwise `passed`.
+         * @enum {string}
+         */
+        RunVerdict: "untested" | "passed" | "failed";
         SnapBuildDetail: {
             ulid: string;
             number: number;
@@ -2278,6 +2335,16 @@ export interface components {
             width: number | null;
             height: number | null;
         };
+        StatusCount: {
+            /** @description The slug of a result status of the organization, or `untested` or `retested` while there is no result. */
+            status: string;
+            /**
+             * @description What the status stood for when it was recorded: `success`, `failure`, or `none` when it counts as neither. Null while the status is `untested` or `retested`.
+             * @enum {string|null}
+             */
+            outcome: "success" | "failure" | "none" | null;
+            count: number;
+        };
         /** @enum {string} */
         StepKeyword: "Given" | "When" | "Then" | "And" | "But" | "*";
         SubmitReportInput: {
@@ -2346,7 +2413,7 @@ export interface components {
                 suiteUlid?: string;
                 /** @default false */
                 close?: boolean;
-                /** @description Emails of organization members, 1–20, trimmed and compared ignoring case; a repeated email counts once. Every run case whose result from this report is `failed` (the last entry for the case decides) and that has no assignee is assigned to one of them, round-robin in the order given, following the order of the entries. A run case that already has an assignee keeps it; passed, skipped and blocked run cases are never touched. An email that is not an active member of the organization whose role can execute runs and who can access the project is skipped with one warning that gives only how many did not match; assignment never fails the report. */
+                /** @description Emails of organization members, 1–20, trimmed and compared ignoring case; a repeated email counts once. Every run case whose result from this report has a status with outcome `failure` (the last entry for the case decides) and that has no assignee is assigned to one of them, round-robin in the order given, following the order of the entries. A run case that already has an assignee keeps it; run cases with any other outcome are never touched. An email that is not an active member of the organization whose role can execute runs and who can access the project is skipped with one warning that gives only how many did not match; assignment never fails the report. */
                 assignFailedTo?: string[];
             };
         };
@@ -2549,6 +2616,66 @@ export interface operations {
                 };
             };
             /** @description Validation failed (`validation_failed`), nothing written: the body breaks the request schema — for example an unknown field, an empty `results` without `options.close` or more than 500, an entry with neither `caseDisplayId` nor `automationKey`, a `run` matching neither shape, a run reference given in both forms, or an invalid `source` — a created run names an unknown milestone, plan or configuration (`details.field` names it), or an `Idempotency-Key` reused with a different body */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    listResultStatuses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project code, for example `SHOP`. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result statuses, in display order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultStatusListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Project not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation failed */
             422: {
                 headers: {
                     [name: string]: unknown;

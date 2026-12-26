@@ -308,3 +308,31 @@ describe('resultsOfCucumber', () => {
     expect(warnings).toEqual(['features/x.feature: skipped a scenario without a name']);
   });
 });
+
+describe('resultsOfCucumber with the statuses of an organization', () => {
+  const read = (element: Record<string, unknown>) =>
+    resultsOfCucumber(featuresOf(oneScenario(element)), { rootDir: SOURCE, readFeature: absent });
+  const steps = (...statuses: string[]) =>
+    statuses.map((status) => ({ keyword: 'Given ', name: 'a step', result: { status } }));
+
+  it("names Cucumber's own status of a scenario, for the status mapping", async () => {
+    const nativeOf = async (...statuses: string[]) =>
+      (await read({ steps: steps(...statuses) })).results[0]?.nativeStatus;
+    expect(await nativeOf('passed', 'undefined', 'skipped')).toBe('undefined');
+    expect(await nativeOf('pending')).toBe('pending');
+    expect(await nativeOf('ambiguous')).toBe('ambiguous');
+    expect(await nativeOf('failed')).toBeUndefined();
+    expect(await nativeOf('passed')).toBeUndefined();
+  });
+
+  it('takes the status of a @probara_status tag, and warns about one without a slug', async () => {
+    const { results, warnings } = await read({
+      steps: steps('failed'),
+      tags: [{ name: '@probara_status:known_issue' }, { name: '@probara_status:Known' }],
+    });
+    expect(results).toMatchObject([{ status: 'failed', ownStatus: 'known_issue' }]);
+    expect(warnings).toContain(
+      'ignored the tag "@probara_status:Known": it does not name the slug of a result status, such as known_issue',
+    );
+  });
+});

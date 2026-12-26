@@ -84,6 +84,7 @@ export type MetadataResultFields = Pick<
   | 'title'
   | 'suitePath'
   | 'comment'
+  | 'ownStatus'
   | 'parameters'
   | 'case'
   | 'links'
@@ -129,7 +130,7 @@ function linksOf(
 /**
  * The parts of an attempt's result its metadata decides, to spread into the `TestResultInput`: the
  * linked cases (`caseIds`, see {@link linkedCaseIds}) as `caseDisplayId` or `caseDisplayIds`, the
- * title, suite path and comment, the parameters, the case with its tags ({@link caseOf}), and the links
+ * title, suite path, comment and status, the parameters, the case with its tags ({@link caseOf}), and the links
  * (issues linked with `issueUrlTemplate`). What the metadata does not say is left out.
  */
 export function metadataResultFields(
@@ -152,6 +153,7 @@ export function metadataResultFields(
     ...(metadata.title === undefined ? {} : { title: metadata.title }),
     ...(metadata.suitePath === undefined ? {} : { suitePath: metadata.suitePath }),
     ...(metadata.comment === undefined ? {} : { comment: metadata.comment }),
+    ...(metadata.status === undefined ? {} : { ownStatus: metadata.status }),
     ...(Object.keys(parameters).length === 0 ? {} : { parameters }),
     ...(created === undefined ? {} : { case: created }),
     ...(links.length === 0 ? {} : { links }),

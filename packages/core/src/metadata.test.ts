@@ -24,6 +24,16 @@ describe('readMetadataMessages', () => {
     });
   });
 
+  it('keeps the last status of probara.status(), and leaves out what is not a slug', () => {
+    const { metadata, problems } = readMetadataMessages([
+      { type: 'status', value: 'timeout' },
+      { type: 'status', value: 'known_issue' },
+      { type: 'status', value: 'Known issue' },
+    ]);
+    expect(metadata.status).toBe('known_issue');
+    expect(problems).toEqual(['Ignored malformed probara metadata (type "status")']);
+  });
+
   it('merges parameters and fields by name, accumulates tags and ids once each, and marks ignore', () => {
     const { metadata, problems } = readMetadataMessages([
       { type: 'parameters', value: { browser: 'chromium', retries: '2' } },

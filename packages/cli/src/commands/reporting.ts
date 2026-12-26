@@ -1,6 +1,7 @@
 /** What both imports share: counting, the pre-flight target, the dry run and the exit reasons. */
 import {
   applyStatusRules,
+  isResultStatus,
   isWrappedDryRun,
   parseCaseDisplayId,
   projectOfCase,
@@ -20,7 +21,8 @@ import type { CliIO } from '../io.js';
 import { stringOf, type OptionValue } from '../options.js';
 import type { CommandContext } from './context.js';
 
-export type Tests = Record<ResultStatus, number>;
+/** The tests of each status; `invalid` only when a results file has some. */
+export type Tests = Record<Exclude<ResultStatus, 'invalid'>, number> & { invalid?: number };
 
 export function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;
@@ -31,16 +33,15 @@ export function countTests(results: readonly TestResultInput[]): Tests {
   const tests: Tests = { passed: 0, failed: 0, skipped: 0, blocked: 0 };
   for (const result of results) {
     const status: unknown = (result as Partial<TestResultInput> | null)?.status;
-    if (typeof status === 'string' && Object.hasOwn(tests, status)) {
-      tests[status as ResultStatus] += 1;
-    }
+    if (isResultStatus(status)) tests[status] = (tests[status] ?? 0) + 1;
   }
   return tests;
 }
 
 /** `(7 passed, 2 failed, 1 skipped, 0 blocked)` */
 export function describeTests(tests: Tests): string {
-  return `(${tests.passed} passed, ${tests.failed} failed, ${tests.skipped} skipped, ${tests.blocked} blocked)`;
+  const invalid = tests.invalid === undefined ? '' : `, ${tests.invalid} invalid`;
+  return `(${tests.passed} passed, ${tests.failed} failed, ${tests.skipped} skipped, ${tests.blocked} blocked${invalid})`;
 }
 
 /** Exit 1 reasons: what failed at runtime, from core's summary. */
@@ -129,11 +130,11 @@ export function dryRunOf(
   const run: DryRun = { lines: [], entries: [], filtered: [], dropped: [], invalid: 0 };
   for (const result of results) {
     try {
-      const rules = applyStatusRules(result.status, config);
-      const conversion = toReportEntry(
-        { ...result, status: rules.status },
-        { rootDir: config.rootDir },
-      );
+      const rules = applyStatusRules(result.status, config, result);
+      const conversion = toReportEntry(result, {
+        rootDir: config.rootDir,
+        sentAs: { status: rules.status },
+      });
       const { entry } = conversion;
       const line = `${entry.status}\t${entry.caseDisplayId ?? '-'}\t${entry.automationKey ?? ''}`;
       if (rules.filtered) {

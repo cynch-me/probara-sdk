@@ -51,6 +51,10 @@ describe('resolveConfig', () => {
         baseUrl: 'https://app.probara.net',
         run: { name: 'Automated run 2026-09-29 14:05 UTC', configurationUlids: [], tags: [] },
         source: {},
+        sendSource: true,
+        upload: { ci: false },
+        quarantine: 'on',
+        repeatNewTests: true,
         createMissingCases: true,
         closeRun: true,
         rootDir: process.cwd(),
@@ -102,6 +106,10 @@ describe('resolveConfig', () => {
         tags: ['nightly', 'smoke'],
       },
       source: {},
+      sendSource: true,
+      upload: { ci: false },
+      quarantine: 'on',
+      repeatNewTests: true,
       createMissingCases: false,
       suiteUlid: suite,
       closeRun: false,
@@ -889,7 +897,7 @@ describe('resolveConfig', () => {
       });
     });
 
-    it('sends no provider nor CI run from another CI', () => {
+    it('names the provider of another CI', () => {
       expect(
         configOf(
           {},
@@ -902,6 +910,7 @@ describe('resolveConfig', () => {
           },
         ).source,
       ).toEqual({
+        provider: 'gitlab_ci',
         branch: 'main',
         commit: 'abc',
         buildUrl: 'https://gitlab.com/acme/shop/-/pipelines/55',
@@ -940,6 +949,42 @@ describe('resolveConfig', () => {
         config: { source: { branch: 'main', commit: 'a1b2c3d' } },
       });
       expect(configOf({ source: { branch: ' ' } }).source).toEqual({});
+    });
+
+    it('keeps what only the upload carries apart from the run', () => {
+      const config = configOf(
+        {
+          source: {
+            ci: false,
+            pullRequestUrl: 'https://git.acme.test/pr/3',
+            ciJobUrl: 'https://ci.acme.test/7',
+            shard: '1/2',
+          },
+          variant: ' linux ',
+          codeowners: 'docs/OWNERS',
+          repeatNewTests: false,
+        },
+        { ...githubEnv, PROBARA_VARIANT: 'windows' },
+      );
+      expect(config.source).not.toHaveProperty('shard');
+      expect(config.upload).toEqual({
+        ci: false,
+        pullRequestUrl: 'https://git.acme.test/pr/3',
+        jobUrl: 'https://ci.acme.test/7',
+        shard: '1/2',
+        variant: 'linux',
+      });
+      expect(config).toMatchObject({
+        codeowners: 'docs/OWNERS',
+        repeatNewTests: false,
+      });
+    });
+
+    it('refuses a variant that is too long: a cut one would name another', () => {
+      expect(resolveWith({ variant: 'v'.repeat(256) })).toMatchObject({
+        ok: false,
+        problems: ['variant is longer than 255 characters'],
+      });
     });
 
     it('is not sent at all with source: false', () => {

@@ -2,18 +2,26 @@
 import { basename, extname } from 'node:path';
 import type { TestCase, TestResult } from '@playwright/test/reporter';
 import {
+  endOfOutput,
   isSnapAttachment,
   extractTitlePathCaseIds,
   hasFileExtension,
   linkedCaseIds,
   metadataResultFields,
+  nativeTagsOf,
   type AttachmentInput,
+  type RepeatableTest,
   type ResultStatus,
   type TestError,
   type TestIdentity,
   type TestResultInput,
 } from '@probara/core';
-import { CASE_ANNOTATION, isMetadataAttachment, readMetadata } from './metadata.js';
+import {
+  CASE_ANNOTATION,
+  isMetadataAttachment,
+  NO_REPEAT_ANNOTATION,
+  readMetadata,
+} from './metadata.js';
 import { translateSteps } from './steps.js';
 
 export interface TranslationContext {
@@ -38,12 +46,19 @@ function nonBlank(text: string | undefined): string | undefined {
 
 /**
  * What the attempt did, as Playwright judges it: a `test.fail()` test that fails as expected
- * passes, one that passes fails; an interrupted attempt fails; a skipped one stays skipped.
+ * passes, one that passes fails; a skipped one stays skipped, and so counts one that the end of the
+ * run interrupted.
  */
 function statusOf(test: TestCase, result: TestResult): ResultStatus {
-  if (result.status === 'interrupted') return 'failed';
-  if (result.status === 'skipped') return 'skipped';
+  if (result.status === 'interrupted' || result.status === 'skipped') return 'skipped';
   return result.status === test.expectedStatus ? 'passed' : 'failed';
+}
+
+const INTERRUPTED = 'Interrupted: the run stopped before it ended';
+
+/** The tags of the test, of its describes and of its title; none before Playwright 1.42. */
+function tagsOf(test: TestCase): readonly string[] {
+  return (test as { tags?: readonly string[] }).tags ?? [];
 }
 
 /** The annotations of this attempt; the test's before Playwright 1.52 gave attempts their own. */
@@ -110,6 +125,13 @@ function fileOf({ name, contentType, path, body }: PlaywrightAttachment): Attach
   };
 }
 
+/** What the attempt wrote to one stream. */
+function bytesOf(chunks: TestResult['stdout']): Buffer {
+  return Buffer.concat(
+    chunks.map((chunk) => (typeof chunk === 'string' ? Buffer.from(chunk) : chunk)),
+  );
+}
+
 /**
  * Every attachment with a file or a body (screenshots, videos, traces, `testInfo.attach`...), but
  * those a step took (`claimed`).
@@ -132,9 +154,7 @@ function attachmentsOf(
       ['stdout.log', result.stdout],
       ['stderr.log', result.stderr],
     ] as const) {
-      const body = Buffer.concat(
-        chunks.map((chunk) => (typeof chunk === 'string' ? Buffer.from(chunk) : chunk)),
-      );
+      const body = bytesOf(chunks);
       if (body.length > 0) attachments.push({ name, contentType: 'text/plain', body });
     }
   }
@@ -176,6 +196,22 @@ export function titlePathIdentity(
   };
 }
 
+/** A test before it runs, as its results will identify it: its title path and annotations. */
+export function declaredTestOf(test: TestCase, projectCodes: readonly string[]): RepeatableTest {
+  const titled = titlePathIdentity(test.titlePath(), projectCodes);
+  const caseDisplayIds = linkedCaseIds(
+    test.annotations
+      .filter((annotation) => annotation.type === CASE_ANNOTATION)
+      .map((annotation) => annotation.description ?? ''),
+    titled.ids,
+  );
+  return {
+    identity: titled.identity,
+    ...(caseDisplayIds.length === 0 ? {} : { caseDisplayIds }),
+    noRepeat: test.annotations.some(({ type }) => type === NO_REPEAT_ANNOTATION),
+  };
+}
+
 /**
  * One attempt as a result, with the metadata of `probara.*`. The identity equals the one
  * `probara import junit` reads from the Playwright JUnit reporter, so switching between them keeps
@@ -205,17 +241,32 @@ export function toAttempt(
     titled.ids,
   );
   const errors = errorsOf(result);
-  const notes = skipNoteOf(annotations, status);
+  const notes = result.status === 'interrupted' ? INTERRUPTED : skipNoteOf(annotations, status);
   const { steps, claimed, caseSteps } = translateSteps(result.steps, metadata.steps, fileOf);
   const attachments = attachmentsOf(result, context, claimed);
+  const output =
+    context.captureOutput && status === 'failed'
+      ? endOfOutput(
+          [result.stdout, result.stderr].map((chunks) => bytesOf(chunks).toString('utf8')),
+        )
+      : undefined;
 
   const input: TestResultInput = {
     identity: titled.identity,
     status,
-    ...metadataResultFields(metadata, { caseIds: ids, caseSteps }),
+    ...metadataResultFields(metadata, {
+      caseIds: ids,
+      caseSteps,
+      nativeTags: nativeTagsOf(tagsOf(test), context.projectCodes),
+    }),
+    // The copies of `repeatEach` are more attempts of the same test.
+    attempt: (test.repeatEachIndex || 0) * (test.retries + 1) + result.retry + 1,
+    file: test.location.file,
+    ...(status === 'failed' ? { timedOut: result.status === 'timedOut' } : {}),
     durationMs: result.duration,
     startedAt: result.startTime,
     ...(errors.length === 0 ? {} : { error: errors }),
+    ...(output === undefined ? {} : { output }),
     ...(notes === undefined ? {} : { notes }),
     ...(attachments.length === 0 ? {} : { attachments }),
     ...(steps.length === 0 ? {} : { steps }),

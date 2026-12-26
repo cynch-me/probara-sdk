@@ -4,9 +4,11 @@
  */
 import {
   emptyMetadata,
+  endOfOutputFiles,
   extractTitlePathCaseIds,
   linkedCaseIds,
   metadataResultFields,
+  nativeTagsOf,
   normalizeTestFile,
   type ResultStatus,
   type TestResultInput,
@@ -38,10 +40,14 @@ export interface CypressAttempt extends CypressTestNames {
   outcome: CypressOutcome;
   /** Which attempt of the test this is, 1 for the first: sent as a parameter from the second on. */
   attempt?: number | undefined;
+  /** The tags of its configuration and of its describes' (`it('pays', { tags: '@smoke' }, …)`). */
+  tags?: readonly string[] | undefined;
   /** Milliseconds the attempt took, when the framework reports its own duration. */
   durationMs?: number | undefined;
   /** The error it failed with: the runnable's own, or the one the event carried. */
   error?: Error | undefined;
+  /** One of the attempts of a new test that the support file repeated. */
+  repeated?: boolean | undefined;
 }
 
 /** What a Mocha outcome becomes in Probara. */
@@ -92,9 +98,12 @@ export function toResultInput(
   const metadata = details?.metadata ?? emptyMetadata();
   const steps = details?.steps ?? [];
   const attachments = details?.attachments ?? [];
+  const output =
+    statusOf(test.outcome) === 'failed' ? endOfOutputFiles(details?.outputFiles ?? []) : undefined;
   const fields = metadataResultFields(metadata, {
     caseIds: linkedCaseIds(metadata.ids, ids),
     caseSteps: details?.caseSteps ?? [],
+    nativeTags: nativeTagsOf(test.tags ?? [], context.projectCodes),
     issueUrlTemplate: context.issueUrlTemplate,
     warn: context.warn,
   });
@@ -102,27 +111,25 @@ export function toResultInput(
     context.browserAsParameter && typeof context.browser === 'string'
       ? { browser: context.browser }
       : {};
-  // The attempt number shows which retry Probara holds; a first attempt says it with nothing.
-  const attempt =
-    typeof test.attempt === 'number' && test.attempt > 1 ? { attempt: String(test.attempt) } : {};
-  // The browser and the attempt are the reporter's own values: context, shown on the result and never a
-  // parameter of a new case. A value the test set with probara.parameters() wins over the same name, and it
-  // stays data.
+  // The browser is the reporter's own value: context, shown on the result and never a parameter of a new
+  // case. One the test set with probara.parameters() wins over it, and it stays data.
   const { parameters: own, ...fieldsWithoutParameters } = fields;
-  const framework = Object.fromEntries(
-    Object.entries({ ...browser, ...attempt }).filter(([name]) => own?.[name] === undefined),
-  );
+  const framework = own?.browser === undefined ? browser : {};
   return {
     identity:
       Object.keys(framework).length === 0 ? identity : { ...identity, parameters: framework },
     status: statusOf(test.outcome),
     suitePath,
+    file: relativeFile(path, context.rootDir),
+    ...(typeof test.attempt === 'number' ? { attempt: test.attempt } : {}),
+    ...(test.repeated === true ? { repeat: 'new_test' as const } : {}),
     ...fieldsWithoutParameters,
     ...(own === undefined ? {} : { parameters: own }),
     ...(typeof test.durationMs === 'number' ? { durationMs: test.durationMs } : {}),
     ...(startedAt === undefined ? {} : { startedAt: new Date(startedAt) }),
     ...(test.error === undefined ? {} : { error: [errorText(test.error)] }),
     ...(attachments.length === 0 ? {} : { attachments }),
+    ...(output === undefined ? {} : { output }),
     ...(steps.length === 0 ? {} : { steps }),
   };
 }

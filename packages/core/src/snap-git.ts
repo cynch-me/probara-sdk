@@ -8,22 +8,12 @@
  * spawned without a shell, and every branch and commit is passed after `--end-of-options`, so a
  * branch named `--upload-pack=<command>` stays a ref and never becomes an option.
  */
-import { execFile } from 'node:child_process';
 import { SNAP_PARENT_COMMITS_MAX } from './generated/limits.js';
+import { runGit, type GitRunner } from './git.js';
 import type { Logger } from './logger.js';
 import { messageOf } from './runtime.js';
 import type { SnapCommitDetails } from './snap-ci.js';
 import { isFullCommit } from './snap-contract.js';
-
-/**
- * Runs git with `args` in `cwd` and resolves its stdout; rejects when git fails, is missing or takes longer than
- * `timeoutMs`, which a request to the remote gives.
- */
-export type GitRunner = (
-  args: readonly string[],
-  cwd: string,
-  timeoutMs?: number,
-) => Promise<string>;
 
 export interface SnapParentCommitsInput {
   /** The git checkout. */
@@ -70,39 +60,6 @@ const ORIGIN_HEAD = 'refs/remotes/origin/HEAD';
 const UNSAFE_BRANCH = /[\s:^~?*[\\]|\.\.|^[-+]/;
 const LOCK_RETRIES = 3;
 const LOCK_DELAY_MS = 500;
-const GIT_TIMEOUT_MS = 120_000;
-const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
-
-/**
- * git from the PATH, without a shell, never prompting for credentials. Only a fetch reaches the
- * remote: a read of a partial clone does not download the objects it lacks.
- */
-export const runGit: GitRunner = (args, cwd, timeoutMs = GIT_TIMEOUT_MS) =>
-  new Promise((resolve, reject) => {
-    execFile(
-      'git',
-      [...args],
-      {
-        cwd,
-        timeout: Math.min(timeoutMs, GIT_TIMEOUT_MS),
-        maxBuffer: MAX_OUTPUT_BYTES,
-        windowsHide: true,
-        env: {
-          ...process.env,
-          GIT_TERMINAL_PROMPT: '0',
-          ...(args[0] === 'fetch' ? {} : { GIT_NO_LAZY_FETCH: '1' }),
-        },
-      },
-      (error, stdout, stderr) => {
-        if (error === null) {
-          resolve(stdout);
-          return;
-        }
-        const failure: Error = Object.assign(error, { stderr });
-        reject(failure);
-      },
-    );
-  });
 
 /** Why the history cannot be read, in the words of the warning. */
 class HistoryProblem extends Error {}

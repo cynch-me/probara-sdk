@@ -51,8 +51,9 @@ created, and the run is closed once everything is in. Built on
   ([run options](docs/runs.md)); one run for a sharded CI job, merged from the blobs
   ([sharding](docs/ci/sharding.md)); one run per `--watch` session ([watch mode](docs/watch.md));
   only the tests of a Probara run, with `runCasesOnly` ([run selection](docs/run-selection.md)).
-- **Never breaks your test run**: a reporting problem is logged, never thrown, and Vitest's exit
-  code stays the tests' own. What could not be sent can be kept in a file and sent later with
+- **Quarantine**: a failure of a test quarantined in Probara no longer fails the job, and new tests can
+  run several times to show whether they are flaky ([quarantine](docs/quarantine.md)).
+- **Never breaks your test run**: a reporting problem is logged, never thrown, and Vitest's exit code stays the tests' own. What could not be sent can be kept in a file and sent later with
   `probara import results 'probara-results*.json'`.
 
 ## Requirements
@@ -228,6 +229,7 @@ earlier keyed a file that failed to load differently
 | [Links](docs/links.md)                                          | `probara.link()`, `probara.issue()` and `issueUrlTemplate`                                              |
 | [Statuses](docs/statuses.md)                                    | How attempts become statuses; todo, `test.fails`, hooks, `--bail`; mapping and filter                   |
 | [Retries and repeats](docs/retries.md)                          | Every attempt and every repeat is a result                                                              |
+| [Quarantine and new tests](docs/quarantine.md)                  | Failures that no longer fail the job, repeats of new tests, matrix jobs                                 |
 | [Run options](docs/runs.md)                                     | Name, description, environment, milestone, plan, configurations, tags, an existing run, closing         |
 | [Sharding and CI](docs/ci/sharding.md)                          | One run for every shard: blob reports merged, or one run shared by the shards                           |
 | [GitHub Actions](docs/ci/github-actions.md)                     | The secret, the test step, sharded jobs merged from their blobs, fork pull requests                     |
@@ -259,8 +261,8 @@ card, its app tokens and what Probara shows.
 
 ## Reporting never breaks your test run
 
-The reporter never throws into Vitest and never changes its exit code: a failed test fails the
-command, a reporting problem does not. Every problem (a wrong setting, Probara unreachable, a
+The reporter never throws into Vitest, and a reporting problem never fails the command: only failed tests do, except the
+ones [quarantined in Probara](docs/quarantine.md). Every problem (a wrong setting, Probara unreachable, a
 refused token) is logged on stderr, never with the token, and the tests keep their outcome.
 `probara.*` calls never throw into a test either: a call Probara cannot use is left out with a
 warning. There is no option to fail the command on a reporting error; to keep what could not be

@@ -5,10 +5,12 @@
 import { readFileSync } from 'node:fs';
 import { MAX_ATTACHMENT_BYTES } from '@probara/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeCaseResult } from '../test/support/jest-fakes.js';
 import { createOutputCapture, type OutputCapture } from './capture-output.js';
 import { attemptKey } from './channel.js';
 import { createChannel, type AttemptDetails, type Channel } from './channel-reader.js';
 import type { CurrentTest } from './current-test.js';
+import { toResultInput } from './translate.js';
 
 const FILE = '/work/app/tests/cart.test.js';
 const PAYS: CurrentTest = { file: FILE, test: 'cart pays by card', attempt: 1 };
@@ -105,6 +107,25 @@ describe('createOutputCapture', () => {
         `x\n[probara] The output of this test was cut here: an attachment holds at most 32 MiB\n`,
       ),
     ).toBe(true);
+  });
+
+  it('is the output of the attempt that failed, and of no other', () => {
+    capture.start();
+    jest.console.log?.('Opening the cart');
+    jest.console.error?.('Declined');
+    capture.stop();
+
+    const details = detailsOf();
+    const resultOf = (status: 'passed' | 'failed') =>
+      toResultInput(
+        FILE,
+        { ...fakeCaseResult(30, { titles: ['cart', 'pays by card'] }), status },
+        { projectCodes: [], keyIncludesFile: true, rootDir: '/work/app' },
+        undefined,
+        details,
+      );
+    expect(resultOf('failed').output).toBe('Opening the cart\nDeclined');
+    expect(resultOf('passed')).not.toHaveProperty('output');
   });
 
   it('keeps the whole output of a stream that fits in an attachment', () => {

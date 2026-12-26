@@ -1,14 +1,9 @@
 /** Closes a run on its own: the final step of a CI job whose shards share one run. */
 import type { CloseRunResponse, ReportRequest } from './api.js';
 import { createIdempotencyKey, ProbaraApiError, type ProbaraClient } from './client.js';
-import {
-  resolveConfig,
-  type ProbaraOptions,
-  type ProbaraRunOptions,
-  type ResolvedConfig,
-} from './config.js';
+import { resolveConfig, type ProbaraOptions, type ProbaraRunOptions } from './config.js';
 import { createConsoleLogger, redact, type Logger } from './logger.js';
-import { groupsCiRun } from './source.js';
+import { groupsCiRun, type RunSource } from './source.js';
 import {
   clientOf,
   isOptionsObject,
@@ -73,8 +68,8 @@ const MISSING_RUN =
  *
  * Without a run, in a GitHub Actions workflow run (its CI source names a repository and a run id),
  * it closes the run the jobs of that workflow run reported into: a report with no results and
- * `options.close` (`run.name` and the CI run of the source). Use it in the final job, once every
- * other job reported.
+ * `options.close` (`run.name` and the CI run of the source). Use it in a final job, once every other
+ * job reported, when the jobs leave the run open.
  *
  * Idempotent from the caller's point of view: a run that is already closed resolves
  * `already_closed`. Never rejects; failures are logged and returned in the summary.
@@ -144,7 +139,11 @@ async function close(options: CloseRunOptions): Promise<CloseRunSummary> {
     const client = clientOf(config, options, logger);
     const closed =
       ulid === undefined
-        ? await closeCiRun(client, config)
+        ? await closeCiRun(client, {
+            projectId: config.projectId,
+            name: 'name' in config.run ? config.run.name : '',
+            source: config.source,
+          })
         : await client.closeRun(ulid, { idempotencyKey: createIdempotencyKey() });
     const url = runUrlOf(config, closed.displayId);
     logger.info(`Closed the run ${closed.displayId}: ${url}`);
@@ -179,15 +178,16 @@ async function close(options: CloseRunOptions): Promise<CloseRunSummary> {
 }
 
 /**
- * Closes the run of the GitHub Actions workflow run of `config.source`: a report of no results with
- * `options.close`, into the run the jobs of the same repository, run id and attempt reported into.
+ * Closes the run of the GitHub Actions workflow run of `source`: a report of no results with
+ * `options.close`, into the run the jobs of the same repository, run id and attempt reported into. A
+ * later job opens a run closed this way again; one closed by its ULID was closed by somebody, and
+ * stays closed.
  */
-async function closeCiRun(
+export async function closeCiRun(
   client: ProbaraClient,
-  config: ResolvedConfig,
+  { projectId, name, source }: { projectId: string; name: string; source: Readonly<RunSource> },
 ): Promise<Pick<CloseRunResponse, 'ulid' | 'displayId' | 'state'>> {
-  const { provider, repository, ciRunId, ciRunAttempt } = config.source;
-  const name = 'name' in config.run ? config.run.name : '';
+  const { provider, repository, ciRunId, ciRunAttempt } = source;
   // `groupsCiRun` checked the provider, the repository and the run id.
   const body: ReportRequest = {
     run: {
@@ -202,7 +202,7 @@ async function closeCiRun(
     results: [],
     options: { close: true },
   };
-  const response = await client.submitReport(config.projectId, body, {
+  const response = await client.submitReport(projectId, body, {
     idempotencyKey: createIdempotencyKey(),
   });
   const { ulid, displayId, state } = response.run;

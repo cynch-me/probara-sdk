@@ -62,12 +62,15 @@ PROBARA_API_TOKEN=prb_… npx cucumber-js
 Each run prints `[probara]` lines on stderr and nothing on stdout. cucumber-js gives stdout to one
 formatter only, so this one replaces `progress`: to keep it, give this formatter a path, as in
 `format: ['progress', '@probara/cucumber-reporter:reports/probara.txt']`
-([where the output goes](docs/configuration.md#where-the-output-goes)). Reporting never changes the
-exit code of the run: a run that passes still exits 0 when Probara cannot be reached.
+([where the output goes](docs/configuration.md#where-the-output-goes)). A reporting problem never
+changes the exit code: a run that passes still exits 0 when Probara cannot be reached. A failure of a
+scenario quarantined in Probara does not fail the run ([quarantine](docs/quarantine.md)).
 
 ## Documentation
 
 - [Configuration](docs/configuration.md): every option, its `PROBARA_*` variable, and the token.
+- [Quarantine and new tests](docs/quarantine.md): failures that no longer fail the job, repeats of new
+  scenarios, matrix jobs.
 - [Linking](docs/linking.md): the key of a scenario, outlines, and `@probara:<ID>` tags.
 - [Steps](docs/steps.md): keywords, Doc Strings and Data Tables, Background and hooks.
 - [Attachments](docs/attachments.md): `this.attach`, `this.log` and `this.link`.

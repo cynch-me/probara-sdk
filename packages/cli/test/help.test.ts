@@ -66,13 +66,14 @@ describe('probara import junit --help', () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toContain('Usage: probara import junit [options] <paths...>');
+    const flat = result.stdout.replace(/\s+/g, ' ');
     const options = optionsOf('import junit');
     expect(options.length).toBeGreaterThan(20);
     for (const option of options) {
-      expect(result.stdout).toContain(option.description);
+      // Long descriptions wrap: match the words.
+      expect(flat).toContain(option.description);
       if (option.env !== undefined) expect(result.stdout).toContain(`env: ${option.env}`);
-      if (option.default !== undefined)
-        expect(result.stdout).toContain(`default: ${option.default}`);
+      if (option.default !== undefined) expect(flat).toContain(`default: ${option.default}`);
       if (option.choices !== undefined) {
         // The values line wraps at the help width once the list is long enough: match the words.
         expect(result.stdout).toMatch(new RegExp(`values: ${option.choices.join(',\\s+')}`));
@@ -110,9 +111,7 @@ describe('the exit codes in the help', () => {
 
   it('lists exit code 3 only for the command that has --fail-on-failed-tests', async () => {
     const importHelp = (await runCli(['import', 'junit', '--help'])).stdout;
-    expect(importHelp).toMatch(
-      /^ {2}3 +A test failed or was blocked, or an unhandled error was left out/m,
-    );
+    expect(importHelp).toMatch(/^ {2}3 +A test that is not quarantined failed or was blocked/m);
     expect(importHelp).toMatch(/^ {2}--fail-on-failed-tests +/m);
 
     for (const command of [

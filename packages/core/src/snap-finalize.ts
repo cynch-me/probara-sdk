@@ -190,7 +190,7 @@ async function finalize(
   const session = await signInForCommit({ login, config, options, logger, secrets });
 
   const name = options.buildName ?? envReader(env)('PROBARA_SNAP_BUILD_NAME');
-  const client = clientOf(session.config, options, logger, session.apiToken);
+  const client = clientOf(session.config, options, logger, { apiToken: session.apiToken });
   const { projectId } = session.config;
   const shownAs = (given: string) => (given === 'default' ? '' : ` "${given}"`);
   const finalizeNamed = async (body: { name?: string }): Promise<SnapFinalizedBuild> => {

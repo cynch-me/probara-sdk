@@ -43,7 +43,7 @@ export function createSelector(selection: RunSelection): Selector {
 }
 
 /** What jest-circus keeps of a describe block or a test: the members the walk reads and sets. */
-interface CircusNode {
+export interface CircusNode {
   type?: unknown;
   name?: unknown;
   mode?: unknown;
@@ -57,21 +57,32 @@ function isNode(value: unknown): value is CircusNode {
   return typeof value === 'object' && value !== null;
 }
 
-function rootBlockOf(global: typeof globalThis): CircusNode | undefined {
+/** What jest-circus keeps of the file it runs: the members this package reads. */
+export interface CircusState {
+  rootDescribeBlock?: unknown;
+  currentlyRunningTest?: unknown;
+  hasFocusedTests?: unknown;
+  testNamePattern?: unknown;
+  describeRetryOptions?: unknown;
+}
+
+export function circusStateOf(global: typeof globalThis): CircusState | undefined {
   const symbol = Object.getOwnPropertySymbols(global).find(
     (each) => each.description === CIRCUS_STATE,
   );
   if (symbol === undefined) return undefined;
   const state: unknown = (global as unknown as Record<symbol, unknown>)[symbol];
-  const root = isNode(state)
-    ? (state as { rootDescribeBlock?: unknown }).rootDescribeBlock
-    : undefined;
+  return typeof state === 'object' && state !== null ? state : undefined;
+}
+
+export function rootBlockOf(global: typeof globalThis): CircusNode | undefined {
+  const root = circusStateOf(global)?.rootDescribeBlock;
   // A root block without its list of children is not jest-circus's state as this code knows it.
   return isNode(root) && Array.isArray(root.children) ? root : undefined;
 }
 
 /** Every test under `block`, with its describes (outermost first) and its title. */
-function testsOf(
+export function testsOf(
   block: CircusNode,
   ancestors: readonly string[],
 ): { node: CircusNode; names: JestTestNames }[] {

@@ -6,9 +6,11 @@
 import {
   detailsOf,
   emptyMetadata,
+  endOfOutput,
   hasFileExtension,
   linkedCaseIds,
   metadataResultFields,
+  nativeTagsOf,
   type AttachmentInput,
   type ChannelLine,
   type ResultStatus,
@@ -46,13 +48,19 @@ export interface ReportedTest {
   durationMs?: number | undefined;
   /** Epoch milliseconds. */
   startedAt?: number | undefined;
+  /** Vitest's id of the test, the same for every execution of it. */
+  taskId?: string | undefined;
+  /** This execution among those of the test, from 1. */
+  attempt?: number | undefined;
+  /** The test ran more than once because the project does not know it. */
+  newTest?: boolean | undefined;
   /** Zero-based repeat of this execution (`repeats`); 0 when no attempt was recorded. */
   repeat: number;
   /** Zero-based retry within its repeat; 0 when no attempt was recorded. */
   retry: number;
   /** The lines of the `probara.*` helpers called in this execution, in the order they were written. */
   lines?: readonly ChannelLine[] | undefined;
-  /** The native tags of the test (Vitest 4.1 and later): the case of a report takes them when it creates it. */
+  /** The native tags of the test (Vitest 4.1 and later): its case takes them. */
   tags?: readonly string[] | undefined;
   /** Where the test is declared in its file, when Vitest says. */
   location?: { line: number; column: number } | undefined;
@@ -136,17 +144,6 @@ function errorsOf(errors: readonly ReportedError[]): { message?: string; stack?:
     ...(message === undefined ? {} : { message }),
     ...(stack === undefined ? {} : { stack }),
   }));
-}
-
-/**
- * The context that tells the executions of one test apart: `attempt` from the second attempt on,
- * and `repeat` from the second repeat on. Never part of the key.
- */
-function attemptParametersOf(test: ReportedTest): Record<string, string> {
-  return {
-    ...(test.retry > 0 ? { attempt: String(test.retry + 1) } : {}),
-    ...(test.repeat > 0 ? { repeat: String(test.repeat + 1) } : {}),
-  };
 }
 
 /** A content type of text: a body of such a type is text. */
@@ -240,16 +237,11 @@ function annotatedFileOf(
   };
 }
 
-/** The distinct items of `list`, in their first order. */
-function distinct(list: readonly string[]): string[] {
-  return [...new Set(list)];
-}
-
 /**
  * The result of one execution of a test of the run, or `undefined` when `probara.ignore()` left it out.
  * A passed test carries no error, as in the JUnit output. The helpers' lines of the execution say the
  * rest: the cases of `probara.id()` are linked first, then those of the title; the title, suite, comment,
- * parameters, links and steps are the helpers' own, and the case a report creates takes the tags and
+ * parameters, links and steps are the helpers' own, and the case takes the tags and
  * fields of the helpers and the native tags (V-D11, V-D19).
  */
 export function toResultInput(
@@ -278,37 +270,36 @@ export function toResultInput(
     context,
   );
   const notes = notesOf(test);
-  const metadata = metadataResultFields(
-    { ...details.metadata, tags: distinct([...details.metadata.tags, ...(test.tags ?? [])]) },
-    {
-      caseIds: linkedCaseIds(details.metadata.ids, ids),
-      caseSteps: details.caseSteps,
-      issueUrlTemplate: context.issueUrlTemplate,
-      warn: context.warn,
-    },
-  );
-  // The project, the attempt and the repeat are the reporter's own values: context, shown on the result and
-  // never a parameter of a new case. A project the test set with probara.parameters() wins over the run's
-  // project, and it stays data; the attempt and the repeat win over the same names the test set (V-D46).
-  const { parameters: own, ...metadataFields } = metadata;
-  const attempts = attemptParametersOf(test);
-  const framework = {
-    ...(own?.project === undefined ? projectParameterOf(test.project, context) : {}),
-    ...attempts,
-  };
-  const data = Object.fromEntries(
-    Object.entries(own ?? {}).filter(([name]) => !Object.hasOwn(attempts, name)),
-  );
+  // Both streams in the order they were written.
+  const output =
+    test.state === 'failed'
+      ? endOfOutput([(test.logs ?? []).map(({ content }) => content).join('')])
+      : undefined;
+  const metadata = metadataResultFields(details.metadata, {
+    nativeTags: nativeTagsOf(test.tags ?? [], context.projectCodes),
+    caseIds: linkedCaseIds(details.metadata.ids, ids),
+    caseSteps: details.caseSteps,
+    issueUrlTemplate: context.issueUrlTemplate,
+    warn: context.warn,
+  });
+  // The project is the reporter's own value: context, shown on the result and never a parameter of a new
+  // case. A project the test set with probara.parameters() wins over it, and it stays data (V-D46).
+  const { parameters: own = {}, ...metadataFields } = metadata;
+  const framework = own.project === undefined ? projectParameterOf(test.project, context) : {};
   return {
     identity:
       Object.keys(framework).length === 0 ? identity : { ...identity, parameters: framework },
     status: statusOf(test.state),
     ...metadataFields,
-    ...(Object.keys(data).length === 0 ? {} : { parameters: data }),
+    ...(Object.keys(own).length === 0 ? {} : { parameters: own }),
+    file: test.file,
+    ...(test.attempt === undefined ? {} : { attempt: test.attempt }),
+    ...(test.newTest === true ? { repeat: 'new_test' as const } : {}),
     ...(details.steps.length === 0 ? {} : { steps: details.steps }),
     ...(test.durationMs === undefined ? {} : { durationMs: test.durationMs }),
     ...(test.startedAt === undefined ? {} : { startedAt: new Date(test.startedAt) }),
     ...(test.state === 'failed' && test.errors.length > 0 ? { error: errorsOf(test.errors) } : {}),
+    ...(output === undefined ? {} : { output }),
     ...(attachments.length === 0 ? {} : { attachments }),
     ...(notes === undefined ? {} : { notes }),
   };
@@ -324,6 +315,7 @@ export function failureToResultInput(
   return {
     identity: Object.keys(project).length === 0 ? identity : { ...identity, parameters: project },
     status: 'failed',
+    file: failure.file,
     ...metadataResultFields(emptyMetadata(), {
       caseIds: linkedCaseIds([], ids),
       issueUrlTemplate: context.issueUrlTemplate,

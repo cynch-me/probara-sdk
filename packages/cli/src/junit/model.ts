@@ -17,6 +17,8 @@ export interface JUnitSuite {
   name?: string;
   timestamp?: string;
   hostname?: string;
+  /** How deep the suite is nested, from 1: the suites after it that are deeper are inside it. */
+  depth: number;
   attributes: Readonly<Record<string, string>>;
   properties: JUnitProperty[];
   systemOut: string[];
@@ -28,6 +30,12 @@ export interface JUnitTestCase {
   name?: string;
   classname?: string;
   file?: string;
+  /** The `line` attribute, when it is a number: PHPUnit, GoogleTest and pytest's xunit1 write it. */
+  line?: number;
+  /** The `status` attribute: GoogleTest writes `notrun` for a disabled test. */
+  status?: string;
+  /** When the test started: GoogleTest writes it on every test. */
+  timestamp?: string;
   /** Seconds, when the `time` attribute is a number. */
   time?: number;
   properties: JUnitProperty[];

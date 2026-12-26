@@ -11,6 +11,7 @@ import {
   type ProbaraOptions,
   type ReportSummary,
   type RunSource,
+  type StoredUpload,
   type TestResultInput,
 } from '@probara/core';
 import { resolveSetup, type Setup } from '../configuration.js';
@@ -25,11 +26,14 @@ import {
   dryRunOf,
   dryRunTotal,
   endDryRun,
+  isDryRun,
   logRunLeftOpen,
   logTarget,
   plural,
   reportingFailures,
   runtimeOf,
+  wantsSummary,
+  warnIgnoredSource,
   type DryRun,
   type Tests,
 } from './reporting.js';
@@ -125,6 +129,8 @@ interface LoadedFile {
   results: TestResultInput[];
   tests: Tests;
   options: ProbaraOptions;
+  /** The upload of the process that wrote the file: the results are sent as part of it. */
+  upload: StoredUpload | undefined;
   setup: Exclude<Setup, { kind: 'invalid' }>;
 }
 
@@ -144,6 +150,7 @@ interface SentFile {
 async function sendFile(
   file: LoadedFile,
   { io, logger }: Pick<CommandContext, 'io' | 'logger'>,
+  linkFailedTests: boolean,
 ): Promise<{ sent: SentFile; failures: string[] }> {
   const { path, setup, results } = file;
   if (setup.kind === 'disabled') logger.info(`${setup.reason}: nothing was sent`);
@@ -154,6 +161,10 @@ async function sendFile(
   );
   const reporter = createReporter({
     ...file.options,
+    // The run these results come from ended long ago: its exit code is not decided here.
+    quarantine: false,
+    linkFailedTests,
+    ...(file.upload === undefined ? {} : { upload: { stored: file.upload } }),
     ...runtimeOf(io, logger),
     env,
     ...(setup.kind === 'ready' ? { resultsFile: path, replaceResultsFile: true } : {}),
@@ -240,6 +251,7 @@ function printDryRuns(
       ),
     );
   }
+  logger.info('Dry run: nothing was sent');
   return endDryRun(invalid, logger);
 }
 
@@ -251,16 +263,11 @@ export async function importResults(
   if (positionals.length === 0) {
     throw new UsageError('Missing the results files (or globs) to import', HELP);
   }
-  const dryRun = values.get('dry-run') === true;
+  const dryRun = isDryRun(values, io);
   const json = values.get('json') === true;
   const flags = toCoreOptions('import results', values, io.cwd);
   logger.debugEnabled = values.get('debug') === true;
-  if (
-    values.get('source') === false &&
-    ['branch', 'commit', 'build-url'].some((name) => values.has(name))
-  ) {
-    logger.warn('Ignored --branch, --commit and --build-url: --no-source sends no source');
-  }
+  warnIgnoredSource(values, logger);
   /** The options of one file: the flags, then the variables, then the file. */
   const fileOptions = (file: ProbaraOptions): ProbaraOptions => ({
     rootDir: io.cwd,
@@ -330,7 +337,8 @@ export async function importResults(
       continue;
     }
     const { results } = reading;
-    files.push({ path, shown, results, tests: countTests(results), options, setup });
+    const tests = countTests(results);
+    files.push({ path, shown, results, tests, options, upload: reading.upload, setup });
   }
   if (errors.length > 0) {
     for (const error of errors) logger.error(error);
@@ -346,7 +354,7 @@ export async function importResults(
   const failed: string[] = [];
   for (const file of files) {
     logFile(file, false, logger);
-    const outcome = await sendFile(file, { io, logger });
+    const outcome = await sendFile(file, { io, logger }, wantsSummary(values));
     sent.push(outcome.sent);
     if (outcome.failures.length === 0) continue;
     const reasons = outcome.failures.join(', ');

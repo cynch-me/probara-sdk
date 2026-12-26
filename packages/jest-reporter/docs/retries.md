@@ -39,8 +39,8 @@ $ npx jest
 - **What Probara shows.** The run case keeps the last outcome (`passed` here), and every attempt
   stays in its history: a flaky test is a case whose history mixes failures and passes on the same
   run. The count of the log says it: more results than tests.
-- **No flaky flag.** The reporter does not mark attempts as flaky: the attempts themselves are the
-  evidence. `jest-junit` and `probara import junit` keep only the last attempt of a retried test.
+- **Probara finds the flaky tests.** Each result says which `attempt` it is, and Probara compares the
+  attempts of a test, and its results on the same commit ([quarantine](quarantine.md)). `jest-junit` and `probara import junit` keep only the last attempt of a retried test.
 - **Each attempt starts empty.** `probara.*` calls apply to the attempt that made them, so a retry
   that stops earlier does not inherit the steps, files or metadata of the first attempt.
 - **Jest's summary** counts the test once, by its last attempt; Probara counts every attempt.

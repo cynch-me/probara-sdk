@@ -131,6 +131,25 @@ describe('resolveAdapterSetup', () => {
     expect(resolveAdapterSetup({ env, logger }, faulty).snapOnly).toBe(false);
   });
 
+  it('reports the results of a fork that has a GitHub token, although it could also only sign in to Snap', () => {
+    const env = {
+      GITHUB_ACTIONS: 'true',
+      GITHUB_EVENT_NAME: 'pull_request',
+      GITHUB_RUN_ID: '9876',
+      ACTIONS_ID_TOKEN_REQUEST_URL: 'https://pipelines.actions.test/oidc',
+      ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'gh-request-token',
+      PROBARA_PROJECT: 'SHOP',
+    };
+    const { logger } = recordingLogger();
+    const setupOf = (more: Record<string, string>) =>
+      resolveAdapterSetup({ env: { ...env, ...more }, logger }, { ...context, snap: true });
+
+    const reporting = setupOf({ GITHUB_TOKEN: 'ghs_job_token' });
+    expect(reporting.snapOnly).toBe(false);
+    expect(createReporter(reporting.core).enabled).toBe(true);
+    expect(setupOf({}).snapOnly).toBe(true);
+  });
+
   it('lets a run without a connection take its screenshots when it saves them or must fail', async () => {
     const { lines, logger } = recordingLogger();
     const offline = { ...context, snap: true, snapOffline: true };

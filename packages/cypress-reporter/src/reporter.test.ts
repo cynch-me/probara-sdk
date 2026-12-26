@@ -195,10 +195,10 @@ describe('a spec of a Cypress run', () => {
 
     const results = (handedOver()?.results ?? []).map(({ input }) => input);
     expect(results.map((result) => result.status)).toEqual(['failed', 'passed']);
-    // The attempt number is a parameter of a retry, so Probara shows which one it holds.
+    expect(results.map((result) => result.attempt)).toEqual([1, 2]);
     expect(results.map((result) => result.identity.parameters)).toEqual([
       { browser: 'electron' },
-      { browser: 'electron', attempt: '2' },
+      { browser: 'electron' },
     ]);
     expect(results[0]?.error).toBeDefined();
     expect(results[1]?.error).toBeUndefined();

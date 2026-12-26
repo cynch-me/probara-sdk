@@ -1,6 +1,6 @@
 {
   "name": "@probara/playwright-reporter",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Playwright reporter that sends every test result to Probara.",
   "license": "Apache-2.0",
   "type": "module",
@@ -16,6 +16,10 @@
     "./test-context": {
       "types": "./dist/test-context.d.ts",
       "default": "./dist/test-context.js"
+    },
+    "./repeats": {
+      "types": "./dist/repeats-fixture.d.ts",
+      "default": "./dist/repeats-fixture.js"
     },
     "./package.json": "./package.json"
   },

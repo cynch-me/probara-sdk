@@ -1,5 +1,5 @@
 /** The reporter's options: core's, plus the settings only a Playwright reporter has. */
-import type { TestCase } from '@playwright/test/reporter';
+import type { FullConfig, TestCase } from '@playwright/test/reporter';
 import {
   resolveAdapterSetup,
   resolveBooleanSetting,
@@ -107,11 +107,31 @@ function isPlaywrightOption(name: string): boolean {
 }
 
 /**
+ * Whether the user asked for `repeatNewTests`. Playwright needs `repeatEach` for it, which a project
+ * may already use for something else (`not-asked`): its copies are only touched when the option or its
+ * variable says so. The config makes the copies for the option, so a variable that turns it off for a
+ * run wins here, and the copies are left out (`turned-off`).
+ */
+export function repeatNewTestsRequest(
+  options: ProbaraPlaywrightOptions,
+): 'asked' | 'turned-off' | 'not-asked' {
+  const env = options.env ?? process.env;
+  const resolved = (option: unknown) =>
+    resolveBooleanSetting(option, 'repeatNewTests', 'PROBARA_REPEAT_NEW_TESTS', env).value;
+  if (resolved(options.repeatNewTests) !== true) return 'not-asked';
+  return resolved(undefined) === false ? 'turned-off' : 'asked';
+}
+
+/**
  * The core options of a run: the reporter options, with `rootDir` defaulting to Playwright's (the
  * directory the JUnit reporter's paths are relative to), the reporter's client name, and a logger on
  * stderr (stdout belongs to Playwright's own reporters).
  */
-export function resolveSetup(options: ProbaraPlaywrightOptions, rootDir: string): Setup {
+export function resolveSetup(
+  options: ProbaraPlaywrightOptions,
+  config: Pick<FullConfig, 'rootDir'> & Partial<Pick<FullConfig, 'shard' | 'version'>>,
+): Setup {
+  const { rootDir, shard, version } = config;
   const { snapBuildName } = options;
   const { snap: snapOptions, rest: others } = splitSnapOptions(options);
   const { captureOutput: captureOption, snapScreenshots: screenshotsOption, ...rest } = others;
@@ -144,6 +164,12 @@ export function resolveSetup(options: ProbaraPlaywrightOptions, rootDir: string)
   const setup = resolveAdapterSetup(own, {
     rootDir,
     clientName: CLIENT_NAME,
+    upload: {
+      framework: version === undefined || version === '' ? 'playwright' : `playwright ${version}`,
+      ...(shard === null || shard === undefined
+        ? {}
+        : { shard: `${shard.current}/${shard.total}` }),
+    },
     ...snapSetupOf(snap),
     snapProblems: [
       ...(wrongName ? [BUILD_NAME_PROBLEM] : []),

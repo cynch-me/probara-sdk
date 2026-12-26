@@ -9,6 +9,9 @@ export const API_OPERATIONS: readonly OperationSelector[] = [
   { path: '/api/v1/runs/{runUlid}/results/{resultUlid}/attachments:stage', method: 'post' },
   { path: '/api/v1/runs/{runUlid}/results/{resultUlid}/attachments', method: 'patch' },
   { path: '/api/v1/runs/{runUlid}/case-keys', method: 'get' },
+  { path: '/api/v1/projects/{projectId}/stability/ci-policy', method: 'post' },
+  { path: '/api/v1/projects/{projectId}/stability/ci-known-tests', method: 'get' },
+  { path: '/api/v1/public/stability/fork-credentials', method: 'post' },
   { path: '/api/v1/projects/{projectId}/gherkin-sync', method: 'post' },
   { path: '/api/v1/projects/{projectId}/snap/settings', method: 'get' },
   { path: '/api/v1/projects/{projectId}/snap/builds', method: 'post' },
@@ -74,6 +77,7 @@ export async function renderApiOutputs(published: OpenApiDocument): Promise<ApiO
   const filtered = filterOpenApi(published, API_OPERATIONS);
   const ast = await openapiTS(filtered as unknown as OpenAPI3, {
     silent: true,
+    // A request may leave out a property with a default, also when its schema is a named component.
     defaultNonNullable: false,
   });
   const body = astToString(ast).trimEnd();

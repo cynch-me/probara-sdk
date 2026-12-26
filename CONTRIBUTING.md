@@ -99,6 +99,24 @@ the XML by hand:
 The [fixtures README](packages/cli/test/fixtures/README.md) describes what each tool writes.
 Prettier and ESLint skip the folder: keep it byte-exact.
 
+## Quarantine, end to end
+
+`scripts/quarantine-e2e.mjs` packs the built packages, installs them in a project of each tool
+(Playwright, Jest, Vitest, Cypress, Cucumber, and pytest for the CLI) and checks the exit code of its
+real command, against the fake Probara or a real one:
+
+```bash
+pnpm build
+node scripts/quarantine-e2e.mjs
+node scripts/quarantine-e2e.mjs --tool jest,pytest --scenario only-quarantined,probara-offline
+node scripts/quarantine-e2e.mjs --new-tests
+```
+
+With `--new-tests` it checks the repeats of a new test instead, in the tools that can repeat one.
+
+For a real Probara, the comment at the top of the script says how to prepare the project. It needs Python
+with pytest and the Cypress app. CI does not run it.
+
 ## Docs are tested
 
 Every example in the READMEs and `docs/` of the CLI and of the Playwright, Jest and Vitest

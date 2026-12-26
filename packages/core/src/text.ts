@@ -63,6 +63,15 @@ export function sliceCodeUnits(text: string, length: number): string {
   return text.slice(0, splitsPair ? length - 1 : length);
 }
 
+/** The last `length` UTF-16 code units of `text`, one fewer when the cut would split a pair. */
+export function tail(text: string, length: number): string {
+  if (text.length <= length) return text;
+  const start = text.length - length;
+  const code = text.charCodeAt(start);
+  const splitsPair = code >= 0xdc00 && code <= 0xdfff;
+  return text.slice(splitsPair ? start + 1 : start);
+}
+
 /**
  * `text` unchanged when it fits in `max` UTF-16 code units, otherwise cut (surrogate-safe, trailing
  * whitespace trimmed) and ended with `marker`, the whole within `max`.

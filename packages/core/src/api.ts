@@ -18,23 +18,21 @@ type GeneratedReportRequest = NonNullable<
 
 /**
  * One automated result of a report. `contextParameters` names the entries of `parameters` that are
- * reporter context: shown on the result, never a parameter of a case the report creates. It is absent
- * when there are none. Hand-typed: the generated spec predates it.
+ * reporter context: shown on the result, never a parameter of a case the report creates.
  */
-export type ReportResultEntry = GeneratedReportRequest['results'][number] & {
-  contextParameters?: string[];
-};
+export type ReportResultEntry = GeneratedReportRequest['results'][number];
 
 /** The body of a report. */
-export type ReportRequest = Omit<GeneratedReportRequest, 'results'> & {
-  results: ReportResultEntry[];
-};
+export type ReportRequest = GeneratedReportRequest;
 
 /** The run a report reuses (`{ ulid, source? }`) or creates (`{ name, ... }`). */
 export type ReportRunInput = ReportRequest['run'];
 
 /** `options` of a report: case creation, root suite and whether to close the run. */
 export type ReportOptions = NonNullable<ReportRequest['options']>;
+
+/** The reporter process a report comes from (`upload`): every report of the process repeats it. */
+export type ReportUpload = NonNullable<ReportRequest['upload']>;
 
 /** Outcome of one test: `passed`, `failed`, `skipped` or `blocked`. */
 export type ResultStatus = ReportResultEntry['status'];
@@ -231,3 +229,35 @@ export type SnapDiffPage = ListSnapBuildDiffs['responses'][200]['content']['appl
 
 /** The comparison of one screenshot with its baseline. */
 export type SnapDiffItem = SnapDiffPage['items'][number];
+type ReadStabilityPolicy = paths['/api/v1/projects/{projectId}/stability/ci-policy']['post'];
+
+/** The body of `POST /api/v1/projects/{projectId}/stability/ci-policy`: where the results belong. */
+export type StabilityPolicyRequest = NonNullable<
+  ReadStabilityPolicy['requestBody']
+>['content']['application/json'];
+
+/** One page of the stability policy of a project. */
+export type StabilityPolicyPage = Omit<GeneratedPolicyPage, 'quarantined'> & {
+  quarantined: QuarantinedTest[];
+};
+type GeneratedPolicyPage = ReadStabilityPolicy['responses'][200]['content']['application/json'];
+
+/** A test Probara quarantined; `parameters` is `null` when every combination is. */
+export type QuarantinedTest = GeneratedPolicyPage['quarantined'][number];
+
+/** One page of the tests a project knows (`GET .../stability/ci-known-tests`). */
+export type StabilityKnownTestsPage =
+  paths['/api/v1/projects/{projectId}/stability/ci-known-tests']['get']['responses'][200]['content']['application/json'];
+
+/** A test a project knows. */
+export type StabilityKnownTest = StabilityKnownTestsPage['items'][number];
+
+type CreateForkCredential = paths['/api/v1/public/stability/fork-credentials']['post'];
+
+/** The body of {@link ProbaraClient.createForkCredential}. */
+export type ForkCredentialRequest = NonNullable<
+  CreateForkCredential['requestBody']
+>['content']['application/json'];
+
+/** A short credential for the reports of a pull request from a fork. */
+export type ForkCredential = CreateForkCredential['responses'][201]['content']['application/json'];

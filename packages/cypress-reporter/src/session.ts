@@ -359,9 +359,13 @@ function handedOver(given: Logger | undefined): Logger | undefined {
 
 /** Redacts a message with the token of the options, for the plugin process's own errors. */
 export function redactWith(setup: Setup, message: string): string {
-  const { apiToken, env } = setup.core;
-  const secrets = [apiToken, (env ?? process.env).PROBARA_API_TOKEN].filter(
-    (secret): secret is string => typeof secret === 'string' && secret !== '',
-  );
+  const { apiToken, githubToken, env = process.env } = setup.core;
+  const secrets = [
+    apiToken,
+    githubToken,
+    env.PROBARA_API_TOKEN,
+    env.PROBARA_GITHUB_TOKEN,
+    env.GITHUB_TOKEN,
+  ].filter((secret): secret is string => typeof secret === 'string' && secret !== '');
   return redact(message, secrets);
 }

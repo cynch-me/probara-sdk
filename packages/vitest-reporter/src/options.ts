@@ -13,6 +13,7 @@ import {
   type RuntimeOptions,
   type SnapAdapterOptions,
   type SnapCaptureDefaults,
+  type UploadOptions,
 } from '@probara/core';
 import { probaraLogger, type LogSink } from './logger.js';
 import { VERSION } from './version.js';
@@ -115,6 +116,8 @@ export interface SetupContext {
   rootDir: string;
   /** Vitest's logger, where every `[probara]` line goes (see `logger.ts`). */
   sink: LogSink;
+  /** What the upload says of the run: Vitest's version and its shard. */
+  upload?: UploadOptions | undefined;
 }
 
 /**
@@ -173,6 +176,7 @@ export function resolveSetup(options: ProbaraVitestOptions, context: SetupContex
       rootDir: context.rootDir,
       clientName: CLIENT_NAME,
       ...snapSetupOf(snap),
+      upload: context.upload,
       adapterProblems: [
         keyIncludesFile.problem,
         captureOutput.problem,

@@ -658,7 +658,9 @@ async function upload(
     };
   }
 
-  const client: ProbaraClient = clientOf(session.config, options, logger, session.apiToken);
+  const client: ProbaraClient = clientOf(session.config, options, logger, {
+    apiToken: session.apiToken,
+  });
   const { projectId } = session.config;
   const created = await client
     .createSnapBuild(projectId, body, { idempotencyKey: createIdempotencyKey() })

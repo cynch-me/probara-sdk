@@ -20,6 +20,7 @@ import { isOptionsObject, secretsOf, SNAP_ONLY, type RuntimeOptions } from './ru
 import { resolveSnapConnection } from './snap-credentials.js';
 import { snapUploadFailure } from './snap-settings.js';
 import type { SnapSummary } from './snap.js';
+import type { UploadOptions } from './upload.js';
 
 type Env = NonNullable<RuntimeOptions['env']>;
 
@@ -47,6 +48,8 @@ export interface AdapterSetupContext {
    * (Cypress relays its plugin's stderr in a way that can drop the last lines of a run).
    */
   logStream?: LogStream | undefined;
+  /** What the upload of the reports says of the framework: its name and version, its shard. */
+  upload?: UploadOptions | undefined;
 }
 
 /** The one stream an adapter's console logger writes every level to. */
@@ -116,7 +119,7 @@ function snapOnlyReason(
   resolution: ConfigResolution,
   { offline, problems }: { offline: boolean; problems: readonly string[] },
 ): string | undefined {
-  if (problems.length === 0 && canSignInToSnap(options, env)) {
+  if (!resolution.ok && problems.length === 0 && canSignInToSnap(options, env)) {
     return 'The API token is not set: this job sends only its Snap screenshots, not its test results';
   }
   if (!offline || isTurnedOff(resolution) || (resolution.ok && problems.length === 0)) {
@@ -148,7 +151,7 @@ export function resolveAdapterSetup(
     rootDir: options.rootDir ?? context.rootDir,
     clientName: context.clientName,
   };
-  const resolution = resolveConfig(resolved, env);
+  const resolution = resolveConfig(resolved, env, { forkReports: true });
   const debug = resolution.ok
     ? resolution.config.debug
     : (resolveBooleanSetting(options.debug, 'debug', 'PROBARA_DEBUG', env).value ?? false);
@@ -169,6 +172,7 @@ export function resolveAdapterSetup(
     core: {
       ...resolved,
       logger,
+      ...(context.upload === undefined ? {} : { upload: context.upload }),
       ...(adapterProblems.length === 0 ? {} : { adapterProblems }),
       ...(snapOnly === undefined ? {} : { [SNAP_ONLY]: snapOnly }),
     },

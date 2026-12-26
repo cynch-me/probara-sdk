@@ -1,16 +1,20 @@
 /** What both imports share: counting, the pre-flight target, the dry run and the exit reasons. */
 import {
   applyStatusRules,
+  isWrappedDryRun,
   parseCaseDisplayId,
   projectOfCase,
   toReportEntry,
+  type FailedTest,
   type ReportResultEntry,
   type ReportSummary,
   type ResolvedConfig,
+  type QuarantineSummary,
   type ResultStatus,
   type TestResultInput,
 } from '@probara/core';
-import { resolve } from 'node:path';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
 import { EXIT_OK, EXIT_REPORTING_FAILED } from '../exit-codes.js';
 import type { CliIO } from '../io.js';
 import { stringOf, type OptionValue } from '../options.js';
@@ -171,16 +175,81 @@ export function dryRunTotal(runs: readonly DryRun[], fileCount: number, tests: T
   return `Total: ${plural(total, 'result')} from ${plural(fileCount, 'file')} ${describeTests(tests)}${left}`;
 }
 
-/** The end of every dry run: nothing was sent, and why it exits 1 when it does. */
+/** Whether nothing may be sent: `--dry-run`, or the command of a `probara run --dry-run`. */
+export function isDryRun(values: ReadonlyMap<string, OptionValue>, io: CliIO): boolean {
+  return values.get('dry-run') === true || isWrappedDryRun(io.env);
+}
+
+/** The exit code of a dry run, and why it is 1 when it is. */
 export function endDryRun(invalid: number, logger: CommandContext['logger']): number {
-  logger.info('Dry run: nothing was sent');
   if (invalid > 0) {
     logger.error(`Exit 1: ${plural(invalid, 'invalid result')} that a real import would not send`);
   }
   return invalid > 0 ? EXIT_REPORTING_FAILED : EXIT_OK;
 }
 
-export function printDryRun(
+/** The flags `--no-source` leaves without effect. */
+const SOURCE_FLAGS = [
+  'branch',
+  'commit',
+  'build-url',
+  'repository',
+  'commit-author',
+  'pull-request-number',
+  'pull-request-url',
+  'workflow',
+  'job',
+  'job-url',
+  'ci-run-id',
+  'machine',
+];
+
+/** Says which flags `--no-source` leaves without effect. */
+export function warnIgnoredSource(
+  values: ReadonlyMap<string, OptionValue>,
+  logger: CommandContext['logger'],
+): void {
+  if (values.get('source') !== false) return;
+  const ignored = SOURCE_FLAGS.filter((name) => values.has(name)).map((name) => `--${name}`);
+  if (ignored.length > 0) {
+    logger.warn(`Ignored ${ignored.join(', ')}: --no-source sends no source`);
+  }
+}
+
+/** Whether the summary of a command goes anywhere a script can read it. */
+export function wantsSummary(values: ReadonlyMap<string, OptionValue>): boolean {
+  return values.get('json') === true || (stringOf(values, 'summary-file')?.trim() ?? '') !== '';
+}
+
+/** Writes the summary of a command where `--json` and `--summary-file` ask for it. */
+export async function writeSummary(
+  document: unknown,
+  values: ReadonlyMap<string, OptionValue>,
+  { io, logger, output }: Pick<CommandContext, 'io' | 'logger' | 'output'>,
+): Promise<void> {
+  if (values.get('json') === true) output.json(document);
+  const path = stringOf(values, 'summary-file')?.trim() ?? '';
+  if (path === '') return;
+  try {
+    const file = resolve(io.cwd, path);
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, output.jsonText(document));
+  } catch (error) {
+    logger.warn(
+      `Could not write the summary to ${path}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
+/** The failures of a dry run, with the case of each one the policy knows. */
+function failedTestsOf({ quarantined, blocking }: QuarantineSummary): FailedTest[] {
+  return [
+    ...quarantined.map((test) => ({ ...test, quarantined: true })),
+    ...blocking.map((test) => ({ ...test, quarantined: false })),
+  ];
+}
+
+export async function printDryRun(
   config: ResolvedConfig,
   results: readonly TestResultInput[],
   imported: {
@@ -189,18 +258,23 @@ export function printDryRun(
     /** The files the results came from. */
     fileCount: number;
     tests: Tests;
-    json: boolean;
+    /** What quarantine would do, when it was asked. */
+    quarantine?: QuarantineSummary | undefined;
+    values: ReadonlyMap<string, OptionValue>;
+    /** What the command exits with, given the results a real import could not send. */
+    exitCodeOf: (invalid: number) => number;
     /** Whether the project is known, so entries of unlisted projects can be told apart. */
     routed: boolean;
   },
-  { logger, output }: Pick<CommandContext, 'logger' | 'output'>,
-): number {
+  context: Pick<CommandContext, 'io' | 'logger' | 'output'>,
+): Promise<number> {
+  const { logger, output } = context;
   const run = dryRunOf(config, results, imported.routed, logger);
   const { invalid, entries, filtered, dropped } = run;
-  const exitCode = invalid > 0 ? EXIT_REPORTING_FAILED : EXIT_OK;
-  const { fileCount, tests } = imported;
-  if (imported.json) {
-    output.json({
+  const exitCode = imported.exitCodeOf(invalid);
+  const { fileCount, tests, quarantine, values } = imported;
+  await writeSummary(
+    {
       dryRun: true,
       exitCode,
       ...imported.document,
@@ -209,12 +283,17 @@ export function printDryRun(
       entries,
       filtered,
       dropped,
-    });
-  } else {
+      ...(quarantine === undefined ? {} : { failedTests: failedTestsOf(quarantine), quarantine }),
+    },
+    values,
+    context,
+  );
+  if (values.get('json') !== true) {
     for (const line of run.lines) output.line(line);
     output.line(dryRunTotal([run], fileCount, tests));
   }
-  return endDryRun(invalid, logger);
+  logger.info('Dry run: nothing was sent');
+  return exitCode;
 }
 
 /** The seams of `io` and the CLI logger, for a core call. */
@@ -223,6 +302,7 @@ export function runtimeOf(io: CliIO, logger: CommandContext['logger']) {
     logger,
     env: io.env,
     ...(io.fetch === undefined ? {} : { fetch: io.fetch }),
+    ...(io.git === undefined ? {} : { git: io.git }),
     ...(io.sleep === undefined ? {} : { sleep: io.sleep }),
     ...(io.now === undefined ? {} : { now: io.now }),
   };

@@ -27,6 +27,8 @@ export interface CiInfo {
 
 export type Env = Readonly<Record<string, string | undefined>>;
 export type Read = (name: string) => string | undefined;
+/** Reads a file as UTF-8 text; throws when it cannot. */
+export type ReadTextFile = (path: string) => string;
 /** The fields a provider reads, `undefined` when its variables are missing. */
 type Detected = { [field in keyof CiInfo]?: CiInfo[field] | undefined };
 
@@ -34,6 +36,15 @@ export interface CiProvider {
   name: string;
   detect(read: Read): boolean;
   info(read: Read): Omit<Detected, 'provider'>;
+}
+
+/** The payload of the GitHub event, `undefined` when it cannot be read. */
+export function payloadOf(path: string | undefined, readFile: ReadTextFile): unknown {
+  try {
+    return path === undefined ? undefined : (JSON.parse(readFile(path)) as unknown);
+  } catch {
+    return undefined;
+  }
 }
 
 /** `value` as a positive integer of digits only, else `undefined`. */

@@ -27,7 +27,6 @@ export const SYSTEM_CASE_FIELDS: readonly string[] = [
   'status',
   'preconditions',
   'postconditions',
-  'is_flaky',
 ];
 
 type Json = Record<string, unknown>;
@@ -282,7 +281,152 @@ const ENTRY_KEYS = [
   'steps',
   'links',
   'case',
+  'attempt',
+  'error',
+  'file',
+  'output',
+  'owners',
+  'quarantined',
+  'repeat',
 ];
+
+const PROVIDER = /^[a-z_]+$/;
+const VISIBLE_ASCII = /^[\x21-\x7E]{1,64}$/;
+
+/** One line of 1..`max` characters once trimmed, without control characters. */
+function checkLine(issues: Issues, value: unknown, path: string, max: number): void {
+  if (value === undefined || value === null) return;
+  issues.text(value, path, { min: 1, max, trim: true });
+  if (typeof value === 'string' && /\p{Cc}/u.test(value.trim())) {
+    issues.add(path, 'holds a control character');
+  }
+}
+
+function checkFlag(issues: Issues, value: unknown, path: string): void {
+  if (value !== undefined && typeof value !== 'boolean') issues.add(path, 'must be a boolean');
+}
+
+const UPLOAD_LINES: Readonly<Record<string, number>> = {
+  client: 120,
+  framework: 80,
+  variant: 255,
+  provider: 40,
+  repository: 255,
+  branch: 255,
+  commit: 64,
+  commitAuthor: 255,
+  workflow: 255,
+  job: 255,
+  ciRunId: 64,
+  shard: 80,
+};
+const UPLOAD_URLS = ['pullRequestUrl', 'jobUrl'];
+const UPLOAD_NUMBERS: Readonly<Record<string, readonly [min: number, max: number]>> = {
+  pullRequestNumber: [1, 2_147_483_647],
+  ciRunAttempt: [1, 1_000_000],
+  originalExitCode: [0, 255],
+  exitCode: [0, 255],
+};
+
+/** `upload` of a report (`ReportUploadInputSchema`): strict. */
+function checkUpload(issues: Issues, upload: unknown): void {
+  if (upload === undefined) return;
+  const keys = [
+    'key',
+    'ci',
+    'startedAt',
+    'finished',
+    ...Object.keys(UPLOAD_LINES),
+    ...UPLOAD_URLS,
+    ...Object.keys(UPLOAD_NUMBERS),
+  ];
+  if (!issues.strict(upload, 'upload', keys)) return;
+  if (typeof upload.key !== 'string' || !VISIBLE_ASCII.test(upload.key)) {
+    issues.add('upload.key', 'must be 1 to 64 visible ASCII characters');
+  }
+  for (const [field, max] of Object.entries(UPLOAD_LINES)) {
+    checkLine(issues, upload[field], `upload.${field}`, max);
+  }
+  for (const field of UPLOAD_URLS) {
+    const url = upload[field];
+    if (url !== undefined && (typeof url !== 'string' || !/^https?:\/\//.test(url))) {
+      issues.add(`upload.${field}`, 'is not an http(s) URL');
+    }
+  }
+  for (const [field, [min, max]] of Object.entries(UPLOAD_NUMBERS)) {
+    const number = upload[field];
+    if (number === undefined) continue;
+    if (typeof number !== 'number' || !Number.isInteger(number) || number < min || number > max) {
+      issues.add(`upload.${field}`, `must be an integer from ${min} to ${max}`);
+    }
+  }
+  checkFlag(issues, upload.ci, 'upload.ci');
+  checkFlag(issues, upload.finished, 'upload.finished');
+  if (
+    upload.startedAt !== undefined &&
+    (typeof upload.startedAt !== 'string' || !OFFSET_DATE_TIME.test(upload.startedAt))
+  ) {
+    issues.add('upload.startedAt', 'is not a date-time with an offset');
+  }
+}
+
+/** What an entry says for stability (`ReportExecutionShape`). */
+function checkExecution(issues: Issues, entry: Json, path: string): void {
+  const { attempt, error, file, output, owners, quarantined, repeat } = entry;
+  // The server keeps the end of a longer one.
+  if (output !== undefined && typeof output !== 'string') {
+    issues.add(`${path}.output`, 'must be a string');
+  }
+  if (
+    attempt !== undefined &&
+    (typeof attempt !== 'number' || !Number.isInteger(attempt) || attempt < 1 || attempt > 1000)
+  ) {
+    issues.add(`${path}.attempt`, 'must be an integer from 1 to 1000');
+  }
+  if (
+    error !== undefined &&
+    issues.strict(error, `${path}.error`, ['message', 'type', 'timedOut'])
+  ) {
+    if (typeof error.message !== 'string') issues.add(`${path}.error.message`, 'must be a string');
+    issues.text(error.message, `${path}.error.message`, { min: 1, max: 4000, trim: true });
+    checkLine(issues, error.type, `${path}.error.type`, 200);
+    checkFlag(issues, error.timedOut, `${path}.error.timedOut`);
+  }
+  checkLine(issues, file, `${path}.file`, 1000);
+  if (owners !== undefined && issues.array(owners, `${path}.owners`, 20)) {
+    owners.forEach((owner, index) => {
+      checkLine(issues, owner, `${path}.owners[${index}]`, 255);
+    });
+  }
+  checkFlag(issues, quarantined, `${path}.quarantined`);
+  if (repeat !== undefined && repeat !== 'new_test') {
+    issues.add(`${path}.repeat`, 'is not a reason to repeat a test');
+  }
+}
+
+/** `source` of a run: strict, and a provider Probara names. */
+function checkSource(issues: Issues, run: Json): void {
+  const { source } = run;
+  if (source === undefined) return;
+  const keys = [
+    'branch',
+    'commit',
+    'buildUrl',
+    'provider',
+    'repository',
+    'commitAuthor',
+    'pullRequestNumber',
+    'workflow',
+    'ciRunId',
+    'ciRunAttempt',
+    'ciJob',
+  ];
+  if (!issues.strict(source, 'run.source', keys)) return;
+  const { provider } = source;
+  if (provider !== undefined && (typeof provider !== 'string' || !PROVIDER.test(provider))) {
+    issues.add('run.source.provider', 'is not a provider');
+  }
+}
 
 function checkEntry(issues: Issues, entry: unknown, path: string): void {
   if (!issues.strict(entry, path, ENTRY_KEYS)) return;
@@ -301,6 +445,7 @@ function checkEntry(issues: Issues, entry: unknown, path: string): void {
     });
   }
   if (!STATUSES.has(entry.status as string)) issues.add(`${path}.status`, 'is not a status');
+  checkExecution(issues, entry, path);
   issues.integer(entry.durationMs, `${path}.durationMs`);
   issues.text(entry.notes, `${path}.notes`, { max: 4000 });
   if (
@@ -434,16 +579,21 @@ function checkOptions(issues: Issues, options: unknown): void {
 export function reportIssues(body: unknown): string[] {
   const issues = new Issues();
   if (!isObject(body)) return ['body: must be an object'];
-  const { run, results, options } = body;
+  const { run, results, options, upload } = body;
+  issues.strict(body, 'body', ['run', 'results', 'options', 'upload']);
+  checkUpload(issues, upload);
+  if (isObject(run)) checkSource(issues, run);
   if (isObject(run) && 'ulid' in run) {
     issues.strict(run, 'run', ['ulid', ...SOURCE]);
   } else if (issues.strict(run, 'run', REPORT_NEW_RUN_KEYS)) {
     checkNewRun(issues, run, 'run');
   }
   if (issues.array(results, 'results', 500)) {
-    // A report of no results only closes its run (the final job of a GitHub Actions run).
+    // A report of no results closes its run (the final job of a GitHub Actions run), or says how
+    // its upload ended.
     const closes = isObject(options) && options.close === true;
-    if (results.length === 0 && !closes) issues.add('results', 'must hold at least 1 item');
+    if (results.length === 0 && !closes && upload === undefined)
+      issues.add('results', 'must hold at least 1 item');
     results.forEach((entry, index) => {
       checkEntry(issues, entry, `results[${index}]`);
     });

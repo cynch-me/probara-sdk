@@ -40,6 +40,15 @@ Scenario: Pay with the saved card
   project's case is not reported to (core drops it, with a count in the summary).
 - Other tools' tags (`@TEST_ABC-12`, `@QaseID=12`, `@C123`) link nothing.
 
+## Tags of the case
+
+The other tags of a scenario, with those of its Feature, its Rule and its Examples, join the tags of its
+case, each once and without the `@`: `@smoke` is the tag `smoke`. A case that exists gets the ones it
+does not have, and a report never removes a tag. Two kinds are left out: Probara's own (`@probara:<ID>`,
+`@probara_no_repeat`) and the ids of the project's cases (`@SHOP-41`). A tag has at most 80 characters,
+and a report sends at most 50 for a case: the rest is cut, with one warning. A case that has 50 gets no
+more, and a report from a fork adds none to a case that exists.
+
 ## Scenarios without a synced case
 
 A result whose key matches no case creates a case, as every report does (`createMissingCases`, on by

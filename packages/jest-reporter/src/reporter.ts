@@ -7,6 +7,7 @@ import {
   createReporter,
   createSessionRuns,
   listRunCaseKeys,
+  loadRepeatPlan,
   logAdapterError,
   normalizeTestFile,
   redact,
@@ -15,12 +16,15 @@ import {
   type Logger,
   type ProbaraReporter,
   type ReporterOptions,
+  type RepeatPlan,
   type ReportSummary,
   type StartedRun,
+  type TestResultInput,
 } from '@probara/core';
 import {
   attemptKey,
   CHANNEL_VARIABLE,
+  readRepeats,
   writeSettings,
   type RunSelection,
   type SelectionFailure,
@@ -34,6 +38,13 @@ import {
 import type { JestAttempt, JestCaseStart, JestFileResult, JestTest } from './jest.js';
 import { resolveSetup, type ProbaraJestOptions, type Setup } from './options.js';
 import { namesProject } from './identity.js';
+import {
+  excuseRun,
+  runOutcomeOf,
+  type FinalAttempt,
+  type JestGlobalConfig,
+  type JestRunResults,
+} from './outcome.js';
 import { createSelector, type Selector } from './selection.js';
 import { testIdOf, toResultInput, type TranslationContext } from './translate.js';
 
@@ -74,6 +85,10 @@ const SETUP_MISSING =
 /** The warning of `runCasesOnly` in a test file the setup file did not run in. */
 const SELECTION_SETUP_MISSING =
   "runCasesOnly needs the setup file: add setupFilesAfterEnv: ['@probara/jest-reporter/setup'] to the Jest config. Every test of a file without it runs and is reported";
+
+/** The warning of `repeatNewTests` in a test file the setup file did not run in. */
+const REPEATS_SETUP_MISSING =
+  "Repeating new tests needs the setup file: add setupFilesAfterEnv: ['@probara/jest-reporter/setup'] to the Jest config. The new tests of a file without it run once";
 
 /** What each reason the setup file could not skip the tests of a file says. */
 const SELECTION_FAILURE_REASONS: Readonly<Record<SelectionFailure, string>> = {
@@ -221,7 +236,8 @@ interface FileState {
 /**
  * Sends every test result of a Jest run to Probara. Register it in the Jest config:
  * `reporters: ['default', ['@probara/jest-reporter', { projectId: 'SHOP' }]]`. It never throws into
- * Jest and never changes Jest's exit code: reporting failures are logged on stderr.
+ * Jest, and reporting failures are logged on stderr. It changes Jest's exit code in one case only:
+ * every failure is a test quarantined in Probara, or a new test that passed when repeated.
  */
 export class ProbaraJestReporter {
   private readonly options: ProbaraJestOptions;
@@ -244,6 +260,15 @@ export class ProbaraJestReporter {
    */
   private selection:
     { run: string; selects: Selector; tests: number; skipped: number; ran: number } | undefined;
+  private readonly globalConfig: JestGlobalConfig;
+  /** The last attempts Jest reported, by file, and what failed outside them, for the exit code. */
+  private finals: { path: string; project: string; attempt: JestAttempt }[] = [];
+  private fileFailures: string[] = [];
+  /** The failed attempts handed to core, by {@link outcomeOf}. */
+  private readonly failedInputs = new Map<string, TestResultInput[]>();
+  /** How to repeat the new tests, and those the setup files repeated so far. */
+  private repeatPlan: RepeatPlan | undefined;
+  private repeatedTests: ReadonlySet<string> = new Set();
   /** What the channel variable held before the run, restored after it. */
   private outerChannel: { value: string | undefined } | undefined;
   private readonly closeOnExit = (): void => {
@@ -254,11 +279,13 @@ export class ProbaraJestReporter {
   constructor(globalConfig?: unknown, options: ProbaraJestOptions = {}) {
     this.options = options;
     this.watch = isWatchMode(globalConfig);
+    this.globalConfig =
+      typeof globalConfig === 'object' && globalConfig !== null ? globalConfig : {};
     try {
       const given: unknown = options;
       if (typeof given !== 'object' || given === null) return;
       // jest-junit writes paths relative to the real path of the working directory.
-      const setup = resolveSetup(options, realpathSync(process.cwd()));
+      const setup = resolveSetup(options, realpathSync(process.cwd()), this.globalConfig);
       this.setup = setup;
       this.logger = setup.core.logger;
       this.context = {
@@ -289,6 +316,11 @@ export class ProbaraJestReporter {
     // A run of watch mode starts afresh: files an interrupted run began and never ended are gone.
     this.files.clear();
     this.pending = [];
+    this.finals = [];
+    this.fileFailures = [];
+    this.failedInputs.clear();
+    this.repeatPlan = undefined;
+    this.repeatedTests = new Set();
     try {
       const options: unknown = this.options;
       if (typeof options !== 'object' || options === null) {
@@ -304,8 +336,10 @@ export class ProbaraJestReporter {
       this.probara = undefined;
       this.logError(`Probara reporting is off: the reporter could not start: ${messageOf(error)}`);
     }
-    // Without runCasesOnly nothing is awaited: the channel opens as Jest calls this hook.
     const selection = this.setup?.runCasesOnly === true ? await this.readSelection() : undefined;
+    if (this.probara?.enabled === true && this.setup !== undefined && !this.watch) {
+      this.repeatPlan = await loadRepeatPlan(this.setup.core);
+    }
     this.openChannel(selection);
   }
 
@@ -343,10 +377,14 @@ export class ProbaraJestReporter {
       };
     } catch (error) {
       // Only a guard: core refuses a malformed run.ulid, and listRunCaseKeys never rejects.
-      const { apiToken, env } = setup.core;
-      const secrets = [apiToken, (env ?? process.env).PROBARA_API_TOKEN].filter(
-        (secret): secret is string => typeof secret === 'string' && secret !== '',
-      );
+      const { apiToken, githubToken, env = process.env } = setup.core;
+      const secrets = [
+        apiToken,
+        githubToken,
+        env.PROBARA_API_TOKEN,
+        env.PROBARA_GITHUB_TOKEN,
+        env.GITHUB_TOKEN,
+      ].filter((secret): secret is string => typeof secret === 'string' && secret !== '');
       this.logger?.warn(
         selectionFailed(
           run || 'of run.ulid or PROBARA_RUN_ULID',
@@ -424,6 +462,14 @@ export class ProbaraJestReporter {
       const index = file.runs.findIndex((run) => run.project === project);
       const [run] = index === -1 ? [] : file.runs.splice(index, 1);
       if (file.runs.length === 0) this.files.delete(path);
+      for (const attempt of result.testResults) this.finals.push({ path, project, attempt });
+      const failure = result.testExecError;
+      if (failure !== undefined && failure !== null) {
+        const reason = firstLine(failure.message ?? '') || firstLine(failure.stack ?? '');
+        this.fileFailures.push(
+          `${this.relativeFile(path)} failed outside its tests${reason === '' ? '' : `: ${reason}`}`,
+        );
+      }
       if (this.probara?.acceptsResults !== true) return;
       // jest-junit reads the project's name from the file result.
       const displayName = displayNameOf(result.displayName);
@@ -463,7 +509,7 @@ export class ProbaraJestReporter {
    * Jest awaits it: the results are sent before Jest exits (the attempts of a file Jest never
    * finished too), then the channel is removed.
    */
-  async onRunComplete(): Promise<void> {
+  async onRunComplete(_contexts?: unknown, results?: JestRunResults): Promise<void> {
     try {
       for (const path of new Set(this.pending.map((each) => each.path))) {
         const file = this.files.get(path);
@@ -472,7 +518,11 @@ export class ProbaraJestReporter {
       this.logSelection();
       this.logResults();
       // A results file keeps copies of the files attached through the channel, next to it.
-      const summary = await this.probara?.complete();
+      const summary = await this.probara?.complete(this.outcome(results));
+      if (results !== undefined && summary?.quarantine?.status === 'excused') {
+        excuseRun(results);
+        this.followExitCode(results);
+      }
       if (this.watch && summary !== undefined && this.probara !== undefined) {
         await this.followWatchRuns(summary, this.probara);
       }
@@ -483,6 +533,45 @@ export class ProbaraJestReporter {
       this.files.clear();
       this.closeChannel();
     }
+  }
+
+  /** What failed in the run; none in watch mode, whose exit code says nothing. */
+  private outcome(
+    results: JestRunResults | undefined,
+  ): ReturnType<typeof runOutcomeOf> | undefined {
+    if (results === undefined || this.watch) return undefined;
+    const attempts = this.finals
+      .filter(({ attempt }) => ran(attempt))
+      .map(({ path, project, attempt }): FinalAttempt => {
+        const id = testIdOf(path, attempt);
+        const failed = attempt.status === 'failed';
+        return {
+          label: [this.relativeFile(path), ...attempt.ancestorTitles, attempt.title].join(' › '),
+          // Two projects may run one file: a test that passes in one says nothing of the other.
+          test: JSON.stringify([project, id]),
+          repeated: this.repeatedTests.has(id),
+          failed,
+          input: failed ? this.failedInputs.get(outcomeOf(path, attempt))?.shift() : undefined,
+        };
+      });
+    return runOutcomeOf({
+      config: this.globalConfig,
+      results,
+      attempts,
+      fileFailures: this.fileFailures,
+      failOnFlaky: this.repeatPlan?.failOnFlaky === true,
+    });
+  }
+
+  /** Jest checks the coverage thresholds after its reporters: their failure still fails the run. */
+  private followExitCode(results: JestRunResults): void {
+    process.once('exit', () => {
+      if (results.success === false) {
+        this.logger?.warn(
+          'Jest exits 1 all the same: something failed after its tests (a coverage threshold, another reporter)',
+        );
+      }
+    });
   }
 
   /**
@@ -580,6 +669,7 @@ export class ProbaraJestReporter {
     const file = this.relativeFile(path);
     if (this.setup?.captureOutput === true) this.session.warnOnce(SETUP_MISSING, file);
     if (this.selection !== undefined) this.session.warnOnce(SELECTION_SETUP_MISSING, file);
+    if (this.repeatPlan !== undefined) this.session.warnOnce(REPEATS_SETUP_MISSING, file);
   }
 
   /**
@@ -698,6 +788,16 @@ export class ProbaraJestReporter {
       writeSettings(this.channel.dir, {
         captureOutput: this.setup?.captureOutput === true,
         ...(selection === undefined ? {} : { selection }),
+        ...(this.repeatPlan === undefined
+          ? {}
+          : {
+              repeats: {
+                plan: this.repeatPlan,
+                projectCodes: [...this.context.projectCodes],
+                keyIncludesFile: this.context.keyIncludesFile,
+                rootDir: this.context.rootDir,
+              },
+            }),
       });
       if (selection !== undefined) {
         this.selection = {
@@ -767,6 +867,7 @@ export class ProbaraJestReporter {
       this.pending.filter((each) => each.path !== path),
     ];
     this.pending = others;
+    this.readRepeatedTests();
     const claims = new Map<string, number>();
     for (const { attempt } of mine) {
       const key = channelKeyOf(path, attempt);
@@ -821,6 +922,16 @@ export class ProbaraJestReporter {
     }
   }
 
+  /** The tests the setup files repeated so far: each of their attempts says so. */
+  private readRepeatedTests(): void {
+    if (this.repeatPlan === undefined || this.channel === undefined) return;
+    this.repeatedTests = new Set(
+      readRepeats(this.channel.dir).flatMap((record) =>
+        'repeated' in record ? [JSON.stringify(record.repeated)] : [],
+      ),
+    );
+  }
+
   private report(
     path: string,
     attempt: JestAttempt,
@@ -842,7 +953,16 @@ export class ProbaraJestReporter {
         this.session.warnOnce(message, titleOf(attempt));
       },
     };
-    const input = toResultInput(path, attempt, context, startedAt, details);
+    const input = {
+      ...toResultInput(path, attempt, context, startedAt, details),
+      ...(this.repeatedTests.has(testIdOf(path, attempt)) && ran(attempt)
+        ? { repeat: 'new_test' as const }
+        : {}),
+    };
+    if (input.status === 'failed') {
+      const outcome = outcomeOf(path, attempt);
+      this.failedInputs.set(outcome, [...(this.failedInputs.get(outcome) ?? []), input]);
+    }
     // Counted as core sends it: mapped by statusMapping, then left out by statusFilter.
     this.session.count(input, testIdOf(path, attempt));
     this.probara.addResult(input);

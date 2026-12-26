@@ -6,6 +6,7 @@
  * The specs of this file live in the fixture project of `test/support/project.ts`; the run is the
  * user's: the built reporter by its package name, the built core, and a fake Probara.
  */
+import { normalize } from 'node:path';
 import type { ReportRequest } from '@probara/core';
 import { startFakeProbara, type FakeProbara } from '@probara/test-support/fake-probara';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -104,7 +105,12 @@ describe('a real cypress run whose specs call the probara.* helpers', () => {
     expect(said?.suitePath).toEqual(['Cart', 'Checkout']);
     // A test that says nothing about its suite keeps the spec file and its describe.
     expect(resultsOfTest(all.fake, 'runs nested steps')[0]?.suitePath).toEqual([SPEC, 'Helpers']);
-    expect(said?.case?.tags).toEqual(['smoke', 'cart']);
+    // The tags of its test configuration, and those of its describe, come after the helpers'.
+    expect(said?.case?.tags).toEqual(['smoke', 'cart', 'helpers', 'fast']);
+    expect(resultsOfTest(all.fake, 'writes to the console')[0]?.case).toEqual({
+      tags: ['helpers', 'cart', 'slow'],
+    });
+    expect(resultsOfTest(all.fake, 'takes what its own hooks said')[0]).not.toHaveProperty('case');
     expect(said?.case?.fields).toMatchObject({ severity: 'high' });
     expect(said?.parameters).toMatchObject({ build: '42', ok: 'true', browser: 'electron' });
     expect(said?.notes).toContain('from the cart');
@@ -203,7 +209,7 @@ describe('a real cypress run whose specs call the probara.* helpers', () => {
     const warnings = probaraLines(all.run).filter((line) => line.includes('belongs to no attempt'));
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain('probara.title()');
-    expect(warnings[0]).toContain(SPEC);
+    expect(warnings[0]).toContain(normalize(SPEC));
     expect(warnings[0]).toContain('Left out 1 probara.* call');
   });
 

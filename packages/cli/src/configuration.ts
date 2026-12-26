@@ -37,6 +37,8 @@ export interface SetupOptions {
    * is set.
    */
   snap?: boolean;
+  /** Whether the job of a pull request from a fork may report without a token; defaults to false. */
+  forkReports?: boolean;
   now?: (() => Date) | undefined;
 }
 
@@ -84,7 +86,10 @@ function resolveCompletely(options: ProbaraOptions, env: Env, context: ResolveCo
  * instead, and every other setting is still checked (see `resolveCompletely`).
  */
 export function resolveSetup(options: ProbaraOptions, env: Env, setup: SetupOptions): Setup {
-  const context: ResolveConfigContext = setup.now === undefined ? {} : { now: setup.now };
+  const context: ResolveConfigContext = {
+    forkReports: setup.forkReports === true,
+    ...(setup.now === undefined ? {} : { now: setup.now }),
+  };
   const configured = resolveConfig(options, env, context);
   if (!configured.ok && configured.disabled && configured.cause === 'disabled') {
     // Core stops at the switch, before the settings that raise warnings: resolve them with
@@ -107,6 +112,11 @@ export function resolveSetup(options: ProbaraOptions, env: Env, setup: SetupOpti
       warnings: resolution.warnings,
       projectCodes,
     };
+  }
+
+  if (configured.ok && configured.config.fork !== undefined) {
+    const { config, warnings } = configured;
+    return { kind: 'ready', config, warnings, projectCode: config.projectId };
   }
 
   const { resolution, tokenMissing, projectMissing } = resolveCompletely(options, env, context);

@@ -42,10 +42,10 @@ beforeAll(async () => {
   await mkdir(reporterDir, { recursive: true });
   await cp(join(PACKAGE_DIR, 'package.json'), join(reporterDir, 'package.json'));
   await cp(join(PACKAGE_DIR, 'dist'), join(reporterDir, 'dist'), { recursive: true });
-  await symlink(CORE_DIR, join(dir, 'node_modules', '@probara', 'core'));
+  await symlink(CORE_DIR, join(dir, 'node_modules', '@probara', 'core'), 'junction');
   await installReporterDependency(reporterDir);
   // The peer: a consumer that loads the reporter has Vitest installed.
-  await symlink(installOf('vitest'), join(dir, 'node_modules', 'vitest'));
+  await symlink(installOf('vitest'), join(dir, 'node_modules', 'vitest'), 'junction');
 }, TSC_TIMEOUT);
 
 afterAll(async () => {

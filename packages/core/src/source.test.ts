@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_BRANCH_LENGTH, MAX_BUILD_URL_LENGTH } from './limits.js';
-import { groupsCiRun, sanitizeRunSource, type RunSource } from './source.js';
+import { groupsCiRun, sanitizeRunSource, type CiSource, type RunSource } from './source.js';
 
-function sanitize(source: RunSource): { source: RunSource; warnings: string[] } {
+function sanitize(source: CiSource): { source: CiSource; warnings: string[] } {
   const warnings: string[] = [];
   return { source: sanitizeRunSource(source, (message) => warnings.push(message)), warnings };
 }
@@ -134,7 +134,7 @@ describe('sanitizeRunSource', () => {
       ).toEqual({
         source: {},
         warnings: [
-          'Ignored a source provider that is not github_actions or other',
+          'Ignored a source provider that is not one of github_actions, gitlab_ci, circleci, azure_pipelines, jenkins, bitbucket_pipelines, buildkite, travis_ci, teamcity, aws_codebuild, google_cloud_build, drone, semaphore, bamboo, evergreen, other',
           'Ignored a source repository that is not owner/name',
           'Ignored a blank source commitAuthor',
           'Ignored a source pullRequestNumber that is not an integer from 1 to 2147483647',
@@ -142,6 +142,32 @@ describe('sanitizeRunSource', () => {
           'Ignored a source ciRunId that is not 1 to 64 visible ASCII characters',
           'Ignored a source ciRunAttempt that is not an integer from 1 to 1000000',
           'Ignored a blank source ciJob',
+        ],
+      });
+    });
+
+    it('takes nested groups in the repository, except from GitHub Actions', () => {
+      const repository = 'platform/web/shop';
+      expect(sanitize({ provider: 'gitlab_ci', repository }).source.repository).toBe(repository);
+      expect(sanitize({ provider: 'github_actions', repository })).toEqual({
+        source: { provider: 'github_actions' },
+        warnings: ['Ignored a source repository that is not owner/name'],
+      });
+    });
+
+    it('keeps what only the upload carries, and drops what is not a URL', () => {
+      const upload = {
+        ci: true,
+        pullRequestUrl: 'https://github.com/acme/shop/pull/17',
+        ciJobUrl: 'https://ci.acme.test/jobs/3',
+        shard: '2/5',
+      };
+      expect(sanitize(upload)).toEqual({ source: upload, warnings: [] });
+      expect(sanitize({ ciJobUrl: 'jobs/3', shard: 's'.repeat(81) })).toEqual({
+        source: {},
+        warnings: [
+          'Ignored a source ciJobUrl that is not an http(s) URL of at most 2048 characters',
+          'Ignored a source shard longer than 80 characters',
         ],
       });
     });

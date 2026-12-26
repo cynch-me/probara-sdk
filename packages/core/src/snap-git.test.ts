@@ -4,12 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Logger } from './logger.js';
-import {
-  runGit,
-  snapParentCommits,
-  type GitRunner,
-  type SnapParentCommitsInput,
-} from './snap-git.js';
+import { runGit, type GitRunner } from './git.js';
+import { snapParentCommits, type SnapParentCommitsInput } from './snap-git.js';
 
 const scratch = mkdtempSync(join(tmpdir(), 'probara-core-snap-git-'));
 afterAll(() => {

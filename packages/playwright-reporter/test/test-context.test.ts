@@ -143,6 +143,52 @@ describe('the test context with the reporter configured', () => {
   );
 });
 
+describe('the test context in the jobs of one GitHub Actions workflow run', () => {
+  it(
+    'gives every job the shared run, and closes it for none of the later ones',
+    async () => {
+      const fake = await startFakeProbara({ token: 'prb_test_T0KEN_must_never_leak_42' });
+      const echo = await startEcho();
+      const workspace = await createWorkspace();
+      try {
+        const env = probaraEnv(fake.baseUrl, {
+          ECHO_URL: echo.url,
+          FIXTURE_BROWSER: 'false',
+          GITHUB_ACTIONS: 'true',
+          GITHUB_REPOSITORY: 'acme/shop',
+          GITHUB_RUN_ID: '42',
+        });
+        for (let job = 1; job <= 2; job += 1) {
+          const run = await workspace.playwright(
+            [
+              'test',
+              '--config',
+              CONFIG,
+              '--trace=on',
+              '--reporter=line,@probara/playwright-reporter',
+            ],
+            env,
+          );
+          expect(run.exitCode, run.stdout + run.stderr).toBe(0);
+          expect(run.stderr).toMatch(/Attached [1-9]/);
+          expect(run.stderr).not.toMatch(/\b409\b|Could not/);
+          expect(fake.runs().map(({ state }) => state)).toEqual(['closed']);
+        }
+        const [shared] = fake.runs();
+        const headers = echo.hits.filter((hit) => hit.path === '/api/add').map((hit) => hit.header);
+        expect(headers).toHaveLength(2);
+        for (const header of headers) expect(header).toContain(`run_ulid=${shared?.ulid ?? '-'};`);
+        expect(fake.requestsTo('closeRun')).toEqual([]);
+      } finally {
+        echo.server.close();
+        await fake.close();
+        await workspace.remove();
+      }
+    },
+    TIMEOUT,
+  );
+});
+
 describe('the test context without reporter configuration', () => {
   let echo: Awaited<ReturnType<typeof startEcho>>;
   let workspace: Workspace;

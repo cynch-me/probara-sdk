@@ -50,7 +50,7 @@ function place(nodeModules: string, name: string, real: string, copy: boolean): 
   if (lstatSync(target, { throwIfNoEntry: false }))
     rmSync(target, { recursive: true, force: true });
   if (copy) cpSync(real, target, { recursive: true, dereference: true });
-  else symlinkSync(real, target, 'dir');
+  else symlinkSync(real, target, 'junction');
 }
 
 /**

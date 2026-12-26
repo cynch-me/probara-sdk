@@ -34,6 +34,10 @@ export interface LeftOut {
 }
 
 export interface DialectMapping {
+  /** Whether the tool writes a test it runs again as one more testcase with the same name. */
+  repeatsTestcases?: true;
+  /** Whether the `line` of a testcase counts from 0. */
+  linesFromZero?: true;
   /** The testcases that are tests of their own, in document order. */
   testcases(suite: JUnitSuite): JUnitTestCase[];
   /**
@@ -52,7 +56,7 @@ export interface DialectMapping {
     document: JUnitDocument,
   ): IdentityParts;
   startedAt(suite: JUnitSuite): string | undefined;
-  error(outcome: JUnitOutcome): { message?: string; stack?: string } | undefined;
+  error(outcome: JUnitOutcome): { message?: string; stack?: string; type?: string } | undefined;
   skipReason(testcase: JUnitTestCase, outcome: JUnitOutcome): string | undefined;
 }
 
@@ -143,6 +147,20 @@ export function detectDialect(document: JUnitDocument): JUnitDialect {
   return 'generic';
 }
 
+/** When a test ran: its own timestamp, else that of its suite, else that of the report. */
+export function startedAtOf(
+  mapping: DialectMapping,
+  testcase: JUnitTestCase,
+  suite: JUnitSuite,
+  document: JUnitDocument,
+): string | undefined {
+  const timestamp =
+    nonBlank(testcase.timestamp) ??
+    nonBlank(suite.timestamp) ??
+    nonBlank(document.attributes.timestamp);
+  return timestamp === undefined ? undefined : mapping.startedAt({ ...suite, timestamp });
+}
+
 function nonBlank(text: string | undefined): string | undefined {
   const trimmed = text?.trim();
   return trimmed === undefined || trimmed === '' ? undefined : trimmed;
@@ -171,11 +189,13 @@ function classAndName(
   return { context: skipClass ? [] : [classname], name: [testcase.name] };
 }
 
-function errorOf(outcome: JUnitOutcome): { message?: string; stack?: string } | undefined {
+function errorOf(outcome: JUnitOutcome): ReturnType<DialectMapping['error']> {
   const message = nonBlank(outcome.message);
+  const type = nonBlank(outcome.type);
   const stack = outcome.body ?? outcome.stackTrace;
   if (message === undefined && stack === undefined) return undefined;
   return {
+    ...(type === undefined ? {} : { type }),
     ...(message === undefined ? {} : { message }),
     ...(stack === undefined ? {} : { stack }),
   };
@@ -224,6 +244,7 @@ const jest: DialectMapping = {
 
 const pytest: DialectMapping = {
   ...base,
+  linesFromZero: true,
   // The classname is the module path: the `file` attribute of xunit1 would change every key.
   identity(testcase) {
     const parts = classAndName(testcase);
@@ -271,9 +292,22 @@ function isFailed(testcase: JUnitTestCase): boolean {
   return testcase.outcomes.some(({ kind }) => kind === 'failure' || kind === 'error');
 }
 
+/**
+ * Whether the output of a failed Go test holds an error of its own: a line of `t.Error` (one of
+ * `t.Log` looks the same) or a panic. gotestsum leaves the output of the subtests to them.
+ */
+function hasGoError({ outcomes }: JUnitTestCase): boolean {
+  return outcomes.some(({ body = '' }) =>
+    body.split('\n').some((line) => GO_LOCATION.test(line) || line.startsWith('panic: ')),
+  );
+}
+
 const gotestsum: DialectMapping = {
   ...base,
-  // A parent test is a testcase too. Keep it only when it failed and none of its subtests did.
+  // `gotestsum --rerun-fails` adds the testcases of each new run to the suite of the package.
+  repeatsTestcases: true,
+  // A parent test is a testcase too, that of its subtests: it is a test of its own when it failed by
+  // itself, which its output says, or with no subtest that failed.
   testcases(suite) {
     // Every ancestor name of each testcase: whether it has subtests, and whether one failed.
     const parents = new Map<string, { failedSubtest: boolean }>();
@@ -286,10 +320,21 @@ const gotestsum: DialectMapping = {
         parents.set(parent, entry);
       }
     }
-    return suite.testcases.filter((testcase) => {
-      const parent = testcase.name === undefined ? undefined : parents.get(testcase.name);
-      return parent === undefined || (isFailed(testcase) && !parent.failedSubtest);
-    });
+    const parentOf = ({ name }: JUnitTestCase) =>
+      name === undefined ? undefined : parents.get(name);
+    // Every run of such a parent stays: it may have passed when it ran again.
+    const kept = new Set(
+      suite.testcases
+        .filter(
+          (testcase) =>
+            isFailed(testcase) &&
+            (parentOf(testcase)?.failedSubtest !== true || hasGoError(testcase)),
+        )
+        .map(({ name }) => name),
+    );
+    return suite.testcases.filter(
+      (testcase) => parentOf(testcase) === undefined || kept.has(testcase.name),
+    );
   },
   identity(testcase) {
     const classname = testcase.classname?.trim() ?? '';

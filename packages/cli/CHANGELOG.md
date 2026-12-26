@@ -1,5 +1,89 @@
 # @probara/cli
 
+## 0.14.0
+
+### Minor Changes
+
+- [#61](https://github.com/cynch-me/probara-sdk/pull/61) [`1cd21d6`](https://github.com/cynch-me/probara-sdk/commit/1cd21d603966dd4f12a7b91be11e4ddf58482238) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - Each failed test of the summary (`summary.failedTests`, and the tests of `summary.quarantine`) has its
+  `file`, from the root of the repository, and the `line` it begins at when the report has it: PHPUnit,
+  GoogleTest, pytest's `xunit1` and Cucumber.
+
+- [#61](https://github.com/cynch-me/probara-sdk/pull/61) [`49f29ed`](https://github.com/cynch-me/probara-sdk/commit/49f29ed49fab9d5b2eb3d8cbe886a63f0a73094c) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - A pull request from a fork can report its results in GitHub Actions, where it gets no API token. The
+  job exchanges its own `GITHUB_TOKEN` (or `PROBARA_GITHUB_TOKEN`, or the `githubToken` option) for a
+  short credential that reads which tests are quarantined and sends the results of that workflow run.
+  The project must accept reports from forks. When Probara refuses, one warning says so and the exit
+  code of the tests stays. An API token always wins.
+
+- [#61](https://github.com/cynch-me/probara-sdk/pull/61) [`2d85032`](https://github.com/cynch-me/probara-sdk/commit/2d85032164e2200aea6126953bcdc8591bbe7eba) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - The jobs of one GitHub Actions workflow run report into one run with nothing to set up: a job that ends
+  after another one closed the run opens it again, also when the first one uploaded files.
+  The test context (`/test-context`) gives every job the shared run, too. `PROBARA_CLOSE_RUN=false` with a final
+  `probara run close` is optional. Only a run that somebody closed while it was open, in Probara or by its ULID, or
+  aborted refuses a job (409 `ci_run_closed`), and the message says so.
+
+- [#61](https://github.com/cynch-me/probara-sdk/pull/61) [`cd3db87`](https://github.com/cynch-me/probara-sdk/commit/cd3db87fc1a40ee121f34cffc4f7d374f19a7b8c) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - The quarantine of one combination of parameters excuses that combination only, never a wider one, and a
+  combination set to never quarantine always fails the job. Parameters that the case does not declare do not
+  count.
+
+- [#61](https://github.com/cynch-me/probara-sdk/pull/61) [`b71d335`](https://github.com/cynch-me/probara-sdk/commit/b71d335ec744af41c9fefe5003826d7255238a9c) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - `probara run --repeat-command <command>` repeats the new tests of any tool that writes JUnit, when the
+  project does so. The command runs one test: `{id}`, `{name}`, `{class}` and `{file}` stand for the test, and
+  `{report}` for the JUnit file to write, such as `pytest "{id}" --junitxml={report}`. No shell reads the name
+  of a test. `--repeat-exclude <pattern>` leaves tests out.
+
+- [#61](https://github.com/cynch-me/probara-sdk/pull/61) [`fb23b94`](https://github.com/cynch-me/probara-sdk/commit/fb23b94c047a86660410d1783de6cc9febcc2f4a) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - Reports say which execution of the CI job made them (`source.machine`, `PROBARA_MACHINE`, read from the CI),
+  so Probara never compares two legs of a matrix as attempts of one test. Name each leg with `variant`
+  (`PROBARA_VARIANT`) to give its tests a history of their own.
+
+- [#61](https://github.com/cynch-me/probara-sdk/pull/61) [`cc2b7d5`](https://github.com/cynch-me/probara-sdk/commit/cc2b7d54bef3e61f191725f6ad655fc3f7a6e0a2) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - `probara run -- <command>` runs a test command and exits 0 when it failed only because of tests
+  quarantined in Probara. It reads the JUnit, Cucumber, Bazel or Xcode reports the command wrote; a stale,
+  missing, empty or cut report, a failure outside the tests, a signal, or Probara out of reach keep the
+  exit code of the command. The imports apply the same rules with `--fail-on-failed-tests`.
+
+  New commands: `probara import bazel` (build event files, JSON or binary), `probara import xcresult`
+  (Xcode result bundles, or the JSON of `xcresulttool`), `probara validate junit` and
+  `probara validate bazel`, which also warn about a timestamp in the future or over an hour, 24 hours or
+  30 days old. A JUnit test is dated by its own `timestamp`, else by that of its suite or of the report. New flags:
+  `--quarantine`, `--variant`, `--codeowners`, `--machine`, `--repository`, `--commit-author`,
+  `--pull-request-number`, `--pull-request-url`, `--workflow`, `--job`, `--job-url`, `--ci-run-id`, `--allow-empty`,
+  `--summary-file` and, for the imports, `--test-exit-code`: the exit code of the test command, so that a
+  crash its report does not show still fails the job.
+
+  The summary of `--json` and `--summary-file` lists the failed tests in `summary.failedTests`, each with
+  the `caseDisplayId` of its case and the `url` of its page.
+
+  `--dry-run` now exits as quarantine says, in `probara run` and in the imports with
+  `--fail-on-failed-tests`, and still sends nothing. The Probara reporters of a command under
+  `probara run --dry-run` send nothing either.
+
+  A test a report ran several times (Surefire, Playwright, gotestsum reruns) now has one result per
+  attempt, instead of one with a note.
+
+  The code owners of a test of Bazel without a file are those of the package of its target, and a test of
+  `swift test` or of an Xcode result bundle is sent with the `.swift` file of the checkout that declares it.
+
+- [#61](https://github.com/cynch-me/probara-sdk/pull/61) [`3b865c8`](https://github.com/cynch-me/probara-sdk/commit/3b865c8558158278dd94283ac93d56e9d149cc3f) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - Every report now says where it comes from, so Probara can tell a flaky test from a change that
+  broke it: the CI provider (GitHub Actions, GitLab CI, CircleCI, Azure Pipelines, Jenkins, Bitbucket
+  Pipelines, Buildkite, Travis CI, TeamCity, AWS CodeBuild, Google Cloud Build, Drone, Semaphore, and
+  Bamboo and Evergreen), the repository, branch, commit and author, the pull request, the workflow, the job and the shard. A
+  job of Depot CI is sent as GitHub Actions, whose workflows it runs, with the links of Depot. A pull request build reports the head commit of the pull request, not the temporary merge commit.
+  Outside a CI, the branch and the commit come from git. A CI without a run id warns: set
+  `PROBARA_CI_RUN_ID`. Each result carries its attempt, its error,
+  its file relative to the repository and the code owners of that file (`CODEOWNERS`).
+
+  A failed result carries the last 16,000 characters of what the test printed: `<system-out>` and
+  `<system-err>` in the imports, and the console in the Playwright, Jest, Vitest and Cypress reporters
+  with `captureOutput`, which stays off by default.
+
+  New options: `variant` (`PROBARA_VARIANT`), `codeowners` (`PROBARA_CODEOWNERS`), and in `source`
+  `ci`, `pullRequestUrl`, `ciJobUrl` and `shard`. A result can name the path its owners are looked up by (`ownersPath`). Each field of `source` has a `PROBARA_*` variable.
+  The `is_flaky` case field is gone: Probara works it out from the results.
+
+### Patch Changes
+
+- [#61](https://github.com/cynch-me/probara-sdk/pull/61) [`703a2ee`](https://github.com/cynch-me/probara-sdk/commit/703a2ee62218fbcfeeb2929114497de354d8a6d8) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - A parent test of Go that failed by itself is a failure of its own although a subtest failed too, so the
+  quarantine of the subtest no longer hides it.
+- Updated dependencies [[`1cd21d6`](https://github.com/cynch-me/probara-sdk/commit/1cd21d603966dd4f12a7b91be11e4ddf58482238), [`49f29ed`](https://github.com/cynch-me/probara-sdk/commit/49f29ed49fab9d5b2eb3d8cbe886a63f0a73094c), [`2d85032`](https://github.com/cynch-me/probara-sdk/commit/2d85032164e2200aea6126953bcdc8591bbe7eba), [`118511b`](https://github.com/cynch-me/probara-sdk/commit/118511b69160b0e9144edfc1d2b5f31bbb5e9824), [`cd3db87`](https://github.com/cynch-me/probara-sdk/commit/cd3db87fc1a40ee121f34cffc4f7d374f19a7b8c), [`3b865c8`](https://github.com/cynch-me/probara-sdk/commit/3b865c8558158278dd94283ac93d56e9d149cc3f), [`fb23b94`](https://github.com/cynch-me/probara-sdk/commit/fb23b94c047a86660410d1783de6cc9febcc2f4a), [`fb23b94`](https://github.com/cynch-me/probara-sdk/commit/fb23b94c047a86660410d1783de6cc9febcc2f4a), [`3b865c8`](https://github.com/cynch-me/probara-sdk/commit/3b865c8558158278dd94283ac93d56e9d149cc3f)]:
+  - @probara/core@0.11.0
+
 ## 0.13.1
 
 ### Patch Changes
@@ -247,7 +331,7 @@
 
 - `probara run close` without a run ULID, in GitHub Actions, closes the run the jobs of its
   workflow run reported into: run it in a final job with `needs` and `if: always()`
-  ([GitHub Actions](docs/ci/github-actions.md#parallel-jobs-one-run-closed-by-the-final-job)).
+  ([GitHub Actions](docs/ci/github-actions.md#parallel-jobs-one-run)).
   A run that is already closed (409 `ci_run_closed`) exits 0.
 - In GitHub Actions the run's source names the workflow run (`provider`, `repository`, `ciRunId`,
   `ciRunAttempt`) along with the commit author, pull request, workflow and job, so every job that

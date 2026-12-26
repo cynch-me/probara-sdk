@@ -42,6 +42,13 @@ export interface CypressRunnable {
   currentRetry?: (() => number) | undefined;
   /** Whether the test was skipped (`it.skip`, `this.skip()`). */
   isPending?: (() => boolean) | undefined;
+  /** How Cypress decided on the test, with what the support file left there (`RepeatMark`). */
+  _cypressTestStatusInfo?: { probara?: unknown } | undefined;
+  /**
+   * The configuration of the test and of its describes, outermost first, with what Cypress does not
+   * know in it, such as the `tags` that `@cypress/grep` reads.
+   */
+  _testConfig?: unknown;
 }
 
 /** An `it` of a spec. */
@@ -123,6 +130,8 @@ export interface CypressSpecStats {
   failures?: number | undefined;
   passes?: number | undefined;
   pending?: number | undefined;
+  /** The tests a failing hook kept from running. */
+  skipped?: number | undefined;
 }
 
 /** What `after:screenshot` hands the plugin: the file Cypress just wrote. */
@@ -142,6 +151,15 @@ export interface CypressSpecResults {
   stats?: CypressSpecStats | undefined;
   /** The spec's video, only with `video: true`. */
   video?: string | null | undefined;
+}
+
+/** What `after:run` hands the plugin: the totals of the run, or why Cypress could not run it. */
+export interface CypressRunResults {
+  /** `failed` when Cypress could not run at all. */
+  status?: string | undefined;
+  message?: string | undefined;
+  totalDuration?: number | undefined;
+  totalFailed?: number | undefined;
 }
 
 /** The part of the plugin config the reporter and `probaraNodeEvents` read. */

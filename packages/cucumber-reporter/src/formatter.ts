@@ -2,8 +2,9 @@
  * The Cucumber formatter: every attempt of every scenario is handed to `@probara/core`, which sends
  * them to Probara in reports of up to 500 results: a full report goes out during the run, the rest at
  * its end. cucumber-js loads it by name (`--format @probara/cucumber-reporter`). It writes nothing to
- * stdout, never throws into cucumber-js and never changes its exit code: reporting failures are logged
- * on stderr.
+ * stdout and never throws into cucumber-js: reporting failures are logged on stderr. It changes the
+ * exit code in one case only: every failure is a scenario quarantined in Probara, or a new one that
+ * passed when repeated (`outcome.ts`).
  */
 import { Formatter, type IFormatterOptions } from '@cucumber/cucumber';
 import {
@@ -14,17 +15,33 @@ import {
   type Logger,
   type ProbaraReporter,
   type ReporterOptions,
+  type TestResultInput,
 } from '@probara/core';
 import { resolveSetup } from './options.js';
+import {
+  endedScenario,
+  excuseExitCode,
+  fixedExitCode,
+  runOutcomeOf,
+  type EndedScenario,
+} from './outcome.js';
+import { repeatChannel } from './repeats.js';
 import { toAttempt } from './translate.js';
 
-/** The two messages the formatter reads: a test case starting, and a test case attempt finishing. */
+/** The messages the formatter reads: the attempts of the scenarios, the run hooks and the end. */
 interface EnvelopeLike {
   readonly testCaseStarted?: {
     readonly id: string;
     readonly timestamp: { readonly seconds: number; readonly nanos: number };
   };
-  readonly testCaseFinished?: { readonly testCaseStartedId: string };
+  readonly testCaseFinished?: {
+    readonly testCaseStartedId: string;
+    readonly willBeRetried: boolean;
+  };
+  readonly testRunHookFinished?: {
+    readonly result: { readonly status: string; readonly message?: string | undefined };
+  };
+  readonly testRunFinished?: { readonly success: boolean; readonly exception?: unknown };
 }
 
 const NANOSECONDS_PER_MS = 1_000_000;
@@ -42,12 +59,18 @@ export default class ProbaraCucumberFormatter extends Formatter {
   private readonly given: unknown;
   /** The directory the feature paths are relative to: the `rootDir` option, else where Cucumber runs. */
   private rootDir: string;
+  private projectCodes: readonly string[] = [];
   private probara: ProbaraReporter | undefined;
   private logger: Logger | undefined;
   /** What was handed to core, for the `Sending N results` line, and the warnings given once. */
   private session: AdapterSession = createAdapterSession();
   /** The start time of each test case attempt still running, by its `testCaseStarted` id. */
   private readonly startedAt = new Map<string, Date>();
+  /** How many attempts of each scenario ended, its repeats included. */
+  private readonly attempts = new Map<string, number>();
+  private readonly ended: EndedScenario[] = [];
+  private readonly hookFailures: string[] = [];
+  private runFinished: { success: boolean; exception?: unknown } | undefined;
 
   constructor(options: IFormatterOptions) {
     super(options);
@@ -63,7 +86,22 @@ export default class ProbaraCucumberFormatter extends Formatter {
   override async finished(): Promise<void> {
     try {
       this.logResults();
-      await this.probara?.complete();
+      const repeated = repeatChannel().repeated;
+      const summary = await this.probara?.complete({
+        ...runOutcomeOf({
+          scenarios: this.ended,
+          finished: this.runFinished,
+          hookFailures: this.hookFailures,
+          repeated: repeated?.pickles ?? new Set(),
+          failOnFlaky: repeated?.failOnFlaky === true,
+        }),
+        exitCodeFixed: fixedExitCode(process.argv),
+      });
+      if (summary?.quarantine?.status === 'excused') {
+        excuseExitCode((message) => {
+          this.logger?.warn(message);
+        });
+      }
     } catch (error) {
       // `complete()` never rejects; this only guards the formatter's own code.
       this.logError(`Could not finish reporting: ${messageOf(error)}`);
@@ -87,6 +125,7 @@ export default class ProbaraCucumberFormatter extends Formatter {
       }
       const setup = resolveSetup(own, this.rootDir);
       this.rootDir = setup.core.rootDir ?? this.rootDir;
+      this.projectCodes = setup.projectCodes;
       this.logger = setup.core.logger;
       for (const warning of setup.warnings) this.logger?.warn(warning);
       this.session = createAdapterSession({
@@ -95,6 +134,11 @@ export default class ProbaraCucumberFormatter extends Formatter {
         projectCodes: setup.projectCodes,
       });
       this.probara = createReporter(setup.core);
+      const channel = repeatChannel();
+      channel.core = this.probara.enabled ? setup.core : undefined;
+      channel.cwd = this.cwd;
+      channel.rootDir = this.rootDir;
+      channel.repeated = undefined;
     } catch (error) {
       // A formatter must never break the test run: nothing is reported, and the log says why.
       this.probara = undefined;
@@ -110,7 +154,16 @@ export default class ProbaraCucumberFormatter extends Formatter {
         this.startedAt.set(started.id, new Date(seconds * 1000 + nanos / NANOSECONDS_PER_MS));
       }
       const finished = envelope.testCaseFinished;
-      if (finished !== undefined) this.onAttemptFinished(finished.testCaseStartedId);
+      if (finished !== undefined) {
+        this.onAttemptFinished(finished.testCaseStartedId, finished.willBeRetried);
+      }
+      const hook = envelope.testRunHookFinished?.result;
+      if (hook?.status === 'FAILED') {
+        this.hookFailures.push(
+          `A BeforeAll or AfterAll hook failed: ${hook.message?.split('\n')[0] ?? 'no message'}`,
+        );
+      }
+      this.runFinished = envelope.testRunFinished ?? this.runFinished;
     } catch (error) {
       // A formatter must never break the test run: this attempt is lost, and the log says why.
       this.logError(`Could not report an attempt: ${messageOf(error)}`);
@@ -118,21 +171,34 @@ export default class ProbaraCucumberFormatter extends Formatter {
   }
 
   /** Called once per attempt: every retry is a result of its own, in attempt order. */
-  private onAttemptFinished(testCaseStartedId: string): void {
+  private onAttemptFinished(testCaseStartedId: string, willBeRetried: boolean): void {
     const startedAt = this.startedAt.get(testCaseStartedId);
     this.startedAt.delete(testCaseStartedId);
     // Sent, or written to the results file while reporting is off.
     if (this.probara?.acceptsResults !== true) return;
     const attempt = this.eventDataCollector.getTestCaseAttempt(testCaseStartedId);
-    const { input, problems } = toAttempt(attempt, {
+    const { input: result, problems } = toAttempt(attempt, {
       cwd: this.cwd,
       rootDir: this.rootDir,
+      projectCodes: this.projectCodes,
       startedAt,
     });
-    for (const problem of problems) this.session.warnOnce(problem, attempt.pickle.name);
+    const { id, name } = attempt.pickle;
+    const count = (this.attempts.get(id) ?? 0) + 1;
+    this.attempts.set(id, count);
+    const input: TestResultInput | undefined =
+      result === undefined
+        ? undefined
+        : {
+            ...result,
+            attempt: count,
+            ...(repeatChannel().repeated?.pickles.has(id) === true ? { repeat: 'new_test' } : {}),
+          };
+    if (!willBeRetried) this.ended.push(endedScenario(attempt, input));
+    for (const problem of problems) this.session.warnOnce(problem, name);
     if (input === undefined) return;
     // Counted as core sends it: mapped by statusMapping, then left out by statusFilter.
-    this.session.count(input, attempt.pickle.id);
+    this.session.count(input, id);
     this.probara.addResult(input);
   }
 

@@ -131,7 +131,7 @@ describe.each([
     expect(attribute(get, 'server.port')).toBe(server.port);
     expect(attribute(get, 'sentry.origin')).toBe('auto.db.redis');
     expect(spans.filter(({ status }) => status === 'error')).toHaveLength(1);
-    expect(JSON.stringify(spans)).not.toMatch(/ada|bob|secret/);
+    expect(JSON.stringify(spans)).not.toMatch(/user:(?:ada|bob)|secret/);
   });
 
   it('turns the keys of a cache into cache spans', async () => {

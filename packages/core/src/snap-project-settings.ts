@@ -4,7 +4,7 @@
  * nothing: the repository names its own default branch.
  */
 import type { SnapSettingsResponse } from './api.js';
-import type { Logger } from './logger.js';
+import { debugOnly, type Logger } from './logger.js';
 import { clientOf, messageOf, type RuntimeOptions } from './runtime.js';
 import type { SnapSession } from './snap-credentials.js';
 
@@ -34,15 +34,11 @@ export function snapProjectBranches(
   const key = JSON.stringify([config.baseUrl, config.projectId]);
   const known = reads.get(key);
   if (known !== undefined) return known;
-  const whisper = (line: string) => {
-    logger.debug(line);
-  };
-  const quiet: Logger = { debug: whisper, info: whisper, warn: whisper, error: whisper };
   const client = clientOf(
     { ...config, maxRetries: Math.min(config.maxRetries, 1) },
     options,
-    quiet,
-    apiToken,
+    debugOnly(logger),
+    { apiToken },
   );
   const read = client
     .getSnapSettings(config.projectId)

@@ -13,6 +13,9 @@ import type { ResultLink } from './links.js';
  */
 export const CASE_ANNOTATION = 'probara_case';
 
+/** The Playwright annotation of a test that is never repeated: `{ type: 'probara_no_repeat' }`. */
+export const NO_REPEAT_ANNOTATION = 'probara_no_repeat';
+
 /** A step of a case the report creates, declared with `probara.step()`. */
 export interface CaseStep {
   action: string;
@@ -33,6 +36,7 @@ export type MetadataMessage =
   | { type: 'suite'; value: string[] }
   | { type: 'comment'; value: string }
   | { type: 'ignore' }
+  | { type: 'noRepeat' }
   | { type: 'parameters'; value: Record<string, string> }
   | { type: 'tags'; value: string[] }
   | { type: 'fields'; value: Record<string, string> }
@@ -52,6 +56,8 @@ export interface AttemptMetadata {
   comment?: string;
   /** `probara.ignore()`: the attempt is not reported. */
   ignored: boolean;
+  /** `probara.noRepeat()`: the test runs once, even when the project does not know it yet. */
+  noRepeat: boolean;
   /** `probara.parameters()`: merged by name, the last value wins. */
   parameters: Record<string, string>;
   /** `probara.tags()`: accumulated, once each, in the order of their first call. */
@@ -69,6 +75,7 @@ export function emptyMetadata(): AttemptMetadata {
   return {
     ids: [],
     ignored: false,
+    noRepeat: false,
     parameters: Object.create(null) as Record<string, string>,
     tags: [],
     fields: Object.create(null) as Record<string, string>,
@@ -141,6 +148,9 @@ export function applyMetadataMessage(metadata: AttemptMetadata, message: unknown
     }
     case 'ignore':
       metadata.ignored = true;
+      return true;
+    case 'noRepeat':
+      metadata.noRepeat = true;
       return true;
     case 'tags': {
       const tags = texts(value);

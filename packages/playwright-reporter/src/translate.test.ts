@@ -126,7 +126,7 @@ describe('toResultInput status', () => {
     expect(statusOf('passed')).toBe('passed');
     expect(statusOf('failed')).toBe('failed');
     expect(statusOf('timedOut')).toBe('failed');
-    expect(statusOf('interrupted')).toBe('failed');
+    expect(statusOf('interrupted')).toBe('skipped');
     expect(statusOf('skipped')).toBe('skipped');
   });
 
@@ -302,6 +302,15 @@ describe('toResultInput attachments', () => {
     ]);
   });
 
+  it('sends what a failed attempt printed, only with captureOutput', () => {
+    const printed = { stdout: ['hello ', Buffer.from('there\n')], stderr: ['careful\n'] };
+    const failed = fakeResult({ ...printed, status: 'failed' });
+    const capture = { ...context, captureOutput: true };
+    expect(toResultInput(fakeTest(), failed, capture).output).toBe('hello there\ncareful');
+    expect(toResultInput(fakeTest(), failed, context)).not.toHaveProperty('output');
+    expect(toResultInput(fakeTest(), fakeResult(printed), capture)).not.toHaveProperty('output');
+  });
+
   it('adds no log for an empty stream, and none at all without captureOutput', () => {
     const result = fakeResult({ stdout: ['only stdout'], stderr: [] });
     expect(
@@ -410,6 +419,15 @@ describe('toAttempt metadata of probara.*', () => {
       context,
     );
     expect(alone.input.caseDisplayId).toBe('PRB-7');
+  });
+
+  it('sends the tags of the test to its case, after those of probara.tags(), but for the case ids', () => {
+    const { input } = toAttempt(
+      fakeTest({ tags: ['@smoke', '@PRB-4', '@probara_no_repeat', '@slow'] }),
+      fakeResult({ attachments: [metadata({ type: 'tags', value: ['cart', 'smoke'] })] }),
+      context,
+    );
+    expect(input.case).toEqual({ tags: ['cart', 'smoke', 'slow'] });
   });
 
   it('sends the parameters, and the tags, fields, description and case steps of a created case', () => {

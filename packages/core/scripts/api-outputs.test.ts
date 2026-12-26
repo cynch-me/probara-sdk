@@ -67,6 +67,24 @@ function publishedSpec(): OpenApiDocument {
       '/api/v1/projects': {
         get: { operationId: 'listProjects', responses: { '200': { description: 'ok' } } },
       },
+      '/api/v1/projects/{projectId}/stability/ci-policy': {
+        post: {
+          operationId: 'readStabilityCiPolicy',
+          responses: { '200': { description: 'Policy' } },
+        },
+      },
+      '/api/v1/projects/{projectId}/stability/ci-known-tests': {
+        get: {
+          operationId: 'listStabilityCiKnownTests',
+          responses: { '200': { description: 'Known tests' } },
+        },
+      },
+      '/api/v1/public/stability/fork-credentials': {
+        post: {
+          operationId: 'createStabilityForkCredential',
+          responses: { '201': { description: 'Credential' } },
+        },
+      },
       '/api/v1/projects/{projectId}/gherkin-sync': {
         post: {
           operationId: 'syncGherkin',
@@ -190,6 +208,9 @@ describe('renderApiOutputs', () => {
       '/api/v1/projects/{projectId}/snap/builds:finalize',
       '/api/v1/projects/{projectId}/snap/reference-build',
       '/api/v1/projects/{projectId}/snap/settings',
+      '/api/v1/projects/{projectId}/stability/ci-known-tests',
+      '/api/v1/projects/{projectId}/stability/ci-policy',
+      '/api/v1/public/stability/fork-credentials',
       '/api/v1/runs/{runUlid}/case-keys',
       '/api/v1/runs/{runUlid}/close',
       '/api/v1/runs/{runUlid}/results/{resultUlid}/attachments',
@@ -259,7 +280,7 @@ describe('renderApiOutputs', () => {
     expect(types).toContain('close?: boolean');
   });
 
-  it('asks for the report, run creation, run close, result attachment, run case key, Gherkin sync and Snap operations', () => {
+  it('asks for the report, run creation, run close, result attachment, run case key, stability, Gherkin sync and Snap operations', () => {
     expect(API_OPERATIONS).toEqual([
       { path: '/api/v1/projects/{projectId}/reports', method: 'post' },
       { path: '/api/v1/projects/{projectId}/runs', method: 'post' },
@@ -267,6 +288,9 @@ describe('renderApiOutputs', () => {
       { path: '/api/v1/runs/{runUlid}/results/{resultUlid}/attachments:stage', method: 'post' },
       { path: '/api/v1/runs/{runUlid}/results/{resultUlid}/attachments', method: 'patch' },
       { path: '/api/v1/runs/{runUlid}/case-keys', method: 'get' },
+      { path: '/api/v1/projects/{projectId}/stability/ci-policy', method: 'post' },
+      { path: '/api/v1/projects/{projectId}/stability/ci-known-tests', method: 'get' },
+      { path: '/api/v1/public/stability/fork-credentials', method: 'post' },
       { path: '/api/v1/projects/{projectId}/gherkin-sync', method: 'post' },
       { path: '/api/v1/projects/{projectId}/snap/settings', method: 'get' },
       { path: '/api/v1/projects/{projectId}/snap/builds', method: 'post' },

@@ -1,10 +1,12 @@
 /**
  * The Vitest reporter: builds the results of a run from the reported tasks, once the run ended,
  * and sends them with `@probara/core`. It never throws into Vitest: every hook is guarded, and a
- * failure is logged on stderr, so the exit code of the user's run never changes because of it.
+ * failure is logged on stderr. It changes the exit code of the run in one case only: every failure is
+ * a test quarantined in Probara, or a new test that passed when repeated.
  */
 import { randomUUID } from 'node:crypto';
-import { rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Reporter, TestModule, TestProject, TestRunEndReason, Vitest } from 'vitest/node';
@@ -14,6 +16,7 @@ import {
   followSessionReport,
   keepLastTaken,
   listRunCaseKeys,
+  loadRepeatPlan,
   logAdapterError,
   runUlidOf,
   snapsOf,
@@ -23,6 +26,7 @@ import {
   type AdapterSession,
   type Logger,
   type ProbaraReporter,
+  type RepeatPlan,
   type ReportSummary,
   type SnapScreenshotInput,
   type SnapTestReport,
@@ -33,7 +37,9 @@ import type { ConsoleEntry } from './attempts.js';
 import { VERSION } from './version.js';
 import { ConsoleKeeper } from './console-output.js';
 import { probaraLogger, type LogSink } from './logger.js';
+import { NEW_TESTS_KEY, type NewTestSettings } from './new-tests-key.js';
 import { resolveSetup, type ProbaraVitestOptions, type Setup } from './options.js';
+import { runOutcomeOf } from './outcome.js';
 import { attachFile, type AttachContext } from './browser-attach.js';
 import {
   ATTACH_COMMAND,
@@ -299,6 +305,12 @@ export default class ProbaraVitestReporter implements Reporter {
   private projects: TestProject[] = [];
   /** The selection `runCasesOnly` read for this run, and the selector that decides each test with it (V-D15). */
   private selection: { run: string; select: TestSelector } | undefined;
+  private config: Vitest['config'] | undefined;
+  /** The last failed attempt of each test, by Vitest's id, as it was handed to core. */
+  private readonly failedAttempts = new Map<string, TestResultInput>();
+  /** How to repeat the new tests of the run, and the folder the workers count them in. */
+  private repeatPlan: RepeatPlan | undefined;
+  private countsDir: string | undefined;
   /** What the selection matched in this run and what it left out, for the line `runCasesOnly` ends the report with. */
   private selectionCounts = { selected: 0, deselected: 0 };
 
@@ -310,6 +322,7 @@ export default class ProbaraVitestReporter implements Reporter {
   /** Vitest calls it once, with its context: the root the files are relative to, and its logger. */
   onInit(vitest: Vitest): void {
     this.sink = vitest.logger;
+    this.config = vitest.config;
     this.automationLibrary =
       typeof vitest.version === 'string' && vitest.version !== ''
         ? { name: 'vitest', version: vitest.version }
@@ -324,6 +337,14 @@ export default class ProbaraVitestReporter implements Reporter {
       const setup = resolveSetup(this.options, {
         rootDir: vitest.config.root,
         sink: vitest.logger,
+        upload: {
+          framework: typeof vitest.version === 'string' ? `vitest ${vitest.version}` : 'vitest',
+          ...(vitest.config.shard === undefined
+            ? {}
+            : {
+                shard: `${String(vitest.config.shard.index)}/${String(vitest.config.shard.count)}`,
+              }),
+        },
       });
       this.setup = setup;
       this.logger = setup.core.logger;
@@ -422,6 +443,7 @@ export default class ProbaraVitestReporter implements Reporter {
     this.runsStarted += 1;
     this.startedAt = this.merging ? undefined : Date.now();
     this.consoleEntries.clear();
+    this.failedAttempts.clear();
     this.selection = undefined;
     // A shard that writes a blob keeps the files its browser tests attach too: the merge reads them.
     this.setBrowserCommands();
@@ -441,6 +463,37 @@ export default class ProbaraVitestReporter implements Reporter {
     }
     // Vitest awaits this hook before the workers run a file, so the selection is provided in time (V-D15).
     await this.readSelection();
+    await this.prepareRepeats();
+  }
+
+  /**
+   * Provides how to repeat the new tests to every project whose tests the runner extension runs; a
+   * browser runs its own, and repeats none. Not in watch mode. Never throws.
+   */
+  private async prepareRepeats(): Promise<void> {
+    const setup = this.setup;
+    this.repeatPlan = undefined;
+    if (setup === undefined || this.watch || this.probara?.enabled !== true) return;
+    try {
+      const plan = await loadRepeatPlan(setup.core);
+      if (plan === undefined) return;
+      this.repeatPlan = plan;
+      this.countsDir = await mkdtemp(join(tmpdir(), 'probara-vitest-'));
+      const settings: NewTestSettings = {
+        plan,
+        projectCodes: [...setup.projectCodes],
+        keyIncludesFile: setup.keyIncludesFile,
+        rootDir: setup.core.rootDir ?? '',
+        countsFile: join(this.countsDir, 'counts'),
+      };
+      for (const project of this.projects) {
+        if (!project.config.browser.enabled) {
+          project.provide(NEW_TESTS_KEY, JSON.stringify(settings));
+        }
+      }
+    } catch (error) {
+      this.logger?.warn(`New tests are not repeated: ${messageOf(error)}`);
+    }
   }
 
   /**
@@ -619,7 +672,20 @@ export default class ProbaraVitestReporter implements Reporter {
         this.reportRun(modules, unhandledErrors);
       }
       this.logResults();
-      const summary = await this.probara?.complete();
+      const summary = await this.probara?.complete(
+        this.watch || this.sharded || this.config === undefined
+          ? undefined
+          : runOutcomeOf({
+              modules,
+              reason,
+              unhandledErrors,
+              root: this.config.root,
+              config: this.config,
+              failedAttempts: this.failedAttempts,
+              failOnFlaky: this.repeatPlan?.failOnFlaky === true,
+            }),
+      );
+      if (summary?.quarantine?.status === 'excused') this.excuseRun();
       await this.uploadSnaps(summary, testReport);
       // The refused re-run is sent again before the copies go: the new run reads them too.
       if (this.watch && summary !== undefined && this.probara !== undefined) {
@@ -632,6 +698,19 @@ export default class ProbaraVitestReporter implements Reporter {
       // The copies go whatever failed above: a run that could not report must not leave them behind (never throws).
       await this.removeFiles();
     }
+  }
+
+  /** Takes back the exit code Vitest set for the failed tests; whatever fails later sets it again. */
+  private excuseRun(): void {
+    if (Number(process.exitCode) !== 1) return;
+    process.exitCode = undefined;
+    process.once('exit', (code) => {
+      if (code !== 0) {
+        this.logger?.warn(
+          `Vitest exits ${String(code)} all the same: something failed after the tests (a coverage threshold, a global teardown)`,
+        );
+      }
+    });
   }
 
   /**
@@ -655,6 +734,10 @@ export default class ProbaraVitestReporter implements Reporter {
    * file). A run that keeps them, sharded or writing a blob, leaves them for the merge (V-D66). Never throws.
    */
   private async removeFiles(): Promise<void> {
+    if (this.countsDir !== undefined) {
+      await rm(this.countsDir, { recursive: true, force: true }).catch(() => undefined);
+      this.countsDir = undefined;
+    }
     if (this.filesDir === undefined || this.keepsFiles) return;
     try {
       await rm(this.filesDir, { recursive: true, force: true });
@@ -739,6 +822,9 @@ export default class ProbaraVitestReporter implements Reporter {
       // Counted as core sends it: mapped by statusMapping, then left out by statusFilter.
       this.session.count(input, testOf(test));
       this.probara?.addResult(input);
+      if (input.status === 'failed' && test.taskId !== undefined) {
+        this.failedAttempts.set(test.taskId, input);
+      }
     } catch (error) {
       // This test is lost; the others of the run are not.
       this.logError(`Could not report "${test.title}": ${messageOf(error)}`);

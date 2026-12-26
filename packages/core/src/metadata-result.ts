@@ -2,7 +2,7 @@
  * The parts of a result the `probara.*` metadata of an attempt decides, for every adapter alike: the
  * linked cases, the title and suites of a created case, the comment, the parameters and the case.
  */
-import { parseCaseIdList } from './case-ids.js';
+import { extractCaseIds, parseCaseIdList } from './case-ids.js';
 import { issueLink, type ResultLink } from './links.js';
 import type { AttemptMetadata, CaseStep } from './metadata.js';
 import type { TestCaseInput, TestResultInput } from './result.js';
@@ -17,11 +17,43 @@ export function linkedCaseIds(explicit: readonly string[], titleIds: readonly st
   return ids.filter((id, index) => ids.indexOf(id) === index);
 }
 
+/** What Probara reads from a tag itself: `probara_no_repeat`, and `probara:SHOP-12` in Gherkin. */
+const OWN_TAG = /^probara[:_]/i;
+
+/** A tag as Probara keeps it: the `@` of Gherkin and Playwright is not part of the name. */
+function tagName(tag: string): string {
+  return tag.trim().replace(/^@/, '').trim();
+}
+
+/** The given tags, in order, once each: names are matched ignoring case and their `@`. */
+function distinctTags(tags: readonly string[]): string[] {
+  const seen = new Set<string>();
+  return tags.filter((tag) => {
+    const name = tagName(tag).toLowerCase();
+    if (name === '' || seen.has(name)) return false;
+    seen.add(name);
+    return true;
+  });
+}
+
+/**
+ * The tags a test has in its own tool as tags of its case, without their `@`. The ones that say
+ * something to Probara are left out: its own (`@probara_no_repeat`, `@probara:SHOP-12`) and the case
+ * ids of `projectCodes` (`@SHOP-41`).
+ */
+export function nativeTagsOf(tags: readonly string[], projectCodes: readonly string[]): string[] {
+  const isCaseId = (name: string): boolean => {
+    const { ids, text } = extractCaseIds(name, projectCodes);
+    return ids.length > 0 && text === '';
+  };
+  return distinctTags(tags.map(tagName)).filter((name) => !OWN_TAG.test(name) && !isCaseId(name));
+}
+
 /** The field `probara.fields()` takes the description of a created case from, in any case. */
 const DESCRIPTION_FIELD = 'description';
 
 /**
- * The case a report creates for the attempt: the tags and fields of `probara.tags()` and
+ * The case of the attempt, which a report creates or adds the tags to: the tags and fields of `probara.tags()` and
  * `probara.fields()` (its `description` field is the case description), and the case steps the
  * adapter found declared; `undefined` when there is none of them.
  */
@@ -63,6 +95,8 @@ export interface MetadataResultOptions {
   caseIds?: readonly string[];
   /** The case steps the adapter found declared. */
   caseSteps?: readonly CaseStep[];
+  /** The tags the test has in its own tool ({@link nativeTagsOf}), after those of the helpers. */
+  nativeTags?: readonly string[];
   /**
    * The URL an issue id of `probara.issue()` becomes (`https://jira.example.com/browse/%s`): each
    * `%s` is the URL-encoded id, and the link is named by the id. Without one, issues are dropped.
@@ -95,14 +129,21 @@ function linksOf(
 /**
  * The parts of an attempt's result its metadata decides, to spread into the `TestResultInput`: the
  * linked cases (`caseIds`, see {@link linkedCaseIds}) as `caseDisplayId` or `caseDisplayIds`, the
- * title, suite path and comment, the parameters, the created case ({@link caseOf}), and the links
+ * title, suite path and comment, the parameters, the case with its tags ({@link caseOf}), and the links
  * (issues linked with `issueUrlTemplate`). What the metadata does not say is left out.
  */
 export function metadataResultFields(
   metadata: AttemptMetadata,
-  { caseIds = [], caseSteps = [], issueUrlTemplate, warn }: MetadataResultOptions = {},
+  {
+    caseIds = [],
+    caseSteps = [],
+    nativeTags = [],
+    issueUrlTemplate,
+    warn,
+  }: MetadataResultOptions = {},
 ): MetadataResultFields {
-  const created = caseOf(metadata, caseSteps);
+  const tags = distinctTags([...metadata.tags, ...nativeTags]);
+  const created = caseOf({ ...metadata, tags }, caseSteps);
   const parameters = { ...metadata.parameters };
   const links = linksOf(metadata, issueUrlTemplate, warn);
   return {

@@ -81,6 +81,7 @@ function setup(responses: (Response | Error)[], options: CreateRunOptions = {}) 
   };
   const create = () =>
     createRun({
+      git: () => Promise.resolve({}),
       env: ENV,
       fetch: fetchImpl,
       sleep: (ms) => {
@@ -529,6 +530,41 @@ describe('openRunEarly', () => {
       ok: true,
       config: { run: { ulid: RUN }, closeRun: true },
       warnings: [],
+    });
+  });
+
+  describe('in a GitHub Actions workflow run, whose jobs share one run', () => {
+    const env = {
+      ...ENV,
+      GITHUB_ACTIONS: 'true',
+      GITHUB_REPOSITORY: 'acme/shop',
+      GITHUB_RUN_ID: '42',
+    };
+
+    it('leaves the report to the workflow run, so its end closes the run for no other job', async () => {
+      const { fetchImpl } = serving([json(201, createdRun())]);
+      const options: CreateRunOptions = { env, fetch: fetchImpl, logger: quiet };
+      expect(await openRunEarly(options)).toEqual({ options, runUlid: RUN });
+    });
+
+    it('gives the run another job opened, without an error', async () => {
+      const lines: string[] = [];
+      const say = (line: string) => void lines.push(line);
+      const { fetchImpl } = serving([
+        json(409, {
+          error: {
+            code: 'conflict',
+            message: 'run R-12 already holds GitHub Actions run 42',
+            details: { runUlid: RUN },
+          },
+        }),
+      ]);
+      const logger: Logger = { debug: () => {}, info: say, warn: say, error: say };
+      const options: CreateRunOptions = { env, fetch: fetchImpl, logger };
+      expect(await openRunEarly(options)).toEqual({ options, runUlid: RUN });
+      expect(lines).toEqual([
+        'Reporting into the run another job of this GitHub Actions run opened',
+      ]);
     });
   });
 

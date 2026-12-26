@@ -83,7 +83,9 @@ $ probara import junit junit.xml
 **Why.** CI systems do not give secrets to builds of pull requests from forks, so the token is
 empty there.
 
-**Solution.** Turn reporting off when the token is missing: `PROBARA_ENABLED=false` makes the
+**Solution.** In GitHub Actions, a project can take the reports of forks without a secret: pass
+`GITHUB_TOKEN` to the job ([fork pull requests](ci/github-actions.md#fork-pull-requests)). Anywhere else,
+or to report nothing from forks, turn reporting off when the token is missing: `PROBARA_ENABLED=false` makes the
 import exit 0 without sending anything. Each [CI guide](../README.md#documentation) shows how, for
 example in GitHub Actions:
 
@@ -293,7 +295,7 @@ outcome, which is the same.
 ## A Go package has fewer tests than expected
 
 **Why.** A panic ends the test binary: the tests of that package that had not run yet are not in
-the report. A parent test with subtests is also left out, unless it failed on its own
+the report. A parent test with subtests is also left out, unless it failed by itself
 ([gotestsum](junit.md#go-with-gotestsum)).
 
 **Solution.** Fix the panic; the next run reports the missing tests.

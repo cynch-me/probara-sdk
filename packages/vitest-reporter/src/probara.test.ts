@@ -254,6 +254,7 @@ interface JestProbara {
   suite(path: string | readonly string[]): JestProbara;
   comment(comment: string): JestProbara;
   ignore(): JestProbara;
+  noRepeat(): JestProbara;
   parameters(parameters: ProbaraValues): JestProbara;
   tags(...tags: string[]): JestProbara;
   fields(fields: ProbaraValues): JestProbara;
@@ -273,6 +274,7 @@ describe('probara.* against the Jest reporter', () => {
       'ignore',
       'issue',
       'link',
+      'noRepeat',
       'parameters',
       'step',
       'suite',

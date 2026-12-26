@@ -25,7 +25,14 @@ import {
 import { stripAnsi, toMultiline, toSingleLine, truncate } from './text.js';
 
 /** An error of a test: a message, or a message and a stack (the stack usually repeats it). */
-export type TestError = string | { message?: string; stack?: string };
+export type TestError =
+  | string
+  | {
+      message?: string;
+      stack?: string;
+      /** The class of the error, such as `AssertionError`. Read from the message when left out. */
+      type?: string;
+    };
 
 /** One step of a result, as an adapter hands it to core. */
 export interface TestStepInput {
@@ -56,15 +63,16 @@ export interface TestCaseStepInput {
 
 /**
  * What the case a report creates for a result starts with. Probara applies it only when the entry
- * creates the case; an existing case is never changed.
+ * creates the case, but for the tags: an existing case gets the ones it does not have, and a report
+ * never removes one.
  */
 export interface TestCaseInput {
   description?: string;
-  /** Tag names; unknown ones are added to the organization's tags. */
+  /** Tag names, without their leading `@`; unknown ones are added to the organization's tags. */
   tags?: readonly string[];
   /**
    * Field values by field name: a system field (`priority`, `severity`, `type`, `layer`,
-   * `behavior`, `status`, `preconditions`, `postconditions`, `is_flaky`) or a custom field title,
+   * `behavior`, `status`, `preconditions`, `postconditions`) or a custom field title,
    * matched ignoring case. What Probara cannot resolve is skipped and listed in its warnings.
    */
   fields?: Readonly<Record<string, string>>;
@@ -300,7 +308,11 @@ function caseTags(raw: unknown, warnings: string[]): string[] | undefined {
   const tags: string[] = [];
   const seen = new Set<string>();
   for (const name of raw) {
-    const tag = truncate(toSingleLine(name), MAX_CASE_TAG_LENGTH);
+    const full = toSingleLine(name).replace(/^@\s*/, '');
+    if (full.length > MAX_CASE_TAG_LENGTH) {
+      warnOnce(warnings, `Cut a case tag longer than ${MAX_CASE_TAG_LENGTH} characters`);
+    }
+    const tag = truncate(full, MAX_CASE_TAG_LENGTH);
     // Tag names are matched ignoring case: two spellings are one tag.
     if (tag === '' || seen.has(tag.toLowerCase())) continue;
     if (tags.length === MAX_CASE_TAGS) {

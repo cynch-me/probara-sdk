@@ -125,6 +125,7 @@ const EXAMPLE_PAGES = [
   'docs/migrating-from-junit.md',
   'docs/migrating-from-qase.md',
   'docs/projects.md',
+  'docs/quarantine.md',
   'docs/results-file.md',
   'docs/retries.md',
   'docs/run-selection.md',

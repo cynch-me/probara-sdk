@@ -1,5 +1,7 @@
+import { resolve } from 'node:path';
 import type { ReportResultEntry, ResultStatus } from './api.js';
 import type { AttachmentInput } from './attachments.js';
+import type { OwnersOf } from './codeowners.js';
 import {
   buildAutomationKey,
   fitAutomationKey,
@@ -9,7 +11,11 @@ import {
 } from './automation-key.js';
 import { toLinks, type ResultLink } from './links.js';
 import {
+  MAX_ATTEMPT,
   MAX_CASE_DISPLAY_ID_LENGTH,
+  MAX_ERROR_MESSAGE_LENGTH,
+  MAX_ERROR_TYPE_LENGTH,
+  MAX_FILE_LENGTH,
   MAX_NOTES_LENGTH,
   MAX_SUITE_PATH_DEPTH,
   MAX_SUITE_SEGMENT_LENGTH,
@@ -25,6 +31,7 @@ import {
   type TestError,
   type TestStepInput,
 } from './result-details.js';
+import { endOfOutput } from './test-output.js';
 import { stripAnsi, toMultiline, toSingleLine, toWellFormed, truncate } from './text.js';
 
 export {
@@ -66,6 +73,34 @@ export interface TestResultInput {
    * test, in order). `null` counts as no error.
    */
   error?: TestError | readonly TestError[] | null;
+  /**
+   * What the test printed. Sent only for a failed or blocked result, and only its last 16,000
+   * characters.
+   */
+  output?: string;
+  /**
+   * Whether the execution failed because its time ran out. When left out, core reads it from the
+   * error, for the messages the test frameworks write.
+   */
+  timedOut?: boolean;
+  /**
+   * The attempt of the test this execution is, from 1: retries and repeats of one test count on.
+   */
+  attempt?: number;
+  /** Why the test ran again although it had not failed: it is new to the project. */
+  repeat?: 'new_test';
+  /**
+   * The test file, absolute or relative to the root directory, when `identity` leaves it out. Sent
+   * relative to the root of the repository; never part of the key.
+   */
+  file?: string;
+  /** The line of `file` the test begins at, from 1. Only the summary has it: it is never sent. */
+  line?: number;
+  /**
+   * The path the code owners are looked up by when it is not the file, absolute or relative to the
+   * root directory: `shop/cart/cart_test` for the Bazel target `//shop/cart:cart_test`.
+   */
+  ownersPath?: string;
   /** A comment on the result, written first in the notes, before the error. */
   comment?: string;
   /** Extra text, appended after the error. */
@@ -90,7 +125,7 @@ export interface TestResultInput {
   links?: readonly ResultLink[];
   /**
    * What the case starts with when the report creates it (description, tags, fields, steps).
-   * Ignored when the result matches an existing case: a report never changes a case.
+   * An existing case only gets the tags it does not have: a report changes nothing else of it.
    */
   case?: TestCaseInput;
 }
@@ -98,6 +133,10 @@ export interface TestResultInput {
 export interface ReportEntryContext {
   /** Directory file paths are relative to. Defaults to `process.cwd()`. */
   rootDir?: string;
+  /** The root of the repository, which the `file` of the entry is relative to. Defaults to `rootDir`. */
+  repositoryRoot?: string;
+  /** The code owners of a file of the repository; none by default. */
+  ownersOf?: OwnersOf;
 }
 
 export interface ReportEntryConversion {
@@ -216,6 +255,49 @@ function resultParameters(
   return contextParameters.length === 0 ? { parameters } : { parameters, contextParameters };
 }
 
+/** A path relative to the root of the repository; `undefined` when it is not in it. */
+function repositoryPath(
+  given: string | undefined,
+  rootDir: string,
+  repositoryRoot: string,
+): string | undefined {
+  const file = normalizeTestFile(given, rootDir);
+  if (file === '') return undefined;
+  const absolute = file.startsWith('/') || /^[a-zA-Z]:\//.test(file);
+  const path = absolute
+    ? normalizeTestFile(file, repositoryRoot)
+    : normalizeTestFile(resolve(rootDir, file), repositoryRoot);
+  const outside = path.startsWith('../') || path.startsWith('/') || /^[a-zA-Z]:\//.test(path);
+  return outside || path === '' || path.length > MAX_FILE_LENGTH ? undefined : path;
+}
+
+/** The messages the test frameworks write when a test or a hook ran out of time. */
+const TIMED_OUT =
+  /\b(?:(?:test|hook|function) timed out|exceeded timeout of \d|timeout of \d+ ?ms exceeded|timeout >\d)/i;
+/** The error class a message or a stack starts with: `AssertionError [ERR_ASSERTION]: ...`. */
+const ERROR_TYPE = /^(?:Uncaught )?([A-Za-z_$][\w$.]*(?:Error|Exception|Failure))\b/;
+
+/** What made an execution fail, as Probara groups failures: the first error of the test. */
+function toEntryError(input: TestResultInput): ReportResultEntry['error'] {
+  if (input.status !== 'failed' && input.status !== 'blocked') return undefined;
+  const { error } = input;
+  const first =
+    error === undefined || error === null ? undefined : isErrorList(error) ? error[0] : error;
+  if (first === undefined) return undefined;
+  const { message, stack, type } = typeof first === 'string' ? { message: first } : first;
+  const clean = (text: string | undefined) => toMultiline(stripAnsi(text ?? '')).trim();
+  // A stack alone still starts with the message: what comes before its first frame.
+  const text = clean(message) || clean(stack).replace(/\n\s+at [\s\S]*$/, '');
+  if (text === '') return undefined;
+  const named = type ?? ERROR_TYPE.exec(text)?.[1] ?? ERROR_TYPE.exec(clean(stack))?.[1];
+  const errorType = truncate(toSingleLine(named ?? ''), MAX_ERROR_TYPE_LENGTH);
+  return {
+    message: truncate(text, MAX_ERROR_MESSAGE_LENGTH),
+    ...(errorType === '' ? {} : { type: errorType }),
+    timedOut: input.timedOut ?? TIMED_OUT.test(text),
+  };
+}
+
 /**
  * Converts an adapter's result into a report entry that satisfies every contract limit.
  * Invalid optional fields are dropped and described in `warnings`.
@@ -298,6 +380,28 @@ export function toReportEntry(
   if (links !== undefined) entry.links = links;
   const created = toCase(input.case, warnings);
   if (created !== undefined) entry.case = created;
+
+  if (input.attempt !== undefined) {
+    if (Number.isInteger(input.attempt) && input.attempt >= 1 && input.attempt <= MAX_ATTEMPT) {
+      entry.attempt = input.attempt;
+    } else warnings.push(`Ignored an attempt that is not an integer from 1 to ${MAX_ATTEMPT}`);
+  }
+  if (input.repeat !== undefined) entry.repeat = input.repeat;
+  const error = toEntryError(input);
+  if (error !== undefined) entry.error = error;
+  if (input.output !== undefined && (input.status === 'failed' || input.status === 'blocked')) {
+    const output = endOfOutput([input.output]);
+    if (output !== undefined) entry.output = output;
+  }
+  const repositoryRoot = context.repositoryRoot ?? rootDir;
+  const file = repositoryPath(input.file ?? input.identity.file, rootDir, repositoryRoot);
+  if (file !== undefined) entry.file = file;
+  const owned =
+    input.ownersPath === undefined
+      ? file
+      : repositoryPath(input.ownersPath, rootDir, repositoryRoot);
+  const owners = owned === undefined ? [] : (context.ownersOf?.(owned) ?? []);
+  if (owners.length > 0) entry.owners = owners;
 
   return { entry, warnings, ...(stepAttachments.length === 0 ? {} : { stepAttachments }) };
 }

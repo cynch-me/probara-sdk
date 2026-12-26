@@ -25,6 +25,8 @@ export interface MetadataRecorder {
   comment(comment: string): void;
   /** `probara.ignore()`: an `ignore` message. */
   ignore(): void;
+  /** `probara.noRepeat()`: a `noRepeat` message. */
+  noRepeat(): void;
   /** `probara.parameters()`: a `parameters` message, values as strings. */
   parameters(parameters: MetadataValues): void;
   /** `probara.tags()`: a `tags` message. */
@@ -114,6 +116,9 @@ export function createMetadataRecorder(
     },
     ignore() {
       send({ type: 'ignore' });
+    },
+    noRepeat() {
+      send({ type: 'noRepeat' });
     },
     parameters(parameters) {
       if (!isValues(parameters)) {

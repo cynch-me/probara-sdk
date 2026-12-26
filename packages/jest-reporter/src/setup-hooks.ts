@@ -6,8 +6,24 @@
  * only; run selection loads `selection.ts` (and `@probara/core/metadata`) when it is on.
  */
 import { createOutputCapture } from './capture-output.js';
-import { appendLine, readSettings, type RunSelection, type SelectionOutcome } from './channel.js';
+import {
+  appendLine,
+  readSettings,
+  type RepeatSettings,
+  type RunSelection,
+  type SelectionOutcome,
+} from './channel.js';
 import { currentTest, currentTestFile } from './current-test.js';
+
+/** What `repeats.ts` gives the setup file. */
+export interface RepeatsModule {
+  createRepeats(
+    global: typeof globalThis,
+    settings: RepeatSettings,
+    file: string,
+    dir: string,
+  ): { beforeAll: () => void; beforeEach: () => void; afterEach: () => void };
+}
 
 /** The root hooks a setup file registers (Jest's globals). */
 export interface SetupHooks {
@@ -61,6 +77,8 @@ export interface SetupContext {
   channel(): string | undefined;
   /** Loads run selection (`selection.ts`), when the settings ask for it. */
   selection?(): SelectionModule;
+  /** Loads the repeats of new tests (`repeats.ts`), when the settings ask for it. */
+  repeats?(): RepeatsModule;
 }
 
 /** Sets up the test file of `context.global`. Silent without the reporter; never throws. */
@@ -83,6 +101,17 @@ export function installSetup(context: SetupContext): void {
         });
     }
     if (hooks === undefined) return;
+    // After the selection, whose skipped tests are not repeated.
+    if (settings.repeats !== undefined && file !== undefined && hooks.beforeAll !== undefined) {
+      const repeats = context
+        .repeats?.()
+        .createRepeats(context.global, settings.repeats, file, dir);
+      if (repeats !== undefined) {
+        hooks.beforeAll(repeats.beforeAll);
+        hooks.beforeEach(repeats.beforeEach);
+        hooks.afterEach(repeats.afterEach);
+      }
+    }
     if (settings.captureOutput) {
       const capture = createOutputCapture({
         console: context.global.console,

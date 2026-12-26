@@ -2,15 +2,14 @@
  * The source of a Probara Snap build: the commit, the branches and the pull request it is of. Each
  * one is the option that was set, else its variable, else what the CI says, else what git says.
  */
-import { envReader, type Env } from './ci.js';
+import { envReader, type Env, type ReadTextFile } from './ci.js';
+import { runGit, type GitRunner } from './git.js';
 import type { Logger } from './logger.js';
 import { isFullCommit } from './snap-contract.js';
-import { runGit, type GitRunner } from './snap-git.js';
 import {
   detectSnapCiSource,
   DEPLOYMENT_EVENTS,
   FOREIGN_COMMIT_EVENTS,
-  type ReadTextFile,
   type SnapCiInfo,
   type SnapCommitDetails,
 } from './snap-ci.js';
@@ -47,7 +46,7 @@ export interface ResolveSnapSourceOptions extends SnapSourceOptions {
   /** Reads the event payload of GitHub Actions. Defaults to the file system. */
   readFile?: ReadTextFile | undefined;
   /** Defaults to {@link runGit}. */
-  git?: GitRunner | undefined;
+  gitRunner?: GitRunner | undefined;
   /** Where the reason a pull request was not found goes, at the debug level. */
   logger?: Logger | undefined;
 }
@@ -259,7 +258,7 @@ export async function resolveSnapSource(
   };
   const overrides = Object.fromEntries(OVERRIDES.map((name) => [name, undefined]));
   const ci = detectSnapCiSource({ ...env, ...overrides }, options.readFile);
-  const git = gitReader(options.git ?? runGit, options.cwd ?? process.cwd());
+  const git = gitReader(options.gitRunner ?? runGit, options.cwd ?? process.cwd());
 
   const chosenCommit = text(options.commit, 'PROBARA_COMMIT');
   let commit = chosenCommit ?? ci.headCommit;

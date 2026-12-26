@@ -1,4 +1,5 @@
 /** The formatter's options: core's, read from the `probara` key of the Cucumber `formatOptions`. */
+import { version as CUCUMBER_VERSION } from '@cucumber/cucumber';
 import {
   resolveAdapterSetup,
   splitCoreOptions,
@@ -31,5 +32,12 @@ export interface Setup extends AdapterSetup {
  */
 export function resolveSetup(options: ProbaraCucumberOptions, cwd: string): Setup {
   const { core, warnings } = splitCoreOptions(options, '@probara/cucumber-reporter');
-  return { ...resolveAdapterSetup(core, { rootDir: cwd, clientName: CLIENT_NAME }), warnings };
+  return {
+    ...resolveAdapterSetup(core, {
+      rootDir: cwd,
+      clientName: CLIENT_NAME,
+      upload: { framework: `cucumber-js ${CUCUMBER_VERSION}` },
+    }),
+    warnings,
+  };
 }

@@ -1,4 +1,5 @@
 /** Runs the real CLI in-process, with captured output and the environment of a test. */
+import type { GitReader } from '@probara/core';
 import { main, type StopSignals } from '../../src/main.js';
 import { FIXTURES_DIR } from '../fixtures.js';
 
@@ -17,12 +18,16 @@ export interface RunCliOptions {
   /** Defaults to the fixtures folder. */
   cwd?: string;
   now?: () => Date;
+  /** The checkout the reports come from; none unless given. */
+  git?: GitReader;
   /** Defaults to the global `fetch`. */
   fetch?: typeof fetch;
   /** The terminal's answers to a question; none when stdin is not a terminal. */
   prompt?: (question: string) => Promise<string>;
   /** The signals that stop a recording; none unless given. */
   stopSignals?: StopSignals;
+  /** Reads a result bundle; `xcrun` unless given. */
+  xcresult?: (bundle: string) => Promise<string>;
   /** Waits between retries; they do not wait unless given. */
   sleep?: (ms: number) => Promise<void>;
 }
@@ -59,8 +64,10 @@ export async function runCli(
         stderr += text;
       },
     },
+    git: options.git ?? (() => Promise.resolve({})),
     // Retries do not wait in tests.
     sleep: options.sleep ?? (() => Promise.resolve()),
+    ...(options.xcresult === undefined ? {} : { xcresult: options.xcresult }),
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
     ...(options.prompt === undefined ? {} : { prompt: options.prompt }),

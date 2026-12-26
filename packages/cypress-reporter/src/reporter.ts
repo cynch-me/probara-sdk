@@ -2,7 +2,13 @@
 import { realpathSync } from 'node:fs';
 import { createAdapterSession, createReporter, logAdapterError } from '@probara/core';
 /** The reporter process reads what the helpers said, the reporter side of the transport. */
-import { ATTACH_LABEL, isAbout, labelOf } from './browser-message.js';
+import {
+  ATTACH_LABEL,
+  isAbout,
+  labelOf,
+  repeatMarkOf,
+  type RepeatedAttempt,
+} from './browser-message.js';
 import type { AttemptDetails } from '@probara/core';
 import type { CypressMochaRunner, CypressRunnable, CypressSuite } from './cypress.js';
 import { fullTitleOf, type CypressTestNames } from './identity.js';
@@ -21,6 +27,17 @@ import {
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** The `tags` of a test configuration and of the describes around it: a text, or a list of them. */
+function tagsOf(testConfig: unknown): string[] {
+  const { testConfigList } = (testConfig ?? {}) as { testConfigList?: unknown };
+  if (!Array.isArray(testConfigList)) return [];
+  return testConfigList
+    .flatMap(
+      (level: { overrides?: { tags?: unknown } } | null | undefined) => level?.overrides?.tags,
+    )
+    .filter((tag): tag is string => typeof tag === 'string');
 }
 
 /** The title of a runnable for a log line, or a placeholder when even that fails. */
@@ -125,6 +142,8 @@ interface SpecState {
   matched: Set<string>;
   /** How many lines of the transport an attempt of this spec took already. */
   consumed: number;
+  /** How each attempt of a repeated new test ended, by {@link testIdOf}. */
+  repeats: Map<string, readonly RepeatedAttempt[]>;
 }
 
 function newSpecState(): SpecState {
@@ -138,6 +157,7 @@ function newSpecState(): SpecState {
     sent: 0,
     matched: new Set(),
     consumed: 0,
+    repeats: new Map(),
   };
 }
 
@@ -295,6 +315,8 @@ export class ProbaraCypressReporter implements SpecReporter {
     this.state.ended.set(attemptId, Date.now());
     this.state.reported.add(id);
     this.state.reported.add(attemptId);
+    const mark = repeatMarkOf(runnable._cypressTestStatusInfo);
+    if (mark !== undefined) this.state.repeats.set(attemptId, mark.attempts);
     const duration = typeof runnable.duration === 'number' ? runnable.duration : undefined;
     const failure = outcome === 'pending' ? undefined : (runnable.err ?? eventError);
     const test: CypressAttempt = {
@@ -302,6 +324,7 @@ export class ProbaraCypressReporter implements SpecReporter {
       title: names.title,
       outcome,
       attempt,
+      tags: tagsOf(runnable._testConfig),
       ...(duration === undefined ? {} : { durationMs: duration }),
       ...(failure === undefined ? {} : { error: failure }),
     };
@@ -493,7 +516,8 @@ export class ProbaraCypressReporter implements SpecReporter {
     const tests = new Set<string>();
     let skipped = 0;
     let ignored = 0;
-    for (const attempt of pending) {
+    for (const ended of pending) {
+      const attempt = { ...ended, test: this.repeatedAttempt(ended.test) };
       try {
         const details = this.detailsOf(attempt, all, used, this.spec);
         const id = testIdOf(this.spec, attempt.test);
@@ -537,6 +561,19 @@ export class ProbaraCypressReporter implements SpecReporter {
       selection:
         selection === undefined ? undefined : { run: selection.run, tests: tests.size, skipped },
     };
+  }
+
+  /**
+   * An attempt of a repeated new test as it really ended: Cypress ends each repeat with `retry`,
+   * whether it passed or not, and counts as passed a last attempt that failed after one passed.
+   */
+  private repeatedAttempt(test: CypressAttempt): CypressAttempt {
+    const ended = this.state.repeats.get(testIdOf(this.spec, test))?.[(test.attempt ?? 1) - 1];
+    if (ended === undefined || test.outcome === 'pending') return test;
+    if (ended.passed) return { ...test, outcome: 'pass', error: undefined, repeated: true };
+    const { message, stack } = ended;
+    const error = test.error ?? Object.assign(new Error(message), { stack: stack ?? '' });
+    return { ...test, outcome: 'fail', error, repeated: true };
   }
 
   /** One debug line for every screenshot of the spec that belongs to no failed attempt. */

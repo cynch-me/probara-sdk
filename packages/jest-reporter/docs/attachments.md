@@ -114,6 +114,8 @@ stdout.log text/plain
 stderr.log text/plain
 ```
 
+The last 16,000 characters of the output of a failed attempt also go with its result, next to the error.
+
 Jest still prints the output as usual. The setup file wraps the console of each test file, in
 every worker; without it, the tests run and are reported without their output, with one warning
 ([`captureOutput`](configuration.md#captureoutput)).

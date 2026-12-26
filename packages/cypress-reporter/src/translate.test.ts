@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { buildAutomationKey, detailsOf, type ChannelLine } from '@probara/core';
 import { describe, expect, it } from 'vitest';
 import {
@@ -129,20 +132,15 @@ describe('toResultInput', () => {
     expect(toResultInput(FILE, attempt(), withFile).identity.parameters).toBeUndefined();
   });
 
-  it('sends the attempt number of a retried attempt as context, never in the key', () => {
-    const retried = toResultInput(FILE, attempt({ outcome: 'fail', attempt: 2 }), withFile);
-    expect(retried.identity.parameters).toEqual({ attempt: '2' });
+  it('sends which attempt it is, never as a parameter nor in the key', () => {
+    const retried = toResultInput(FILE, attempt({ outcome: 'fail', attempt: 2 }), {
+      ...withFile,
+      browser: 'electron',
+      browserAsParameter: true,
+    });
+    expect(retried).toMatchObject({ attempt: 2, file: 'cypress/e2e/cart.cy.js' });
+    expect(retried.identity.parameters).toEqual({ browser: 'electron' });
     expect(keyOf(retried)).toBe('cypress/e2e/cart.cy.js > Cart adds an item');
-    // A first attempt has nothing to retry: it gets no parameter.
-    expect(toResultInput(FILE, attempt(), withFile).identity.parameters).toBeUndefined();
-    // With the browser, both are sent.
-    expect(
-      toResultInput(FILE, attempt({ attempt: 3 }), {
-        ...withFile,
-        browser: 'electron',
-        browserAsParameter: true,
-      }).identity.parameters,
-    ).toEqual({ browser: 'electron', attempt: '3' });
   });
 
   it('lets a parameter of probara.parameters() win over the browser, and keeps it as data', () => {
@@ -173,6 +171,24 @@ describe('toResultInput', () => {
     expect(input.comment).toBe('checked by hand');
     expect(input.attachments).toEqual([{ path: '/tmp/shot.png', name: 'screenshot' }]);
     expect(input.steps).toEqual([{ action: 'Open the cart', status: 'passed' }]);
+  });
+
+  it('sends what a failed attempt printed, from the streams the support file captured', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'probara-cypress-output-'));
+    try {
+      const outputFiles = [join(dir, 'out'), join(dir, 'err')];
+      writeFileSync(join(dir, 'out'), 'Opening the cart\n');
+      writeFileSync(join(dir, 'err'), 'Declined\n');
+      const resultOf = (outcome: CypressAttempt['outcome']) =>
+        toResultInput(FILE, attempt({ outcome }), withFile, undefined, {
+          ...detailsOfMessages([]),
+          outputFiles,
+        });
+      expect(resultOf('retry').output).toBe('Opening the cart\nDeclined');
+      expect(resultOf('pass')).not.toHaveProperty('output');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('turns the issue ids of the helpers into links with issueUrlTemplate, and warns without one', () => {

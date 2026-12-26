@@ -242,17 +242,14 @@ describe('the keys of the reporter and of probara import junit on the built-in j
   });
 
   it('numbers the attempts of a result, and names the suite of a created case differently', () => {
-    // The parameters are the reporter's own: the browser it runs and the number of the attempt.
-    // The JUnit has neither, and neither reaches a key — which is what the comparison above proves.
+    // The JUnit has neither the browser nor the number of the attempt, and neither reaches a key — which is what the comparison above proves.
     expect(
       resultsOf(reported).every((result) => result.parameters?.['browser'] === 'electron'),
     ).toBe(true);
     expect(
       resultsOf(reported)
-        .filter((result) => result.parameters?.['attempt'] !== undefined)
-        .map(
-          (result) => `${String(result.parameters?.['attempt'])} ${String(result.automationKey)}`,
-        )
+        .filter((result) => (result.attempt ?? 1) > 1)
+        .map((result) => `${String(result.attempt)} ${String(result.automationKey)}`)
         .sort(),
     ).toEqual(
       [

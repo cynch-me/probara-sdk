@@ -309,7 +309,7 @@ async function wait(options: WaitSnapOptions, secrets: string[]): Promise<SnapWa
   const waitTimeoutMs = options.waitTimeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS;
   const intervalMs = options.intervalMs ?? DEFAULT_INTERVAL_MS;
   const deadline = now() + waitTimeoutMs;
-  const client = clientOf(config, options, logger, session.apiToken);
+  const client = clientOf(config, options, logger, { apiToken: session.apiToken });
 
   let build: SnapBuild;
   try {

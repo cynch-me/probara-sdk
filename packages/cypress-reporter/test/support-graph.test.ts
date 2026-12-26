@@ -65,6 +65,7 @@ describe('the built support entry', () => {
       'browser-message.js',
       'reporter-options.js',
       'support-api.js',
+      'support-new-tests.js',
       'support-snap.js',
       'support.js',
     ]);
@@ -106,6 +107,7 @@ describe('the built test context entry', () => {
       'browser-message.js',
       'reporter-options.js',
       'support-api.js',
+      'support-new-tests.js',
       'support-snap.js',
       'support.js',
       'test-context.js',

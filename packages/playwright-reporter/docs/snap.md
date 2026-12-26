@@ -255,7 +255,8 @@ the 50th are left out.
 
 ## Repeated tests and traces
 
-Each repetition of `--repeat-each` keeps its own screenshots. When Playwright records a trace of a test, its
+Each repetition of `--repeat-each` keeps its own screenshots. Of a [new test the reporter
+repeats](quarantine.md#repeat-new-tests), only the first copy sends its own. When Playwright records a trace of a test, its
 screenshots carry it, so you can open it beside a change: a ZIP of up to 50 MiB.
 
 ## Credentials in CI
@@ -276,7 +277,8 @@ jobs:
       PROBARA_SNAP: 'true'
 ```
 
-The results still need the token. A job without one sends only its screenshots when the `snap` option is on
+The results still need the token, or in the pull request of a fork its
+[`GITHUB_TOKEN`](ci/github-actions.md#fork-pull-requests). A job without either sends only its screenshots when the `snap` option is on
 (`PROBARA_SNAP=true`), and says so. [Probara Snap in CI](https://github.com/cynch-me/probara-sdk/blob/main/packages/cli/docs/ci/snap.md#credentials) has
 the setup of each one and what a refusal means.
 

@@ -11,3 +11,5 @@ packages/playwright-reporter/test/fixtures/
 packages/jest-reporter/test/fixtures/
 # The Vitest projects the reporter's end-to-end tests run, kept as its users would write them.
 packages/vitest-reporter/test/fixtures/
+# A symbolic link to AGENTS.md, which Windows checks out as a file with the name of its target.
+CLAUDE.md

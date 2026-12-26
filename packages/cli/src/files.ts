@@ -1,10 +1,9 @@
 /** The files of the command line: paths, directories and globs, then the results of JUnit files. */
 import { readFile, stat } from 'node:fs/promises';
 import { extname, isAbsolute, relative, resolve, sep } from 'node:path';
-import type { TestResultInput } from '@probara/core';
 import { glob } from 'tinyglobby';
 import type { JUnitDialect } from './junit/dialects.js';
-import { junitToResults } from './junit/to-results.js';
+import { junitToResults, type JUnitConversion } from './junit/to-results.js';
 
 export interface MatchedFiles {
   /** Absolute paths, once each: in the order of the patterns, sorted within each. */
@@ -22,7 +21,7 @@ export interface MatchOptions {
   compare?: (a: string, b: string) => number;
 }
 
-function byCodeUnits(a: string, b: string): number {
+export function byCodeUnits(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
@@ -60,6 +59,11 @@ async function kindOf(path: string): Promise<'file' | 'directory' | undefined> {
   }
 }
 
+/** A pattern with the `/` globs are written with: Windows shells complete paths with `\\`. */
+export function globOf(pattern: string): string {
+  return sep === '\\' ? pattern.replaceAll('\\', '/') : pattern;
+}
+
 async function filesOf(
   pattern: string,
   cwd: string,
@@ -74,7 +78,7 @@ async function filesOf(
     if (directoryGlob === false) return 'directory';
     found = await glob(directoryGlob, { ...options, cwd: path });
   } else {
-    found = await glob(pattern, { ...options, cwd });
+    found = await glob(globOf(pattern), { ...options, cwd });
   }
   return found.map((file) => resolve(file)).sort(compare);
 }
@@ -113,20 +117,15 @@ function isOutside(path: string): boolean {
   return path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path);
 }
 
-/** How a file is named in logs and output: relative to `cwd` when inside it. */
+/** How a file is named in logs and output: relative to `cwd` when inside it, with `/`. */
 export function displayPath(file: string, cwd: string): string {
   const path = relative(cwd, file);
-  return path === '' || isOutside(path) ? file : path;
+  return path === '' || isOutside(path) ? file : path.split(sep).join('/');
 }
 
-export interface LoadedReport {
+export interface LoadedReport extends JUnitConversion {
   /** The path as logs and output name it. */
   path: string;
-  dialect: JUnitDialect;
-  results: TestResultInput[];
-  warnings: string[];
-  /** The testcases the dialect left out of the results: each one fails `--fail-on-failed-tests`. */
-  leftOut: number;
 }
 
 export interface LoadOptions {
@@ -137,7 +136,7 @@ export interface LoadOptions {
   attachOutput?: boolean | undefined;
 }
 
-function messageOf(error: unknown): string {
+export function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 

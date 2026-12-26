@@ -71,7 +71,7 @@ describe.each([29, 30] as const)(
       await fake.close();
     });
 
-    function start(options: ProbaraJestOptions = {}) {
+    async function start(options: ProbaraJestOptions = {}) {
       const log = capturingLogger();
       const reporter = new ProbaraJestReporter(
         { rootDir: ROOT_DIR },
@@ -83,7 +83,7 @@ describe.each([29, 30] as const)(
           ...options,
         },
       );
-      void reporter.onRunStart();
+      await reporter.onRunStart();
       return { reporter, log };
     }
 
@@ -93,7 +93,7 @@ describe.each([29, 30] as const)(
 
     /** Runs one test of `src/links.test.js` whose body calls `body`; its sent entries. */
     async function linkedRun(options: ProbaraJestOptions, body: (probara: Probara) => void) {
-      const { reporter, log } = start(options);
+      const { reporter, log } = await start(options);
       const file = fakeTest('src/links.test.js');
       const titles = ['links', 'pays'];
       const probara = testProcess(() => ({ file: file.path, test: 'links pays', attempt: 1 }));
@@ -143,7 +143,7 @@ describe.each([29, 30] as const)(
 
     it('hands the test processes a fresh private channel per run, and removes it after the run', async () => {
       process.env[CHANNEL_VARIABLE] = '/an/outer/run';
-      const first = start();
+      const first = await start();
       const dir = process.env[CHANNEL_VARIABLE] ?? '';
       expect(dir).not.toBe('/an/outer/run');
       expect(existsSync(join(dir, 'files'))).toBe(true);
@@ -152,14 +152,14 @@ describe.each([29, 30] as const)(
       expect(process.env[CHANNEL_VARIABLE]).toBe('/an/outer/run');
 
       // A watch mode re-run: a new reporter, a new channel.
-      const second = start();
+      const second = await start();
       expect(process.env[CHANNEL_VARIABLE]).not.toBe(dir);
       await second.reporter.onRunComplete();
       expect(process.env[CHANNEL_VARIABLE]).toBe('/an/outer/run');
     });
 
     it('applies the metadata, steps and files of each attempt, even when the next test starts first', async () => {
-      const { reporter } = start();
+      const { reporter } = await start();
       const file = fakeTest('src/cart.test.js');
       let running: CurrentTest | undefined;
       const probara = testProcess(() => running);
@@ -253,7 +253,7 @@ describe.each([29, 30] as const)(
     });
 
     it('gives every attempt of a retried test its own metadata, and leaves out an ignored one', async () => {
-      const { reporter, log } = start();
+      const { reporter, log } = await start();
       const file = fakeTest();
       const flaky = ['login', 'is flaky'];
       let running: CurrentTest | undefined;
@@ -285,7 +285,7 @@ describe.each([29, 30] as const)(
     });
 
     it('logs the warnings of every test process once, and repeats at debug', async () => {
-      const { reporter, log } = start();
+      const { reporter, log } = await start();
       const file = fakeTest();
       for (const worker of [
         testProcess(() => undefined, file.path),
@@ -305,7 +305,7 @@ describe.each([29, 30] as const)(
     });
 
     it('names the test of a warning a test gave', async () => {
-      const { reporter, log } = start();
+      const { reporter, log } = await start();
       const file = fakeTest();
       const probara = testProcess(() => ({ file: file.path, test: 'login logs in', attempt: 1 }));
       (probara.tags as (...tags: unknown[]) => Probara)(42);
@@ -319,10 +319,10 @@ describe.each([29, 30] as const)(
     });
 
     it('hands the setup file captureOutput through the channel', async () => {
-      const on = start({ captureOutput: true });
+      const on = await start({ captureOutput: true });
       expect(readSettings(process.env[CHANNEL_VARIABLE] ?? '')).toEqual({ captureOutput: true });
       await on.reporter.onRunComplete();
-      const off = start();
+      const off = await start();
       expect(readSettings(process.env[CHANNEL_VARIABLE] ?? '')).toEqual({ captureOutput: false });
       await off.reporter.onRunComplete();
     });
@@ -330,7 +330,7 @@ describe.each([29, 30] as const)(
     it('warns once when captureOutput is on and a test file ran without the setup file', async () => {
       const setupMissing =
         "captureOutput needs the setup file: add setupFilesAfterEnv: ['@probara/jest-reporter/setup'] to the Jest config";
-      const { reporter, log } = start({ captureOutput: true });
+      const { reporter, log } = await start({ captureOutput: true });
       const dir = process.env[CHANNEL_VARIABLE] ?? '';
       const [login, cart, checkout] = ['login', 'cart', 'checkout'].map((name) =>
         fakeTest(`src/${name}.test.js`),
@@ -347,14 +347,14 @@ describe.each([29, 30] as const)(
       ]);
 
       // Off, nothing needs it.
-      const off = start();
+      const off = await start();
       off.reporter.onTestFileResult(cart, fakeFileResult(version, cart, [fakeCaseResult(version)]));
       await off.reporter.onRunComplete();
       expect(off.log.lines.filter((line) => line.includes('setup file'))).toEqual([]);
     });
 
     it('sends the attempts of tests that share a full name without any helper details, never mixing them', async () => {
-      const { reporter, log } = start();
+      const { reporter, log } = await start();
       const file = fakeTest('src/cart.test.js');
       let running: CurrentTest | undefined;
       const probara = testProcess(() => running);
@@ -394,7 +394,7 @@ describe.each([29, 30] as const)(
     });
 
     it('sends the attempts of a file two Jest projects run at once without any helper details', async () => {
-      const { reporter, log } = start();
+      const { reporter, log } = await start();
       const [node, dom] = [
         fakeTest('src/cart.test.js', 'node'),
         fakeTest('src/cart.test.js', 'dom'),
@@ -418,13 +418,13 @@ describe.each([29, 30] as const)(
     });
 
     it('starts every run afresh: a file a run began and never ended is no file two projects run at once', async () => {
-      const { reporter, log } = start();
+      const { reporter, log } = await start();
       const file = fakeTest('src/cart.test.js');
       // Watch mode: Jest interrupts a run for the next one, and never ends this file.
       reporter.onTestFileStart(file);
       await reporter.onRunComplete();
 
-      void reporter.onRunStart();
+      await reporter.onRunStart();
       const probara = testProcess(() => ({ file: file.path, test: 'cart adds', attempt: 1 }));
       const adds = fakeCaseResult(version, { titles: ['cart', 'adds'] });
       reporter.onTestFileStart(file);
@@ -438,7 +438,7 @@ describe.each([29, 30] as const)(
     });
 
     it('logs at debug what the helpers said about attempts Jest never reported, and unreadable lines', async () => {
-      const { reporter, log } = start();
+      const { reporter, log } = await start();
       const file = fakeTest();
       testProcess(() => ({ file: file.path, test: 'login logs in', attempt: 2 })).comment('lost');
       appendFileSync(join(process.env[CHANNEL_VARIABLE] ?? '', '1-0.jsonl'), '{"cut\n');
@@ -454,7 +454,7 @@ describe.each([29, 30] as const)(
     });
 
     it('reports at the end, with their metadata, the attempts of a file Jest never finished', async () => {
-      const { reporter } = start();
+      const { reporter } = await start();
       const file = fakeTest();
       testProcess(() => ({ file: file.path, test: 'login logs in', attempt: 1 })).comment(
         'Crashed',
@@ -480,7 +480,7 @@ describe('ProbaraJestReporter and probara.* while reporting is off', () => {
           rootDir: ROOT_DIR,
         },
       );
-      void reporter.onRunStart();
+      await reporter.onRunStart();
       const channel = process.env[CHANNEL_VARIABLE] ?? '';
       const file = fakeTest();
       void testProcess(() => ({ file: file.path, test: 'login logs in', attempt: 1 })).attach({
@@ -508,7 +508,7 @@ describe('ProbaraJestReporter and probara.* while reporting is off', () => {
   it('hands no channel to the tests when it reports nothing, so every helper does nothing', async () => {
     process.env[CHANNEL_VARIABLE] = '/an/outer/run';
     const reporter = new ProbaraJestReporter({ rootDir: ROOT_DIR }, { env: {} });
-    void reporter.onRunStart();
+    await reporter.onRunStart();
     expect(process.env[CHANNEL_VARIABLE]).toBeUndefined();
     await reporter.onRunComplete();
     expect(process.env[CHANNEL_VARIABLE]).toBe('/an/outer/run');

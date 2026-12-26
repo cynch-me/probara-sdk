@@ -25,7 +25,8 @@ threads and forks pools and in browser mode.
 | `suite(title \| titles)`              | Suite path of the case the report creates                                          | The last one wins  |
 | `comment(text)`                       | A comment, first in the notes of the result, before the error                      | The last one wins  |
 | `ignore()`                            | Leaves this attempt out: it is not reported                                        | —                  |
-| `tags(...names)`                      | Tags of the case the report creates                                                | Add up, each once  |
+| `noRepeat()`                          | Runs the test once, even when it is [new](quarantine.md#repeat-new-tests)          | —                  |
+| `tags(...names)`                      | Tags of the case ([created cases only](#created-cases-only))                       | Add up, each once  |
 | `fields(record)`                      | Fields of the case the report creates: system fields, custom fields, `description` | Merged by name     |
 | `parameters(record)`                  | Parameters of the result, shown with it                                            | Merged by name     |
 | `link(url, name?)`, `issue(id)`       | Links of the result ([links](links.md))                                            | Add up             |
@@ -39,8 +40,8 @@ attempt only: a retry starts empty. The names, arguments and rules are the Jest 
 ## Created cases only
 
 `title`, `suite`, `tags`, `fields` and the case steps describe the case a report **creates**, the
-first time a test is reported. An existing case never changes: Probara keeps what people wrote
-there. The automation key never changes either ([keys](linking.md#automation-keys)), so a new title
+first time a test is reported. An existing case keeps what people wrote there, with one
+exception: it gets the tags it does not have. A report never removes a tag. The automation key never changes either ([keys](linking.md#automation-keys)), so a new title
 still matches the same case.
 
 <!-- project: created -->
@@ -85,12 +86,12 @@ test('pays', () => {
 
 `fields()` takes names and values (numbers and booleans become strings):
 
-| Name                                                                      | What it sets                                         |
-| ------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `description`                                                             | The case description                                 |
-| `severity`, `priority`, `type`, `layer`, `behavior`, `status`, `is_flaky` | The system fields, by the name of an option (`high`) |
-| `preconditions`, `postconditions`                                         | The system text fields                               |
-| Any other name, such as `'Risk area'`                                     | The custom field of that name                        |
+| Name                                                          | What it sets                                         |
+| ------------------------------------------------------------- | ---------------------------------------------------- |
+| `description`                                                 | The case description                                 |
+| `severity`, `priority`, `type`, `layer`, `behavior`, `status` | The system fields, by the name of an option (`high`) |
+| `preconditions`, `postconditions`                             | The system text fields                               |
+| Any other name, such as `'Risk area'`                         | The custom field of that name                        |
 
 Probara resolves names and options when it creates the case. A field or an option it does not know
 is skipped and logged as a warning; the result is recorded all the same. A field with an empty
@@ -105,9 +106,11 @@ outermost `describe`, unless `suite()` gives one: `suite('Payments')` or
 
 ### Vitest tags
 
-The tags of a test (Vitest 4.1 and later) join the tags of the case the report creates, after
-those of `probara.tags()`, each once. Vitest refuses a tag its config does not declare, so declare
-each one in `test.tags`:
+The tags of a test (Vitest 4.1 and later) join the tags of its case, after those of `probara.tags()`,
+each once and without a leading `@`. A case id (`SHOP-41`) is not a tag of the case. A tag has at most 80
+characters, and a report sends at most 50 for a case: the rest is cut, with one warning. A case that has
+50 gets no more, and a report from a fork adds none to a case that exists. Vitest refuses a tag its
+config does not declare, so declare each one in `test.tags`:
 
 <!-- project: native-tags -->
 
@@ -146,7 +149,7 @@ test('finds a product', { tags: ['smoke'] }, () => {
 ]
 ```
 
-Like the tags of `probara.tags()`, they go to a created case only: never to a result, never into
+Like the tags of `probara.tags()`, a case that exists gets the ones it does not have. They never go to a result, nor into
 the automation key, so adding a tag to a test never moves it to another case.
 
 ## Comment

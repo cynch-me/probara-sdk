@@ -8,6 +8,8 @@ import {
   type ResolvedConfig,
 } from './config.js';
 import { createConsoleLogger, redact, type Logger } from './logger.js';
+import { groupsCiRun } from './source.js';
+import { uploadFactsOf } from './upload.js';
 import {
   clientOf,
   isOptionsObject,
@@ -107,9 +109,11 @@ export interface EarlyRun<T> {
  * Opens the run of a report before its tests start, for an adapter whose tests need it (the test
  * context): the run the options reuse (`run.ulid`, `PROBARA_RUN_ULID`, `run.ulids`), else one
  * created now with {@link createRun}, which the returned options report into and close like a run
- * the report creates ({@link reportIntoCreatedRun}). Reporting that is off, misconfigured or fails
- * to create the run gives the options back unchanged and no run: the report then goes as without
- * it. Never rejects.
+ * the report creates ({@link reportIntoCreatedRun}). In a GitHub Actions workflow run, whose jobs
+ * share one run, the options stay as they are: the reports find that run by themselves, also when
+ * another job opened it, and close it in the way a later job can undo. Reporting that is off,
+ * misconfigured or fails to create the run gives the options back unchanged and no run: the report
+ * then goes as without it. Never rejects.
  */
 export async function openRunEarly<T extends ProbaraOptions & RuntimeOptions>(
   options: T,
@@ -122,8 +126,12 @@ export async function openRunEarly<T extends ProbaraOptions & RuntimeOptions>(
       options.now === undefined ? {} : { now: options.now },
     );
     if (!resolution.ok) return { options };
-    const { run } = resolution.config;
+    const { run, source } = resolution.config;
     if ('ulid' in run) return { options, runUlid: run.ulid };
+    if (groupsCiRun(source)) {
+      const shared = await create(options, true);
+      return shared.run === undefined ? { options } : { options, runUlid: shared.run.ulid };
+    }
     const summary = await createRun(options);
     if (summary.run === undefined) return { options };
     return { options: reportIntoCreatedRun(options, summary.run.ulid), runUlid: summary.run.ulid };
@@ -155,7 +163,23 @@ function mayHaveCreatedNote(config: ResolvedConfig): string {
   return `A run may have been created anyway: check the runs of ${config.projectId} (${runs}) before creating another.`;
 }
 
-async function create(options: CreateRunOptions): Promise<CreateRunSummary> {
+/** The run that already holds the CI run of a refused creation, when that is why. */
+function holderOf(error: unknown): string | undefined {
+  if (!(error instanceof ProbaraApiError) || error.status !== 409 || error.retryable) {
+    return undefined;
+  }
+  const ulid = (error.details as { runUlid?: unknown } | null | undefined)?.runUlid;
+  return typeof ulid === 'string' ? ulid : undefined;
+}
+
+type CreatedRun = Omit<CreateRunSummary, 'run'> & {
+  run?: Partial<CreateRunSummary['run']> & { ulid: string };
+};
+
+async function create(options: CreateRunOptions): Promise<CreateRunSummary>;
+/** With `shared`, for the job of a CI run whose reports follow: another job may have opened it. */
+async function create(options: CreateRunOptions, shared: true): Promise<CreatedRun>;
+async function create(options: CreateRunOptions, shared = false): Promise<CreatedRun> {
   const env = options.env ?? process.env;
   const { now } = options;
   const resolution = resolveConfig(
@@ -190,7 +214,8 @@ async function create(options: CreateRunOptions): Promise<CreateRunSummary> {
 
   const { config } = resolution;
   if ('ulid' in config.run) return failed(logger, RUN_ALREADY_SET);
-  for (const warning of resolution.warnings) logger.warn(warning);
+  // The reports that follow give the same warnings.
+  if (!shared) for (const warning of resolution.warnings) logger.warn(warning);
   const clean = (text: string) => redact(text, [config.apiToken]);
 
   try {
@@ -198,7 +223,7 @@ async function create(options: CreateRunOptions): Promise<CreateRunSummary> {
     // Automated: the run starts without cases; the shards report them into it later.
     const body = {
       ...newRunFieldsOf(config.run),
-      ...sourceFieldOf(config.source),
+      ...sourceFieldOf((await uploadFactsOf(config, { git: options.git })).source),
       automated: true,
     };
     const created = await client.createRun(config.projectId, body, {
@@ -211,6 +236,11 @@ async function create(options: CreateRunOptions): Promise<CreateRunSummary> {
       run: { ulid: created.ulid, displayId: created.displayId, state: created.state, url },
     };
   } catch (error) {
+    const holder = shared ? holderOf(error) : undefined;
+    if (holder !== undefined) {
+      logger.info('Reporting into the run another job of this GitHub Actions run opened');
+      return { status: 'created', run: { ulid: holder } };
+    }
     const reason = clean(messageOf(error));
     const message = mayHaveCreated(error) ? `${reason}. ${mayHaveCreatedNote(config)}` : reason;
     logger.error(`Could not create the run: ${message}`);

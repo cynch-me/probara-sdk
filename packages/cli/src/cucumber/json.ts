@@ -64,6 +64,13 @@ export interface CucumberReading {
   warnings: string[];
   /** Feature files that do not parse as Gherkin: nothing of them is sent. */
   errors: string[];
+  /**
+   * What failed and is no failure of a scenario that quarantine may excuse: a step that is not
+   * defined or is pending, or a failed scenario that cannot be reported.
+   */
+  outsideFailures: string[];
+  /** The results of the scenarios among them. */
+  outsideResults: Set<TestResultInput>;
 }
 
 export interface CucumberReadingOptions {
@@ -197,6 +204,20 @@ function hooksOf(element: Json): Json[] {
   return [...steps.filter((step) => step.hidden === true), ...hooks];
 }
 
+/** Statuses of a step that has no code yet, which fail a run that is strict about them. */
+const UNFINISHED: ReadonlySet<string> = new Set(['undefined', 'pending']);
+
+function isFailedStatus(status: string): boolean {
+  return cucumberStepStatus(status) === 'failed';
+}
+
+/** Every status of the steps and hooks of a scenario, as Cucumber names them. */
+function statusesOf(element: Json): string[] {
+  return [...recordsOf(element.steps), ...hooksOf(element)].flatMap(({ result }) =>
+    isRecord(result) && typeof result.status === 'string' ? [result.status.toLowerCase()] : [],
+  );
+}
+
 /**
  * The results of the features of a Cucumber JSON report. A feature file that is there is parsed,
  * and each scenario keyed by the names it has there; a scenario not at its line in it, or a file
@@ -206,14 +227,28 @@ export async function resultsOfCucumber(
   features: readonly Json[],
   options: CucumberReadingOptions,
 ): Promise<CucumberReading> {
-  const reading: CucumberReading = { results: [], notes: [], warnings: [], errors: [] };
+  const reading: CucumberReading = {
+    results: [],
+    notes: [],
+    warnings: [],
+    errors: [],
+    outsideFailures: [],
+    outsideResults: new Set(),
+  };
+  const skip = (warning: string, elements: readonly Json[]) => {
+    reading.warnings.push(warning);
+    if (elements.some((element) => statusesOf(element).some(isFailedStatus))) {
+      reading.outsideFailures.push(`${warning}, and it failed`);
+    }
+  };
   for (const feature of features) {
     const featureName = typeof feature.name === 'string' ? feature.name.trim() : '';
     const uri = typeof feature.uri === 'string' ? feature.uri : undefined;
     const path = uri === undefined ? undefined : pathOfUri(uri, options.rootDir);
     if (path === undefined) {
-      reading.warnings.push(
+      skip(
         `skipped the feature "${featureName}": its uri is not a file under the root directory`,
+        recordsOf(feature.elements),
       );
       continue;
     }
@@ -245,7 +280,7 @@ export async function resultsOfCucumber(
       if (element.type === 'background') continue;
       const elementName = typeof element.name === 'string' ? element.name.trim() : '';
       if (elementName === '') {
-        reading.warnings.push(`${path}: skipped a scenario without a name`);
+        skip(`${path}: skipped a scenario without a name`, [element]);
         continue;
       }
       const line = typeof element.line === 'number' ? element.line : undefined;
@@ -264,7 +299,7 @@ export async function resultsOfCucumber(
       // A blank Feature name would lose its segment from the key: such a scenario is skipped.
       const featureTitle = match === undefined ? featureName : (matched?.name ?? '');
       if (featureTitle === '') {
-        reading.warnings.push(`${path}: skipped a scenario of a feature without a name`);
+        skip(`${path}: skipped a scenario of a feature without a name`, [element]);
         continue;
       }
 
@@ -315,12 +350,13 @@ export async function resultsOfCucumber(
       const row = match?.row;
       const parameters = row === undefined ? undefined : parametersOf(row);
       const rule = match?.scenario.rule;
-      reading.results.push({
+      const result: TestResultInput = {
         identity: {
           file: path,
           titlePath: [featureTitle, match === undefined ? elementName : match.scenario.name],
         },
         status,
+        ...(line === undefined ? {} : { line }),
         title: match === undefined ? elementName : match.scenario.name,
         suitePath: [
           ...directoriesOf(path),
@@ -331,7 +367,15 @@ export async function resultsOfCucumber(
         ...(parameters === undefined ? {} : { parameters }),
         ...(errors.length === 0 ? {} : { error: errors }),
         ...(steps.length === 0 ? {} : { steps }),
-      });
+      };
+      reading.results.push(result);
+      const statuses = statusesOf(element);
+      if (!statuses.some(isFailedStatus) && statuses.some((one) => UNFINISHED.has(one))) {
+        reading.outsideFailures.push(
+          `${path}: "${elementName}" has a step that is not defined, or is pending`,
+        );
+        reading.outsideResults.add(result);
+      }
     }
   }
   return reading;

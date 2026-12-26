@@ -6,7 +6,7 @@ import type { RunCaseKey, RunCaseKeyItem } from './api.js';
 import { ProbaraApiError } from './client.js';
 import { resolveConfig, type ProbaraOptions, type ProbaraRunOptions } from './config.js';
 import { MAX_RUN_CASE_KEYS_PAGE, MAX_RUN_CASE_KEYS_PAGES } from './limits.js';
-import { createConsoleLogger, redact, type Logger } from './logger.js';
+import { debugOnly, createConsoleLogger, redact } from './logger.js';
 import {
   clientOf,
   isOptionsObject,
@@ -58,14 +58,6 @@ export interface RunCaseKeysSummary {
 const MISSING_RUN = 'The run is not set: pass run.ulid or set PROBARA_RUN_ULID';
 
 const TOO_MANY_PAGES = `The run has more than ${MAX_RUN_CASE_KEYS_PAGES * MAX_RUN_CASE_KEYS_PAGE} cases: stopped after ${MAX_RUN_CASE_KEYS_PAGES} pages of GET /api/v1/runs/{runUlid}/case-keys`;
-
-/** `logger` with every level written at debug: what the client warns about is the caller's call. */
-function debugOnly(logger: Logger): Logger {
-  const debug = (message: string) => {
-    logger.debug(message);
-  };
-  return { debug, info: debug, warn: debug, error: debug };
-}
 
 /**
  * A case as the summary keeps it: its parameters as a record, only when the server listed at least

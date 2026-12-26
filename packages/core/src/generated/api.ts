@@ -32,7 +32,7 @@ export interface paths {
         put?: never;
         /**
          * Submit a CI report
-         * @description One call per batch of automated results. `run` either names an open run of the project to reuse (`{ ulid, source? }`) or creates one (`{ name, description?, environmentId? | environment?, milestoneId? | milestone?, plan?, configurationUlids? | configurations?, tags?, source? }`), each field with its rule on `POST /projects/{projectId}/runs`; a created run's `plan` seeds it with the plan's selected cases (each untested until a result arrives for it; a plan with no selected cases is a 422), and reported cases join them. Each reference takes one form: `environmentId` or `environment`, `milestoneId` or `milestone`, `planUlid` or `plan`, `configurationUlids` or `configurations`; both forms of one reference is a 422. The name forms serve CI tools whose app token cannot look ULIDs up: `milestone` and `plan` take a display id (`M-<n>`, `PLAN-<n>`) or an exact name, `configurations` takes `{ group, name }` pairs, all among the live rows of the project; an unknown one is a 422 (`validation_failed`, `details.field` naming it, `details.code` `unknown_reference`) and nothing is written. `source` is the run's CI source (branch, commit, build URL — the rules of `POST /projects/{projectId}/runs`): a created run stores it, and a reused run takes it only while it has none, so the first source wins and none is ever overwritten. Parallel GitHub Actions jobs share one run: a created run whose `source` has `provider: github_actions`, a `repository` and a `ciRunId` is the run of that repository, CI run and attempt (`ciRunAttempt`, 1 when omitted) — the first job creates it, every other job appends to it, even when they arrive at the same time. It stays open until the final job sends `options.close: true` (with `results` empty when that job has none) or closes it with `POST /runs/{runUlid}/close`; a job reporting after that is refused with 409 `ci_run_closed` (`details.runUlid`), nothing written. Another attempt starts its own run. Each of the 1–500 `results` is matched to a test case by `caseDisplayId` (authoritative when present; a case without an automation key adopts the entry's key when no other case holds it) or else by `automationKey`. An unknown key that comes with a `title` creates the case under `suitePath` beneath `options.suiteUlid` (or the project root) unless `options.createMissingCases` is false; entries sharing a new key create one case. A matched archived case is restored and records the result. A case matched by key whose entry has a `suitePath` is moved there (beneath `options.suiteUlid` or the project root) when it sits elsewhere, unless `options.createMissingCases` is false; a case matched by `caseDisplayId`, or managed by a Git sync, keeps its suite. Every matched entry appends one result; the run case keeps the last outcome. An entry may also carry `parameters`, a `steps` tree and `links` (absolute `http:`/`https:` URLs only): all are stored with its result and answered on `GET /runs/{runUlid}/results/{resultUlid}` (`parameters`, `resultSteps`, `links`), never echoed in this response. Its `case` (description, tags, fields by name, steps) applies only when the entry creates the case — the first entry of a new key — so a report never changes the content of an existing case; a field it cannot resolve is skipped and listed in the response `warnings`. `options.assignFailedTo` (member emails) assigns every run case this report leaves `failed` and that has no assignee, round-robin in the order given (the round-robin starts again with the first member in every report), in the same transaction as the results; it never overwrites an assignee. An email that is not an active member whose role can execute runs and who can access the project (a custom role is skipped) is counted in the first item of `warnings`, which never names which emails failed; it never fails the report. `results[i]` in the response answers `results[i]` of the request; unmatched entries carry a `reason` and record nothing. All writes commit atomically. Each recorded result counts toward the API result quota (409 `api_result_limit_exceeded`, nothing written). The run is never auto-completed, so larger suites can be sent in chunks to the same run; `options.close: true` closes it. Send an `Idempotency-Key` so a retried batch is replayed instead of recorded twice. Concurrent reports into the same run (parallel CI shards) are reconciled at commit: each commits against the run as it is then, so no case is added to the run twice, appended positions never collide, two shards creating the same new key share one case, and a run closed or aborted meanwhile answers 409 `conflict` with nothing written.
+         * @description One call per batch of automated results. `run` either names an open run of the project to reuse (`{ ulid, source? }`) or creates one (`{ name, description?, environmentId? | environment?, milestoneId? | milestone?, plan?, configurationUlids? | configurations?, tags?, source? }`), each field with its rule on `POST /projects/{projectId}/runs`; a created run's `plan` seeds it with the plan's selected cases (each untested until a result arrives for it; a plan with no selected cases is a 422), and reported cases join them. Each reference takes one form: `environmentId` or `environment`, `milestoneId` or `milestone`, `planUlid` or `plan`, `configurationUlids` or `configurations`; both forms of one reference is a 422. The name forms serve CI tools whose app token cannot look ULIDs up: `milestone` and `plan` take a display id (`M-<n>`, `PLAN-<n>`) or an exact name, `configurations` takes `{ group, name }` pairs, all among the live rows of the project; an unknown one is a 422 (`validation_failed`, `details.field` naming it, `details.code` `unknown_reference`) and nothing is written. `source` is the run's CI source (branch, commit, build URL — the rules of `POST /projects/{projectId}/runs`): a created run stores it, and a reused run takes it only while it has none, so the first source wins and none is ever overwritten. Parallel GitHub Actions jobs share one run: a created run whose `source` has `provider: github_actions`, a `repository` and a `ciRunId` is the run of that repository, CI run and attempt (`ciRunAttempt`, 1 when omitted) — the first job creates it, every other job appends to it, even when they arrive at the same time. `options.close: true` (with `results` empty when a job has none) closes it, and a later report with results or an `upload` opens it again (`run.reopened`); a job reporting after `POST /runs/{runUlid}/close` or an abort is refused with 409 `ci_run_closed` (`details.runUlid`), nothing written. Another attempt starts its own run. Each of the 1–500 `results` is matched to a test case by `caseDisplayId` (authoritative when present; a case without an automation key adopts the entry's key when no other case holds it) or else by `automationKey`. An unknown key that comes with a `title` creates the case under `suitePath` beneath `options.suiteUlid` (or the project root) unless `options.createMissingCases` is false; entries sharing a new key create one case. A matched archived case is restored and records the result. A case matched by key whose entry has a `suitePath` is moved there (beneath `options.suiteUlid` or the project root) when it sits elsewhere, unless `options.createMissingCases` is false; a case matched by `caseDisplayId`, or managed by a Git sync, keeps its suite. Every matched entry appends one result; the run case keeps the last outcome. An entry may also carry `parameters`, a `steps` tree and `links` (absolute `http:`/`https:` URLs only): all are stored with its result and answered on `GET /runs/{runUlid}/results/{resultUlid}` (`parameters`, `resultSteps`, `links`), never echoed in this response. Its `case` (description, tags, fields by name, steps) applies only when the entry creates the case — the first entry of a new key — so a report never changes the content of an existing case; a field it cannot resolve is skipped and listed in the response `warnings`. `options.assignFailedTo` (member emails) assigns every run case this report leaves `failed` and that has no assignee, round-robin in the order given (the round-robin starts again with the first member in every report), in the same transaction as the results; it never overwrites an assignee. An email that is not an active member whose role can execute runs and who can access the project (a custom role is skipped) is counted in the first item of `warnings`, which never names which emails failed; it never fails the report. `results[i]` in the response answers `results[i]` of the request; unmatched entries carry a `reason` and record nothing. All writes commit atomically. Each recorded result counts toward the API result quota (409 `api_result_limit_exceeded`, nothing written). The run is never auto-completed, so larger suites can be sent in chunks to the same run; `options.close: true` closes it. Send an `Idempotency-Key` so a retried batch is replayed instead of recorded twice. Concurrent reports into the same run (parallel CI shards) are reconciled at commit: each commits against the run as it is then, so no case is added to the run twice, appended positions never collide, two shards creating the same new key share one case, and a run closed or aborted meanwhile answers 409 `conflict` with nothing written.
          */
         post: operations["submitReport"];
         delete?: never;
@@ -305,6 +305,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectId}/stability/ci-known-tests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the tests the project already knows
+         * @description Answers the tests with results on a stable branch, so a reporter can repeat the ones that are new. Needs `runs.execute`.
+         */
+        get: operations["listStabilityCiKnownTests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/stability/ci-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read which failures must not block CI
+         * @description Answers the tests quarantined for this repository, environment, variant and configurations, and the settings for repeating new tests. Page with `cursor` until `nextCursor` is null. A caller that cannot read it must keep the original result. Needs `runs.execute`.
+         */
+        post: operations["readStabilityCiPolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/stability/fork-credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Exchange the GitHub token of a forked pull request
+         * @description Lets a GitHub Actions job of a pull request from a fork, which has no secrets, report its results. Probara asks GitHub whether the `GITHUB_TOKEN` belongs to one repository connected to the project and whether the workflow run is running now for a pull request from another repository. The credential lasts at most six hours and only reads the quarantine policy and the known tests and sends reports, for this project and this workflow run attempt. Its reports never change the state of a test nor create test cases. Needs no Probara key and the project setting `acceptForkUploads`.
+         */
+        post: operations["createStabilityForkCredential"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs/{runUlid}/case-keys": {
         parameters: {
             query?: never;
@@ -430,7 +490,7 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /** @enum {string} */
-        ApiErrorCode: "validation_failed" | "invalid_json" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "service_unavailable" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "payload_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "slack_app_not_configured" | "slack_install_state_invalid" | "slack_install_rejected" | "slack_unavailable" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "snap_oidc_token_invalid" | "snap_oidc_event_unsupported" | "snap_oidc_not_enabled" | "snap_tokenless_unavailable" | "snap_github_run_not_found" | "snap_github_run_not_active" | "snap_commit_mismatch" | "snap_branch_mismatch" | "snap_branch_unresolved" | "snap_pull_request_mismatch" | "snap_project_ambiguous" | "snap_ci_token_mismatch" | "github_app_not_installed" | "image_processing_unavailable" | "waitlist_required" | "password_login_disabled" | "linear_integration_not_found" | "gitlab_integration_not_found" | "bitbucket_integration_not_found" | "azure_devops_integration_not_found" | "linear_issue_creation_in_progress" | "gitlab_issue_creation_in_progress" | "bitbucket_issue_creation_in_progress" | "azure_devops_work_item_creation_in_progress" | "linear_unreachable" | "gitlab_unreachable" | "bitbucket_unreachable" | "azure_devops_unreachable" | "linear_issue_rejected" | "gitlab_token_rejected" | "gitlab_project_not_found" | "gitlab_issue_not_found" | "bitbucket_token_rejected" | "bitbucket_repository_outside_workspace" | "bitbucket_repository_not_found" | "bitbucket_issue_tracker_disabled" | "bitbucket_issue_not_found" | "azure_devops_token_rejected" | "azure_devops_project_not_found" | "azure_devops_work_item_rejected" | "azure_devops_work_item_not_found" | "custom_integration_issue_creation_in_progress" | "custom_integration_rejected" | "custom_integration_answer_invalid" | "custom_integration_unreachable" | "scm_integration_disabled" | "gitlab_unavailable" | "azure_devops_unavailable" | "bitbucket_unavailable" | "github_repository_not_linked" | "github_commit_not_found" | "no_code_mapping" | "codeowners_not_found" | "invalid_reporter" | "reporter_required";
+        ApiErrorCode: "validation_failed" | "invalid_json" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "service_unavailable" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "payload_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "slack_app_not_configured" | "slack_install_state_invalid" | "slack_install_rejected" | "slack_unavailable" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "snap_oidc_token_invalid" | "snap_oidc_event_unsupported" | "snap_oidc_not_enabled" | "snap_tokenless_unavailable" | "snap_github_run_not_found" | "snap_github_run_not_active" | "snap_commit_mismatch" | "snap_branch_mismatch" | "snap_branch_unresolved" | "snap_pull_request_mismatch" | "snap_project_ambiguous" | "snap_ci_token_mismatch" | "github_app_not_installed" | "image_processing_unavailable" | "waitlist_required" | "password_login_disabled" | "linear_integration_not_found" | "gitlab_integration_not_found" | "bitbucket_integration_not_found" | "azure_devops_integration_not_found" | "linear_issue_creation_in_progress" | "gitlab_issue_creation_in_progress" | "bitbucket_issue_creation_in_progress" | "azure_devops_work_item_creation_in_progress" | "linear_unreachable" | "gitlab_unreachable" | "bitbucket_unreachable" | "azure_devops_unreachable" | "linear_issue_rejected" | "gitlab_token_rejected" | "gitlab_project_not_found" | "gitlab_issue_not_found" | "bitbucket_token_rejected" | "bitbucket_repository_outside_workspace" | "bitbucket_repository_not_found" | "bitbucket_issue_tracker_disabled" | "bitbucket_issue_not_found" | "azure_devops_token_rejected" | "azure_devops_project_not_found" | "azure_devops_work_item_rejected" | "azure_devops_work_item_not_found" | "custom_integration_issue_creation_in_progress" | "custom_integration_rejected" | "custom_integration_answer_invalid" | "custom_integration_unreachable" | "scm_integration_disabled" | "gitlab_unavailable" | "azure_devops_unavailable" | "bitbucket_unavailable" | "github_repository_not_linked" | "github_commit_not_found" | "no_code_mapping" | "codeowners_not_found" | "invalid_reporter" | "reporter_required" | "tracker_token_rejected" | "tracker_permission_denied" | "tracker_issue_not_found" | "tracker_rate_limited" | "tracker_unavailable" | "tracker_address_refused" | "tracker_rejected" | "tracker_issue_already_linked" | "tracker_issue_creation_in_progress";
         ApiTokenUserRef: {
             /** @enum {string} */
             kind: "api_token";
@@ -465,7 +525,7 @@ export interface components {
                 [key: string]: unknown;
             }) | null;
             environmentId?: string | null;
-            /** @description The environment by name, for CI tools: its slug is matched against the live environments of the project, and a new environment is created when none matches. The name needs at least one letter or digit (a-z, 0-9). Not together with `environmentId`. */
+            /** @description The environment by name, for CI tools: it is matched by name, ignoring case, and then by slug against the live environments of the project, and one is created when none matches. The name needs at least one letter or digit (a-z, 0-9). Not together with `environmentId`. */
             environment?: string | null;
             defaultAssigneeUlid?: string | null;
             caseUlids?: string[];
@@ -485,10 +545,10 @@ export interface components {
                 group: string;
                 name: string;
             }[];
-            /** @description Where the run came from, every field optional. `repository` is `owner/name`; with `provider: github_actions` the commit is a 7–64 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only. */
+            /** @description Where the run came from, every field optional. `repository` is `owner/name`, with nested groups when the host has them; with `provider: github_actions` it is exactly `owner/name` and the commit is a 7–64 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only. */
             source?: {
                 /** @enum {string|null} */
-                provider?: "github_actions" | "other" | null;
+                provider?: "github_actions" | "gitlab_ci" | "circleci" | "azure_pipelines" | "jenkins" | "bitbucket_pipelines" | "buildkite" | "travis_ci" | "teamcity" | "aws_codebuild" | "google_cloud_build" | "drone" | "semaphore" | "bamboo" | "evergreen" | "other" | null;
                 repository?: string | null;
                 branch?: string | null;
                 commit?: string | null;
@@ -610,6 +670,14 @@ export interface components {
             pullRequestNumber: number;
             /** @description The project code. Needed when several projects use the repository. */
             project?: string;
+        };
+        CreateStabilityForkCredentialInput: {
+            /** @description The code of the project, such as `SHOP`. */
+            projectCode: string;
+            /** @description The `GITHUB_RUN_ID` of the job. */
+            workflowRunId: string;
+            /** @description The `GITHUB_TOKEN` of the job. Probara checks it with GitHub and never stores it. */
+            githubToken: string;
         };
         ErrorResponse: {
             error: {
@@ -741,13 +809,13 @@ export interface components {
             /** @description A paragraph value as its rich-text document (`type: "doc"`), the lossless form the web app edits. Send `value` or `valueDocument`, not both, and only on a paragraph field; `null` clears it. A document that breaks the paragraph rule is refused with 422. */
             valueDocument?: unknown;
         };
-        /** @description Applied only when this entry creates the case: the first entry of a new automation key (with `title`). Ignored, without a warning, when the entry matches an existing case or a case an earlier entry of the same report creates — a report never changes the content of an existing case. */
+        /** @description Applied only when this entry creates the case, except `tags`: the first entry of a new automation key (with `title`). Ignored, without a warning, when the entry matches an existing case or a case an earlier entry of the same report creates — a report never changes what an existing case says. */
         ReportCaseInput: {
             /** @description The description as Markdown: paragraphs, headings, lists, task lists, tables, links and images (`![alt](attachment:<ULID>)`). At most 4000 characters of plain text. Send `description` or `descriptionDocument`, not both; `null` clears the description. */
             description?: string | null;
-            /** @description Tag names, at most 50, each trimmed to 1–80 characters; an unknown name is added to the organization's tag catalog, like tagging a case. */
+            /** @description Tag names, at most 50, each trimmed to 1–80 characters; an unknown name is added to the organization's tag catalog, like tagging a case. The tags an existing case does not have are added to it, up to that limit; a report never removes one, and a report of a fork adds none. */
             tags?: string[];
-            /** @description Field values by field name, at most 50. A name is a system field key (`priority`, `severity`, `type`, `layer`, `behavior`, `status`, `preconditions`, `postconditions`, `is_flaky`) or the title of a test case custom field visible to the project (in any language it is authored in), matched ignoring case; 1–200 characters once trimmed, and two names equal ignoring case and padding are refused with 422. A value names an option of a select or radio field (ignoring case; `;` separates the options of a multi-select); a checkbox is false for `false`, `0`, `no` or `n` and true otherwise; other fields take the value as text, checked against the field type (a number, a URL, a `YYYY-MM-DD` date), at most 4000 characters. A field or value that does not resolve — an unknown name, an unknown option, a value the field type refuses, a member field (not settable by name), a name several fields share, or a second name for a field already given — is skipped and reported in `warnings`; it never fails the report. An empty value is skipped silently. */
+            /** @description Field values by field name, at most 50. A name is a system field key (`priority`, `severity`, `type`, `layer`, `behavior`, `status`, `preconditions`, `postconditions`) or the title of a test case custom field visible to the project (in any language it is authored in), matched ignoring case; 1–200 characters once trimmed, and two names equal ignoring case and padding are refused with 422. A value names an option of a select or radio field (ignoring case; `;` separates the options of a multi-select); a checkbox is false for `false`, `0`, `no` or `n` and true otherwise; other fields take the value as text, checked against the field type (a number, a URL, a `YYYY-MM-DD` date), at most 4000 characters. A field or value that does not resolve — an unknown name, an unknown option, a value the field type refuses, a member field (not settable by name), a name several fields share, or a second name for a field already given — is skipped and reported in `warnings`; it never fails the report. An empty value is skipped silently. */
             fields?: {
                 [key: string]: string;
             };
@@ -757,6 +825,13 @@ export interface components {
                 expected?: string | null;
                 data?: string | null;
             }[];
+        };
+        /** @description The error of a failed execution. Failures are grouped by its message once numbers, ids, paths, dates and quoted values are removed. Without it the first line of `notes` is used. */
+        ReportErrorInput: {
+            message: string;
+            type?: string | null;
+            /** @default false */
+            timedOut?: boolean;
         };
         ReportResultEntry: {
             caseDisplayId?: string;
@@ -910,6 +985,22 @@ export interface components {
             /** @description Links about this execution — an issue, a TMS page, a build log — for example `[{ "url": "https://jira.example.com/browse/PRB-7", "name": "PRB-7" }]`: at most 20 per result. `url` is an absolute `http:` or `https:` URL, trimmed, at most 2048 characters; any other scheme (`javascript:`, `data:`, `file:`, `ftp:`) or a relative URL is refused with 422. `name` is optional, trimmed, 1–255 characters. Stored in the order sent. */
             links?: components["schemas"]["ResultLinkInput"][];
             case?: components["schemas"]["ReportCaseInput"];
+            /** @description The attempt number of this test in this upload, from 1. */
+            attempt?: number;
+            error?: components["schemas"]["ReportErrorInput"];
+            /** @description The test file, relative to the repository root. */
+            file?: string;
+            /** @description What the test printed. Kept only for an execution that failed, and only its last 16000 characters. */
+            output?: string;
+            /** @description The code owners of the test file. */
+            owners?: string[];
+            /** @description True when CI did not block on this failure because the test is quarantined. */
+            quarantined?: boolean;
+            /**
+             * @description Why the test ran again although it had not failed.
+             * @enum {string}
+             */
+            repeat?: "new_test";
         };
         ReportResultOutcome: {
             /** @enum {string} */
@@ -923,6 +1014,50 @@ export interface components {
             outcome: "unmatched";
             /** @enum {string} */
             reason: "case_not_found" | "title_required" | "invalid_display_id";
+        };
+        /** @description The reporter process that sends the results. Detection compares executions of one commit only between uploads with the same workflow and job, and never compares local uploads. Without `upload` the facts come from the `source` of the run. */
+        ReportUploadInput: {
+            /** @description Names this reporter process; every chunk of the process repeats it. */
+            key: string;
+            /** @description The reporter and its version, such as `jest 0.5.0`. */
+            client?: string | null;
+            framework?: string | null;
+            /** @description Separates executions of the same test that must not be compared, such as a platform. */
+            variant?: string | null;
+            /**
+             * @description False for a run on a developer machine.
+             * @default true
+             */
+            ci?: boolean;
+            /** @description The CI provider, such as `gitlab_ci`. */
+            provider?: string | null;
+            repository?: string | null;
+            branch?: string | null;
+            commit?: string | null;
+            commitAuthor?: string | null;
+            pullRequestNumber?: number | null;
+            /** Format: uri */
+            pullRequestUrl?: string | null;
+            workflow?: string | null;
+            job?: string | null;
+            /** Format: uri */
+            jobUrl?: string | null;
+            ciRunId?: string | null;
+            ciRunAttempt?: number | null;
+            shard?: string | null;
+            /** @description Identifies the job execution that produced the results; two uploads of one attempt are only compared when it is the same. */
+            machine?: string | null;
+            /** Format: date-time */
+            startedAt?: string | null;
+            /**
+             * @description True on the last chunk: detection then runs at once instead of waiting.
+             * @default false
+             */
+            finished?: boolean;
+            /** @description The exit code the test command would have had without quarantine. */
+            originalExitCode?: number | null;
+            /** @description The exit code the test command has. */
+            exitCode?: number | null;
         };
         ResultAttachmentCommitItem: {
             ulid: string;
@@ -1021,7 +1156,7 @@ export interface components {
             configurations: components["schemas"]["RunConfigurationSummary"][];
             source: {
                 /** @enum {string|null} */
-                provider: "github_actions" | "other" | null;
+                provider: "github_actions" | "gitlab_ci" | "circleci" | "azure_pipelines" | "jenkins" | "bitbucket_pipelines" | "buildkite" | "travis_ci" | "teamcity" | "aws_codebuild" | "google_cloud_build" | "drone" | "semaphore" | "bamboo" | "evergreen" | "other" | null;
                 repository: string | null;
                 branch: string | null;
                 commit: string | null;
@@ -1035,6 +1170,8 @@ export interface components {
             } | null;
             /** @description Only in the answer to a run create from a test plan or a run clone, when the project lets only approved test cases into runs: how many cases of the plan or of the source run were left out because they are not approved. */
             notApprovedSkippedCount?: number;
+            /** @description True when the job of a forked pull request reported it. Its results count nowhere else: no test, defect, release, environment or project changes with them. */
+            fromFork?: boolean;
         };
         RunStatusCounts: {
             passed: number;
@@ -1513,6 +1650,8 @@ export interface components {
             } | null;
             createdAt: number;
             finalizedAt: number | null;
+            /** @description The baseline build this build is compared with. */
+            baseBuildUlid?: string | null;
         };
         SnapCiTokenResponse: {
             /** @description The bearer token, valid for 10 minutes. */
@@ -1990,6 +2129,7 @@ export interface components {
                 name: string;
                 version: string;
             };
+            threshold?: number;
         };
         SnapSettings: {
             /** @description The stored branch; null when not set. */
@@ -2061,6 +2201,72 @@ export interface components {
             index: number;
             total: number;
         };
+        StabilityCiKnownTests: {
+            items: {
+                caseDisplayId: string;
+                automationKey: string | null;
+            }[];
+            nextCursor: string | null;
+        };
+        StabilityCiPolicy: {
+            quarantineEnabled: boolean;
+            quarantined: components["schemas"]["StabilityCiQuarantinedTest"][];
+            repeatNewTests: {
+                enabled: boolean;
+                /** @description True when a new test that both passed and failed blocks CI. */
+                failOnFlaky: boolean;
+                /** @description How many times to repeat by the duration of the first attempt. */
+                steps: {
+                    underMs: number;
+                    repeats: number;
+                }[];
+                faultyMinTests: number;
+                faultyPercent: number;
+            };
+            nextCursor: string | null;
+        };
+        StabilityCiPolicyInput: {
+            /** @description The name or slug of the environment the results will be reported with. */
+            environment?: string | null;
+            /** @description The same environment by its ULID. */
+            environmentId?: string | null;
+            /** @description The run the results will be added to. Its environment and configurations replace the others. */
+            runUlid?: string | null;
+            variant?: string | null;
+            /** @description The repository the results come from, such as `acme/shop`. */
+            repository?: string | null;
+            configurations?: {
+                group: string;
+                name: string;
+            }[];
+            /** @description The same configurations by their ULIDs. */
+            configurationUlids?: string[];
+            cursor?: string | null;
+        };
+        StabilityCiQuarantinedTest: {
+            caseDisplayId: string;
+            automationKey: string | null;
+            title: string;
+            /** @description The parameters that tell the combinations of the test apart. Keep only these from the parameters of a result before you compare it; ignore the others. */
+            parameterNames: string[];
+            /** @description Null when every combination is quarantined, except the ones in `exceptParameters`. Otherwise exactly this combination is: a result with more or fewer of the `parameterNames` is another one and blocks. */
+            parameters: {
+                [key: string]: string;
+            } | null;
+            /** @description Only with `parameters` null: the combinations that block anyway. */
+            exceptParameters?: {
+                [key: string]: string;
+            }[];
+            /** @enum {string} */
+            status: "healthy" | "flaky" | "broken";
+            /** @enum {string} */
+            source: "override" | "automatic";
+        };
+        StabilityForkCredential: {
+            /** @description Send it as `Authorization: Bearer` in the calls of this workflow run. */
+            token: string;
+            expiresAt: number;
+        };
         StageResultAttachmentsResponse: {
             attachments: components["schemas"]["StagedResultAttachmentRef"][];
         };
@@ -2078,13 +2284,13 @@ export interface components {
         /** @enum {string} */
         StepKeyword: "Given" | "When" | "Then" | "And" | "But" | "*";
         SubmitReportInput: {
-            /** @description The run to record into: `{ ulid }` of an open run of the project, or a new run. A new run whose `source` has `provider: github_actions`, a `repository` and a `ciRunId` groups parallel CI jobs: the report appends to the project's run of that repository, CI run id and attempt (`ciRunAttempt`, 1 when omitted) and creates it only when there is none, so every job of one workflow run reports into ONE run. That run stays open until a final job sends `options.close: true` (or closes it through the run close endpoint); a job reporting after it was closed or aborted is refused with 409 `ci_run_closed` and nothing is written. Another attempt (a re-run) starts its own run. */
+            /** @description The run to record into: `{ ulid }` of an open run of the project, or a new run. A new run whose `source` has `provider: github_actions`, a `repository` and a `ciRunId` groups parallel CI jobs: the report appends to the project's run of that repository, CI run id and attempt (`ciRunAttempt`, 1 when omitted) and creates it only when there is none, so every job of one workflow run reports into ONE run. `options.close: true` closes it, and a later report with results or an `upload` opens it again; a job reporting after the run close endpoint closed it or it was aborted is refused with 409 `ci_run_closed` and nothing is written. Another attempt (a re-run) starts its own run. */
             run: {
                 ulid: string;
-                /** @description Where the run came from, every field optional. `repository` is `owner/name`; with `provider: github_actions` the commit is a 7–64 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only. */
+                /** @description Where the run came from, every field optional. `repository` is `owner/name`, with nested groups when the host has them; with `provider: github_actions` it is exactly `owner/name` and the commit is a 7–64 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only. */
                 source?: {
                     /** @enum {string|null} */
-                    provider?: "github_actions" | "other" | null;
+                    provider?: "github_actions" | "gitlab_ci" | "circleci" | "azure_pipelines" | "jenkins" | "bitbucket_pipelines" | "buildkite" | "travis_ci" | "teamcity" | "aws_codebuild" | "google_cloud_build" | "drone" | "semaphore" | "bamboo" | "evergreen" | "other" | null;
                     repository?: string | null;
                     branch?: string | null;
                     commit?: string | null;
@@ -2102,7 +2308,7 @@ export interface components {
                 /** @description The description as Markdown: paragraphs, headings, lists, task lists, tables, links and images (`![alt](attachment:<ULID>)`). At most 2000 characters of plain text. Send `description` or `descriptionDocument`, not both; `null` clears the description. */
                 description?: string | null;
                 environmentId?: string | null;
-                /** @description The environment by name, for CI tools: its slug is matched against the live environments of the project, and a new environment is created when none matches. The name needs at least one letter or digit (a-z, 0-9). Not together with `environmentId`. */
+                /** @description The environment by name, for CI tools: it is matched by name, ignoring case, and then by slug against the live environments of the project, and one is created when none matches. The name needs at least one letter or digit (a-z, 0-9). Not together with `environmentId`. */
                 environment?: string | null;
                 milestoneId?: string | null;
                 /** @description The milestone to link, by reference: a display id `M-<n>`, or else the exact (case-sensitive) name of a milestone of the project. A value shaped like a display id is only ever read as one. Deleted milestones never match; an unknown one is a 422 naming `milestone`. Not together with `milestoneId`. */
@@ -2116,10 +2322,10 @@ export interface components {
                     name: string;
                 }[];
                 tags?: string[] | null;
-                /** @description Where the run came from, every field optional. `repository` is `owner/name`; with `provider: github_actions` the commit is a 7–64 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only. */
+                /** @description Where the run came from, every field optional. `repository` is `owner/name`, with nested groups when the host has them; with `provider: github_actions` it is exactly `owner/name` and the commit is a 7–64 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only. */
                 source?: {
                     /** @enum {string|null} */
-                    provider?: "github_actions" | "other" | null;
+                    provider?: "github_actions" | "gitlab_ci" | "circleci" | "azure_pipelines" | "jenkins" | "bitbucket_pipelines" | "buildkite" | "travis_ci" | "teamcity" | "aws_codebuild" | "google_cloud_build" | "drone" | "semaphore" | "bamboo" | "evergreen" | "other" | null;
                     repository?: string | null;
                     branch?: string | null;
                     commit?: string | null;
@@ -2133,7 +2339,7 @@ export interface components {
                     buildUrl?: string | null;
                 } | null;
             };
-            /** @description The results to record, 1–500 entries — or none when `options.close` is true: such a report records nothing and only closes its run (how the final job of a grouped CI run closes it). Across all entries, one report carries at most 10000 result steps (`steps`, every level counted), at most 10000 case steps (`case.steps`) and at most 1000 case tag names (`case.tags`), case steps and tags counted whether or not the entry creates its case; a report over a total is refused with 422 and nothing is written. Send larger batches in chunks that reuse the run the first chunk returned. */
+            /** @description The results to record, 1–500 entries — or none with an `upload`, to finish it, or when `options.close` is true: such a report records nothing and only closes its run (how the final job of a grouped CI run closes it). Across all entries, one report carries at most 10000 result steps (`steps`, every level counted), at most 10000 case steps (`case.steps`) and at most 1000 case tag names (`case.tags`), case steps and tags counted whether or not the entry creates its case; a report over a total is refused with 422 and nothing is written. Send larger batches in chunks that reuse the run the first chunk returned. */
             results: components["schemas"]["ReportResultEntry"][];
             /** @default {} */
             options?: {
@@ -2145,6 +2351,7 @@ export interface components {
                 /** @description Emails of organization members, 1–20, trimmed and compared ignoring case; a repeated email counts once. Every run case whose result from this report is `failed` (the last entry for the case decides) and that has no assignee is assigned to one of them, round-robin in the order given, following the order of the entries. A run case that already has an assignee keeps it; passed, skipped and blocked run cases are never touched. An email that is not an active member of the organization whose role can execute runs and who can access the project is skipped with one warning that gives only how many did not match; assignment never fails the report. */
                 assignFailedTo?: string[];
             };
+            upload?: components["schemas"]["ReportUploadInput"];
         };
         SubmitReportResponse: {
             run: {
@@ -2160,6 +2367,10 @@ export interface components {
             };
             /** @description What the report skipped without failing — for example a case field it could not resolve (`Unknown field "Sevrity" was skipped`). Present only when there is one; deduplicated, at most 20 items of at most 300 characters, the last one counting those left out. */
             warnings?: string[];
+            /** @description The stored upload; read it with `GET …/stability/uploads/{uploadUlid}`. Null when the report only closed its run. */
+            upload: {
+                ulid: string;
+            } | null;
         };
         /** @enum {string} */
         TestOutcomeStatus: "untested" | "retested" | "passed" | "failed" | "skipped" | "blocked";
@@ -2322,7 +2533,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description The reused run is closed or aborted (`conflict`); the grouped GitHub Actions run of this CI run attempt is closed or aborted (`ci_run_closed`, `details.runUlid`); the project changed during the report in a way it cannot reconcile, e.g. a new key now held by an archived case (`conflict`); or the API result quota is exhausted (`api_result_limit_exceeded`). Nothing is written. */
+            /** @description The reused run is closed or aborted (`conflict`); the grouped GitHub Actions run of this CI run attempt was aborted, or closed outside a report (`ci_run_closed`, `details.runUlid`); the project changed during the report in a way it cannot reconcile, e.g. a new key now held by an archived case (`conflict`); or the API result quota is exhausted (`api_result_limit_exceeded`). Nothing is written. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3401,6 +3612,207 @@ export interface operations {
                 };
             };
             429: components["responses"]["TooManyRequests"];
+        };
+    };
+    listStabilityCiKnownTests: {
+        parameters: {
+            query?: {
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The project code, for example `SHOP`. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of tests */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StabilityCiKnownTests"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not allowed (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such project (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    readStabilityCiPolicy: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional. Makes this request safely retryable: identical retries within the 24-hour retention window replay the original response (with an `Idempotency-Replayed: true` response header) instead of re-executing the mutation. A duplicate received while the first request is still in flight responds `409` with a `Retry-After` header. A retry of a request whose response could not be recorded (neither JSON nor UTF-8 text, or a body over 64 KB) responds `409` without `Retry-After`: the request never runs again. Reusing the key with a different request (different method, path, or body) responds `422`. The value must be non-empty and no longer than 255 visible ASCII characters, or the request responds `400`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The project code, for example `SHOP`. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StabilityCiPolicyInput"];
+            };
+        };
+        responses: {
+            /** @description The policy */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StabilityCiPolicy"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not allowed (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such project (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description An invalid body (`validation_failed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    createStabilityForkCredential: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional. Makes this request safely retryable: identical retries within the 24-hour retention window replay the original response (with an `Idempotency-Replayed: true` response header) instead of re-executing the mutation. A duplicate received while the first request is still in flight responds `409` with a `Retry-After` header. A retry of a request whose response could not be recorded (neither JSON nor UTF-8 text, or a body over 64 KB) responds `409` without `Retry-After`: the request never runs again. Reusing the key with a different request (different method, path, or body) responds `422`. The value must be non-empty and no longer than 255 visible ASCII characters, or the request responds `400`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateStabilityForkCredentialInput"];
+            };
+        };
+        responses: {
+            /** @description The credential */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StabilityForkCredential"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Refused (`not_found`). The answer never says which check failed */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description An invalid body (`validation_failed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Rate limited (`too_many_requests`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     listRunCaseKeys: {

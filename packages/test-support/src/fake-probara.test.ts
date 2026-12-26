@@ -51,7 +51,7 @@ describe('the fake Probara', () => {
     expect(fake.runs()).toEqual([]);
   });
 
-  it('groups the reports of one GitHub Actions run attempt into one run, until a report closes it', async () => {
+  it('groups the reports of one GitHub Actions run attempt into one run, which only a person closes for good', async () => {
     const source = { provider: 'github_actions', repository: 'acme/shop', ciRunId: '9' };
     const shard = (key: string, attempt?: number) => ({
       run: {
@@ -78,7 +78,28 @@ describe('the fake Probara', () => {
     expect(close.status).toBe(201);
     expect(close.body.run).toMatchObject({ ulid: runOf(first), state: 'closed' });
 
-    const late = await post('/api/v1/projects/PRB/reports', shard('d'));
+    const again = await post('/api/v1/projects/PRB/reports', {
+      run: { name: 'CI #4', source },
+      results: [],
+      options: { close: true },
+    });
+    expect(again.status).toBe(409);
+
+    const next = await post('/api/v1/projects/PRB/reports', {
+      ...shard('d'),
+      options: { close: true },
+    });
+    expect(next.status).toBe(201);
+    expect(next.body.run).toMatchObject({ ulid: runOf(first), state: 'closed' });
+    // The next chunk of that job names the run by its ULID.
+    const byUlid = { ...shard('e'), run: { ulid: runOf(first) } };
+    const chunk = await post('/api/v1/projects/PRB/reports', byUlid);
+    expect(chunk.body.run).toMatchObject({ ulid: runOf(first), state: 'open' });
+    expect(fake.run(runOf(first))?.results).toHaveLength(4);
+
+    await post(`/api/v1/runs/${runOf(first)}/close`, {});
+    expect((await post('/api/v1/projects/PRB/reports', byUlid)).status).toBe(409);
+    const late = await post('/api/v1/projects/PRB/reports', shard('f'));
     expect(late.status).toBe(409);
     expect(late.body).toEqual({
       error: {
@@ -368,6 +389,101 @@ describe('the fake Probara', () => {
       ],
       nextCursor: null,
     });
+  });
+});
+
+describe('the stability routes of the fake Probara', () => {
+  const quarantined = (name: string) => ({
+    caseDisplayId: 'PRB-1',
+    automationKey: name,
+    title: name,
+    parameters: null,
+    status: 'flaky' as const,
+    source: 'automatic' as const,
+  });
+
+  it('names the parameters of a quarantined test, and the combinations left out of every one', async () => {
+    fake.setStability('PRB', {
+      quarantined: [
+        { ...quarantined('a'), parameters: { browser: 'chrome' } },
+        { ...quarantined('b'), exceptParameters: [{ locale: 'en' }] },
+        quarantined('c'),
+      ],
+    });
+    const { body } = await post('/api/v1/projects/PRB/stability/ci-policy', {});
+    const [a, b, c] = (body as { quarantined: object[] }).quarantined;
+    expect(a).toMatchObject({ parameterNames: ['browser'], parameters: { browser: 'chrome' } });
+    expect(a).not.toHaveProperty('exceptParameters');
+    expect(b).toMatchObject({ parameterNames: ['locale'], exceptParameters: [{ locale: 'en' }] });
+    expect(c).toMatchObject({ parameterNames: [], parameters: null, exceptParameters: [] });
+  });
+
+  it('answers the policy of a project and its known tests, a page at a time', async () => {
+    fake.setStability('PRB', {
+      quarantined: [quarantined('a'), quarantined('b')],
+      knownTests: [{ caseDisplayId: 'PRB-1', automationKey: 'a' }],
+      pageSize: 1,
+    });
+    const path = '/api/v1/projects/PRB/stability/ci-policy';
+    const first = await post(path, {});
+    expect(first.body).toMatchObject({
+      quarantineEnabled: true,
+      quarantined: [{ automationKey: 'a' }],
+      nextCursor: expect.any(String) as string,
+    });
+    const second = await post(path, { cursor: first.body.nextCursor });
+    expect(second.body).toMatchObject({ quarantined: [{ automationKey: 'b' }], nextCursor: null });
+    const known = await fetch(`${fake.baseUrl}/api/v1/projects/PRB/stability/ci-known-tests`);
+    expect(await known.json()).toEqual({
+      items: [{ caseDisplayId: 'PRB-1', automationKey: 'a' }],
+      nextCursor: null,
+    });
+  });
+
+  it('quarantines nothing by its rules in a run it does not have', async () => {
+    fake.setStability('PRB', { quarantined: [quarantined('a')] });
+    const { body } = await post('/api/v1/projects/PRB/stability/ci-policy', {
+      runUlid: '01J8Z0000000000000000000R9',
+    });
+    expect(body).toMatchObject({ quarantineEnabled: true, quarantined: [] });
+  });
+
+  it('quarantines a test of one repository for the results of that repository alone', async () => {
+    fake.setStability('PRB', {
+      quarantined: [{ ...quarantined('a'), repository: 'acme/shop' }, quarantined('b')],
+    });
+    const keys = async (body: object) => {
+      const answer = await post('/api/v1/projects/PRB/stability/ci-policy', body);
+      return answer.body.quarantined;
+    };
+    expect(await keys({ repository: 'acme/shop' })).toMatchObject([
+      quarantined('a'),
+      quarantined('b'),
+    ]);
+    expect(await keys({ repository: 'acme/web' })).toMatchObject([quarantined('b')]);
+  });
+
+  it('lists the cases of the results a run recorded', async () => {
+    fake.setStability('PRB', { quarantined: [quarantined('a')] });
+    const { body } = await post('/api/v1/projects/PRB/reports', {
+      run: { name: 'Run' },
+      results: ['a', 'b', 'b'].map((key) => ({ automationKey: key, title: key, status: 'failed' })),
+    });
+    const { ulid } = body.run as { ulid: string };
+    const keys = await fetch(`${fake.baseUrl}/api/v1/runs/${ulid}/case-keys`, {
+      headers: { authorization: 'Bearer any' },
+    });
+    expect(await keys.json()).toMatchObject({
+      items: [
+        { caseDisplayId: quarantined('a').caseDisplayId, automationKey: 'a' },
+        { caseDisplayId: 'PRB-101', automationKey: 'b' },
+      ],
+    });
+  });
+
+  it('has quarantine off for a project nobody set up', async () => {
+    const { body } = await post('/api/v1/projects/NEW/stability/ci-policy', {});
+    expect(body).toMatchObject({ quarantineEnabled: false, quarantined: [], nextCursor: null });
   });
 });
 

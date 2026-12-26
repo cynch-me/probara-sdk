@@ -19,10 +19,18 @@ export function realOptions(): OptionEntry[] {
 }
 
 /**
- * Variables the reporter sets itself for its workers: they are not the user's to set.
- * `PROBARA_TEST_CONTEXT_FILE` names the file the run of the test context is handed over in.
+ * Variables the reporter or `probara run` sets for the processes it starts: they are not the user's.
+ * `PROBARA_REPEAT_LIMITS_DIR` names the folder that tells the copies of a new test whether to run,
+ * `PROBARA_TEST_CONTEXT_FILE` names the file the run of the test context is handed over in, and the
+ * others how `probara run` hears the decision of the reporter.
  */
-const SET_BY_THE_REPORTER = new Set(['PROBARA_TEST_CONTEXT_FILE']);
+const SET_BY_THE_REPORTER = new Set([
+  'PROBARA_TEST_CONTEXT_FILE',
+  'PROBARA_REPEAT_LIMITS_DIR',
+  'PROBARA_RUN_COMMAND',
+  'PROBARA_RUN_DRY_RUN',
+  'PROBARA_RUN_VERDICT_FILE',
+]);
 /** Set by one job of a merge queue, never in a configuration file: `docs/snap.md` names it. */
 const WITHOUT_AN_OPTION = new Set(['PROBARA_SNAP_MERGE_QUEUE_PULL_REQUESTS']);
 

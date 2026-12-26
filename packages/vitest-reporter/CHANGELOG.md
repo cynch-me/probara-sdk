@@ -1,5 +1,76 @@
 # @probara/vitest-reporter
 
+## 0.5.0
+
+### Minor Changes
+
+- [#61](https://github.com/cynch-me/probara-sdk/pull/61) [`49f29ed`](https://github.com/cynch-me/probara-sdk/commit/49f29ed49fab9d5b2eb3d8cbe886a63f0a73094c) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - A pull request from a fork can report its results in GitHub Actions, where it gets no API token. The
+  job exchanges its own `GITHUB_TOKEN` (or `PROBARA_GITHUB_TOKEN`, or the `githubToken` option) for a
+  short credential that reads which tests are quarantined and sends the results of that workflow run.
+  The project must accept reports from forks. When Probara refuses, one warning says so and the exit
+  code of the tests stays. An API token always wins.
+
+- [#61](https://github.com/cynch-me/probara-sdk/pull/61) [`2d85032`](https://github.com/cynch-me/probara-sdk/commit/2d85032164e2200aea6126953bcdc8591bbe7eba) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - The jobs of one GitHub Actions workflow run report into one run with nothing to set up: a job that ends
+  after another one closed the run opens it again, also when the first one uploaded files.
+  The test context (`/test-context`) gives every job the shared run, too. `PROBARA_CLOSE_RUN=false` with a final
+  `probara run close` is optional. Only a run that somebody closed while it was open, in Probara or by its ULID, or
+  aborted refuses a job (409 `ci_run_closed`), and the message says so.
+
+- [#61](https://github.com/cynch-me/probara-sdk/pull/61) [`118511b`](https://github.com/cynch-me/probara-sdk/commit/118511b69160b0e9144edfc1d2b5f31bbb5e9824) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - The tags a test has in its own tool reach its case without a helper: those of a Playwright test, of a Cucumber
+  feature, rule, scenario or examples, and of the configuration of a Cypress test (`{ tags: '@smoke' }`), as
+  those of a Vitest test already did. The leading `@` is dropped, and case ids and Probara's own tags are left
+  out. A case that exists gets the tags it does not have, and a report never removes one.
+
+- [#61](https://github.com/cynch-me/probara-sdk/pull/61) [`cd3db87`](https://github.com/cynch-me/probara-sdk/commit/cd3db87fc1a40ee121f34cffc4f7d374f19a7b8c) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - The quarantine of one combination of parameters excuses that combination only, never a wider one, and a
+  combination set to never quarantine always fails the job. Parameters that the case does not declare do not
+  count.
+
+- [#61](https://github.com/cynch-me/probara-sdk/pull/61) [`fb23b94`](https://github.com/cynch-me/probara-sdk/commit/fb23b94c047a86660410d1783de6cc9febcc2f4a) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - The tests a project does not know yet can run several times, so a flaky one shows before it is merged. The
+  project turns it on in its stability settings. Vitest needs nothing else, Jest needs the setup file of the
+  reporter, Cucumber its plugin (`@probara/cucumber-reporter/plugin`), Cypress its support file
+  (`@probara/cypress-reporter/support`), and Playwright (1.62 or later)
+  `repeatNewTests: true` with `repeatEach: 11`. `PROBARA_REPEAT_NEW_TESTS=0` turns it off for a run.
+
+  A repeated test passes only with an attempt that is known to have passed: one that always throws, times out,
+  fails in a hook or skips itself fails the run. So does one that passes in one project and always fails in
+  another.
+
+  A test linked by a case id is new until one of its cases has a result. A test that cannot run twice opts
+  out: `probara.noRepeat()` in Jest, Vitest, Cypress and Playwright, the annotation `probara_no_repeat` in Playwright,
+  and the tag `@probara_no_repeat` in Cucumber.
+
+- [#61](https://github.com/cynch-me/probara-sdk/pull/61) [`fb23b94`](https://github.com/cynch-me/probara-sdk/commit/fb23b94c047a86660410d1783de6cc9febcc2f4a) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - Reports say which execution of the CI job made them (`source.machine`, `PROBARA_MACHINE`, read from the CI),
+  so Probara never compares two legs of a matrix as attempts of one test. Name each leg with `variant`
+  (`PROBARA_VARIANT`) to give its tests a history of their own.
+
+- [#61](https://github.com/cynch-me/probara-sdk/pull/61) [`fb23b94`](https://github.com/cynch-me/probara-sdk/commit/fb23b94c047a86660410d1783de6cc9febcc2f4a) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - A failure of a test quarantined in Probara no longer fails the job. When nothing but quarantined tests
+  failed, Playwright, Jest, Vitest and Cucumber exit 0; Cypress does with `probara run -- cypress run`. Any
+  other failure (a hook, a file that does not load, an unhandled error, a bail), or a Probara that cannot be
+  reached, keeps the exit code. `quarantine: false` (`PROBARA_QUARANTINE=0`) turns it off, and
+  `quarantine: 'dry-run'` only logs what it would do.
+
+- [#61](https://github.com/cynch-me/probara-sdk/pull/61) [`3b865c8`](https://github.com/cynch-me/probara-sdk/commit/3b865c8558158278dd94283ac93d56e9d149cc3f) Thanks [@GustavoCynch](https://github.com/GustavoCynch)! - Every report now says where it comes from, so Probara can tell a flaky test from a change that
+  broke it: the CI provider (GitHub Actions, GitLab CI, CircleCI, Azure Pipelines, Jenkins, Bitbucket
+  Pipelines, Buildkite, Travis CI, TeamCity, AWS CodeBuild, Google Cloud Build, Drone, Semaphore, and
+  Bamboo and Evergreen), the repository, branch, commit and author, the pull request, the workflow, the job and the shard. A
+  job of Depot CI is sent as GitHub Actions, whose workflows it runs, with the links of Depot. A pull request build reports the head commit of the pull request, not the temporary merge commit.
+  Outside a CI, the branch and the commit come from git. A CI without a run id warns: set
+  `PROBARA_CI_RUN_ID`. Each result carries its attempt, its error,
+  its file relative to the repository and the code owners of that file (`CODEOWNERS`).
+
+  A failed result carries the last 16,000 characters of what the test printed: `<system-out>` and
+  `<system-err>` in the imports, and the console in the Playwright, Jest, Vitest and Cypress reporters
+  with `captureOutput`, which stays off by default.
+
+  New options: `variant` (`PROBARA_VARIANT`), `codeowners` (`PROBARA_CODEOWNERS`), and in `source`
+  `ci`, `pullRequestUrl`, `ciJobUrl` and `shard`. A result can name the path its owners are looked up by (`ownersPath`). Each field of `source` has a `PROBARA_*` variable.
+  The `is_flaky` case field is gone: Probara works it out from the results.
+
+### Patch Changes
+
+- Updated dependencies [[`1cd21d6`](https://github.com/cynch-me/probara-sdk/commit/1cd21d603966dd4f12a7b91be11e4ddf58482238), [`49f29ed`](https://github.com/cynch-me/probara-sdk/commit/49f29ed49fab9d5b2eb3d8cbe886a63f0a73094c), [`2d85032`](https://github.com/cynch-me/probara-sdk/commit/2d85032164e2200aea6126953bcdc8591bbe7eba), [`118511b`](https://github.com/cynch-me/probara-sdk/commit/118511b69160b0e9144edfc1d2b5f31bbb5e9824), [`cd3db87`](https://github.com/cynch-me/probara-sdk/commit/cd3db87fc1a40ee121f34cffc4f7d374f19a7b8c), [`3b865c8`](https://github.com/cynch-me/probara-sdk/commit/3b865c8558158278dd94283ac93d56e9d149cc3f), [`fb23b94`](https://github.com/cynch-me/probara-sdk/commit/fb23b94c047a86660410d1783de6cc9febcc2f4a), [`fb23b94`](https://github.com/cynch-me/probara-sdk/commit/fb23b94c047a86660410d1783de6cc9febcc2f4a), [`3b865c8`](https://github.com/cynch-me/probara-sdk/commit/3b865c8558158278dd94283ac93d56e9d149cc3f)]:
+  - @probara/core@0.11.0
+
 ## 0.4.1
 
 ### Patch Changes
@@ -83,7 +154,7 @@
 - In GitHub Actions the run's source names the workflow run (`provider`, `repository`, `ciRunId`,
   `ciRunAttempt`) along with the commit author, pull request, workflow and job, so every job of one
   workflow run that reports without `run.ulid` goes into one run
-  ([GitHub Actions](docs/ci/github-actions.md#parallel-jobs-one-run-closed-by-the-final-job)). The
+  ([GitHub Actions](docs/ci/github-actions.md#parallel-jobs-one-run)). The
   new `source` fields override them one by one.
 - A job that reports after the run of its workflow run was closed (409 `ci_run_closed`) stops
   sending and logs why.

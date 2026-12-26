@@ -8,6 +8,7 @@ import {
   CI_PROVIDERS,
   ciSourceOf,
   compose,
+  payloadOf,
   envReader,
   positiveInteger,
   stripPrefix,
@@ -16,7 +17,9 @@ import {
   type CiProvider,
   type Env,
   type Read,
+  type ReadTextFile,
 } from './ci.js';
+import { isPullRequestJob } from './fork-credential.js';
 import { isFullCommit } from './snap-contract.js';
 
 /**
@@ -56,9 +59,6 @@ export interface SnapCommitDetails {
   title: string;
   authorName: string;
 }
-
-/** Reads a file as UTF-8 text; throws when it cannot. */
-export type ReadTextFile = (path: string) => string;
 
 type Field = (read: Read) => string | undefined;
 
@@ -276,21 +276,13 @@ function workflowRunBranch(payload: unknown, repository: string | undefined): st
     : `${owner}:${branch}`;
 }
 
-function payloadOf(path: string | undefined, readFile: ReadTextFile): unknown {
-  try {
-    return path === undefined ? undefined : (JSON.parse(readFile(path)) as unknown);
-  } catch {
-    return undefined;
-  }
-}
-
 /** Whether GitHub Actions runs the `pull_request` event of a fork, which gets no secret. */
 export function isForkPullRequest(
   env: Env = process.env,
   readFile: ReadTextFile = (path) => readFileSync(path, 'utf8'),
 ): boolean {
+  if (!isPullRequestJob(env)) return false;
   const read = envReader(env);
-  if (read('GITHUB_EVENT_NAME') !== 'pull_request') return false;
   const payload = payloadOf(read('GITHUB_EVENT_PATH'), readFile);
   // external: GitHub gives a null head repository once the fork was deleted.
   if (valueAt(payload, 'pull_request', 'head', 'repo') === null) return true;

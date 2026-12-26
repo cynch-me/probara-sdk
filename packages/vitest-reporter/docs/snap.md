@@ -255,7 +255,8 @@ jobs:
       PROBARA_SNAP: 'true'
 ```
 
-The results still need the token. A job without one sends only its screenshots when the `snap` option is on
+The results still need the token, or in the pull request of a fork its
+[`GITHUB_TOKEN`](ci/github-actions.md#fork-pull-requests). A job without either sends only its screenshots when the `snap` option is on
 (`PROBARA_SNAP=true`), and says so. [Probara Snap in CI](https://github.com/cynch-me/probara-sdk/blob/main/packages/cli/docs/ci/snap.md#credentials) has
 the setup of each one and what a refusal means.
 

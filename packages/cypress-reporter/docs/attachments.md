@@ -93,6 +93,8 @@ Each stream is cut at 32 MiB: the text is kept up to a whole character and the a
 [probara] The output of this test was cut here: an attachment holds at most 32 MiB
 ```
 
+The last 16,000 characters of the output of a failed attempt also go with its result, next to the error.
+
 Without the support file nothing is captured and `captureOutput` has no effect: the capture is
 installed by that file ([configuration](configuration.md#captureoutput)).
 

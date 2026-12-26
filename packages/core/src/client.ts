@@ -25,6 +25,11 @@ import type {
   SnapDiffPage,
   SnapReferenceBuildQuery,
   SnapSettingsResponse,
+  StabilityKnownTestsPage,
+  ForkCredential,
+  ForkCredentialRequest,
+  StabilityPolicyPage,
+  StabilityPolicyRequest,
   StageAttachmentsResponse,
   UploadSnapFileResponse,
 } from './api.js';
@@ -65,8 +70,14 @@ import {
 export interface ClientOptions {
   /** Such as `https://app.probara.net`. */
   baseUrl: string;
-  /** The token, or what gives it before each attempt: a token that is renewed. */
-  apiToken: string | (() => Promise<string>);
+  /**
+   * The token, or what gives it before each attempt: a token that is renewed, or the credential of a
+   * project (a pull request from a fork has one that only reads the stability of that project and
+   * sends its reports).
+   */
+  apiToken: string | ((projectId: string) => Promise<string>);
+  /** More text no error or log line may show. */
+  secrets?: readonly string[];
   /** Defaults to the global `fetch`. */
   fetch?: typeof fetch;
   /** Timeout of one attempt, including reading its body: an integer from 1 to 600000. Defaults to 30000. */
@@ -229,6 +240,44 @@ export interface ProbaraClient {
    * @throws ProbaraNetworkError when every attempt failed to get a response.
    */
   listRunCaseKeys(runUlid: string, options?: ListRunCaseKeysPageOptions): Promise<RunCaseKeysPage>;
+
+  /**
+   * Exchanges the token of a GitHub Actions job for a credential
+   * (`POST /api/v1/public/stability/fork-credentials`). Sent without the token of the client, and
+   * never to where an answer redirects.
+   *
+   * @throws ProbaraApiError on an error response: `404` whatever the reason of a refusal.
+   * @throws ProbaraNetworkError when every attempt failed to get a response.
+   */
+  createForkCredential(
+    body: ForkCredentialRequest,
+    options?: SignalOptions,
+  ): Promise<ForkCredential>;
+
+  /**
+   * Reads one page of the stability policy of a project
+   * (`POST /api/v1/projects/{projectId}/stability/ci-policy`): the tests quarantined where the
+   * results belong, and how new tests are repeated. It changes nothing, so it takes no idempotency
+   * key; transient failures are retried like {@link submitReport}.
+   *
+   * @throws ProbaraApiError on an error response or a `200` body that is not a policy.
+   * @throws ProbaraNetworkError when every attempt failed to get a response.
+   */
+  readStabilityPolicy(
+    projectId: string,
+    body: StabilityPolicyRequest,
+    options?: SignalOptions,
+  ): Promise<StabilityPolicyPage>;
+
+  /**
+   * Reads one page of the tests a project knows
+   * (`GET /api/v1/projects/{projectId}/stability/ci-known-tests`), like
+   * {@link readStabilityPolicy}.
+   */
+  listStabilityKnownTests(
+    projectId: string,
+    options?: SignalOptions & { cursor?: string },
+  ): Promise<StabilityKnownTestsPage>;
 
   /**
    * Syncs the Gherkin scenarios of a project (`POST /api/v1/projects/{projectId}/gherkin-sync`),
@@ -689,6 +738,77 @@ function isRunCaseKeysPage(value: unknown): value is RunCaseKeysPage {
   );
 }
 
+/** Whether `value` names a test: a case, and its automation key or none. */
+function isKnownTest(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const { caseDisplayId, automationKey } = value as Record<string, unknown>;
+  return (
+    typeof caseDisplayId === 'string' &&
+    (typeof automationKey === 'string' || automationKey === null)
+  );
+}
+
+function isStabilityKnownTestsPage(value: unknown): value is StabilityKnownTestsPage {
+  if (typeof value !== 'object' || value === null) return false;
+  const { items, nextCursor } = value as Record<string, unknown>;
+  return (
+    Array.isArray(items) &&
+    items.every(isKnownTest) &&
+    (typeof nextCursor === 'string' || nextCursor === null)
+  );
+}
+
+function isQuarantinedTest(value: unknown): boolean {
+  if (!isKnownTest(value)) return false;
+  const { parameters, parameterNames, exceptParameters } = value as Record<string, unknown>;
+  // Without them a combination nobody quarantined could be excused.
+  if (!Array.isArray(parameterNames) || !parameterNames.every((name) => typeof name === 'string')) {
+    return false;
+  }
+  return parameters === null
+    ? Array.isArray(exceptParameters) && exceptParameters.every(isObject)
+    : isObject(parameters);
+}
+
+function isObject(value: unknown): boolean {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isRepeatPolicy(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const { enabled, failOnFlaky, steps, faultyMinTests, faultyPercent } = value as Record<
+    string,
+    unknown
+  >;
+  return (
+    typeof enabled === 'boolean' &&
+    typeof failOnFlaky === 'boolean' &&
+    typeof faultyMinTests === 'number' &&
+    typeof faultyPercent === 'number' &&
+    Array.isArray(steps) &&
+    steps.every((step) => {
+      if (typeof step !== 'object' || step === null) return false;
+      const { underMs, repeats } = step as Record<string, unknown>;
+      return typeof underMs === 'number' && typeof repeats === 'number';
+    })
+  );
+}
+
+function isStabilityPolicyPage(value: unknown): value is StabilityPolicyPage {
+  if (typeof value !== 'object' || value === null) return false;
+  const { quarantineEnabled, quarantined, repeatNewTests, nextCursor } = value as Record<
+    string,
+    unknown
+  >;
+  return (
+    typeof quarantineEnabled === 'boolean' &&
+    Array.isArray(quarantined) &&
+    quarantined.every(isQuarantinedTest) &&
+    isRepeatPolicy(repeatNewTests) &&
+    (typeof nextCursor === 'string' || nextCursor === null)
+  );
+}
+
 function isSnapBuild(value: unknown): value is SnapBuild {
   if (typeof value !== 'object' || value === null) return false;
   const { ulid, number, url, jobStatus } = value as Record<string, unknown>;
@@ -899,6 +1019,10 @@ function noContent(name: string): Operation<void> {
 interface RequestSpec {
   readonly method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   readonly path: string;
+  /** The project a credential of its own is enough for; none for any other request. */
+  readonly projectId?: string;
+  /** Whether it carries a secret in its body instead of the token of the client. */
+  readonly anonymous?: true;
   /**
    * Content-Type, Content-Encoding and body of one attempt; none for a read. A multipart body lets
    * fetch write its Content-Type.
@@ -930,6 +1054,29 @@ const LIST_RUN_CASE_KEYS: Operation<RunCaseKeysPage> = {
   name: 'run case keys request',
   expected: 'a page of run case keys',
   isResponse: isRunCaseKeysPage,
+};
+
+const STABILITY_POLICY: Operation<StabilityPolicyPage> = {
+  name: 'stability policy request',
+  expected: 'a stability policy',
+  isResponse: isStabilityPolicyPage,
+};
+
+const STABILITY_KNOWN_TESTS: Operation<StabilityKnownTestsPage> = {
+  name: 'known tests request',
+  expected: 'a page of known tests',
+  isResponse: isStabilityKnownTestsPage,
+};
+
+const FORK_CREDENTIAL: Operation<ForkCredential> = {
+  name: 'credential request',
+  expected: 'a credential',
+  isResponse: (value): value is ForkCredential => {
+    const { token, expiresAt } = (value ?? {}) as Record<string, unknown>;
+    return (
+      typeof token === 'string' && HEADER_SAFE_TOKEN.test(token) && typeof expiresAt === 'number'
+    );
+  },
 };
 
 const GHERKIN_SYNC: Operation<GherkinSyncResponse> = {
@@ -1003,7 +1150,7 @@ function redactedCause(error: unknown, clean: (text: string) => string, depth = 
 /** Creates a client of the Probara report API: reports, runs and result attachments. */
 export function createClient(options: ClientOptions): ProbaraClient {
   const { apiToken } = options;
-  const secrets: string[] = [];
+  const secrets = [...(options.secrets ?? [])];
   const checkedToken = (token: unknown): string => {
     if (typeof token !== 'string' || !HEADER_SAFE_TOKEN.test(token)) {
       throw new TypeError('apiToken must be visible ASCII characters without spaces');
@@ -1029,6 +1176,21 @@ export function createClient(options: ClientOptions): ProbaraClient {
   const clientName = options.clientName?.replace(/[^\x20-\x7E]/g, '').trim() ?? '';
   const userAgent = `${clientName === '' ? '' : `${clientName} `}probara-core/${VERSION} node/${process.versions.node}`;
   const clean = (text: string) => redact(text, secrets);
+
+  /** The token of one attempt, from what gives the ones of a project. */
+  async function tokenGivenBy(
+    give: (projectId: string) => Promise<string>,
+    projectId: string | undefined,
+  ): Promise<string> {
+    if (projectId === undefined) {
+      throw new ProbaraApiError('A pull request from a fork cannot make this request', {
+        status: 403,
+        code: 'forbidden',
+        retryable: false,
+      });
+    }
+    return checkedToken(await give(projectId));
+  }
 
   function backoffMs(retry: number): number {
     const base = Math.min(BASE_DELAY_MS * 2 ** retry, MAX_BACKOFF_MS);
@@ -1123,11 +1285,16 @@ export function createClient(options: ClientOptions): ProbaraClient {
       signal?.throwIfAborted();
       logger.debug(clean(`Sending ${label} (attempt ${number} of ${attempts})`));
       const { contentType, contentEncoding, body } = spec.body?.() ?? {};
-      const token = typeof apiToken === 'function' ? checkedToken(await apiToken()) : apiToken;
+      const token =
+        typeof apiToken === 'string' || spec.anonymous === true
+          ? apiToken
+          : await tokenGivenBy(apiToken, spec.projectId);
       const init: RequestInit = {
         method: spec.method,
         headers: {
-          Authorization: `Bearer ${token}`,
+          ...(typeof token === 'string' && spec.anonymous !== true
+            ? { Authorization: `Bearer ${token}` }
+            : {}),
           ...(contentType === undefined ? {} : { 'Content-Type': contentType }),
           ...(contentEncoding === undefined ? {} : { 'Content-Encoding': contentEncoding }),
           Accept: 'application/json',
@@ -1135,6 +1302,7 @@ export function createClient(options: ClientOptions): ProbaraClient {
           'User-Agent': userAgent,
         },
         ...(body === undefined ? {} : { body }),
+        ...(spec.anonymous === true ? { redirect: 'error' as const } : {}),
       };
       const outcome = await attempt(url, init, signal, spec.timeoutMs, operation.bytes);
       const last = number >= attempts;
@@ -1191,7 +1359,7 @@ export function createClient(options: ClientOptions): ProbaraClient {
   return {
     async submitReport(projectId, body, options) {
       const path = `/api/v1/projects/${encodeURIComponent(projectId)}/reports`;
-      return send(SUBMIT_REPORT, jsonRequest('POST', path, body, options));
+      return send(SUBMIT_REPORT, { ...jsonRequest('POST', path, body, options), projectId });
     },
     async createRun(projectId, body, options) {
       const path = `/api/v1/projects/${encodeURIComponent(projectId)}/runs`;
@@ -1231,17 +1399,53 @@ export function createClient(options: ClientOptions): ProbaraClient {
         timeoutMs,
       });
     },
+    async createForkCredential(body, { signal } = {}) {
+      const text = JSON.stringify(body);
+      return send(FORK_CREDENTIAL, {
+        method: 'POST',
+        path: '/api/v1/public/stability/fork-credentials',
+        anonymous: true,
+        body: () => ({ contentType: 'application/json', body: text }),
+        signal,
+        timeoutMs,
+      });
+    },
+    async readStabilityPolicy(projectId, body, { signal } = {}) {
+      const text = JSON.stringify(body);
+      return send(STABILITY_POLICY, {
+        method: 'POST',
+        path: `/api/v1/projects/${encodeURIComponent(projectId)}/stability/ci-policy`,
+        projectId,
+        body: () => ({ contentType: 'application/json', body: text }),
+        signal,
+        timeoutMs,
+      });
+    },
+    async listStabilityKnownTests(projectId, { cursor, signal } = {}) {
+      const search = cursor === undefined ? '' : `?cursor=${encodeURIComponent(cursor)}`;
+      return send(STABILITY_KNOWN_TESTS, {
+        method: 'GET',
+        path: `/api/v1/projects/${encodeURIComponent(projectId)}/stability/ci-known-tests${search}`,
+        projectId,
+        signal,
+        timeoutMs,
+      });
+    },
     async syncGherkin(projectId, body, options) {
       const path = `/api/v1/projects/${encodeURIComponent(projectId)}/gherkin-sync`;
       return send(GHERKIN_SYNC, jsonRequest('POST', path, body, options));
     },
     async createSnapBuild(projectId, body, options) {
-      return send(CREATE_SNAP_BUILD, jsonRequest('POST', snapBuildsPath(projectId), body, options));
+      return send(CREATE_SNAP_BUILD, {
+        ...jsonRequest('POST', snapBuildsPath(projectId), body, options),
+        projectId,
+      });
     },
     async uploadSnapFile(projectId, buildUlid, sha256, content, { signal } = {}) {
       return send(UPLOAD_SNAP_FILE, {
         method: 'PUT',
         path: `${snapBuildPath(projectId, buildUlid)}/files/${encodeURIComponent(sha256)}`,
+        projectId,
         body: () => ({ contentType: content.type, body: content }),
         signal,
         timeoutMs: Math.max(timeoutMs, MIN_UPLOAD_TIMEOUT_MS),
@@ -1249,52 +1453,68 @@ export function createClient(options: ClientOptions): ProbaraClient {
     },
     async finalizeSnapShard(projectId, buildUlid, shardUlid, body, options) {
       const path = `${snapBuildPath(projectId, buildUlid)}/shards/${encodeURIComponent(shardUlid)}:finalize`;
-      return send(snapBuild('Snap shard finalize'), jsonRequest('POST', path, body, options));
+      return send(snapBuild('Snap shard finalize'), {
+        ...jsonRequest('POST', path, body, options),
+        projectId,
+      });
     },
     async finalizeSnapBuild(projectId, buildUlid, options) {
       const path = `${snapBuildPath(projectId, buildUlid)}:finalize`;
-      return send(snapBuild('Snap build finalize'), jsonRequest('POST', path, {}, options));
+      return send(snapBuild('Snap build finalize'), {
+        ...jsonRequest('POST', path, {}, options),
+        projectId,
+      });
     },
     async finalizeSnapBuildByNonce(projectId, body, options) {
       const path = `${snapBuildsPath(projectId)}:finalize`;
-      return send(snapBuild('Snap build finalize'), jsonRequest('POST', path, body, options));
+      return send(snapBuild('Snap build finalize'), {
+        ...jsonRequest('POST', path, body, options),
+        projectId,
+      });
     },
     async getSnapBuild(projectId, buildUlid, { signal } = {}) {
       const path = snapBuildPath(projectId, buildUlid);
-      return send(snapBuild('Snap build request'), { method: 'GET', path, signal, timeoutMs });
+      return send(snapBuild('Snap build request'), {
+        method: 'GET',
+        path,
+        projectId,
+        signal,
+        timeoutMs,
+      });
     },
     async listSnapBuilds(projectId, query = {}, { signal } = {}) {
       const path = `${snapBuildsPath(projectId)}${searchOf(query)}`;
-      return send(SNAP_BUILD_PAGE, { method: 'GET', path, signal, timeoutMs });
+      return send(SNAP_BUILD_PAGE, { method: 'GET', path, projectId, signal, timeoutMs });
     },
     async getSnapReferenceBuild(projectId, query = {}, { signal } = {}) {
       const path = `/api/v1/projects/${encodeURIComponent(projectId)}/snap/reference-build${searchOf(query)}`;
       return send(snapBuild('Snap reference build request'), {
         method: 'GET',
         path,
+        projectId,
         signal,
         timeoutMs,
       });
     },
     async getSnapSettings(projectId, { signal } = {}) {
       const path = `/api/v1/projects/${encodeURIComponent(projectId)}/snap/settings`;
-      return send(SNAP_SETTINGS, { method: 'GET', path, signal, timeoutMs });
+      return send(SNAP_SETTINGS, { method: 'GET', path, projectId, signal, timeoutMs });
     },
     async listSnapBuildDiffs(projectId, buildUlid, query = {}, { signal } = {}) {
       const path = `${snapBuildPath(projectId, buildUlid)}/diffs${searchOf(query)}`;
-      return send(SNAP_DIFF_PAGE, { method: 'GET', path, signal, timeoutMs });
+      return send(SNAP_DIFF_PAGE, { method: 'GET', path, projectId, signal, timeoutMs });
     },
     async getSnapScreenshotImage(projectId, buildUlid, screenshotUlid, { signal } = {}) {
       const path = `${snapBuildPath(projectId, buildUlid)}/screenshots/${encodeURIComponent(screenshotUlid)}/image`;
-      return send(SNAP_IMAGE, { method: 'GET', path, signal, timeoutMs });
+      return send(SNAP_IMAGE, { method: 'GET', path, projectId, signal, timeoutMs });
     },
     async getSnapScreenshotFile(projectId, buildUlid, screenshotUlid, { signal } = {}) {
       const path = `${snapBuildPath(projectId, buildUlid)}/screenshots/${encodeURIComponent(screenshotUlid)}/file`;
-      return send(SNAP_FILE_DOWNLOAD, { method: 'GET', path, signal, timeoutMs });
+      return send(SNAP_FILE_DOWNLOAD, { method: 'GET', path, projectId, signal, timeoutMs });
     },
     async getSnapDiffMask(projectId, buildUlid, diffUlid, { signal } = {}) {
       const path = `${snapBuildPath(projectId, buildUlid)}/diffs/${encodeURIComponent(diffUlid)}/mask`;
-      return send(SNAP_IMAGE, { method: 'GET', path, signal, timeoutMs });
+      return send(SNAP_IMAGE, { method: 'GET', path, projectId, signal, timeoutMs });
     },
     async listVises(query = {}, { signal } = {}) {
       const path = `/api/v1/vises${searchOf(query)}`;

@@ -124,7 +124,7 @@
           "Reports"
         ],
         "summary": "Submit a CI report",
-        "description": "One call per batch of automated results. `run` either names an open run of the project to reuse (`{ ulid, source? }`) or creates one (`{ name, description?, environmentId? | environment?, milestoneId? | milestone?, plan?, configurationUlids? | configurations?, tags?, source? }`), each field with its rule on `POST /projects/{projectId}/runs`; a created run's `plan` seeds it with the plan's selected cases (each untested until a result arrives for it; a plan with no selected cases is a 422), and reported cases join them. Each reference takes one form: `environmentId` or `environment`, `milestoneId` or `milestone`, `planUlid` or `plan`, `configurationUlids` or `configurations`; both forms of one reference is a 422. The name forms serve CI tools whose app token cannot look ULIDs up: `milestone` and `plan` take a display id (`M-<n>`, `PLAN-<n>`) or an exact name, `configurations` takes `{ group, name }` pairs, all among the live rows of the project; an unknown one is a 422 (`validation_failed`, `details.field` naming it, `details.code` `unknown_reference`) and nothing is written. `source` is the run's CI source (branch, commit, build URL — the rules of `POST /projects/{projectId}/runs`): a created run stores it, and a reused run takes it only while it has none, so the first source wins and none is ever overwritten. Parallel GitHub Actions jobs share one run: a created run whose `source` has `provider: github_actions`, a `repository` and a `ciRunId` is the run of that repository, CI run and attempt (`ciRunAttempt`, 1 when omitted) — the first job creates it, every other job appends to it, even when they arrive at the same time. It stays open until the final job sends `options.close: true` (with `results` empty when that job has none) or closes it with `POST /runs/{runUlid}/close`; a job reporting after that is refused with 409 `ci_run_closed` (`details.runUlid`), nothing written. Another attempt starts its own run. Each of the 1–500 `results` is matched to a test case by `caseDisplayId` (authoritative when present; a case without an automation key adopts the entry's key when no other case holds it) or else by `automationKey`. An unknown key that comes with a `title` creates the case under `suitePath` beneath `options.suiteUlid` (or the project root) unless `options.createMissingCases` is false; entries sharing a new key create one case. A matched archived case is restored and records the result. A case matched by key whose entry has a `suitePath` is moved there (beneath `options.suiteUlid` or the project root) when it sits elsewhere, unless `options.createMissingCases` is false; a case matched by `caseDisplayId`, or managed by a Git sync, keeps its suite. Every matched entry appends one result; the run case keeps the last outcome. An entry may also carry `parameters`, a `steps` tree and `links` (absolute `http:`/`https:` URLs only): all are stored with its result and answered on `GET /runs/{runUlid}/results/{resultUlid}` (`parameters`, `resultSteps`, `links`), never echoed in this response. Its `case` (description, tags, fields by name, steps) applies only when the entry creates the case — the first entry of a new key — so a report never changes the content of an existing case; a field it cannot resolve is skipped and listed in the response `warnings`. `options.assignFailedTo` (member emails) assigns every run case this report leaves `failed` and that has no assignee, round-robin in the order given (the round-robin starts again with the first member in every report), in the same transaction as the results; it never overwrites an assignee. An email that is not an active member whose role can execute runs and who can access the project (a custom role is skipped) is counted in the first item of `warnings`, which never names which emails failed; it never fails the report. `results[i]` in the response answers `results[i]` of the request; unmatched entries carry a `reason` and record nothing. All writes commit atomically. Each recorded result counts toward the API result quota (409 `api_result_limit_exceeded`, nothing written). The run is never auto-completed, so larger suites can be sent in chunks to the same run; `options.close: true` closes it. Send an `Idempotency-Key` so a retried batch is replayed instead of recorded twice. Concurrent reports into the same run (parallel CI shards) are reconciled at commit: each commits against the run as it is then, so no case is added to the run twice, appended positions never collide, two shards creating the same new key share one case, and a run closed or aborted meanwhile answers 409 `conflict` with nothing written.",
+        "description": "One call per batch of automated results. `run` either names an open run of the project to reuse (`{ ulid, source? }`) or creates one (`{ name, description?, environmentId? | environment?, milestoneId? | milestone?, plan?, configurationUlids? | configurations?, tags?, source? }`), each field with its rule on `POST /projects/{projectId}/runs`; a created run's `plan` seeds it with the plan's selected cases (each untested until a result arrives for it; a plan with no selected cases is a 422), and reported cases join them. Each reference takes one form: `environmentId` or `environment`, `milestoneId` or `milestone`, `planUlid` or `plan`, `configurationUlids` or `configurations`; both forms of one reference is a 422. The name forms serve CI tools whose app token cannot look ULIDs up: `milestone` and `plan` take a display id (`M-<n>`, `PLAN-<n>`) or an exact name, `configurations` takes `{ group, name }` pairs, all among the live rows of the project; an unknown one is a 422 (`validation_failed`, `details.field` naming it, `details.code` `unknown_reference`) and nothing is written. `source` is the run's CI source (branch, commit, build URL — the rules of `POST /projects/{projectId}/runs`): a created run stores it, and a reused run takes it only while it has none, so the first source wins and none is ever overwritten. Parallel GitHub Actions jobs share one run: a created run whose `source` has `provider: github_actions`, a `repository` and a `ciRunId` is the run of that repository, CI run and attempt (`ciRunAttempt`, 1 when omitted) — the first job creates it, every other job appends to it, even when they arrive at the same time. `options.close: true` (with `results` empty when a job has none) closes it, and a later report with results or an `upload` opens it again (`run.reopened`); a job reporting after `POST /runs/{runUlid}/close` or an abort is refused with 409 `ci_run_closed` (`details.runUlid`), nothing written. Another attempt starts its own run. Each of the 1–500 `results` is matched to a test case by `caseDisplayId` (authoritative when present; a case without an automation key adopts the entry's key when no other case holds it) or else by `automationKey`. An unknown key that comes with a `title` creates the case under `suitePath` beneath `options.suiteUlid` (or the project root) unless `options.createMissingCases` is false; entries sharing a new key create one case. A matched archived case is restored and records the result. A case matched by key whose entry has a `suitePath` is moved there (beneath `options.suiteUlid` or the project root) when it sits elsewhere, unless `options.createMissingCases` is false; a case matched by `caseDisplayId`, or managed by a Git sync, keeps its suite. Every matched entry appends one result; the run case keeps the last outcome. An entry may also carry `parameters`, a `steps` tree and `links` (absolute `http:`/`https:` URLs only): all are stored with its result and answered on `GET /runs/{runUlid}/results/{resultUlid}` (`parameters`, `resultSteps`, `links`), never echoed in this response. Its `case` (description, tags, fields by name, steps) applies only when the entry creates the case — the first entry of a new key — so a report never changes the content of an existing case; a field it cannot resolve is skipped and listed in the response `warnings`. `options.assignFailedTo` (member emails) assigns every run case this report leaves `failed` and that has no assignee, round-robin in the order given (the round-robin starts again with the first member in every report), in the same transaction as the results; it never overwrites an assignee. An email that is not an active member whose role can execute runs and who can access the project (a custom role is skipped) is counted in the first item of `warnings`, which never names which emails failed; it never fails the report. `results[i]` in the response answers `results[i]` of the request; unmatched entries carry a `reason` and record nothing. All writes commit atomically. Each recorded result counts toward the API result quota (409 `api_result_limit_exceeded`, nothing written). The run is never auto-completed, so larger suites can be sent in chunks to the same run; `options.close: true` closes it. Send an `Idempotency-Key` so a retried batch is replayed instead of recorded twice. Concurrent reports into the same run (parallel CI shards) are reconciled at commit: each commits against the run as it is then, so no case is added to the run twice, appended positions never collide, two shards creating the same new key share one case, and a run closed or aborted meanwhile answers 409 `conflict` with nothing written.",
         "security": [
           {
             "bearerAuth": []
@@ -198,7 +198,7 @@
             }
           },
           "409": {
-            "description": "The reused run is closed or aborted (`conflict`); the grouped GitHub Actions run of this CI run attempt is closed or aborted (`ci_run_closed`, `details.runUlid`); the project changed during the report in a way it cannot reconcile, e.g. a new key now held by an archived case (`conflict`); or the API result quota is exhausted (`api_result_limit_exceeded`). Nothing is written.",
+            "description": "The reused run is closed or aborted (`conflict`); the grouped GitHub Actions run of this CI run attempt was aborted, or closed outside a report (`ci_run_closed`, `details.runUlid`); the project changed during the report in a way it cannot reconcile, e.g. a new key now held by an archived case (`conflict`); or the API result quota is exhausted (`api_result_limit_exceeded`). Nothing is written.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2110,6 +2110,282 @@
         }
       }
     },
+    "/api/v1/projects/{projectId}/stability/ci-known-tests": {
+      "get": {
+        "operationId": "listStabilityCiKnownTests",
+        "tags": [
+          "Test stability"
+        ],
+        "summary": "List the tests the project already knows",
+        "description": "Answers the tests with results on a stable branch, so a reporter can repeat the ones that are new. Needs `runs.execute`.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The project code, for example `SHOP`.",
+              "example": "SHOP"
+            },
+            "required": true,
+            "description": "The project code, for example `SHOP`.",
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of tests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StabilityCiKnownTests"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/stability/ci-policy": {
+      "post": {
+        "operationId": "readStabilityCiPolicy",
+        "tags": [
+          "Test stability"
+        ],
+        "summary": "Read which failures must not block CI",
+        "description": "Answers the tests quarantined for this repository, environment, variant and configurations, and the settings for repeating new tests. Page with `cursor` until `nextCursor` is null. A caller that cannot read it must keep the original result. Needs `runs.execute`.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The project code, for example `SHOP`.",
+              "example": "SHOP"
+            },
+            "required": true,
+            "description": "The project code, for example `SHOP`.",
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StabilityCiPolicyInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The policy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StabilityCiPolicy"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed (`forbidden`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid body (`validation_failed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
+    "/api/v1/public/stability/fork-credentials": {
+      "post": {
+        "operationId": "createStabilityForkCredential",
+        "tags": [
+          "Test stability"
+        ],
+        "summary": "Exchange the GitHub token of a forked pull request",
+        "description": "Lets a GitHub Actions job of a pull request from a fork, which has no secrets, report its results. Probara asks GitHub whether the `GITHUB_TOKEN` belongs to one repository connected to the project and whether the workflow run is running now for a pull request from another repository. The credential lasts at most six hours and only reads the quarantine policy and the known tests and sends reports, for this project and this workflow run attempt. Its reports never change the state of a test nor create test cases. Needs no Probara key and the project setting `acceptForkUploads`.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateStabilityForkCredentialInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StabilityForkCredential"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused (`not_found`). The answer never says which check failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invalid body (`validation_failed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited (`too_many_requests`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ]
+      }
+    },
     "/api/v1/runs/{runUlid}/case-keys": {
       "get": {
         "operationId": "listRunCaseKeys",
@@ -3005,7 +3281,16 @@
           "no_code_mapping",
           "codeowners_not_found",
           "invalid_reporter",
-          "reporter_required"
+          "reporter_required",
+          "tracker_token_rejected",
+          "tracker_permission_denied",
+          "tracker_issue_not_found",
+          "tracker_rate_limited",
+          "tracker_unavailable",
+          "tracker_address_refused",
+          "tracker_rejected",
+          "tracker_issue_already_linked",
+          "tracker_issue_creation_in_progress"
         ]
       },
       "ApiTokenUserRef": {
@@ -3141,7 +3426,7 @@
               "null"
             ],
             "maxLength": 80,
-            "description": "The environment by name, for CI tools: its slug is matched against the live environments of the project, and a new environment is created when none matches. The name needs at least one letter or digit (a-z, 0-9). Not together with `environmentId`."
+            "description": "The environment by name, for CI tools: it is matched by name, ignoring case, and then by slug against the live environments of the project, and one is created when none matches. The name needs at least one letter or digit (a-z, 0-9). Not together with `environmentId`."
           },
           "defaultAssigneeUlid": {
             "type": [
@@ -3257,6 +3542,20 @@
                 ],
                 "enum": [
                   "github_actions",
+                  "gitlab_ci",
+                  "circleci",
+                  "azure_pipelines",
+                  "jenkins",
+                  "bitbucket_pipelines",
+                  "buildkite",
+                  "travis_ci",
+                  "teamcity",
+                  "aws_codebuild",
+                  "google_cloud_build",
+                  "drone",
+                  "semaphore",
+                  "bamboo",
+                  "evergreen",
                   "other",
                   null
                 ]
@@ -3266,8 +3565,8 @@
                   "string",
                   "null"
                 ],
-                "maxLength": 140,
-                "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+                "maxLength": 255,
+                "pattern": "^[A-Za-z0-9._~-]+(\\/[A-Za-z0-9._~-]+)+$"
               },
               "branch": {
                 "type": [
@@ -3345,7 +3644,7 @@
               }
             },
             "additionalProperties": false,
-            "description": "Where the run came from, every field optional. `repository` is `owner/name`; with `provider: github_actions` the commit is a 7–64 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only."
+            "description": "Where the run came from, every field optional. `repository` is `owner/name`, with nested groups when the host has them; with `provider: github_actions` it is exactly `owner/name` and the commit is a 7–64 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only."
           },
           "automated": {
             "type": "boolean",
@@ -3705,6 +4004,35 @@
           "commit",
           "branch",
           "pullRequestNumber"
+        ],
+        "additionalProperties": false
+      },
+      "CreateStabilityForkCredentialInput": {
+        "type": "object",
+        "properties": {
+          "projectCode": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "The code of the project, such as `SHOP`."
+          },
+          "workflowRunId": {
+            "type": "string",
+            "pattern": "^[1-9]\\d{0,18}$",
+            "description": "The `GITHUB_RUN_ID` of the job."
+          },
+          "githubToken": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "^[\\x21-\\x7E]+$",
+            "description": "The `GITHUB_TOKEN` of the job. Probara checks it with GitHub and never stores it."
+          }
+        },
+        "required": [
+          "projectCode",
+          "workflowRunId",
+          "githubToken"
         ],
         "additionalProperties": false
       },
@@ -4260,7 +4588,7 @@
               "maxLength": 80
             },
             "maxItems": 50,
-            "description": "Tag names, at most 50, each trimmed to 1–80 characters; an unknown name is added to the organization's tag catalog, like tagging a case."
+            "description": "Tag names, at most 50, each trimmed to 1–80 characters; an unknown name is added to the organization's tag catalog, like tagging a case. The tags an existing case does not have are added to it, up to that limit; a report never removes one, and a report of a fork adds none."
           },
           "fields": {
             "type": "object",
@@ -4269,7 +4597,7 @@
               "maxLength": 4000
             },
             "maxProperties": 50,
-            "description": "Field values by field name, at most 50. A name is a system field key (`priority`, `severity`, `type`, `layer`, `behavior`, `status`, `preconditions`, `postconditions`, `is_flaky`) or the title of a test case custom field visible to the project (in any language it is authored in), matched ignoring case; 1–200 characters once trimmed, and two names equal ignoring case and padding are refused with 422. A value names an option of a select or radio field (ignoring case; `;` separates the options of a multi-select); a checkbox is false for `false`, `0`, `no` or `n` and true otherwise; other fields take the value as text, checked against the field type (a number, a URL, a `YYYY-MM-DD` date), at most 4000 characters. A field or value that does not resolve — an unknown name, an unknown option, a value the field type refuses, a member field (not settable by name), a name several fields share, or a second name for a field already given — is skipped and reported in `warnings`; it never fails the report. An empty value is skipped silently."
+            "description": "Field values by field name, at most 50. A name is a system field key (`priority`, `severity`, `type`, `layer`, `behavior`, `status`, `preconditions`, `postconditions`) or the title of a test case custom field visible to the project (in any language it is authored in), matched ignoring case; 1–200 characters once trimmed, and two names equal ignoring case and padding are refused with 422. A value names an option of a select or radio field (ignoring case; `;` separates the options of a multi-select); a checkbox is false for `false`, `0`, `no` or `n` and true otherwise; other fields take the value as text, checked against the field type (a number, a URL, a `YYYY-MM-DD` date), at most 4000 characters. A field or value that does not resolve — an unknown name, an unknown option, a value the field type refuses, a member field (not settable by name), a name several fields share, or a second name for a field already given — is skipped and reported in `warnings`; it never fails the report. An empty value is skipped silently."
           },
           "steps": {
             "type": "array",
@@ -4306,7 +4634,34 @@
           }
         },
         "additionalProperties": false,
-        "description": "Applied only when this entry creates the case: the first entry of a new automation key (with `title`). Ignored, without a warning, when the entry matches an existing case or a case an earlier entry of the same report creates — a report never changes the content of an existing case."
+        "description": "Applied only when this entry creates the case, except `tags`: the first entry of a new automation key (with `title`). Ignored, without a warning, when the entry matches an existing case or a case an earlier entry of the same report creates — a report never changes what an existing case says."
+      },
+      "ReportErrorInput": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "timedOut": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "additionalProperties": false,
+        "description": "The error of a failed execution. Failures are grouped by its message once numbers, ids, paths, dates and quoted values are removed. Without it the first line of `notes` is used."
       },
       "ReportResultEntry": {
         "type": "object",
@@ -4881,6 +5236,46 @@
           },
           "case": {
             "$ref": "#/components/schemas/ReportCaseInput"
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "The attempt number of this test in this upload, from 1."
+          },
+          "error": {
+            "$ref": "#/components/schemas/ReportErrorInput"
+          },
+          "file": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "description": "The test file, relative to the repository root."
+          },
+          "output": {
+            "type": "string",
+            "description": "What the test printed. Kept only for an execution that failed, and only its last 16000 characters."
+          },
+          "owners": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "maxItems": 20,
+            "description": "The code owners of the test file."
+          },
+          "quarantined": {
+            "type": "boolean",
+            "description": "True when CI did not block on this failure because the test is quarantined."
+          },
+          "repeat": {
+            "type": "string",
+            "enum": [
+              "new_test"
+            ],
+            "description": "Why the test ran again although it had not failed."
           }
         },
         "required": [
@@ -4946,6 +5341,198 @@
             "additionalProperties": false
           }
         ]
+      },
+      "ReportUploadInput": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[\\x21-\\x7E]+$",
+            "description": "Names this reporter process; every chunk of the process repeats it."
+          },
+          "client": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "The reporter and its version, such as `jest 0.5.0`."
+          },
+          "framework": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "variant": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Separates executions of the same test that must not be compared, such as a platform."
+          },
+          "ci": {
+            "type": "boolean",
+            "default": true,
+            "description": "False for a run on a developer machine."
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "The CI provider, such as `gitlab_ci`."
+          },
+          "repository": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "branch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "commit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "commitAuthor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "pullRequestNumber": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "exclusiveMinimum": 0,
+            "maximum": 2147483647
+          },
+          "pullRequestUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2048,
+            "format": "uri"
+          },
+          "workflow": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "job": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "jobUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2048,
+            "format": "uri"
+          },
+          "ciRunId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "ciRunAttempt": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "exclusiveMinimum": 0,
+            "maximum": 1000000
+          },
+          "shard": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "machine": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "Identifies the job execution that produced the results; two uploads of one attempt are only compared when it is the same."
+          },
+          "startedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "finished": {
+            "type": "boolean",
+            "default": false,
+            "description": "True on the last chunk: detection then runs at once instead of waiting."
+          },
+          "originalExitCode": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 255,
+            "description": "The exit code the test command would have had without quarantine."
+          },
+          "exitCode": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 255,
+            "description": "The exit code the test command has."
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "additionalProperties": false,
+        "description": "The reporter process that sends the results. Detection compares executions of one commit only between uploads with the same workflow and job, and never compares local uploads. Without `upload` the facts come from the `source` of the run."
       },
       "ResultAttachmentCommitItem": {
         "type": "object",
@@ -5417,6 +6004,20 @@
                 ],
                 "enum": [
                   "github_actions",
+                  "gitlab_ci",
+                  "circleci",
+                  "azure_pipelines",
+                  "jenkins",
+                  "bitbucket_pipelines",
+                  "buildkite",
+                  "travis_ci",
+                  "teamcity",
+                  "aws_codebuild",
+                  "google_cloud_build",
+                  "drone",
+                  "semaphore",
+                  "bamboo",
+                  "evergreen",
                   "other",
                   null
                 ]
@@ -5500,6 +6101,10 @@
             "type": "integer",
             "minimum": 0,
             "description": "Only in the answer to a run create from a test plan or a run clone, when the project lets only approved test cases into runs: how many cases of the plan or of the source run were left out because they are not approved."
+          },
+          "fromFork": {
+            "type": "boolean",
+            "description": "True when the job of a forked pull request reported it. Its results count nowhere else: no test, defect, release, environment or project changes with them."
           }
         },
         "required": [
@@ -7361,6 +7966,14 @@
               "null"
             ],
             "minimum": 0
+          },
+          "baseBuildUlid": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "The baseline build this build is compared with."
           }
         },
         "required": [
@@ -9561,6 +10174,11 @@
               "version"
             ],
             "description": "The test framework that drove the browser, such as @playwright/test."
+          },
+          "threshold": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
           }
         },
         "required": [
@@ -9855,6 +10473,285 @@
           "total"
         ]
       },
+      "StabilityCiKnownTests": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "caseDisplayId": {
+                  "type": "string"
+                },
+                "automationKey": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "caseDisplayId",
+                "automationKey"
+              ]
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "StabilityCiPolicy": {
+        "type": "object",
+        "properties": {
+          "quarantineEnabled": {
+            "type": "boolean"
+          },
+          "quarantined": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StabilityCiQuarantinedTest"
+            }
+          },
+          "repeatNewTests": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "failOnFlaky": {
+                "type": "boolean",
+                "description": "True when a new test that both passed and failed blocks CI."
+              },
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "underMs": {
+                      "type": "integer"
+                    },
+                    "repeats": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "underMs",
+                    "repeats"
+                  ]
+                },
+                "description": "How many times to repeat by the duration of the first attempt."
+              },
+              "faultyMinTests": {
+                "type": "integer"
+              },
+              "faultyPercent": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "enabled",
+              "failOnFlaky",
+              "steps",
+              "faultyMinTests",
+              "faultyPercent"
+            ]
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+          }
+        },
+        "required": [
+          "quarantineEnabled",
+          "quarantined",
+          "repeatNewTests",
+          "nextCursor"
+        ]
+      },
+      "StabilityCiPolicyInput": {
+        "type": "object",
+        "properties": {
+          "environment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 80,
+            "description": "The name or slug of the environment the results will be reported with."
+          },
+          "environmentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "The same environment by its ULID."
+          },
+          "runUlid": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
+            "description": "The run the results will be added to. Its environment and configurations replace the others."
+          },
+          "variant": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "repository": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "The repository the results come from, such as `acme/shop`."
+          },
+          "configurations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "group": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                }
+              },
+              "required": [
+                "group",
+                "name"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 20
+          },
+          "configurationUlids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+            },
+            "maxItems": 20,
+            "description": "The same configurations by their ULIDs."
+          },
+          "cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "StabilityCiQuarantinedTest": {
+        "type": "object",
+        "properties": {
+          "caseDisplayId": {
+            "type": "string"
+          },
+          "automationKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "parameterNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The parameters that tell the combinations of the test apart. Keep only these from the parameters of a result before you compare it; ignore the others."
+          },
+          "parameters": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Null when every combination is quarantined, except the ones in `exceptParameters`. Otherwise exactly this combination is: a result with more or fewer of the `parameterNames` is another one and blocks."
+          },
+          "exceptParameters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "description": "Only with `parameters` null: the combinations that block anyway."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "healthy",
+              "flaky",
+              "broken"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "override",
+              "automatic"
+            ]
+          }
+        },
+        "required": [
+          "caseDisplayId",
+          "automationKey",
+          "title",
+          "parameterNames",
+          "parameters",
+          "status",
+          "source"
+        ]
+      },
+      "StabilityForkCredential": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "Send it as `Authorization: Bearer` in the calls of this workflow run."
+          },
+          "expiresAt": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "token",
+          "expiresAt"
+        ]
+      },
       "StageResultAttachmentsResponse": {
         "type": "object",
         "properties": {
@@ -9967,6 +10864,20 @@
                         ],
                         "enum": [
                           "github_actions",
+                          "gitlab_ci",
+                          "circleci",
+                          "azure_pipelines",
+                          "jenkins",
+                          "bitbucket_pipelines",
+                          "buildkite",
+                          "travis_ci",
+                          "teamcity",
+                          "aws_codebuild",
+                          "google_cloud_build",
+                          "drone",
+                          "semaphore",
+                          "bamboo",
+                          "evergreen",
                           "other",
                           null
                         ]
@@ -9976,8 +10887,8 @@
                           "string",
                           "null"
                         ],
-                        "maxLength": 140,
-                        "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+                        "maxLength": 255,
+                        "pattern": "^[A-Za-z0-9._~-]+(\\/[A-Za-z0-9._~-]+)+$"
                       },
                       "branch": {
                         "type": [
@@ -10055,7 +10966,7 @@
                       }
                     },
                     "additionalProperties": false,
-                    "description": "Where the run came from, every field optional. `repository` is `owner/name`; with `provider: github_actions` the commit is a 7–64 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only."
+                    "description": "Where the run came from, every field optional. `repository` is `owner/name`, with nested groups when the host has them; with `provider: github_actions` it is exactly `owner/name` and the commit is a 7–64 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only."
                   }
                 },
                 "required": [
@@ -10091,7 +11002,7 @@
                       "null"
                     ],
                     "maxLength": 80,
-                    "description": "The environment by name, for CI tools: its slug is matched against the live environments of the project, and a new environment is created when none matches. The name needs at least one letter or digit (a-z, 0-9). Not together with `environmentId`."
+                    "description": "The environment by name, for CI tools: it is matched by name, ignoring case, and then by slug against the live environments of the project, and one is created when none matches. The name needs at least one letter or digit (a-z, 0-9). Not together with `environmentId`."
                   },
                   "milestoneId": {
                     "type": [
@@ -10171,6 +11082,20 @@
                         ],
                         "enum": [
                           "github_actions",
+                          "gitlab_ci",
+                          "circleci",
+                          "azure_pipelines",
+                          "jenkins",
+                          "bitbucket_pipelines",
+                          "buildkite",
+                          "travis_ci",
+                          "teamcity",
+                          "aws_codebuild",
+                          "google_cloud_build",
+                          "drone",
+                          "semaphore",
+                          "bamboo",
+                          "evergreen",
                           "other",
                           null
                         ]
@@ -10180,8 +11105,8 @@
                           "string",
                           "null"
                         ],
-                        "maxLength": 140,
-                        "pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+                        "maxLength": 255,
+                        "pattern": "^[A-Za-z0-9._~-]+(\\/[A-Za-z0-9._~-]+)+$"
                       },
                       "branch": {
                         "type": [
@@ -10259,7 +11184,7 @@
                       }
                     },
                     "additionalProperties": false,
-                    "description": "Where the run came from, every field optional. `repository` is `owner/name`; with `provider: github_actions` the commit is a 7–64 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only."
+                    "description": "Where the run came from, every field optional. `repository` is `owner/name`, with nested groups when the host has them; with `provider: github_actions` it is exactly `owner/name` and the commit is a 7–64 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only."
                   }
                 },
                 "required": [
@@ -10268,7 +11193,7 @@
                 "additionalProperties": false
               }
             ],
-            "description": "The run to record into: `{ ulid }` of an open run of the project, or a new run. A new run whose `source` has `provider: github_actions`, a `repository` and a `ciRunId` groups parallel CI jobs: the report appends to the project's run of that repository, CI run id and attempt (`ciRunAttempt`, 1 when omitted) and creates it only when there is none, so every job of one workflow run reports into ONE run. That run stays open until a final job sends `options.close: true` (or closes it through the run close endpoint); a job reporting after it was closed or aborted is refused with 409 `ci_run_closed` and nothing is written. Another attempt (a re-run) starts its own run."
+            "description": "The run to record into: `{ ulid }` of an open run of the project, or a new run. A new run whose `source` has `provider: github_actions`, a `repository` and a `ciRunId` groups parallel CI jobs: the report appends to the project's run of that repository, CI run id and attempt (`ciRunAttempt`, 1 when omitted) and creates it only when there is none, so every job of one workflow run reports into ONE run. `options.close: true` closes it, and a later report with results or an `upload` opens it again; a job reporting after the run close endpoint closed it or it was aborted is refused with 409 `ci_run_closed` and nothing is written. Another attempt (a re-run) starts its own run."
           },
           "results": {
             "type": "array",
@@ -10276,7 +11201,7 @@
               "$ref": "#/components/schemas/ReportResultEntry"
             },
             "maxItems": 500,
-            "description": "The results to record, 1–500 entries — or none when `options.close` is true: such a report records nothing and only closes its run (how the final job of a grouped CI run closes it). Across all entries, one report carries at most 10000 result steps (`steps`, every level counted), at most 10000 case steps (`case.steps`) and at most 1000 case tag names (`case.tags`), case steps and tags counted whether or not the entry creates its case; a report over a total is refused with 422 and nothing is written. Send larger batches in chunks that reuse the run the first chunk returned."
+            "description": "The results to record, 1–500 entries — or none with an `upload`, to finish it, or when `options.close` is true: such a report records nothing and only closes its run (how the final job of a grouped CI run closes it). Across all entries, one report carries at most 10000 result steps (`steps`, every level counted), at most 10000 case steps (`case.steps`) and at most 1000 case tag names (`case.tags`), case steps and tags counted whether or not the entry creates its case; a report over a total is refused with 422 and nothing is written. Send larger batches in chunks that reuse the run the first chunk returned."
           },
           "options": {
             "type": "object",
@@ -10308,6 +11233,9 @@
             },
             "default": {},
             "additionalProperties": false
+          },
+          "upload": {
+            "$ref": "#/components/schemas/ReportUploadInput"
           }
         },
         "required": [
@@ -10377,12 +11305,30 @@
             },
             "maxItems": 20,
             "description": "What the report skipped without failing — for example a case field it could not resolve (`Unknown field \"Sevrity\" was skipped`). Present only when there is one; deduplicated, at most 20 items of at most 300 characters, the last one counting those left out."
+          },
+          "upload": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "ulid": {
+                "type": "string",
+                "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+              }
+            },
+            "required": [
+              "ulid"
+            ],
+            "additionalProperties": false,
+            "description": "The stored upload; read it with `GET …/stability/uploads/{uploadUlid}`. Null when the report only closed its run."
           }
         },
         "required": [
           "run",
           "results",
-          "summary"
+          "summary",
+          "upload"
         ],
         "additionalProperties": false
       },

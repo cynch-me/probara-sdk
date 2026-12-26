@@ -117,7 +117,7 @@ describe('junitToResults', () => {
     expect(keys(results)).toEqual(['Cart > PRB-9']);
   });
 
-  it('counts every failed attempt of a flaky test, and a failure wins over an error', () => {
+  it('has a result per attempt of a flaky test, and a failure wins over an error', () => {
     const { results } = junitToResults(
       `<testsuite><testcase classname="Cart" name="flaky">
 <flakyError><stackTrace>
@@ -130,11 +130,16 @@ describe('junitToResults', () => {
       { filePath: 'report.xml', errorStatus: 'blocked' },
     );
 
-    expect(results[0]).toMatchObject({
-      status: 'passed',
-      notes: 'Passed after 2 failed attempts.\n\nFirst failure: TimeoutError: gave up',
+    expect(results).toMatchObject([
+      { status: 'blocked', attempt: 1 },
+      { status: 'failed', attempt: 2, error: { message: 'second' } },
+      { status: 'passed', attempt: 3 },
+      { status: 'failed', error: { message: 'assertion' } },
+    ]);
+    expect(results[0]?.error).toMatchObject({
+      stack: expect.stringContaining('TimeoutError: gave up') as string,
     });
-    expect(results[1]).toMatchObject({ status: 'failed', error: { message: 'assertion' } });
+    expect(results[3]).not.toHaveProperty('attempt');
   });
 
   it('keeps a Go parent that failed on its own and drops the others', () => {
@@ -321,10 +326,24 @@ describe('junitToResults', () => {
     expect(startedAt('2026-10-05T06:35:31.123')).toBe('2026-10-05T06:35:31.123Z');
   });
 
+  it('says when a test ran by its own timestamp, else by that of its suite, else of the report', () => {
+    const xml = `<testsuites timestamp="2026-10-05T01:00:00Z">
+<testsuite name="a" timestamp="2026-10-05T02:00:00Z"><testcase name="own" timestamp="2026-10-05T03:00:00Z"/><testcase name="suite"/></testsuite>
+<testsuite name="b"><testcase name="report"/></testsuite></testsuites>`;
+    expect(
+      junitToResults(xml, { filePath: 'report.xml' }).results.map(({ startedAt }) => startedAt),
+    ).toEqual(['2026-10-05T03:00:00Z', '2026-10-05T02:00:00Z', '2026-10-05T01:00:00Z']);
+  });
+
   it('returns no results for an empty report', () => {
     expect(junitToResults('<testsuites/>', { filePath: 'empty.xml' })).toEqual({
       dialect: 'generic',
+      isSwift: false,
+      sources: new Map(),
       results: [],
+      finals: [],
+      outsideFailures: [],
+      outsideResults: new Set(),
       warnings: [],
       leftOut: 0,
     });

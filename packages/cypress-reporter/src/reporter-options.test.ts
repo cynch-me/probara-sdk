@@ -60,7 +60,10 @@ describe('reporterOptionsOf, what Cypress hands the reporter', () => {
     for (const value of [undefined, null, 42, 'a string']) {
       expect(reporterOptionsOf(value)).toBe(value);
     }
-    expect(reporterOptionsOf({ reporterOptions: null })).toBe(null);
+  });
+
+  it('reads no options from the envelope of a config that sets none', () => {
+    expect(reporterOptionsOf({ reporterOptions: null })).toEqual({});
   });
 });
 

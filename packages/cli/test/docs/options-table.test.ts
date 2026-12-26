@@ -35,11 +35,10 @@ describe('docs/configuration.md options table', () => {
     expect(rows.map((row) => plain(row[0] ?? ''))).toEqual(OPTIONS.map(optionLabel));
   });
 
-  it.each(OPTIONS.map((option) => [optionLabel(option), option] as const))(
+  it.each(OPTIONS.map((option, index) => [optionLabel(option), option, index] as const))(
     '%s: flag, description, variable, core option, default, values and commands',
-    (_label, option) => {
-      const row = rows.find((cells) => plain(cells[0] ?? '') === optionLabel(option));
-      expect(row?.map(plain)).toEqual(expectedRow(option));
+    (_label, option, index) => {
+      expect(rows[index]?.map(plain)).toEqual(expectedRow(option));
     },
   );
 });

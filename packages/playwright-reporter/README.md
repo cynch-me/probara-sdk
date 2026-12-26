@@ -51,6 +51,8 @@ is in. Built on [`@probara/core`](https://github.com/cynch-me/probara-sdk/blob/m
 - **Runs** by name: environment, milestone, test plan, configurations, tags and the CI source
   ([run options](docs/runs.md)); sharded CI and `merge-reports` into one run
   ([sharding](docs/ci/sharding.md)); several Probara projects ([multi-project](docs/multi-project.md)).
+- **Quarantine**: a failure of a test quarantined in Probara no longer fails the job, and new tests can
+  run several times to show whether they are flaky ([quarantine](docs/quarantine.md)).
 - **Never breaks your test run**: a reporting problem is logged, never thrown, and Playwright's
   exit code stays the tests' own. What could not be sent can be kept in a file and sent later with
   `probara import results 'probara-results*.json'`, never overwriting an earlier file
@@ -170,6 +172,7 @@ fails.
 | [Probara Snap](docs/snap.md)                       | `probaraSnap()`: screenshots compared between commits, masking, viewports, shards |
 | [Statuses](docs/statuses.md)                       | How attempts become statuses; `test.fail()`, skips; status mapping and filter     |
 | [Retries and flaky tests](docs/retries.md)         | Every attempt is a result                                                         |
+| [Quarantine and new tests](docs/quarantine.md)     | Failures that no longer fail the job, repeats of new tests, matrix jobs           |
 | [Run options](docs/runs.md)                        | Name, description, environment, milestone, plan, configurations, tags, source     |
 | [Sharding and CI](docs/ci/sharding.md)             | One run for every shard; `merge-reports`                                          |
 | [Several projects](docs/multi-project.md)          | Results that go to other Probara projects, each into its own run                  |
@@ -191,8 +194,8 @@ covers the card, its app tokens and what Probara shows.
 
 ## Reporting never breaks your test run
 
-The reporter never throws into Playwright and never changes its exit code: a failed test fails the
-command, a reporting problem does not. Every problem (a wrong setting, Probara unreachable, a
+The reporter never throws into Playwright, and a reporting problem never fails the command: only failed tests do, except the
+ones [quarantined in Probara](docs/quarantine.md). Every problem (a wrong setting, Probara unreachable, a
 refused token) is logged on stderr, and the tests keep their outcome. There is no option to fail
 the command on a reporting error; to keep what could not be sent, set a
 [results file](docs/results-file.md).

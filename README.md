@@ -325,7 +325,7 @@ npx skills add cynch-me/probara-sdk
 | [`probara-snap-flaky`](skills/probara-snap-flaky/SKILL.md)             | Finds the unstable tests, and fixes, stabilizes, ignores or resolves each one                 |
 | [`probara-snap-automations`](skills/probara-snap-automations/SKILL.md) | Builds a rule that posts, emails or asks for a review after a build, tests it and turns it on |
 
-The last two need the [MCP server of Probara](https://docs.probara.net/en/developers/mcp/) connected to the agent. Then ask
+All but the first need the [MCP server of Probara](https://docs.probara.net/en/developers/mcp/) connected to the agent. Then ask
 for it: _Review the visual changes of this pull request with probara-snap-review. I decide._
 
 ## Contributing

@@ -119,6 +119,8 @@ export interface FakeSnapBuild {
   errorCode: 'screenshot_limit_reached' | 'diff_failed' | null;
   conclusion: 'no-changes' | 'changes-detected' | null;
   reviewStatus: 'accepted' | 'rejected' | null;
+  /** The ULID of the build it was compared with: {@link FakeProbara.concludeSnapBuild} says so. */
+  base: string | null;
   /** The screenshots of the build by comparison status, once compared. */
   diffCounts: FakeSnapDiffCounts;
   /** The shards of the build, in creation order; `screenshots` once finalized. */
@@ -177,6 +179,8 @@ export interface FakeSnapConclusion {
   reviewStatus?: 'accepted' | 'rejected' | null;
   diffCounts?: Partial<FakeSnapDiffCounts>;
   errorCode?: 'screenshot_limit_reached' | 'diff_failed' | null;
+  /** The ULID of the build it was compared with. */
+  base?: string;
 }
 
 /** An answer the fake sends instead of its normal one. */
@@ -517,6 +521,7 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
 
   function snapBuildReply(build: FakeSnapBuild) {
     const { shards, screenshots, projectId } = build;
+    const base = snapBuilds.find(({ ulid }) => ulid === build.base);
     return {
       ulid: build.ulid,
       number: build.number,
@@ -533,7 +538,10 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
       headCommit: build.options.headCommit,
       conclusion: build.conclusion,
       reviewStatus: build.reviewStatus,
-      baseBuildUlid: null,
+      base:
+        base === undefined
+          ? null
+          : { ulid: base.ulid, number: base.number, commit: base.commit, branch: base.branch },
       shardTotal: build.shardTotal,
       runUlid: build.runUlid,
       shardsFinalized: shards.filter((shard) => shard.screenshots !== undefined).length,
@@ -703,6 +711,7 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
         errorCode: null,
         conclusion: requested.skipped ? 'no-changes' : null,
         reviewStatus: null,
+        base: null,
         diffCounts: {
           pending: 0,
           added: 0,
@@ -1665,7 +1674,10 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
     forgetSnapFile(sha256) {
       snapFiles.delete(sha256);
     },
-    concludeSnapBuild(ulid, { jobStatus, type, conclusion, reviewStatus, diffCounts, errorCode }) {
+    concludeSnapBuild(
+      ulid,
+      { jobStatus, type, conclusion, reviewStatus, diffCounts, errorCode, base },
+    ) {
       const build = snapBuilds.find((candidate) => candidate.ulid === ulid);
       if (build === undefined) throw new Error(`The fake holds no Snap build ${ulid}`);
       build.jobStatus = jobStatus;
@@ -1673,6 +1685,7 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
       if (conclusion !== undefined) build.conclusion = conclusion;
       if (reviewStatus !== undefined) build.reviewStatus = reviewStatus;
       if (errorCode !== undefined) build.errorCode = errorCode;
+      if (base !== undefined) build.base = base;
       build.diffCounts = { ...build.diffCounts, ...diffCounts };
     },
     compareSnapBuild(ulid, comparisons) {

@@ -274,7 +274,7 @@ export interface paths {
         };
         /**
          * Get the build the next one is compared with
-         * @description The newest build that can be the baseline of a branch: complete, with passing tests and readable screenshots, not a subset, and approved by its branch, by a review or by a merge. `branch` is a branch or a pattern, and the base branch of the project without it; the merge queue builds that landed on the branch count as its own. `mode=monitoring` reads the scheduled builds, of any branch unless you send one. Builds of a fork without a secret never count. Readable by whoever can read the project.
+         * @description The build that the next push to a branch is compared with, chosen as for a real one: complete, with passing tests and readable screenshots, not a subset, approved unless the push makes a reference build, and closest in the history of the branch. `branch` is a branch or a pattern, which looks in its 10 branches with the newest builds, and the base branch of the project without it; the merge queue builds that landed on the branch count as its own. `mode=monitoring` reads the scheduled builds: with `branch`, the answer is 404 when the baseline is of another branch. Builds of a fork without a secret never count. Readable by whoever can read the project.
          */
         get: operations["getSnapReferenceBuild"];
         put?: never;
@@ -1051,6 +1051,7 @@ export interface components {
             commit: string;
             /** @description The head commit of the pull request, when commit is its merge commit. */
             headCommit: string | null;
+            /** @description The title of the commit and its author, as the upload sent them or as the linked GitHub or GitLab repository has them; null until one of the two tells. */
             commitDetails: {
                 title: string;
                 authorName: string;
@@ -1081,7 +1082,7 @@ export interface components {
                 url: string;
             } | null;
             mergeQueuePullRequestNumbers: number[];
-            /** @description The approved builds of the pull requests of a merge queue build. Their approved changes are applied over baseBuildUlid, oldest first, to make its baseline. */
+            /** @description The approved builds of the pull requests of a merge queue build. Their approved changes are applied over base, oldest first, to make its baseline. */
             mergeQueueBaseBuildUlids: string[];
             mode: components["schemas"]["SnapBuildMode"];
             /** @description The comparison settings sent for the whole build; null when none were. */
@@ -1128,8 +1129,13 @@ export interface components {
              * @enum {string|null}
              */
             reviewStatus: "accepted" | "rejected" | null;
-            /** @description The baseline build this build is compared with. */
-            baseBuildUlid: string | null;
+            /** @description The baseline build this build is compared with; null when it has none or that build is gone. */
+            base: {
+                ulid: string;
+                number: number;
+                commit: string;
+                branch: string;
+            } | null;
             /**
              * @description Why a check build does not pass even with no changes, or with every change accepted: the build it was compared with, or one before it in the chain, is waiting for review or was rejected. It changes with that review; null when nothing holds the build back.
              * @enum {string|null}
@@ -1361,6 +1367,7 @@ export interface components {
             commit: string;
             /** @description The head commit of the pull request, when commit is its merge commit. */
             headCommit: string | null;
+            /** @description The title of the commit and its author, as the upload sent them or as the linked GitHub or GitLab repository has them; null until one of the two tells. */
             commitDetails: {
                 title: string;
                 authorName: string;
@@ -1391,7 +1398,7 @@ export interface components {
                 url: string;
             } | null;
             mergeQueuePullRequestNumbers: number[];
-            /** @description The approved builds of the pull requests of a merge queue build. Their approved changes are applied over baseBuildUlid, oldest first, to make its baseline. */
+            /** @description The approved builds of the pull requests of a merge queue build. Their approved changes are applied over base, oldest first, to make its baseline. */
             mergeQueueBaseBuildUlids: string[];
             mode: components["schemas"]["SnapBuildMode"];
             /** @description The comparison settings sent for the whole build; null when none were. */
@@ -1438,8 +1445,13 @@ export interface components {
              * @enum {string|null}
              */
             reviewStatus: "accepted" | "rejected" | null;
-            /** @description The baseline build this build is compared with. */
-            baseBuildUlid: string | null;
+            /** @description The baseline build this build is compared with; null when it has none or that build is gone. */
+            base: {
+                ulid: string;
+                number: number;
+                commit: string;
+                branch: string;
+            } | null;
             /**
              * @description Why a check build does not pass even with no changes, or with every change accepted: the build it was compared with, or one before it in the chain, is waiting for review or was rejected. It changes with that review; null when nothing holds the build back.
              * @enum {string|null}
@@ -3269,7 +3281,7 @@ export interface operations {
             query?: {
                 /** @description The build name. */
                 name?: string;
-                /** @description The branch the builds were made on, or a pattern such as release/*. Without it, the base branch of the project in ci mode, and any branch in monitoring mode. */
+                /** @description The branch of the next push, or a pattern such as release/*. Without it, the base branch of the project in ci mode, and any branch in monitoring mode. */
                 branch?: string;
                 /** @description ci, or monitoring for the scheduled builds. */
                 mode?: "ci" | "monitoring";

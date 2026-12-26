@@ -1910,7 +1910,7 @@
           "Snap"
         ],
         "summary": "Get the build the next one is compared with",
-        "description": "The newest build that can be the baseline of a branch: complete, with passing tests and readable screenshots, not a subset, and approved by its branch, by a review or by a merge. `branch` is a branch or a pattern, and the base branch of the project without it; the merge queue builds that landed on the branch count as its own. `mode=monitoring` reads the scheduled builds, of any branch unless you send one. Builds of a fork without a secret never count. Readable by whoever can read the project.",
+        "description": "The build that the next push to a branch is compared with, chosen as for a real one: complete, with passing tests and readable screenshots, not a subset, approved unless the push makes a reference build, and closest in the history of the branch. `branch` is a branch or a pattern, which looks in its 10 branches with the newest builds, and the base branch of the project without it; the merge queue builds that landed on the branch count as its own. `mode=monitoring` reads the scheduled builds: with `branch`, the answer is 404 when the baseline is of another branch. Builds of a fork without a secret never count. Readable by whoever can read the project.",
         "security": [
           {
             "bearerAuth": []
@@ -1947,10 +1947,10 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 255,
-              "description": "The branch the builds were made on, or a pattern such as release/*. Without it, the base branch of the project in ci mode, and any branch in monitoring mode."
+              "description": "The branch of the next push, or a pattern such as release/*. Without it, the base branch of the project in ci mode, and any branch in monitoring mode."
             },
             "required": false,
-            "description": "The branch the builds were made on, or a pattern such as release/*. Without it, the base branch of the project in ci mode, and any branch in monitoring mode.",
+            "description": "The branch of the next push, or a pattern such as release/*. Without it, the base branch of the project in ci mode, and any branch in monitoring mode.",
             "name": "branch",
             "in": "query"
           },
@@ -5615,7 +5615,8 @@
             "required": [
               "title",
               "authorName"
-            ]
+            ],
+            "description": "The title of the commit and its author, as the upload sent them or as the linked GitHub or GitLab repository has them; null until one of the two tells."
           },
           "branch": {
             "type": "string"
@@ -5729,7 +5730,7 @@
               "type": "string",
               "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
             },
-            "description": "The approved builds of the pull requests of a merge queue build. Their approved changes are applied over baseBuildUlid, oldest first, to make its baseline."
+            "description": "The approved builds of the pull requests of a merge queue build. Their approved changes are applied over base, oldest first, to make its baseline."
           },
           "mode": {
             "$ref": "#/components/schemas/SnapBuildMode"
@@ -5884,13 +5885,34 @@
             ],
             "description": "rejected when any changed, added, removed or unreadable screenshot is rejected, accepted when every one of them is accepted, otherwise null. An ARIA snapshot with a parent takes no part."
           },
-          "baseBuildUlid": {
+          "base": {
             "type": [
-              "string",
+              "object",
               "null"
             ],
-            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
-            "description": "The baseline build this build is compared with."
+            "properties": {
+              "ulid": {
+                "type": "string",
+                "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "number": {
+                "type": "integer",
+                "exclusiveMinimum": 0
+              },
+              "commit": {
+                "type": "string"
+              },
+              "branch": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ulid",
+              "number",
+              "commit",
+              "branch"
+            ],
+            "description": "The baseline build this build is compared with; null when it has none or that build is gone."
           },
           "baselineVerdict": {
             "type": [
@@ -6679,7 +6701,7 @@
           "type",
           "conclusion",
           "reviewStatus",
-          "baseBuildUlid",
+          "base",
           "baselineVerdict",
           "baselineEligibility",
           "testReport",
@@ -6788,7 +6810,8 @@
             "required": [
               "title",
               "authorName"
-            ]
+            ],
+            "description": "The title of the commit and its author, as the upload sent them or as the linked GitHub or GitLab repository has them; null until one of the two tells."
           },
           "branch": {
             "type": "string"
@@ -6902,7 +6925,7 @@
               "type": "string",
               "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
             },
-            "description": "The approved builds of the pull requests of a merge queue build. Their approved changes are applied over baseBuildUlid, oldest first, to make its baseline."
+            "description": "The approved builds of the pull requests of a merge queue build. Their approved changes are applied over base, oldest first, to make its baseline."
           },
           "mode": {
             "$ref": "#/components/schemas/SnapBuildMode"
@@ -7057,13 +7080,34 @@
             ],
             "description": "rejected when any changed, added, removed or unreadable screenshot is rejected, accepted when every one of them is accepted, otherwise null. An ARIA snapshot with a parent takes no part."
           },
-          "baseBuildUlid": {
+          "base": {
             "type": [
-              "string",
+              "object",
               "null"
             ],
-            "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$",
-            "description": "The baseline build this build is compared with."
+            "properties": {
+              "ulid": {
+                "type": "string",
+                "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+              },
+              "number": {
+                "type": "integer",
+                "exclusiveMinimum": 0
+              },
+              "commit": {
+                "type": "string"
+              },
+              "branch": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ulid",
+              "number",
+              "commit",
+              "branch"
+            ],
+            "description": "The baseline build this build is compared with; null when it has none or that build is gone."
           },
           "baselineVerdict": {
             "type": [
@@ -7348,7 +7392,7 @@
           "type",
           "conclusion",
           "reviewStatus",
-          "baseBuildUlid",
+          "base",
           "baselineVerdict",
           "baselineEligibility",
           "testReport",

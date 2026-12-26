@@ -393,7 +393,7 @@ describe('probara snap upload of a folder a run saved', () => {
     await report({
       screenshots: [{ name: 'home', body: png(1) }],
       output: 'a',
-      buildName: 'bad name',
+      buildName: 'x'.repeat(101),
     });
     await report({ screenshots: [{ name: 'card', body: png(2) }], output: 'b', buildName: 'ui' });
 

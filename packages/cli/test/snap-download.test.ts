@@ -97,7 +97,9 @@ describe('probara snap download', () => {
   });
 
   it('writes the baseline, the screenshot and the marked changes of what differs with --diffs', async () => {
+    const base = await sendBuild(['checkout/cart', 'home'], { type: 'reference', branch: 'main' });
     const ulid = await sendBuild(['checkout/cart', 'home']);
+    fake.concludeSnapBuild(ulid, { jobStatus: 'complete', base });
     const result = await probara([
       ...['snap', 'download', '--build', ulid, '--diffs', '--output', 'out/diffs', '--json'],
     ]);
@@ -114,7 +116,12 @@ describe('probara snap download', () => {
     );
     expect(JSON.parse(result.stdout)).toEqual({
       status: 'downloaded',
-      build: { ulid, number: 1, url: expect.stringContaining(ulid) as string },
+      build: {
+        ulid,
+        number: 2,
+        url: expect.stringContaining(ulid) as string,
+        base: { ulid: base, number: 1, commit: COMMIT, branch: 'main' },
+      },
       directory: join(workspace, 'out/diffs'),
       files: [
         'checkout/cart.base.png',
@@ -123,6 +130,9 @@ describe('probara snap download', () => {
         'gone.base.png',
       ],
     });
+    expect(result.stderr).toContain(
+      '[probara] Downloaded 4 files of the Snap build #2, compared with #1 of main, to out/diffs',
+    );
   });
 
   it('gives each file the extension of its content, an ARIA snapshot and a text too', async () => {

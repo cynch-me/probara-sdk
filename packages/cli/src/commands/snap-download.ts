@@ -232,13 +232,15 @@ export async function downloadSnapCommand(
     const diffs = parsed.values.get('diffs') === true;
     const images = imagesOf(client, projectId, build.ulid, { items, diffs });
     await writeAll(images, directory);
+    const { base } = build;
+    const against = diffs && base ? `, compared with #${base.number} of ${base.branch},` : '';
     logger.info(
-      `Downloaded ${plural(images.length, 'file')} of the Snap build #${build.number} to ${shown}`,
+      `Downloaded ${plural(images.length, 'file')} of the Snap build #${build.number}${against} to ${shown}`,
     );
     if (json) {
       output.json({
         status: 'downloaded',
-        build: { ulid: build.ulid, number: build.number, url: build.url },
+        build: { ulid: build.ulid, number: build.number, url: build.url, base },
         directory,
         files: images.map(({ path }) => path),
       });

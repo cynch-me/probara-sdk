@@ -59,8 +59,9 @@ Run it again with `state` `regressed`: a fix that did not hold goes first. Only 
 }
 ```
 
-Each item is one `fingerprint` with its `occurrences`. `lastSeenDiff` holds the two screenshots and the test file: open the images of that
-build (`PROBARA_API_TOKEN` takes an app token, an upload key of the project or a personal API token), then the test.
+Each item is one `fingerprint` with its `occurrences`. Follow `nextCursor` to the end. `lastSeenDiff` holds the two
+screenshots and the test file: open the images of that build (`PROBARA_API_TOKEN` takes an app token, an upload key of the
+project or a personal API token), then the test.
 
 ```bash
 npx @probara/cli snap download --build 01J9Z3K4M5N6P7Q8R9S0T1V2W3 --diffs --output snap-diffs

@@ -44,7 +44,10 @@ const MCP_OPERATIONS: Readonly<Record<string, readonly [tool: string, inputs: st
     READ,
     'project_id* page pageSize q type mode status review branch name commit run_ulid ci_nonce needs_review subset tokenless pull_request_number',
   ],
-  list_snap_build_diffs: [READ, 'project_id* build_ulid* limit cursor status needs_review'],
+  list_snap_build_diffs: [
+    READ,
+    'project_id* build_ulid* limit cursor comments status needs_review approved_before',
+  ],
   get_snap_build_impact: [READ, 'project_id* build_ulid*'],
   get_snap_screenshot_text: [READ, 'project_id* build_ulid* screenshot_ulid*'],
   get_snap_diff_files: [READ, 'project_id* build_ulid* diff_ulid*'],
@@ -56,15 +59,18 @@ const MCP_OPERATIONS: Readonly<Record<string, readonly [tool: string, inputs: st
     WRITE,
     'project_id* build_ulid* diff_ulid* body bodyDocument parentUlid anchor idempotency_key',
   ],
-  review_snap_build: [WRITE, 'project_id* build_ulid* decision* diff_ulids idempotency_key'],
+  review_snap_build: [
+    WRITE,
+    'project_id* build_ulid* decision* diff_ulids approved_before idempotency_key',
+  ],
   submit_snap_review: [
     WRITE,
-    'project_id* build_ulid* event* body bodyDocument decisions idempotency_key',
+    'project_id* build_ulid* event* body bodyDocument decisions comments idempotency_key',
   ],
   request_snap_reviewers: [WRITE, 'project_id* build_ulid* userUlids* idempotency_key'],
   list_snap_tests: [READ, 'project_id* page pageSize q period buildName status state sort dir'],
   get_snap_test: [READ, 'project_id* test_key* period'],
-  list_snap_test_changes: [READ, 'project_id* test_key* period ignored'],
+  list_snap_test_changes: [READ, 'project_id* test_key* period cursor ignored'],
   add_snap_test_comment: [
     WRITE,
     'project_id* test_key* body bodyDocument parentUlid idempotency_key',
@@ -81,7 +87,7 @@ const MCP_OPERATIONS: Readonly<Record<string, readonly [tool: string, inputs: st
   get_snap_automation: [READ, 'project_id* automation_ulid*'],
   list_snap_automation_recipes: [READ, 'project_id*'],
   get_snap_automation_targets: [READ, 'project_id*'],
-  list_snap_automation_runs: [READ, 'project_id* automation_ulid*'],
+  list_snap_automation_runs: [READ, 'project_id* automation_ulid* limit cursor'],
   create_snap_automation: [WRITE, 'project_id* name* enabled* trigger* steps* idempotency_key'],
   replace_snap_automation: [
     WRITE,
@@ -122,7 +128,7 @@ const AUTOMATION_WORDS =
   'minutes timeoutMinutes approved timedOut paths otherwise id slack_message teams_message discord_message webhook ' +
   'request_review email channelId channelName integrationUlid webhookUlid userUlids addresses note canReview ' +
   'projects.manage integrations.manage items lastRun nextRunAt state reason actions running succeeded failed cancelled ' +
-  'delivered refused no_activity newer_build awaiting_confirmation channel_not_found nothing_to_do test';
+  'delivered refused no_activity newer_build awaiting_confirmation channel_not_found nothing_to_do test steps path outcome';
 
 /** Words of other tools: GitHub Actions, the test frameworks and HTTP. */
 const OTHER_WORDS =

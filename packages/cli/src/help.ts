@@ -137,7 +137,7 @@ export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
     summary: 'Write the screenshots of a compared Snap build to a directory',
     details: [
       'Writes every screenshot of the build to a file named as it, in folders at each /, with the extension of its type: cart.png, cart.jpg, cart.aria.yml, cart.json. With --diffs, it writes only what differs: cart.base.png is the baseline, cart.png the screenshot and cart.diff.png the marked changes. The directory must be empty or new. Two screenshots of one name, such as two browsers, are told apart by a number: cart (2).png.',
-      'The build is found as probara snap wait finds it: the one of --build; else the newest with the name of --build-name and the nonce of --nonce or of the CI, then of the commit. With --reference, it is the build the next one of the name would be compared with instead, to open it on your machine: the newest approved one on the base branch of the project, or on the branch of --branch. With --mode monitoring, it is a scheduled build, of any branch without --branch. It must be compared already.',
+      'The build is found as probara snap wait finds it: the one of --build; else the newest with the name of --build-name and the nonce of --nonce or of the CI, then of the commit. With --reference, it is the build the next one of the name would be compared with instead, to open it on your machine: on the base branch of the project, or on the branch of --branch. With --mode monitoring, it is a scheduled build, of any branch without --branch. It must be compared already.',
     ],
     example: [
       'probara snap download --build 01J9Z3K4M5N6P7Q8R9S0T1V2W3',

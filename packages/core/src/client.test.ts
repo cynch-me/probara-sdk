@@ -1308,6 +1308,7 @@ describe('createIdempotencyKey', () => {
 
 describe('the Snap methods of the client', () => {
   const BUILD = '01J9Z3K4M5N6P7Q8R9S0T1V2B1';
+  const BASE = '01J9Z3K4M5N6P7Q8R9S0T1V2B0';
   const SHARD = '01J9Z3K4M5N6P7Q8R9S0T1V2S1';
   const SHA = 'c'.repeat(64);
   const build: SnapBuild = {
@@ -1324,7 +1325,7 @@ describe('the Snap methods of the client', () => {
     type: null,
     conclusion: null,
     reviewStatus: null,
-    baseBuildUlid: null,
+    base: { ulid: BASE, number: 3, commit: 'b'.repeat(40), branch: 'main' },
     shardTotal: null,
     shardsFinalized: 0,
     screenshotCount: 0,

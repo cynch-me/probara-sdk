@@ -205,7 +205,7 @@ describe('the options of the Snap commands', () => {
     expect(await helpOf('wait')).toContain('PROBARA_SNAP_BUILD_NAME default: default');
     const download = await helpOf('download');
     expect(download).toContain(
-      'Branch of the reference build of --reference; any branch without it',
+      "Branch of --reference, or a quoted pattern such as 'release/*'; without it, the base branch of the project, or any branch with --mode monitoring",
     );
     expect(download).not.toContain('PROBARA_BRANCH');
   });

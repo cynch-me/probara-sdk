@@ -1718,9 +1718,9 @@ told apart by a number: cart (2).png.
 
 The build is found as probara snap wait finds it: the one of --build; else the newest with the name
 of --build-name and the nonce of --nonce or of the CI, then of the commit. With --reference, it is
-the build the next one of the name would be compared with instead, to open it on your machine: the
-newest approved one on the base branch of the project, or on the branch of --branch. With --mode
-monitoring, it is a scheduled build, of any branch without --branch. It must be compared already.
+the build the next one of the name would be compared with instead, to open it on your machine: on
+the base branch of the project, or on the branch of --branch. With --mode monitoring, it is a
+scheduled build, of any branch without --branch. It must be compared already.
 
 Example:
   probara snap download --build 01J9Z3K4M5N6P7Q8R9S0T1V2W3
@@ -1789,7 +1789,7 @@ probara snap download --reference --build-name storybook --output reference
 probara snap download --reference --branch 'release/*' --output release
 ```
 
-- With `--reference`, it takes the build the next one of the name would be compared with: the newest approved one on the
+- With `--reference`, it takes the build the next one of the name would be compared with, on the
   base branch of the project. `--branch` names another branch, or a pattern such as `'release/*'`: quote it, so that the
   shell does not expand it. `--mode monitoring` takes the scheduled builds, of any branch without `--branch`. When no
   build can be the baseline there, it exits 1 and says which name, branch and mode it asked for. It takes no `--build`,
@@ -1801,6 +1801,8 @@ probara snap download --reference --branch 'release/*' --output release
   a CI job without a token does not cover it.
 - Characters a file name cannot hold (`:`, `?`, `*`...) become `-`, and no name leaves the
   directory.
+- With `--diffs`, it says the number and the branch of the build it was compared with. `--json` has it in `build.base`, or
+  `null` when there is none.
 - Without `--diffs`, the removed screenshots are left out, since the build does not hold them. With
   it, the ones that did not change are.
 

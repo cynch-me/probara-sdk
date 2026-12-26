@@ -131,7 +131,9 @@ deletes its runs, and asks for a `confirm_token`.
 
 ## When it did not send
 
-Read `list_snap_automation_runs`: the `reason` of the run and of each of its `actions` says why. No run at all means that no event matched.
+Read `list_snap_automation_runs`: the `reason` of the run and of each of its `actions` says why, and its `steps` how far it went: the
+`path` of a `branch`, the `outcome` of a `wait_for_review`. It gives the newest runs of the last 90 days, a page at a time: send
+`nextCursor` as `cursor` for the older ones. No run at all means that no event matched.
 
 | `reason`                | Do                                                        |
 | ----------------------- | --------------------------------------------------------- |

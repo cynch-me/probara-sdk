@@ -26,7 +26,10 @@ export interface Scenario {
  * The organization of the docs, whatever the scenario: it has the custom field `Risk area` that
  * `docs/metadata.md` sets on a created case.
  */
-const DOCS_ORGANIZATION: FakeProbaraOptions = { customFields: ['Risk area'] };
+const DOCS_ORGANIZATION: FakeProbaraOptions = {
+  customFields: ['Risk area'],
+  statuses: [{ slug: 'known_issue', outcome: 'none' }],
+};
 
 /** The fake Probara of `scenario`, in the organization of the docs, taking the tests' token. */
 export function startDocsFake(scenario: Scenario = {}): Promise<FakeProbara> {

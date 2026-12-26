@@ -40,7 +40,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { ChannelLine, TestResultInput } from '@probara/core';
-import type { BrowserLine } from './browser-message.js';
+import { SNAP_OFF_FILE, type BrowserLine } from './browser-message.js';
 
 /** What the reporter writes for one spec, and the plugin sends. */
 /** One result of a spec, and the test it is an attempt of. */
@@ -375,6 +375,19 @@ export function removeSession(dir: string): void {
     // A leftover directory is never worth an error: it is one folder in the system's temporary
     // directory.
   }
+}
+
+/** Tells the browser of a run without the plugin whether a variable turned Snap off ({@link SNAP_OFF_FILE}). */
+export function tellSnapOff(rootDir: string, off: boolean, exiting: ExitingProcess): void {
+  const file = join(rootDir, SNAP_OFF_FILE);
+  const forget = () => {
+    rmSync(dirname(file), { recursive: true, force: true });
+  };
+  forget();
+  if (!off) return;
+  exiting.on('exit', forget);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, 'off');
 }
 
 /** What the reporter process leaves when it sets the exit code of a run that must fail. */

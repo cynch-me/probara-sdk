@@ -165,9 +165,11 @@ export class ProbaraCypressReporter implements SpecReporter {
     this.spec = specOf(runner);
     try {
       // Without the plugin the reporter knows no project root: the working directory.
-      this.setup = session.begin(options, realpathSync(process.cwd()));
+      const rootDir = realpathSync(process.cwd());
+      this.setup = session.begin(options, rootDir);
       if (this.setup === undefined) return;
       const { plugin } = session.open();
+      if (!plugin) session.tellSnapOff(rootDir);
       if (!plugin && typeof globalThis.fetch !== 'function') {
         this.setup = undefined;
         this.logError(NO_FETCH);

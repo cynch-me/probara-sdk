@@ -17,11 +17,12 @@ import {
   detailsOf,
   logAdapterError,
   redact,
+  resolveBooleanSetting,
   type AttemptDetails,
   type ChannelLine,
   type Logger,
 } from '@probara/core';
-import { LOG_STREAM, resolveSetup, type Setup } from './options.js';
+import { LOG_STREAM, resolveSetup, type ProbaraCypressOptions, type Setup } from './options.js';
 import { reporterOptionsOf } from './reporter-options.js';
 import {
   ensureSessionDir,
@@ -37,6 +38,7 @@ import {
   writeJson,
   resultsFile,
   sessionDir,
+  tellSnapOff,
   type SessionLine,
   type SpecResults,
   type SpecSelection,
@@ -213,6 +215,24 @@ export const session = {
     failOnExit(dir, process);
   },
 
+  /** Tells the browser, in a run without the plugin, whether a variable turned the reports or Snap off. */
+  tellSnapOff(rootDir: string): void {
+    if (told) return;
+    told = true;
+    const given = reporterOptionsOf(options_) as ProbaraCypressOptions;
+    const { enabled, snap, snapFailOnUploadFailure: asks, env = process.env } = given;
+    const settings = [
+      resolveBooleanSetting(enabled, 'enabled', 'PROBARA_ENABLED', env),
+      resolveBooleanSetting(snap, 'snap', 'PROBARA_SNAP', env),
+    ];
+    const off = settings.some(({ value }) => value === false);
+    try {
+      tellSnapOff(rootDir, off && asks === true, process);
+    } catch (error) {
+      logger?.warn(`the browser cannot be told that Snap is off: ${messageOf(error)}`);
+    }
+  },
+
   /** Closes the run: the directory of a run that is over goes with it. */
   close(): void {
     if (dir === '') return;
@@ -307,6 +327,7 @@ export const session = {
 
 const specReporters = new Map<string, SpecReporter>();
 let listening = false;
+let told = false;
 /** When this process started, to the millisecond (rounded down, so a marker of the same ms counts). */
 const PROCESS_STARTED_AT = Math.floor(Date.now() - process.uptime() * 1000) - 1;
 /** The warnings already handed over, once each: the same problem repeats in every test. */

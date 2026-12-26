@@ -257,7 +257,7 @@ Each value has an override. The option wins over its variable, and the variable 
 | Reference commit | `snapReferenceCommit` | `PROBARA_SNAP_REFERENCE_COMMIT` |
 | Comparison       | `snapDiff`            | `PROBARA_SNAP_DIFF`             |
 
-The commit must be the full 40-character SHA. `false` as the pull request is none, so
+The commit must be a full SHA, of 40 characters or of 64 in a SHA-256 repository. `false` as the pull request is none, so
 `PROBARA_SNAP_PULL_REQUEST` takes the variable of a CI that says `false` outside of one.
 
 One `cypress run` sends one build, named `default`. To send several builds for one commit (a
@@ -279,7 +279,8 @@ The history is read from the checkout, and more of it is fetched from `origin` w
 shallow, so the CI checkout needs no `fetch-depth: 0`. It is fetched in steps up to 5,000 commits, for about a
 minute: with a baseline older than what that reaches, check the whole history out. When git is missing or the history cannot be
 read, the build is still sent, and one warning says why: Probara then only takes an approved build of
-the same commit and branch as its baseline.
+the same commit and branch as its baseline. When the checkout has no history, Probara reads the commits from GitHub or
+GitLab, if the project is connected to it. In a pull request of a fork it always reads them itself.
 
 `snapReferenceBranch` compares the build with the newest baseline of another branch, and
 `snapReferenceCommit` with the build of a commit.

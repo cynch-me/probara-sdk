@@ -5,11 +5,12 @@
  * The specs of this file live in the fixture project of `test/support/project.ts`; the run is the user's: the built
  * reporter by its package name, the built core, and a fake Probara.
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ReportRequest } from '@probara/core';
 import { startFakeProbara, type FakeProbara } from '@probara/test-support/fake-probara';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { SNAP_OFF_FILE } from '../src/browser-message.js';
 import { VERSION } from '../src/version.js';
 import { CYPRESS_DIR, ensureCypressBinaryOnce } from './support/cypress-binary.js';
 import {
@@ -17,6 +18,7 @@ import {
   outputOf,
   probaraEnv,
   TOKEN,
+  writeProject,
   type CommandRun,
   type Workspace,
 } from './support/workspace.js';
@@ -59,6 +61,60 @@ function resultsOf(fake: FakeProbara): ReportRequest['results'] {
 function keyOf(title: string): string {
   return `${SPEC} > Snap ${title}`;
 }
+
+describe('cy.probaraSnap in a run without the plugin that asks to fail', () => {
+  const ALONE = 'cypress/e2e/alone.cy.js';
+  let workspace: Workspace;
+
+  beforeAll(async () => {
+    workspace = await createWorkspace('no-plugin', { broken: false, snap: true });
+    await writeProject(workspace.dir, {
+      [ALONE]: `it('takes the cart', () => {
+  cy.visit('app/cart.html');
+  cy.probaraSnap('cart');
+  cy.probaraSnap('cart-again');
+});
+`,
+      'cypress.config.js': `module.exports = {
+  e2e: {
+    reporter: '@probara/cypress-reporter',
+    reporterOptions: { projectId: 'SHOP', snapFailOnUploadFailure: true },
+    screenshotOnRunFailure: false,
+  },
+};
+`,
+    });
+  }, TIMEOUT);
+
+  afterAll(async () => {
+    await workspace.remove();
+  });
+
+  it.each([
+    ['PROBARA_ENABLED is false', { PROBARA_ENABLED: 'false' }, 0],
+    ['PROBARA_SNAP is off', { PROBARA_SNAP: 'off' }, 0],
+    ['no variable turns it off', {}, 1],
+  ])(
+    'when %s',
+    async (_, env, exitCode) => {
+      const fake = await startFakeProbara({ token: TOKEN });
+      const run = await workspace.cypress(
+        ['--browser', 'electron', '--spec', ALONE],
+        probaraEnv(fake.baseUrl, env),
+      );
+      await fake.close();
+
+      expect(run.exitCode, outputOf(run)).toBe(exitCode);
+      expect(
+        JSON.stringify(fake.requests).includes(
+          'the Cypress config registers no plugin of @probara/cypress-reporter',
+        ),
+      ).toBe(exitCode === 1);
+      expect(existsSync(join(workspace.dir, SNAP_OFF_FILE))).toBe(false);
+    },
+    TIMEOUT,
+  );
+});
 
 describe('a real cypress run whose specs call cy.probaraSnap', () => {
   let fake: FakeProbara;

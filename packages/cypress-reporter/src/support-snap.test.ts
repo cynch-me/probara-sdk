@@ -235,15 +235,11 @@ describe('cy.probaraSnap', () => {
 
   it('fails no test without the plugin when a variable turns the reports or Snap off', async () => {
     const config = { reporterOptions: { snapFailOnUploadFailure: true } };
-    for (const [stdout, fails] of [
-      ['false,', false],
-      [' OFF ,\n', false],
-      [',0', false],
-      ['true,', true],
-      [',', true],
+    for (const [file, fails] of [
+      ['off', false],
       [undefined, true],
     ] as const) {
-      const taken = snap(browser(null, { config, exec: { stdout } }), 'cart');
+      const taken = snap(browser(null, { config, file }), 'cart');
       if (fails) await expect(taken).rejects.toThrow('registers no plugin');
       else await expect(taken).resolves.toBeUndefined();
     }

@@ -55,6 +55,12 @@ export function parseSettings(value: unknown): ProbaraSettings | undefined {
   };
 }
 
+/**
+ * The file in the project that says, in a run without the plugin, that a variable turned the reports or Snap off: the
+ * browser sees no variable, and Cypress 16 runs no command for it.
+ */
+export const SNAP_OFF_FILE = 'node_modules/.cache/probara-cypress-reporter/snap-off';
+
 /** The identity every message of the browser carries: the spec, and the test that is running. */
 export interface BrowserIdentity {
   /** `Cypress.spec.relative`, like the `file` of the reporter's own results. */

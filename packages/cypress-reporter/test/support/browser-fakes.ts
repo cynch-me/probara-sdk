@@ -109,8 +109,8 @@ export interface FakeBrowserFacts {
   config?: Record<string, unknown>;
   /** What `Cypress.Screenshot.defaults()` set. */
   screenshot?: Record<string, unknown>;
-  /** What `cy.exec` answers. */
-  exec?: unknown;
+  /** What the file `cy.readFile` reads holds, when it exists. */
+  file?: string | undefined;
 }
 
 /** What the plugin exposes to a run that has one. */
@@ -239,9 +239,15 @@ export function fakeBrowser({
       });
       return chain;
     },
-    exec() {
+    readFile() {
       queued.push(() => {
-        subject = facts.exec;
+        subject = facts.file ?? null;
+      });
+      return chain;
+    },
+    should(callback) {
+      queued.push(() => {
+        callback(subject);
       });
       return chain;
     },

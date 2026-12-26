@@ -44,8 +44,9 @@ The file is the error context Playwright wrote for the failed attempt ([attachme
 - **What Probara shows.** The run case keeps the last outcome (`passed` here), and every attempt
   stays in its history: a flaky test is a case whose history mixes failures and passes on the same
   run. The count of the log says it: more results than tests.
-- **No flaky flag.** The reporter does not mark attempts as flaky: the attempts themselves are the
-  evidence, and Playwright's own verdict (flaky, when a retry passed) stays in Playwright's reports.
+- **Probara finds the flaky tests.** Each result says which `attempt` it is, and Probara compares the
+  attempts of a test, and its results on the same commit ([quarantine](quarantine.md)). Playwright's own
+  verdict (flaky, when a retry passed) stays in Playwright's reports.
 - **Each attempt starts empty.** `probara.*` metadata applies to the attempt that called it, so a
   retry that stops earlier does not inherit the metadata of the first attempt.
 - **Order.** Results are sent in the order Playwright ends the attempts; since the run case keeps

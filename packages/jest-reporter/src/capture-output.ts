@@ -180,6 +180,7 @@ export function createOutputCapture(context: OutputCaptureContext): OutputCaptur
             name: ATTACHMENTS[stream],
             contentType: 'text/plain',
             text,
+            output: true,
           });
         }
       } catch {

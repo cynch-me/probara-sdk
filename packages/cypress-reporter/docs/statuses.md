@@ -62,7 +62,8 @@ Cypress ends a `cypress run` with the number of its own failed **tests**, and re
 nothing of it: the five-spec run these keys come from ends with `4`, even though it sent five
 failing keys (a test that fails twice is one test, and the hook failure is a test of its own). What
 Probara recorded — every attempt, a mapped status, a filtered-out result, a run that could not be
-sent at all — never reaches the exit code.
+sent at all — never reaches the exit code. `probara run -- cypress run` is the one way to let tests quarantined in
+Probara fail without failing the job ([quarantine](quarantine.md)).
 
 ## Status mapping and filter
 

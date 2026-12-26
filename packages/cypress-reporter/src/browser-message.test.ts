@@ -26,12 +26,14 @@ describe('the settings the browser reads back', () => {
       captureOutput: false,
       runCasesOnly: false,
       snap: false,
+      repeatNewTests: false,
     });
     expect(parseSettings(settings({ captureOutput: true, runCasesOnly: true }))).toEqual({
       version: '0.1.0',
       captureOutput: true,
       runCasesOnly: true,
       snap: false,
+      repeatNewTests: false,
     });
   });
 
@@ -51,6 +53,7 @@ describe('the settings the browser reads back', () => {
         captureOutput: false,
         runCasesOnly: false,
         snap: false,
+        repeatNewTests: false,
       });
     }
   });

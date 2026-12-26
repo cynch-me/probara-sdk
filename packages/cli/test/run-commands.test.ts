@@ -529,49 +529,49 @@ describe('sharded CI: create, import from every shard, close', () => {
   });
 });
 
-describe('GitHub Actions: parallel jobs report into one run, the final job closes it', () => {
-  const SHARD = { PROBARA_CLOSE_RUN: 'false' };
+describe('GitHub Actions: the jobs of a workflow run report into one run', () => {
+  const OPEN = { PROBARA_CLOSE_RUN: 'false' };
+  const job = (name: string, extra: Record<string, string> = {}, report = 'jest/junit.xml') =>
+    probara(['import', 'junit', report], githubEnv(fake.baseUrl, name, extra));
 
   it('closes the run of a single job at the end, as anywhere else', async () => {
-    const job = await probara(['import', 'junit', 'jest/junit.xml'], githubEnv(fake.baseUrl));
-
-    expect(job.exitCode).toBe(0);
+    expect((await job('test')).exitCode).toBe(0);
     expect(fake.reports().map((report) => report.options?.close)).toEqual([true]);
     expect(fake.runs()[0]?.state).toBe('closed');
   });
 
-  it('groups the jobs of one workflow run, and a job after the close fails without a crash', async () => {
-    const jobs = [
-      await probara(
-        ['import', 'junit', 'jest/junit.xml'],
-        githubEnv(fake.baseUrl, 'shard-1', SHARD),
-      ),
-      await probara(
-        ['import', 'junit', 'pytest/junit.xml'],
-        githubEnv(fake.baseUrl, 'shard-2', SHARD),
-      ),
-    ];
-    const closed = await probara(['run', 'close'], githubEnv(fake.baseUrl, 'probara'));
-    const late = await probara(
-      ['import', 'junit', 'jest/junit.xml'],
-      githubEnv(fake.baseUrl, 'late', SHARD),
-    );
+  it('records a job that ends after another one closed the run, without any setup', async () => {
+    const first = await job('shard-1');
+    expect(fake.runs()[0]?.state).toBe('closed');
+    const second = await job('shard-2', {}, 'pytest/junit.xml');
 
-    expect(jobs.map((job) => job.exitCode)).toEqual([0, 0]);
-    // A shard that opts out (PROBARA_CLOSE_RUN=false) never closes the run of the workflow run.
-    expect(
-      fake
-        .reports()
-        .slice(0, 2)
-        .map((report) => report.options?.close),
-    ).toEqual([false, false]);
-    expect(closed.exitCode).toBe(0);
+    expect([first.exitCode, second.exitCode]).toEqual([0, 0]);
     expect(fake.runs()).toHaveLength(1);
     expect(fake.runs()[0]).toMatchObject({ name: 'CI #42', state: 'closed' });
     expect(fake.runs()[0]?.results).toHaveLength(23);
+  });
+
+  it('closes it once, in a final job, when the others leave it open', async () => {
+    await job('shard-1', OPEN);
+    await job('shard-2', OPEN, 'pytest/junit.xml');
+    expect(fake.reports().map((report) => report.options?.close)).toEqual([false, false]);
+    expect(fake.runs()[0]?.state).toBe('open');
+    const closed = await probara(['run', 'close'], githubEnv(fake.baseUrl, 'probara'));
+
+    expect(closed.exitCode).toBe(0);
+    expect(fake.runs()[0]).toMatchObject({ state: 'closed' });
+    expect((await job('late', OPEN)).exitCode).toBe(0);
+  });
+
+  it('refuses a job, without a crash, once somebody closed the run by its ULID', async () => {
+    await job('shard-1', OPEN);
+    const ulid = fake.runs()[0]?.ulid ?? '';
+    await probara(['run', 'close', '--run-ulid', ulid], githubEnv(fake.baseUrl, 'probara'));
+    const late = await job('shard-2');
+
     expect(late.exitCode).toBe(1);
     expect(late.stderr).toContain('409 ci_run_closed');
-    expect(late.stderr).toContain('this job reported after the job that closes it');
+    expect(late.stderr).toContain('it takes no more results');
   });
 });
 
@@ -581,8 +581,8 @@ describe('help of the run commands', () => {
     const root = await runCli(['--help']);
 
     expect(group.exitCode).toBe(0);
-    expect(group.stdout).toMatch(/^ {2}create +Create a run/m);
-    expect(group.stdout).toMatch(/^ {2}close +Close a run/m);
+    expect(group.stdout.replace(/\s+/g, ' ')).toContain('probara run create and probara run close');
+    expect(root.stdout).toMatch(/^ {2}run -- <command\.\.\.> +Run a test command/m);
     expect(root.stdout).toMatch(/^ {2}run create +Create a run/m);
     expect(root.stdout).toMatch(/^ {2}run close +Close a run/m);
   });

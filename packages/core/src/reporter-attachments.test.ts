@@ -99,6 +99,7 @@ function fakeServer(options: ServerOptions = {}) {
       if (failure !== undefined) return reply(failure);
       const ulid = 'ulid' in body.run ? body.run.ulid : CREATED_RUN;
       const response: ReportResponse = {
+        upload: null,
         run: { ulid, displayId: 'R-12', state: body.options?.close === true ? 'closed' : 'open' },
         results: body.results.map((entry) => {
           if (options.unmatched?.includes(entry.automationKey ?? '') === true) {
@@ -195,6 +196,7 @@ function setup(options: ReporterOptions & { server?: ServerOptions } = {}) {
     error: (message) => lines.push(`error: ${message}`),
   };
   const reporter = createReporter({
+    git: () => Promise.resolve({}),
     env: ENV,
     fetch: server.fetch,
     sleep: () => Promise.resolve(),
@@ -905,6 +907,37 @@ describe('result attachments', () => {
       run: { ulid: CREATED_RUN, state: 'closed' },
       attachments: { uploaded: 3, skipped: 0, failed: 0 },
     });
+  });
+
+  it('closes the run a workflow run shares with a report, so its next job can still open it', async () => {
+    const env = {
+      ...ENV,
+      GITHUB_ACTIONS: 'true',
+      GITHUB_REPOSITORY: 'acme/shop',
+      GITHUB_RUN_ID: '42',
+      GITHUB_RUN_ATTEMPT: '2',
+    };
+    const { reporter, server } = setup({ env });
+    reporter.addResult(testResult(1, [text('a')]));
+    const summary = await reporter.complete();
+
+    expect(server.closes).toEqual([]);
+    expect(server.events.at(-1)).toBe('report close=true');
+    expect(server.reports).toHaveLength(2);
+    expect(server.reports[1]).toMatchObject({
+      run: { source: { repository: 'acme/shop', ciRunId: '42', ciRunAttempt: 2 } },
+      results: [],
+      options: { close: true },
+    });
+    expect(summary.run?.state).toBe('closed');
+
+    const closed = {
+      error: { code: 'ci_run_closed', message: 'The run of this CI run is closed' },
+    };
+    const late = setup({ env, server: { reportFailures: { 2: { status: 409, body: closed } } } });
+    late.reporter.addResult(testResult(1, [text('a')]));
+    expect(await late.reporter.complete()).toMatchObject({ status: 'completed', errors: [] });
+    expect(late.lines).toContain('info: The run R-12 was already closed or aborted');
   });
 
   it('closes the run in the last report when no attachment was queued', async () => {

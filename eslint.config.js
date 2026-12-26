@@ -15,6 +15,8 @@ export default tseslint.config(
       'packages/jest-reporter/test/fixtures/**',
       // The Vitest projects the reporter's end-to-end tests run.
       'packages/vitest-reporter/test/fixtures/**',
+      // Plain JavaScript for Node, run by hand.
+      'scripts/**',
       // The fetch redirect the docs tests load with `node --import`: plain JavaScript for Node.
       'packages/test-support/src/docs/redirect-fetch.mjs',
     ],

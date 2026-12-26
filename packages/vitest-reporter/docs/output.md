@@ -38,6 +38,8 @@ stderr.log text/plain
 Here `stdout.log` holds `Seeding the cart` and `Opening the cart`, and `stderr.log` holds
 `Slow response: 2.1 s`: a test's `beforeEach` and `afterEach` hooks write into its attempt.
 
+The last 16,000 characters of the output of a failed attempt also go with its result, next to the error.
+
 ## What each attempt gets
 
 | Output                                                         | Where it goes                                                           |

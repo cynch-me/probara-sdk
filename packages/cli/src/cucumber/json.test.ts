@@ -139,7 +139,7 @@ describe('resultsOfCucumber with the fixture', () => {
   it('fails a scenario on its failing step, keeps the error, and skips the steps after it', async () => {
     const { results } = await reading();
     const declined = results.find((result) => result.title === 'A declined card fails');
-    expect(declined?.status).toBe('failed');
+    expect(declined).toMatchObject({ status: 'failed', line: 40 });
     expect(JSON.stringify(declined?.error)).toContain('The card was declined');
     expect(declined?.steps?.map((step) => [step.action, step.status])).toEqual([
       ['Background', 'passed'],

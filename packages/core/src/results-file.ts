@@ -51,6 +51,7 @@ import type {
 import { redact } from './logger.js';
 import type { TestResultInput } from './result.js';
 import type { RunSource } from './source.js';
+import type { StoredUpload, UploadFacts } from './upload.js';
 
 /** The version of the results file this core writes and reads. */
 export const RESULTS_FILE_VERSION = 1;
@@ -84,6 +85,8 @@ export interface ResultsFileHeader {
   projects?: string[];
   run?: ResultsFileRun;
   source?: RunSource;
+  /** The upload the results belong to: they are sent as part of it, whoever sends them. */
+  upload?: StoredUpload;
   rootDir?: string;
   createMissingCases?: boolean;
   suiteUlid?: string;
@@ -97,7 +100,13 @@ export interface ResultsFileHeader {
  * left out of them (an attachment whose relative path leads outside the folder of the file).
  */
 export type ResultsFileReading =
-  | { ok: true; options: ProbaraOptions; results: TestResultInput[]; warnings: string[] }
+  | {
+      ok: true;
+      options: ProbaraOptions;
+      upload?: StoredUpload;
+      results: TestResultInput[];
+      warnings: string[];
+    }
   | { ok: false; error: string };
 
 type NewRun = Exclude<ResolvedRun, { ulid: string }>;
@@ -113,7 +122,9 @@ function newRunOf(run: ResolvedRun): NewRun | undefined {
 export function headerOf(
   config: ResolvedConfig,
   runs: ReadonlyMap<string, string> = new Map(),
+  facts?: UploadFacts,
 ): ResultsFileHeader {
+  const source = facts?.source ?? config.source;
   const mainUlid =
     runs.get(config.projectId) ?? ('ulid' in config.run ? config.run.ulid : undefined);
   const ulids: Record<string, string> = {};
@@ -164,7 +175,8 @@ export function headerOf(
       ? {}
       : { projects: config.projects.map((project) => project.projectId) }),
     run,
-    ...(Object.keys(config.source).length === 0 ? {} : { source: { ...config.source } }),
+    ...(Object.keys(source).length === 0 ? {} : { source: { ...source } }),
+    ...(facts === undefined ? {} : { upload: facts.upload }),
     rootDir: config.rootDir,
     createMissingCases: config.createMissingCases,
     ...(config.suiteUlid === undefined ? {} : { suiteUlid: config.suiteUlid }),
@@ -643,5 +655,11 @@ export async function readResultsFile(path: string): Promise<ResultsFileReading>
   const folder = dirname(resolve(path));
   const warnings: string[] = [];
   const results = data.results.map((entry) => withPathsFrom(folder, entry, warnings, path));
-  return { ok: true, options: optionsOf(data), results: results as TestResultInput[], warnings };
+  return {
+    ok: true,
+    options: optionsOf(data),
+    ...(isRecord(data.upload) ? { upload: data.upload as StoredUpload } : {}),
+    results: results as TestResultInput[],
+    warnings,
+  };
 }

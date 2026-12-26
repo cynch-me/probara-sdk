@@ -17,6 +17,7 @@ import { createConsoleLogger, redact, type Logger } from './logger.js';
 import type { TestResultInput } from './result.js';
 import type { ReporterOptions } from './reporter.js';
 import { isOptionsObject, secretsOf, type RuntimeOptions } from './runtime.js';
+import type { UploadOptions } from './upload.js';
 
 type Env = NonNullable<RuntimeOptions['env']>;
 
@@ -33,6 +34,8 @@ export interface AdapterSetupContext {
    * (Cypress relays its plugin's stderr in a way that can drop the last lines of a run).
    */
   logStream?: LogStream | undefined;
+  /** What the upload of the reports says of the framework: its name and version, its shard. */
+  upload?: UploadOptions | undefined;
 }
 
 /** The one stream an adapter's console logger writes every level to. */
@@ -89,7 +92,7 @@ export function resolveAdapterSetup(
     rootDir: options.rootDir ?? context.rootDir,
     clientName: context.clientName,
   };
-  const resolution = resolveConfig(resolved, env);
+  const resolution = resolveConfig(resolved, env, { forkReports: true });
   const debug = resolution.ok
     ? resolution.config.debug
     : (resolveBooleanSetting(options.debug, 'debug', 'PROBARA_DEBUG', env).value ?? false);
@@ -100,6 +103,7 @@ export function resolveAdapterSetup(
     core: {
       ...resolved,
       logger,
+      ...(context.upload === undefined ? {} : { upload: context.upload }),
       ...(adapterProblems.length === 0 ? {} : { adapterProblems: [...adapterProblems] }),
     },
     projectCodes: projectCodesOf(resolution, resolved, env),

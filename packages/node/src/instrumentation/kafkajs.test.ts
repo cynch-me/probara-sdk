@@ -42,7 +42,7 @@ describe('kafkajs', () => {
   it('hands the trace from who sends a message to who handles it', async () => {
     sdk.init();
     const { producer, consume } = await open();
-    const message = { key: 'ada', value: 'secret payload', headers: { mine: 'kept' } };
+    const message = { key: 'user:ada', value: 'secret payload', headers: { mine: 'kept' } };
     const [sent] = await inRequest(() => producer.send({ topic: 'orders', messages: [message] }));
     expect(sent).toMatchObject({ topicName: 'orders', errorCode: 0 });
     expect(message.headers).toEqual({ mine: 'kept' });
@@ -76,7 +76,7 @@ describe('kafkajs', () => {
     expect(attribute(process, 'messaging.consumer.group.name')).toBe('billing');
     expect(attribute(process, 'messaging.message.receive.latency')).toBeGreaterThanOrEqual(0);
     expect(process.links?.map((link) => link.span_id)).toEqual([send?.span_id]);
-    expect(JSON.stringify(spans)).not.toMatch(/ada|secret/);
+    expect(JSON.stringify(spans)).not.toMatch(/user:ada|secret/);
   });
 
   it('links a batch to each of its senders, and says which messages delete a key', async () => {

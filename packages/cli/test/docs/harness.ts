@@ -5,6 +5,7 @@
 import { cp, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { resolveSnapSettings, snapNonceOf } from '@probara/core';
 import { main } from '../../src/main.js';
 import { FIXTURES_DIR } from '../fixtures.js';
@@ -66,6 +67,18 @@ const WORKSPACE_TEXTS: Readonly<Record<string, string>> = {
     '</testsuites>',
     '',
   ].join('\n'),
+  'target/cart-test.xml':
+    '<testsuite name="cart"><testcase classname="Cart" name="pays"><failure message="broke"/></testcase></testsuite>\n',
+  'tests.json': `${JSON.stringify({
+    testNodes: [
+      {
+        nodeType: 'Unit test bundle',
+        name: 'ShopTests',
+        result: 'Passed',
+        children: [{ nodeType: 'Test Case', name: 'testPays()', result: 'Passed' }],
+      },
+    ],
+  })}\n`,
   'dist/app.js':
     'function boom(){throw new Error("boom")}boom();\n//# sourceMappingURL=app.js.map\n',
   'dist/app.js.map': `${JSON.stringify({ version: 3, file: 'app.js', sources: ['../src/app.ts'], names: [], mappings: 'AAAA' })}\n`,
@@ -95,6 +108,76 @@ export async function writeResultsFile(dir: string): Promise<void> {
   if (exitCode !== 0) throw new Error(`could not write probara-results.json (exit ${exitCode})`);
 }
 
+/** The build events of a Bazel build whose one test target wrote the report at `xml`. */
+function bazelBuild(xml: string): string {
+  const label = '//shop:cart_test';
+  return [
+    {
+      id: { testResult: { label, run: 1, shard: 1, attempt: 1 } },
+      testResult: {
+        status: 'FAILED',
+        testActionOutput: [{ name: 'test.xml', uri: pathToFileURL(xml).href }],
+      },
+    },
+    { id: { testSummary: { label } }, testSummary: { overallStatus: 'FAILED' } },
+    { id: { buildFinished: {} }, finished: { exitCode: { name: 'TESTS_FAILED', code: 3 } } },
+  ]
+    .map((event) => JSON.stringify(event))
+    .join('\n');
+}
+
+/** The test that fails in every documented `probara run`, and is quarantined in the fake. */
+const QUARANTINED = {
+  caseDisplayId: 'SHOP-41',
+  title: 'pays by card',
+  parameters: null,
+  status: 'flaky',
+  source: 'automatic',
+} as const;
+const FAILED_TESTS = '<failure message="timed out"/>';
+
+/**
+ * The arguments of a documented `probara run` with a stand-in for the test command: it writes the
+ * report the line names, with one failed test and one that passed, and exits as the tool would.
+ */
+async function withStandIn(
+  args: readonly string[],
+  cwd: string,
+  fake: FakeProbara,
+): Promise<string[]> {
+  const terminator = args.indexOf('--');
+  if (args[0] !== 'run' || terminator === -1) return [...args];
+  fake.setStability('SHOP', {
+    quarantined: ['Cart > pays by card', 'shop:cart_test > Cart > pays by card'].map(
+      (automationKey) => ({ ...QUARANTINED, automationKey }),
+    ),
+  });
+  const own = args.slice(0, terminator);
+  const bazel = flagOf(own, 'bazel');
+  const junit = flagOf(own, 'junit')?.replace('*', 'junit');
+  const report = `<testsuites><testsuite name="cart"><testcase classname="Cart" name="pays by card" time="1.2">${FAILED_TESTS}</testcase><testcase classname="Cart" name="adds an item" time="0.1"/></testsuite></testsuites>`;
+  const xml = join(cwd, 'target', 'run-test.xml');
+  const files = {
+    ...(junit === undefined ? {} : { [join(cwd, junit)]: report }),
+    ...(bazel === undefined ? {} : { [xml]: report, [join(cwd, bazel)]: bazelBuild(xml) }),
+  };
+  const verdict = { client: 'probara-cypress', status: 'excused', exitCodes: [1] };
+  const code = Number(flagOf(own, 'failed-tests-exit-code') ?? (bazel === undefined ? 1 : 3));
+  const script = join(cwd, 'stand-in.cjs');
+  await writeFile(
+    script,
+    `const fs = require('node:fs');
+const path = require('node:path');
+for (const [file, text] of Object.entries(${JSON.stringify(files)})) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+}
+${Object.keys(files).length > 0 ? '' : `fs.appendFileSync(process.env.PROBARA_RUN_VERDICT_FILE, ${JSON.stringify(`${JSON.stringify(verdict)}\n`)});`}
+process.exit(${code});\n`,
+  );
+  return [...own, '--', process.execPath, script];
+}
+
 /** A temporary folder laid out like the project of the examples. */
 export async function createWorkspace(): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'probara-docs-'));
@@ -106,6 +189,7 @@ export async function createWorkspace(): Promise<string> {
     await mkdir(dirname(join(dir, path)), { recursive: true });
     await writeFile(join(dir, path), text);
   }
+  await writeFile(join(dir, 'bep.json'), bazelBuild(join(dir, 'target', 'cart-test.xml')));
   await writeResultsFile(dir);
   return dir;
 }
@@ -238,7 +322,12 @@ function seedNamedRuns(
  */
 export async function runProbara(
   args: readonly string[],
-  { env, cwd, fake }: { env: Record<string, string | undefined>; cwd: string; fake: FakeProbara },
+  {
+    env,
+    cwd,
+    fake,
+    now = NOW,
+  }: { env: Record<string, string | undefined>; cwd: string; fake: FakeProbara; now?: Date },
 ): Promise<ProbaraRun> {
   seedNamedRuns(args, env, fake);
   let stdout = '';
@@ -261,25 +350,29 @@ export async function runProbara(
     args[0] === 'vis' && args[1] === 'record'
       ? await startFakeCdp({ pages: [RECORDED_PAGE], onInject: recordCheckout })
       : undefined;
-  const exitCode = await main(browser === undefined ? args : withCdp(args, browser.httpUrl), {
-    env,
-    cwd,
-    stdout: {
-      write: (text: string) => {
-        stdout += text;
-        combined += text;
+  const commandLine = await withStandIn(args, cwd, fake);
+  const exitCode = await main(
+    browser === undefined ? commandLine : withCdp(args, browser.httpUrl),
+    {
+      env,
+      cwd,
+      stdout: {
+        write: (text: string) => {
+          stdout += text;
+          combined += text;
+        },
       },
-    },
-    stderr: {
-      write: (text: string) => {
-        stderr += text;
-        combined += text;
+      stderr: {
+        write: (text: string) => {
+          stderr += text;
+          combined += text;
+        },
       },
+      fetch: redirect,
+      sleep: () => Promise.resolve(),
+      now: () => now,
     },
-    fetch: redirect,
-    sleep: () => Promise.resolve(),
-    now: () => NOW,
-  });
+  );
   await browser?.close();
   return { exitCode, stdout, stderr, combined };
 }

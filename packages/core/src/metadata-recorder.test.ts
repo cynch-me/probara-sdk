@@ -28,6 +28,7 @@ describe('createMetadataRecorder', () => {
     recorder.suite(['Payments', 'Cards']);
     recorder.comment('Checked on staging');
     recorder.ignore();
+    recorder.noRepeat();
     recorder.tags('smoke', 'checkout');
 
     expect(warnings).toEqual([]);
@@ -39,6 +40,7 @@ describe('createMetadataRecorder', () => {
       { type: 'suite', value: ['Payments', 'Cards'] },
       { type: 'comment', value: 'Checked on staging' },
       { type: 'ignore' },
+      { type: 'noRepeat' },
       { type: 'tags', value: ['smoke', 'checkout'] },
     ]);
   });

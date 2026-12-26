@@ -9,7 +9,7 @@
  *
  * Node-free: it is loaded in the spec frame and in the plugin process alike.
  */
-import type { MetadataMessage, StepError } from '@probara/core/browser';
+import type { MetadataMessage, RepeatPlan, StepError } from '@probara/core/browser';
 
 /**
  * What the browser side of a run needs, as `Cypress.expose('probara')` reads it back.
@@ -28,6 +28,8 @@ export interface ProbaraSettings {
   runCasesOnly: boolean;
   /** Whether `cy.probaraSnap` captures: a `cypress run`, which sends a Probara Snap build at its end. */
   snap: boolean;
+  /** Ask the plugin, once per spec, which of its tests are new. */
+  repeatNewTests: boolean;
 }
 
 /**
@@ -36,13 +38,17 @@ export interface ProbaraSettings {
  */
 export function parseSettings(value: unknown): ProbaraSettings | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
-  const { version, captureOutput, runCasesOnly, snap } = value as Record<string, unknown>;
+  const { version, captureOutput, runCasesOnly, snap, repeatNewTests } = value as Record<
+    string,
+    unknown
+  >;
   if (typeof version !== 'string' || version === '') return undefined;
   return {
     version,
     captureOutput: captureOutput === true,
     runCasesOnly: runCasesOnly === true,
     snap: snap === true,
+    repeatNewTests: repeatNewTests === true,
   };
 }
 
@@ -91,6 +97,8 @@ export interface BrowserAttachment {
     /** The base name of the file it was read from; none for a body. */
     source?: string;
     body: 'text' | 'bytes';
+    /** What the test printed, captured by the support file. */
+    output?: true;
   };
   /** The body of a `text` attachment. */
   text?: string;
@@ -118,11 +126,51 @@ export type ProbaraPayload =
       kind: 'test-context';
       file: string;
       titlePath: string[];
+    }
+  | {
+      /** Which tests of the spec Probara does not know yet. */
+      kind: 'new-tests';
+      file: string;
+      /** The describes and the title of each test of the spec that is to run. */
+      tests: string[][];
     };
 
 /** The answer of the plugin to `select`: whether the test that asked is in the run's selection. */
 export interface SelectionAnswer {
   selected: boolean;
+}
+
+/** The answer of the plugin to `new-tests`: nothing to repeat is `null`. */
+export interface RepeatsAnswer {
+  /** Whether each test of the question is new, in its order. */
+  isNew: boolean[];
+  plan: Omit<RepeatPlan, 'knownKeys'>;
+}
+
+/** What the plugin answered to `new-tests`, or `undefined` for nothing to repeat. */
+export function newTestsAnswerOf(value: unknown): RepeatsAnswer | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const { isNew, plan } = value as Partial<RepeatsAnswer>;
+  return Array.isArray(isNew) && Array.isArray(plan?.steps) && Array.isArray(plan.knownCases)
+    ? { isNew, plan }
+    : undefined;
+}
+
+/** How one attempt of a repeated test ended. */
+export type RepeatedAttempt = { passed: true } | { passed: false; message: string; stack?: string };
+
+/**
+ * What the browser leaves on a test it repeats: how each attempt so far ended, its hooks included.
+ * The Mocha events do not say it (an attempt that passed ends with `retry`, like a failed one).
+ */
+export interface RepeatMark {
+  attempts: RepeatedAttempt[];
+}
+
+/** The {@link RepeatMark} on a runnable, or `undefined` when its test was not repeated. */
+export function repeatMarkOf(info: { probara?: unknown } | undefined): RepeatMark | undefined {
+  const mark = info?.probara as Partial<RepeatMark> | null | undefined;
+  return Array.isArray(mark?.attempts) ? { attempts: mark.attempts } : undefined;
 }
 
 function isStringList(value: unknown): value is string[] {
@@ -146,6 +194,12 @@ export function payloadOf(value: unknown): ProbaraPayload | undefined {
     case 'test-context':
       return typeof payload.file === 'string' && isStringList(payload.titlePath)
         ? { kind: payload.kind, file: payload.file, titlePath: payload.titlePath }
+        : undefined;
+    case 'new-tests':
+      return typeof payload.file === 'string' &&
+        Array.isArray(payload.tests) &&
+        payload.tests.every(isStringList)
+        ? { kind: 'new-tests', file: payload.file, tests: payload.tests }
         : undefined;
     default:
       return undefined;

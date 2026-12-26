@@ -1,6 +1,6 @@
 /**
  * `@probara/core/metadata`: what a test process needs to speak about its test (the `probara.*`
- * metadata model and its recorder, case ids in titles, automation keys), without the modules that
+ * metadata model and its recorder, case ids in titles, automation keys, the rules of repeats), without the modules that
  * report, read the configuration or reach the network. An adapter's test-side helpers load this
  * entry, inside the test framework's module registry, rather than the whole library.
  */
@@ -20,6 +20,7 @@ export {
 export {
   applyMetadataMessage,
   CASE_ANNOTATION,
+  NO_REPEAT_ANNOTATION,
   emptyMetadata,
   readMetadataMessages,
   type AttemptMetadata,
@@ -34,3 +35,4 @@ export {
   type MetadataSink,
   type MetadataValues,
 } from './metadata-recorder.js';
+export { createRepeatRules, type RepeatPlan, type RepeatRules } from './repeat-rules.js';

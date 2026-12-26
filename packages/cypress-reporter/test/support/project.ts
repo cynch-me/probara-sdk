@@ -335,14 +335,14 @@ it('fails in the root suite', () => {
  * test can tell the reporter, with the failures a step's failure and an unfinished step produce.
  */
 export const HELPERS: Readonly<Record<string, string>> = {
-  'cypress/e2e/helpers.cy.js': `describe('Helpers', () => {
+  'cypress/e2e/helpers.cy.js': `describe('Helpers', { tags: ['@helpers', '@cart'] }, () => {
   before(() => {
     // A suite-level \`before\` runs with no test running: the reporter drops what it says, with one
     // warning, and never gives it to another test.
     probara.title('Never attributed to any test');
   });
 
-  it('says everything a helper can', () => {
+  it('says everything a helper can', { tags: '@fast' }, () => {
     probara
       .id('SHOP-12')
       .title('Adds an item')
@@ -395,7 +395,7 @@ export const HELPERS: Readonly<Record<string, string>> = {
     });
   });
 
-  it('writes to the console', () => {
+  it('writes to the console', { tags: ['@slow', '@SHOP-41', '@probara_no_repeat'] }, () => {
     console.log('a line of stdout');
     console.warn('a line of stderr');
     cy.wrap(1).should('equal', 1);

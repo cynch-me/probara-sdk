@@ -53,9 +53,25 @@ function display(): Record<string, string> {
   };
 }
 
-/** Nothing of the real environment (CI variables, PROBARA_*, CYPRESS_*) leaks in, but its X display. */
+/** Where Windows keeps the Cypress app and its temporary files: Cypress does not start without them. */
+function windowsFolders(): Record<string, string> {
+  return Object.fromEntries(
+    ['APPDATA', 'LOCALAPPDATA', 'USERPROFILE', 'SystemRoot', 'TEMP'].flatMap((name) => {
+      const value = process.env[name];
+      return value === undefined ? [] : [[name, value]];
+    }),
+  );
+}
+
+/** Nothing of the real environment (CI variables, PROBARA_*, CYPRESS_*) leaks in, but the machine's. */
 function childEnv(env: Record<string, string>): Record<string, string> {
-  return { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', ...display(), ...env };
+  return {
+    PATH: process.env.PATH ?? '',
+    HOME: process.env.HOME ?? '',
+    ...display(),
+    ...windowsFolders(),
+    ...env,
+  };
 }
 
 /**
@@ -148,8 +164,8 @@ async function installPackages(dir: string): Promise<void> {
   await mkdir(reporterDir);
   await cp(join(PACKAGE_DIR, 'package.json'), join(reporterDir, 'package.json'));
   await cp(join(PACKAGE_DIR, 'dist'), join(reporterDir, 'dist'), { recursive: true });
-  await symlink(CORE_DIR, join(dir, 'node_modules', '@probara', 'core'));
-  await symlink(CYPRESS_DIR, join(dir, 'node_modules', 'cypress'));
+  await symlink(CORE_DIR, join(dir, 'node_modules', '@probara', 'core'), 'junction');
+  await symlink(CYPRESS_DIR, join(dir, 'node_modules', 'cypress'), 'junction');
 }
 
 /**

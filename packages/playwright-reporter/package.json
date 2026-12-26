@@ -13,6 +13,10 @@
       "types": "./dist/test-context.d.ts",
       "default": "./dist/test-context.js"
     },
+    "./repeats": {
+      "types": "./dist/repeats-fixture.d.ts",
+      "default": "./dist/repeats-fixture.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [

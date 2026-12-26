@@ -31,8 +31,9 @@ describe('Cart', () => {
 | `probara.suite(path)`                    | The suite path of the case the report creates.                                                |
 | `probara.comment(text)`                  | A comment, written first in the notes of the result, before the error.                        |
 | `probara.ignore()`                       | Leaves this attempt out of the report.                                                        |
+| `probara.noRepeat()`                     | Runs the test once, even when it is [new](quarantine.md#repeat-new-tests).                    |
 | `probara.parameters(values)`             | Parameters shown with the result, merged by name.                                             |
-| `probara.tags(...tags)`                  | Tags of the case the report creates, accumulated.                                             |
+| `probara.tags(...tags)`                  | Tags of the case, accumulated ([tags](#tags)).                                                |
 | `probara.fields(values)`                 | Fields of the case the report creates (`severity`, `priority`, ...).                          |
 | `probara.link(url, name?)`               | A link shown with the result.                                                                 |
 | `probara.issue(id)`                      | An issue of the result, linked with [`issueUrlTemplate`](configuration.md).                   |
@@ -42,6 +43,24 @@ describe('Cart', () => {
 The metadata helpers return the helpers, so calls chain. `probara.attach()` returns the chain of
 its `cy.task()` when it attaches a `path` (see [attachments](attachments.md)); `probara.step()` returns
 nothing.
+
+## Tags
+
+A report describes a case only when it creates it, with one exception: a case that exists gets the tags it
+does not have. A report never removes a tag.
+
+The `tags` of a test and of its describes, the ones `@cypress/grep` reads, join those of
+`probara.tags()`, each once and without a leading `@`. No plugin and no support file is needed:
+
+```js
+describe('Cart', { tags: ['@checkout'] }, () => {
+  it('adds an item', { tags: '@smoke' }, () => {});
+});
+```
+
+A case id (`@SHOP-41`) is not a tag of the case. A tag has at most 80 characters, and a report sends at
+most 50 for a case: the rest is cut, with one warning. A case that has 50 gets no more, and a report from
+a fork adds none to a case that exists.
 
 ## What is different in a Cypress run
 

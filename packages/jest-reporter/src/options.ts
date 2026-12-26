@@ -1,4 +1,6 @@
 /** The reporter's options: core's, plus the settings only a Jest reporter has. */
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
 import {
   resolveAdapterSetup,
   resolveBooleanSetting,
@@ -7,7 +9,9 @@ import {
   type AdapterSetup,
   type ProbaraOptions,
   type RuntimeOptions,
+  type UploadOptions,
 } from '@probara/core';
+import type { JestGlobalConfig } from './outcome.js';
 import { VERSION } from './version.js';
 
 /** Sent first in the User-Agent. */
@@ -66,13 +70,36 @@ export interface Setup extends AdapterSetup {
   warnings: string[];
 }
 
+/** What the upload says of Jest: its version, when the project can load it, and its shard. */
+function uploadOf(rootDir: string, { shard }: JestGlobalConfig): UploadOptions {
+  let framework = 'jest';
+  try {
+    const manifest: unknown = createRequire(join(rootDir, 'package.json'))('jest/package.json');
+    const { version } = manifest as { version?: unknown };
+    if (typeof version === 'string') framework = `jest ${version}`;
+  } catch {
+    // Jest is installed under another name, or runs from elsewhere: its version is not known.
+  }
+  const { shardIndex, shardCount } = shard ?? {};
+  return {
+    framework,
+    ...(typeof shardIndex === 'number' && typeof shardCount === 'number'
+      ? { shard: `${String(shardIndex)}/${String(shardCount)}` }
+      : {}),
+  };
+}
+
 /**
  * The core options of a run: the reporter options, with `rootDir` defaulting to `rootDir` (the
  * directory jest-junit's paths are relative to: the real path of the working directory), the
  * reporter's client name, and a logger on stderr (stdout belongs to Jest's own reporters). An option
  * it does not know is left out with a warning.
  */
-export function resolveSetup(options: ProbaraJestOptions, rootDir: string): Setup {
+export function resolveSetup(
+  options: ProbaraJestOptions,
+  rootDir: string,
+  globalConfig: JestGlobalConfig = {},
+): Setup {
   const {
     keyIncludesFile: keyOption,
     captureOutput: captureOption,
@@ -109,6 +136,7 @@ export function resolveSetup(options: ProbaraJestOptions, rootDir: string): Setu
   const setup = resolveAdapterSetup(core, {
     rootDir,
     clientName: CLIENT_NAME,
+    upload: uploadOf(rootDir, globalConfig),
     adapterProblems: [
       keyIncludesFile.problem,
       captureOutput.problem,

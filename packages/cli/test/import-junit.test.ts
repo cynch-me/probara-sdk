@@ -563,6 +563,32 @@ describe('probara import junit: flags, environment and precedence', () => {
     expect(names).toContain('system-err.txt');
   });
 
+  it('sends what a failed test printed, without --attach-output', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'probara-cli-'));
+    await writeFile(
+      join(dir, 'out.xml'),
+      `<testsuite>
+        <testcase classname="Cart" name="pays"><failure message="declined"/>
+          <system-out>Opening the cart
+[[ATTACHMENT|gone.png]]
+</system-out><system-err>Declined</system-err></testcase>
+        <testcase classname="Cart" name="adds"><system-out>adding</system-out></testcase>
+        <testcase classname="Cart" name="ships"><failure message="first"/>
+          <rerunFailure message="second"><system-out>second run</system-out></rerunFailure>
+          <system-out>first run</system-out></testcase>
+      </testsuite>`,
+    );
+    await importJunit([join(dir, 'out.xml')]);
+    await rm(dir, { recursive: true, force: true });
+
+    expect(entries().map(({ status, attempt, output }) => [status, attempt, output])).toEqual([
+      ['failed', undefined, 'Opening the cart\nDeclined'],
+      ['passed', undefined, undefined],
+      ['failed', 1, 'first run'],
+      ['failed', 2, 'second run'],
+    ]);
+  });
+
   it('reads the dialect from --dialect instead of detecting it', async () => {
     await importJunit(['playwright/junit.xml', '--dialect', 'generic', '--no-attachments']);
 
@@ -968,27 +994,25 @@ describe('probara import junit: exit codes of reporting failures', () => {
     });
   });
 
-  it('never exits 3 in a dry run, even for the Vitest 5 unhandled errors it left out', async () => {
+  it('exits 3 in a dry run too for the Vitest 5 unhandled errors it left out', async () => {
     await withUnhandledOnly(async (dir) => {
       const dryRun = await cli(
         ['import', 'junit', 'unhandled.xml', '--dry-run', '--fail-on-failed-tests'],
         { env: configuredEnv(fake.baseUrl), cwd: dir },
       );
 
-      expect(dryRun.exitCode).toBe(0);
-      // The dry run still names what it left out, and sends nothing.
+      expect(dryRun.exitCode).toBe(3);
       expect(dryRun.stderr).toContain('unhandled.xml: left out 1 unhandled error');
-      expect(dryRun.stderr).not.toContain('Exit 3');
+      expect(dryRun.stderr).toContain('Exit 3: 1 unhandled error left out');
       expect(dryRun.stdout).toContain('Total: 1 result from 1 file');
-      expect(fake.requests).toHaveLength(0);
+      expect(fake.reports()).toHaveLength(0);
     });
     const fixture = await importJunit([
       'vitest/junit-5.0.3.xml',
       '--dry-run',
       '--fail-on-failed-tests',
     ]);
-    expect(fixture.exitCode).toBe(0);
-    expect(fixture.stderr).not.toContain('Exit 3');
+    expect(fixture.exitCode).toBe(3);
   });
 
   it('still exits 3 with PROBARA_ENABLED=false for the Vitest 5 unhandled errors it left out, sending nothing', async () => {

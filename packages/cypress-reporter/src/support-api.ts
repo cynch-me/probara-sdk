@@ -31,6 +31,7 @@ import {
   type BrowserLine,
   type ProbaraSettings,
 } from './browser-message.js';
+import { installNewTests, type NewTestRepeats, type RunnerSuite } from './support-new-tests.js';
 import { installSnapCommand } from './support-snap.js';
 
 /** A file for `probara.attach()`: a file on disk, or content in memory. */
@@ -61,6 +62,8 @@ export interface ChainOptions {
 export interface CypressChain {
   task(name: string, payload: unknown, options?: ChainOptions): CypressChain;
   then<R>(callback: (subject: unknown) => R, options?: ChainOptions): CypressChain;
+  /** What Cypress holds of the run, such as the `runnable` that is running. */
+  state?(key: string): unknown;
   /** The document of the page under test: what `cy.probaraSnap` holds still. */
   document?(options?: ChainOptions): CypressChain;
   /** Cypress's own screenshot, which `cy.probaraSnap` takes its capture with. */
@@ -81,6 +84,8 @@ export interface CypressBrowser {
   version?: string | undefined;
   /** The browser the run uses. */
   browser?: { name?: string | undefined; version?: string | undefined } | undefined;
+  /** The Mocha of the spec. */
+  mocha?: { getRootSuite(): RunnerSuite | undefined } | undefined;
   /** Where a support file adds its commands. */
   Commands?: { add(name: string, command: (...args: unknown[]) => unknown): void } | undefined;
 }
@@ -133,9 +138,14 @@ export interface Probara {
   comment(comment: string): Probara;
   /** Leaves this attempt out: it is not reported. */
   ignore(): Probara;
+  /**
+   * The test runs once, even when Probara does not know it yet and the project repeats new tests:
+   * for a test that cannot run twice.
+   */
+  noRepeat(): Probara;
   /** Parameters shown with the result, merged by name. Never part of the automation key. */
   parameters(parameters: ProbaraValues): Probara;
-  /** Tags of the case the report creates, accumulated. */
+  /** Tags of the case, accumulated: a case that exists gets the ones it does not have. */
   tags(...tags: string[]): Probara;
   /** Fields of the case the report creates, merged by name. */
   fields(fields: ProbaraValues): Probara;
@@ -336,7 +346,11 @@ export function identityOf(context: SupportContext): BrowserIdentity {
  * ask for it when they are called, so a plugin that wrote `config.expose` after the support file
  * loaded is still a run that reports.
  */
-export function createProbara(context: SupportContext, settings: SettingsSource): Probara {
+export function createProbara(
+  context: SupportContext,
+  settings: SettingsSource,
+  onMessage?: (message: MetadataMessage) => void,
+): Probara {
   /** The steps running now: a stack, because Cypress runs the body of a step synchronously. */
   const steps: string[] = [];
   /** The warnings already sent: one per message, however many tests repeat it. */
@@ -389,6 +403,7 @@ export function createProbara(context: SupportContext, settings: SettingsSource)
   const recorder = createMetadataRecorder(
     (message: MetadataMessage) => {
       send({ ...identityOf(context), type: 'message', message });
+      onMessage?.(message);
     },
     (message) => {
       warn(message);
@@ -464,6 +479,12 @@ export function createProbara(context: SupportContext, settings: SettingsSource)
     ignore() {
       guarded('ignore', () => {
         recorder.ignore();
+      });
+      return probara;
+    },
+    noRepeat() {
+      guarded('noRepeat', () => {
+        recorder.noRepeat();
       });
       return probara;
     },
@@ -692,6 +713,7 @@ export function installOutputCapture(context: SupportContext, send: OutputSend):
               name: ATTACHMENTS[stream],
               contentType: 'text/plain',
               body: 'text',
+              output: true,
             },
             text,
           });
@@ -761,7 +783,8 @@ export function installSupport(context: SupportContext): void {
       found ??= readSettings(context);
       return found;
     };
-    context.publish(createProbara(context, settings));
+    let repeats: NewTestRepeats | undefined;
+    context.publish(createProbara(context, settings, (message) => repeats?.told(message)));
     installSnapCommand(context, settings, identityOf);
     /** What the settings ask for, turned on once, wherever they are first read. */
     let turned = false;
@@ -774,6 +797,12 @@ export function installSupport(context: SupportContext): void {
       // The cases of the run are asked for per test: Cypress freezes what it exposes to the browser
       // when `setupNodeEvents` returns, and they can only be read after that (see `browser-message`).
       if (known.runCasesOnly) installSelection(context, isSelected);
+      if (known.repeatNewTests) {
+        repeats = installNewTests(context, (message) => {
+          const line: BrowserLine = { ...identityOf(context), type: 'warning', message };
+          context.cy()?.task('probara', { kind: 'line', line }, { log: false });
+        });
+      }
     };
     /** Whether the warning of a spec with no plugin was said: once, however many hooks run. */
     let said = false;

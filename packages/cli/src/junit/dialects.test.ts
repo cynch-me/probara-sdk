@@ -49,7 +49,7 @@ describe('every fixture', () => {
       ),
     );
 
-  it.each(files.map((file) => [file.slice(FIXTURES_DIR.length), file]))(
+  it.each(files.map((file) => [file.slice(FIXTURES_DIR.length).replaceAll('\\', '/'), file]))(
     '%s is detected and converts into sendable results',
     (name, file) => {
       const { dialect, results, warnings } = convert(file, { attachOutput: true });
@@ -309,20 +309,26 @@ describe('playwright', () => {
     ).toHaveLength(2);
   });
 
-  it('builds the same keys with retries, and notes the attempts', () => {
+  it('builds the same keys with retries, with a result per attempt', () => {
     const retries = fixturePath('playwright', 'junit-include-retries.xml');
-    const { results } = convert(retries);
-    expect(results.map(keyOf)).toEqual(convert(file).results.map(keyOf));
+    const { results, finals } = convert(retries);
+    expect(finals.map(keyOf)).toEqual(convert(file).results.map(keyOf));
 
-    const flaky = find(results, 'login.spec.js > login > is flaky and passes on retry');
-    expect(flaky.status).toBe('passed');
-    expect(flaky.notes).toMatch(/^Passed after 1 failed attempt\./);
-    expect(flaky.notes).toContain('expect(received).toBe(expected) // Object.is equality');
+    const attemptsOf = (key: string) => results.filter((result) => keyOf(result) === key);
+    const [first, second] = attemptsOf('login.spec.js > login > is flaky and passes on retry');
+    expect(first).toMatchObject({ status: 'failed', attempt: 1 });
+    expect(entryOf(first as TestResultInput).error?.message).toContain('expect(received)');
+    expect(second).toMatchObject({ status: 'passed', attempt: 2 });
+    expect(finals).toContain(second);
 
-    const failed = find(results, 'login.spec.js > login > rejects a wrong password');
-    expect(failed).toMatchObject({ status: 'failed', notes: 'Failed in all 2 attempts.' });
+    const failed = attemptsOf('login.spec.js > login > rejects a wrong password');
+    expect(failed).toMatchObject([
+      { status: 'failed', attempt: 1 },
+      { status: 'failed', attempt: 2 },
+    ]);
     // The retry's error context sits inside its attempt: still attached.
-    expect(failed.attachments).toHaveLength(2);
+    expect(failed[0]?.attachments).toHaveLength(2);
+    expect(failed[1]).not.toHaveProperty('attachments');
   });
 });
 
@@ -377,18 +383,26 @@ describe('surefire', () => {
     ).toBe('PRB-12');
   });
 
-  it('notes flaky and rerun attempts', () => {
+  it('has a result per attempt of a flaky and of a rerun test', () => {
     const results = reports('surefire-reports-rerun');
+    const attemptsOf = (key: string) => results.filter((result) => keyOf(result) === key);
 
-    const flaky = find(results, 'me.probara.fixture.FlakyTest > passesOnTheSecondAttempt');
-    expect(flaky.status).toBe('passed');
-    expect(flaky.notes).toBe(
-      'Passed after 1 failed attempt.\n\nFirst failure: fails on the first attempt only ==> expected: <true> but was: <false>',
-    );
-    expect(find(results, 'me.probara.fixture.LoginTest > rejectsAWrongPassword')).toMatchObject({
-      status: 'failed',
-      notes: 'Failed in all 3 attempts.',
-    });
+    expect(attemptsOf('me.probara.fixture.FlakyTest > passesOnTheSecondAttempt')).toMatchObject([
+      {
+        status: 'failed',
+        attempt: 1,
+        error: {
+          message: 'fails on the first attempt only ==> expected: <true> but was: <false>',
+          type: 'org.opentest4j.AssertionFailedError',
+        },
+      },
+      { status: 'passed', attempt: 2 },
+    ]);
+    expect(attemptsOf('me.probara.fixture.LoginTest > rejectsAWrongPassword')).toMatchObject([
+      { status: 'failed', attempt: 1, durationMs: expect.any(Number) as number },
+      { status: 'failed', attempt: 2 },
+      { status: 'failed', attempt: 3 },
+    ]);
   });
 
   it('attaches per-test output on request', () => {
@@ -454,6 +468,49 @@ describe('gotestsum', () => {
     expect(
       find(results, 'example.com/probarafixture/auth > TestLogin > skipped_subtest').notes,
     ).toBe('Skipped: not implemented yet');
+  });
+
+  const goReport = (...testcases: [name: string, output?: string][]) =>
+    junitToResults(
+      `<testsuites><testsuite name="p" tests="${testcases.length}" failures="${testcases.filter(([, output]) => output !== undefined).length}">
+<properties><property name="go.version" value="go1.26.1"/></properties>
+${testcases
+  .map(
+    ([name, output]) =>
+      `<testcase classname="p" name="${name}" time="0.01">${output === undefined ? '' : `<failure message="Failed" type="">=== RUN   ${name}&#xA;${output}--- FAIL: ${name} (0.00s)&#xA;</failure>`}</testcase>`,
+  )
+  .join('\n')}
+</testsuite></testsuites>`,
+      { filePath: 'go.xml' },
+    ).finals.map((result) => [keyOf(result), result.status]);
+  const SUB = '    p_test.go:5: sub broke&#xA;';
+
+  // The output of each test is what `go test -json` of Go 1.26.1 says is its own.
+  it.each([
+    ['an error of its own', '    p_test.go:6: parent broke&#xA;'],
+    ['a panic', 'panic: boom [recovered, repanicked]&#xA;&#xA;goroutine 18 [running]:&#xA;'],
+  ])('keeps a parent that failed with %s although a subtest failed too', (_name, output) => {
+    expect(goReport(['T/sub', SUB], ['T', output])).toEqual([
+      ['p > T > sub', 'failed'],
+      ['p > T', 'failed'],
+    ]);
+  });
+
+  it('keeps every level that failed by itself, and drops one that failed for its subtests', () => {
+    const leaf = '    p_test.go:14: leaf broke&#xA;';
+    const mid = '    p_test.go:15: mid broke&#xA;';
+    expect(goReport(['T/mid/leaf', leaf], ['T/mid', mid], ['T', ''])).toEqual([
+      ['p > T > mid > leaf', 'failed'],
+      ['p > T > mid', 'failed'],
+    ]);
+  });
+
+  it('takes a parent that passed when it ran again for passed', () => {
+    const own = '    p_test.go:6: parent broke&#xA;';
+    expect(goReport(['T/sub', SUB], ['T', own], ['T/sub'], ['T'])).toEqual([
+      ['p > T > sub', 'passed'],
+      ['p > T', 'passed'],
+    ]);
   });
 
   it('uses the short package names when gotestsum writes them', () => {

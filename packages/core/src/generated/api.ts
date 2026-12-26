@@ -32,7 +32,7 @@ export interface paths {
         put?: never;
         /**
          * Submit a CI report
-         * @description One call per batch of automated results. `run` either names an open run of the project to reuse (`{ ulid, source? }`) or creates one (`{ name, description?, environmentId? | environment?, milestoneId? | milestone?, plan?, configurationUlids? | configurations?, tags?, source? }`), each field with its rule on `POST /projects/{projectId}/runs`; a created run's `plan` seeds it with the plan's selected cases (each untested until a result arrives for it; a plan with no selected cases is a 422), and reported cases join them. Each reference takes one form: `environmentId` or `environment`, `milestoneId` or `milestone`, `planUlid` or `plan`, `configurationUlids` or `configurations`; both forms of one reference is a 422. The name forms serve CI tools whose app token cannot look ULIDs up: `milestone` and `plan` take a display id (`M-<n>`, `PLAN-<n>`) or an exact name, `configurations` takes `{ group, name }` pairs, all among the live rows of the project; an unknown one is a 422 (`validation_failed`, `details.field` naming it, `details.code` `unknown_reference`) and nothing is written. `source` is the run's CI source (branch, commit, build URL — the rules of `POST /projects/{projectId}/runs`): a created run stores it, and a reused run takes it only while it has none, so the first source wins and none is ever overwritten. Parallel GitHub Actions jobs share one run: a created run whose `source` has `provider: github_actions`, a `repository` and a `ciRunId` is the run of that repository, CI run and attempt (`ciRunAttempt`, 1 when omitted) — the first job creates it, every other job appends to it, even when they arrive at the same time. It stays open until the final job sends `options.close: true` (with `results` empty when that job has none) or closes it with `POST /runs/{runUlid}/close`; a job reporting after that is refused with 409 `ci_run_closed` (`details.runUlid`), nothing written. Another attempt starts its own run. Each of the 1–500 `results` is matched to a test case by `caseDisplayId` (authoritative when present; a case without an automation key adopts the entry's key when no other case holds it) or else by `automationKey`. An unknown key that comes with a `title` creates the case under `suitePath` beneath `options.suiteUlid` (or the project root) unless `options.createMissingCases` is false; entries sharing a new key create one case. A matched archived case is restored and records the result. A case matched by key whose entry has a `suitePath` is moved there (beneath `options.suiteUlid` or the project root) when it sits elsewhere, unless `options.createMissingCases` is false; a case matched by `caseDisplayId`, or managed by a Git sync, keeps its suite. Every matched entry appends one result; the run case keeps the last outcome. An entry may also carry `parameters`, a `steps` tree and `links` (absolute `http:`/`https:` URLs only): all are stored with its result and answered on `GET /runs/{runUlid}/results/{resultUlid}` (`parameters`, `resultSteps`, `links`), never echoed in this response. Its `case` (description, tags, fields by name, steps) applies only when the entry creates the case — the first entry of a new key — so a report never changes the content of an existing case; a field it cannot resolve is skipped and listed in the response `warnings`. `options.assignFailedTo` (member emails) assigns every run case this report leaves `failed` and that has no assignee, round-robin in the order given (the round-robin starts again with the first member in every report), in the same transaction as the results; it never overwrites an assignee. An email that is not an active member whose role can execute runs and who can access the project (a custom role is skipped) is counted in the first item of `warnings`, which never names which emails failed; it never fails the report. `results[i]` in the response answers `results[i]` of the request; unmatched entries carry a `reason` and record nothing. All writes commit atomically. Each recorded result counts toward the API result quota (409 `api_result_limit_exceeded`, nothing written). The run is never auto-completed, so larger suites can be sent in chunks to the same run; `options.close: true` closes it. Send an `Idempotency-Key` so a retried batch is replayed instead of recorded twice. Concurrent reports into the same run (parallel CI shards) are reconciled at commit: each commits against the run as it is then, so no case is added to the run twice, appended positions never collide, two shards creating the same new key share one case, and a run closed or aborted meanwhile answers 409 `conflict` with nothing written.
+         * @description One call per batch of automated results. `run` either names an open run of the project to reuse (`{ ulid, source? }`) or creates one (`{ name, description?, environmentId? | environment?, milestoneId? | milestone?, plan?, configurationUlids? | configurations?, tags?, source? }`), each field with its rule on `POST /projects/{projectId}/runs`; a created run's `plan` seeds it with the plan's selected cases (each untested until a result arrives for it; a plan with no selected cases is a 422), and reported cases join them. Each reference takes one form: `environmentId` or `environment`, `milestoneId` or `milestone`, `planUlid` or `plan`, `configurationUlids` or `configurations`; both forms of one reference is a 422. The name forms serve CI tools whose app token cannot look ULIDs up: `milestone` and `plan` take a display id (`M-<n>`, `PLAN-<n>`) or an exact name, `configurations` takes `{ group, name }` pairs, all among the live rows of the project; an unknown one is a 422 (`validation_failed`, `details.field` naming it, `details.code` `unknown_reference`) and nothing is written. `source` is the run's CI source (branch, commit, build URL — the rules of `POST /projects/{projectId}/runs`): a created run stores it, and a reused run takes it only while it has none, so the first source wins and none is ever overwritten. Parallel GitHub Actions jobs share one run: a created run whose `source` has `provider: github_actions`, a `repository` and a `ciRunId` is the run of that repository, CI run and attempt (`ciRunAttempt`, 1 when omitted) — the first job creates it, every other job appends to it, even when they arrive at the same time. `options.close: true` (with `results` empty when a job has none) closes it, and a later report with results or an `upload` opens it again (`run.reopened`); a job reporting after `POST /runs/{runUlid}/close` or an abort is refused with 409 `ci_run_closed` (`details.runUlid`), nothing written. Another attempt starts its own run. Each of the 1–500 `results` is matched to a test case by `caseDisplayId` (authoritative when present; a case without an automation key adopts the entry's key when no other case holds it) or else by `automationKey`. An unknown key that comes with a `title` creates the case under `suitePath` beneath `options.suiteUlid` (or the project root) unless `options.createMissingCases` is false; entries sharing a new key create one case. A matched archived case is restored and records the result. A case matched by key whose entry has a `suitePath` is moved there (beneath `options.suiteUlid` or the project root) when it sits elsewhere, unless `options.createMissingCases` is false; a case matched by `caseDisplayId`, or managed by a Git sync, keeps its suite. Every matched entry appends one result; the run case keeps the last outcome. An entry may also carry `parameters`, a `steps` tree and `links` (absolute `http:`/`https:` URLs only): all are stored with its result and answered on `GET /runs/{runUlid}/results/{resultUlid}` (`parameters`, `resultSteps`, `links`), never echoed in this response. Its `case` (description, tags, fields by name, steps) applies only when the entry creates the case — the first entry of a new key — so a report never changes the content of an existing case; a field it cannot resolve is skipped and listed in the response `warnings`. `options.assignFailedTo` (member emails) assigns every run case this report leaves `failed` and that has no assignee, round-robin in the order given (the round-robin starts again with the first member in every report), in the same transaction as the results; it never overwrites an assignee. An email that is not an active member whose role can execute runs and who can access the project (a custom role is skipped) is counted in the first item of `warnings`, which never names which emails failed; it never fails the report. `results[i]` in the response answers `results[i]` of the request; unmatched entries carry a `reason` and record nothing. All writes commit atomically. Each recorded result counts toward the API result quota (409 `api_result_limit_exceeded`, nothing written). The run is never auto-completed, so larger suites can be sent in chunks to the same run; `options.close: true` closes it. Send an `Idempotency-Key` so a retried batch is replayed instead of recorded twice. Concurrent reports into the same run (parallel CI shards) are reconciled at commit: each commits against the run as it is then, so no case is added to the run twice, appended positions never collide, two shards creating the same new key share one case, and a run closed or aborted meanwhile answers 409 `conflict` with nothing written.
          */
         post: operations["submitReport"];
         delete?: never;
@@ -185,6 +185,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectId}/stability/ci-known-tests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the tests the project already knows
+         * @description Answers the tests with results on a stable branch, so a reporter can repeat the ones that are new. Needs `runs.execute`.
+         */
+        get: operations["listStabilityCiKnownTests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/stability/ci-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read which failures must not block CI
+         * @description Answers the tests quarantined for this repository, environment, variant and configurations, and the settings for repeating new tests. Page with `cursor` until `nextCursor` is null. A caller that cannot read it must keep the original result. Needs `runs.execute`.
+         */
+        post: operations["readStabilityCiPolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/stability/fork-credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Exchange the GitHub token of a forked pull request
+         * @description Lets a GitHub Actions job of a pull request from a fork, which has no secrets, report its results. Probara asks GitHub whether the `GITHUB_TOKEN` belongs to one repository connected to the project and whether the workflow run is running now for a pull request from another repository. The credential lasts at most six hours and only reads the quarantine policy and the known tests and sends reports, for this project and this workflow run attempt. Its reports never change the state of a test nor create test cases. Needs no Probara key and the project setting `acceptForkUploads`.
+         */
+        post: operations["createStabilityForkCredential"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs/{runUlid}/case-keys": {
         parameters: {
             query?: never;
@@ -269,14 +329,908 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        ApiErrorCode: "validation_failed" | "invalid_json" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "service_unavailable" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "payload_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "tracker_token_rejected" | "tracker_permission_denied" | "tracker_issue_not_found" | "tracker_rate_limited" | "tracker_unavailable" | "tracker_address_refused" | "tracker_rejected" | "tracker_issue_already_linked" | "tracker_issue_creation_in_progress" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "slack_app_not_configured" | "slack_install_state_invalid" | "slack_install_rejected" | "slack_unavailable" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable" | "waitlist_required" | "password_login_disabled" | "linear_integration_not_found" | "gitlab_integration_not_found" | "bitbucket_integration_not_found" | "azure_devops_integration_not_found" | "linear_issue_creation_in_progress" | "gitlab_issue_creation_in_progress" | "bitbucket_issue_creation_in_progress" | "azure_devops_work_item_creation_in_progress" | "linear_unreachable" | "gitlab_unreachable" | "bitbucket_unreachable" | "azure_devops_unreachable" | "linear_issue_rejected" | "gitlab_token_rejected" | "gitlab_project_not_found" | "gitlab_issue_not_found" | "bitbucket_token_rejected" | "bitbucket_repository_outside_workspace" | "bitbucket_repository_not_found" | "bitbucket_issue_tracker_disabled" | "bitbucket_issue_not_found" | "azure_devops_token_rejected" | "azure_devops_project_not_found" | "azure_devops_work_item_rejected" | "azure_devops_work_item_not_found" | "custom_integration_issue_creation_in_progress" | "custom_integration_rejected" | "custom_integration_answer_invalid" | "custom_integration_unreachable" | "scm_integration_disabled" | "gitlab_unavailable" | "azure_devops_unavailable" | "bitbucket_unavailable" | "github_repository_not_linked" | "github_commit_not_found" | "no_code_mapping" | "codeowners_not_found" | "invalid_reporter" | "reporter_required";
+        ApiTokenUserRef: {
+            /** @enum {string} */
+            kind: "api_token";
+            ulid: string;
+            /** @description The token’s current label. */
+            name: string;
+            /**
+             * @description The CI reporter app of an organization app token; null for a personal API token.
+             * @enum {string|null}
+             */
+            app: "cli" | "playwright" | "jest" | "cypress" | "vitest" | "cucumber" | null;
+        };
+        CaseAssigneeForPlan: {
+            caseUlid: string;
+            assigneeUlid: string;
+        };
+        CommitResultAttachmentsInput: {
+            attachments: components["schemas"]["ResultAttachmentCommitItem"][];
+        };
+        CommitResultAttachmentsResponse: {
+            attachments: components["schemas"]["ResultAttachmentResponse"][];
+        };
+        CreateRunInput: {
+            name: string;
+            /** @description The description as Markdown: paragraphs, headings, lists, task lists, tables, links and images (`![alt](attachment:<ULID>)`). At most 2000 characters of plain text. Send `description` or `descriptionDocument`, not both; `null` clears the description. */
+            description?: string | null;
+            /** @description The description as its versioned rich-text document (`type: "doc"`), the lossless form the web app edits. Send `descriptionDocument` or `description`, not both; `null` clears the description. */
+            descriptionDocument?: ({
+                /** @enum {string} */
+                type: "doc";
+            } & {
+                [key: string]: unknown;
+            }) | null;
+            environmentId?: string | null;
+            /** @description The environment by name, for CI tools: it is matched by name, ignoring case, and then by slug against the live environments of the project, and one is created when none matches. The name needs at least one letter or digit (a-z, 0-9). Not together with `environmentId`. */
+            environment?: string | null;
+            defaultAssigneeUlid?: string | null;
+            caseUlids?: string[];
+            caseAssignees?: components["schemas"]["CaseAssigneeForPlan"][];
+            startedAt?: number;
+            milestoneId?: string | null;
+            /** @description The milestone to link, by reference: a display id `M-<n>`, or else the exact (case-sensitive) name of a milestone of the project. A value shaped like a display id is only ever read as one. Deleted milestones never match; an unknown one is a 422 naming `milestone`. Not together with `milestoneId`. */
+            milestone?: string;
+            customFieldValues?: components["schemas"]["PutCustomFieldValuesEntry"][];
+            planUlid?: string;
+            /** @description The test plan to link, by reference: a display id `PLAN-<n>`, or else the exact (case-sensitive) name of a test plan of the project. A value shaped like a display id is only ever read as one. Deleted plans never match; an unknown one is a 422 naming `plan`. Same effect as `planUlid`, and not together with it. */
+            plan?: string;
+            tags?: string[] | null;
+            configurationUlids?: string[];
+            /** @description Configuration values to tag the run with, by name: `group` is the exact (case-sensitive) name of a configuration group of the project and `name` the exact name of a value in it. At most 20, each group at most once. Deleted groups and values never match; an unknown one is a 422 naming `configurations`. Not together with `configurationUlids`. */
+            configurations?: {
+                group: string;
+                name: string;
+            }[];
+            /** @description Where the run came from, every field optional. `repository` is `owner/name`, with nested groups when the host has them; with `provider: github_actions` it is exactly `owner/name` and the commit is a 7–40 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only. */
+            source?: {
+                /** @enum {string|null} */
+                provider?: "github_actions" | "gitlab_ci" | "circleci" | "azure_pipelines" | "jenkins" | "bitbucket_pipelines" | "buildkite" | "travis_ci" | "teamcity" | "aws_codebuild" | "google_cloud_build" | "drone" | "semaphore" | "bamboo" | "evergreen" | "other" | null;
+                repository?: string | null;
+                branch?: string | null;
+                commit?: string | null;
+                commitAuthor?: string | null;
+                pullRequestNumber?: number | null;
+                workflow?: string | null;
+                ciRunId?: string | null;
+                ciRunAttempt?: number | null;
+                ciJob?: string | null;
+                /** Format: uri */
+                buildUrl?: string | null;
+            } | null;
+            /** @description true allows creating the run without cases, for CI tools that report results into it later; cases from caseUlids or planUlid are still added. Request-only: not stored. */
+            automated?: boolean;
+        };
+        CreateSnapBuildRequest: {
+            /** @default default */
+            name?: string;
+            commit: string;
+            branch: string;
+            baseBranch?: string;
+            pullRequestNumber?: number;
+            ciProvider?: string;
+            ciNonce?: string;
+            shard?: components["schemas"]["SnapShardDeclaration"];
+            runUlid?: string;
+            /** @description The merge base of the head commit and its base branch, then its ancestors, closest first. Probara picks the baseline build among them. */
+            parentCommits?: string[];
+            files: {
+                sha256: string;
+            }[];
+        };
+        CreateSnapBuildResponse: {
+            build: components["schemas"]["SnapBuildResponse"];
+            /** @description The shard this upload finalizes. */
+            shardUlid: string;
+            /** @description Digests Probara does not hold yet; upload each before finalizing the shard. */
+            missingFiles: string[];
+        };
+        CreateStabilityForkCredentialInput: {
+            /** @description The code of the project, such as `SHOP`. */
+            projectCode: string;
+            /** @description The `GITHUB_RUN_ID` of the job. */
+            workflowRunId: string;
+            /** @description The `GITHUB_TOKEN` of the job. Probara checks it with GitHub and never stores it. */
+            githubToken: string;
+        };
         ErrorResponse: {
             error: {
-                /** @enum {string} */
-                code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
+                code: components["schemas"]["ApiErrorCode"];
                 message: string;
                 details?: unknown;
             };
         };
+        FinalizeSnapBuildByNonceRequest: {
+            /** @default default */
+            name?: string;
+            ciNonce: string;
+        };
+        FinalizeSnapShardRequest: {
+            screenshots: components["schemas"]["SnapScreenshotInput"][];
+        };
+        GherkinSyncCaseOutcome: {
+            /** @enum {string} */
+            action: "created" | "updated" | "moved" | "restored" | "archived" | "unchanged";
+            automationKey: string;
+            /** @description The case's key before a move; null for every other action. */
+            previousAutomationKey: string | null;
+            /** @description Null for a case a dry run would create. */
+            caseUlid: string | null;
+            /** @description Null for a case a dry run would create. */
+            caseDisplayId: string | null;
+            path: string;
+            /** @description Null for an archived case. */
+            line: number | null;
+        };
+        GherkinSyncExamples: {
+            name?: string;
+            header: string[];
+            rows: string[][];
+        };
+        GherkinSyncFeature: {
+            /** @description Repository-relative POSIX path of the `.feature` file, such as `features/checkout/pay.feature`: no leading `/`, no `\`, no empty, `.` or `..` segment, ending in `.feature`, at most 1000 characters. */
+            path: string;
+            name: string;
+            description?: string;
+            /** @description Tag names written on the feature, inherited by every scenario. */
+            tags: string[];
+            scenarios: components["schemas"]["GherkinSyncScenario"][];
+        };
+        GherkinSyncInput: {
+            /** @description The globs the client matched files with, such as `features/**\/*.feature`. Every feature's path must match one (422 otherwise). Only synced cases whose file matches the scope are archived when the sync does not include their scenario; synced cases outside it are left untouched. */
+            scope: string[];
+            /** @description Suite the feature suites are created under; the project root when absent. */
+            suiteUlid?: string;
+            /** @description Compute and return the outcome without writing anything. */
+            dryRun?: boolean;
+            features: components["schemas"]["GherkinSyncFeature"][];
+        };
+        GherkinSyncResponse: {
+            dryRun: boolean;
+            summary: {
+                created: number;
+                updated: number;
+                moved: number;
+                restored: number;
+                archived: number;
+                unchanged: number;
+            };
+            /** @description One entry per scenario sent, then one per archived case. */
+            cases: components["schemas"]["GherkinSyncCaseOutcome"][];
+        };
+        GherkinSyncScenario: {
+            /** @description The scenario's automation key: `<path> > <Feature name> > <Scenario name>`, built with key v1 (`buildAutomationKey` in `@probara/core`). A Scenario Outline has one key, without its Examples values. Two scenarios of one sync with the same key are refused with 422. */
+            automationKey: string;
+            name: string;
+            /** @description Line of the `Scenario:` keyword in the file. */
+            line: number;
+            description?: string;
+            /** @description Tag names written on the scenario, without the `@`. `probara:<case display ID>` binds the scenario to that case of the project, whatever its automation key, and is not stored as a tag. */
+            tags: string[];
+            /** @description The `Rule:` the scenario is written under: a suite below its feature suite. */
+            rule?: {
+                name: string;
+                tags: string[];
+            };
+            /** @description The Background steps that run before the scenario (the feature one, then the rule one): the case's preconditions. */
+            background?: components["schemas"]["GherkinSyncStep"][];
+            steps: components["schemas"]["GherkinSyncStep"][];
+            /** @description The Examples tables of a Scenario Outline; absent for a plain Scenario. Their headers and rows become one group parameter named `Examples`: the union of the headers in first-seen order, every row in order, a missing cell empty. A single-column table becomes a single parameter instead. A table set the parameter rules cannot hold refuses the scenario with 422. */
+            examples?: components["schemas"]["GherkinSyncExamples"][];
+            /**
+             * Format: uri
+             * @description An `https:` link to the scenario in the repository, shown on the case.
+             */
+            url?: string;
+        };
+        GherkinSyncStep: {
+            keyword: components["schemas"]["StepKeyword"];
+            text: string;
+            /** @description The step's Doc String or Data Table as raw text, without the delimiters. */
+            argument?: string;
+        };
+        /** @enum {string} */
+        GithubIssueState: "open" | "closed";
+        /** @enum {string} */
+        MarkStatus: "passed" | "failed" | "skipped" | "blocked";
+        MemberUserRef: {
+            /** @enum {string} */
+            kind: "user";
+            ulid: string;
+            /** @description The member’s current name: first and last name, or a label from their email. */
+            displayName: string;
+            /** @description Absolute URL of the member’s current profile photo; null when they have none. */
+            avatarUrl: string | null;
+            /** @description The glyph the member picked for their avatar; null when they have none. */
+            avatarGlyph: string | null;
+            status: components["schemas"]["UserRefStatus"];
+        };
+        ParameterValue: {
+            name: string;
+            value: string;
+        };
+        PutCustomFieldValuesEntry: {
+            fieldUlid: string;
+            /** @description The value, checked against the field's type: `short_text` a string of 1–500 characters and `paragraph` Markdown whose plain text is 1–4000 characters (its document goes in `valueDocument`); `url` a URL; `number` a string holding a finite number (for example `"42"` or `"-1.5"`), not a JSON number; `date_picker` a real calendar date as `YYYY-MM-DD`; `checkbox` a boolean (the strings `"true"` and `"false"` are also accepted); `select_single` and `radio` the ULID of one of the field's options; `select_multi` a list of the field's option ULIDs without duplicates; `user_picker` the user ULID of a current organization member. `null`, a blank string or an empty list means no value: the field is left unset. A required field must get a value, except on create when the field has a default, which is then stored (never for `user_picker`). A value that breaks its type rule is refused with 422. */
+            value?: unknown;
+            /** @description A paragraph value as its rich-text document (`type: "doc"`), the lossless form the web app edits. Send `value` or `valueDocument`, not both, and only on a paragraph field; `null` clears it. A document that breaks the paragraph rule is refused with 422. */
+            valueDocument?: unknown;
+        };
+        /** @description Applied only when this entry creates the case, except `tags`: the first entry of a new automation key (with `title`). Ignored, without a warning, when the entry matches an existing case or a case an earlier entry of the same report creates — a report never changes what an existing case says. */
+        ReportCaseInput: {
+            /** @description The description as Markdown: paragraphs, headings, lists, task lists, tables, links and images (`![alt](attachment:<ULID>)`). At most 4000 characters of plain text. Send `description` or `descriptionDocument`, not both; `null` clears the description. */
+            description?: string | null;
+            /** @description Tag names, at most 50, each trimmed to 1–80 characters; an unknown name is added to the organization's tag catalog, like tagging a case. The tags an existing case does not have are added to it, up to that limit; a report never removes one, and a report of a fork adds none. */
+            tags?: string[];
+            /** @description Field values by field name, at most 50. A name is a system field key (`priority`, `severity`, `type`, `layer`, `behavior`, `status`, `preconditions`, `postconditions`) or the title of a test case custom field visible to the project (in any language it is authored in), matched ignoring case; 1–200 characters once trimmed, and two names equal ignoring case and padding are refused with 422. A value names an option of a select or radio field (ignoring case; `;` separates the options of a multi-select); a checkbox is false for `false`, `0`, `no` or `n` and true otherwise; other fields take the value as text, checked against the field type (a number, a URL, a `YYYY-MM-DD` date), at most 4000 characters. A field or value that does not resolve — an unknown name, an unknown option, a value the field type refuses, a member field (not settable by name), a name several fields share, or a second name for a field already given — is skipped and reported in `warnings`; it never fails the report. An empty value is skipped silently. */
+            fields?: {
+                [key: string]: string;
+            };
+            /** @description The case's steps in order, at most 500: `action` trimmed to 1–2000 characters, `expected` and `data` at most 2000 each. */
+            steps?: {
+                action: string;
+                expected?: string | null;
+                data?: string | null;
+            }[];
+        };
+        /** @description The error of a failed execution. Failures are grouped by its message once numbers, ids, paths, dates and quoted values are removed. Without it the first line of `notes` is used. */
+        ReportErrorInput: {
+            message: string;
+            type?: string | null;
+            /** @default false */
+            timedOut?: boolean;
+        };
+        ReportResultEntry: {
+            caseDisplayId?: string;
+            /** @description Stable key that links an automated test to a case for CI reporting, for example `e2e/login.spec.ts > Login > rejects bad password`: trimmed, 1–1024 characters, no control characters; a key holding a control character (such as a newline or a tab) is refused with 422. Unique per project across active and archived cases. */
+            automationKey?: string;
+            title?: string;
+            suitePath?: string[];
+            status: components["schemas"]["MarkStatus"];
+            durationMs?: number;
+            /** @description The result comment as Markdown: paragraphs, headings, lists, task lists, tables, links and images (`![alt](attachment:<ULID>)`). At most 4000 characters of plain text. Send `notes` or `notesDocument`, not both; `null` clears the comment. */
+            notes?: string;
+            /** Format: date-time */
+            executedAt?: string;
+            /** @description The parameters this execution ran with, name to value, for example `{ "browser": "chromium" }`: at most 20 entries; names and values are trimmed, a name has 1–100 characters and a value at most 500. Two names that are equal once trimmed, and the name `__proto__`, are refused with 422. Stored in the order sent. */
+            parameters?: {
+                [key: string]: string;
+            };
+            /** @description The names, among `parameters`, that are context rather than test data: the environment of the execution, such as a Playwright project, a Cypress browser or a retry attempt. The result stores and shows them like every other parameter, but a report never makes a context parameter one of the parameters of a case it creates. Each name must be one of this result's `parameters` and listed once; otherwise the result is refused with 422. */
+            contextParameters?: string[];
+            /** @description The steps this execution ran, as a tree: each step may nest its own `steps`. At most 200 steps per result counted across all levels, nested at most 10 levels deep (a top-level step is level 1). `action` is trimmed, 1–2000 characters; `keyword` is an optional Gherkin keyword (`Given`, `When`, `Then`, `And`, `But` or `*`), any other value is refused with 422; `expected` and `data` at most 2000; `error` at most 4000. A step's index is its position in a depth-first, pre-order walk of the tree, starting at 0. */
+            steps?: {
+                action: string;
+                status: components["schemas"]["MarkStatus"];
+                /**
+                 * @description The Gherkin keyword the step was written with (`Given`, `When`, `Then`, `And`, `But` or `*`), shown before the action. Cucumber and other Gherkin reporters send it; a plain step omits it.
+                 * @enum {string}
+                 */
+                keyword?: "Given" | "When" | "Then" | "And" | "But" | "*";
+                durationMs?: number;
+                error?: string;
+                expected?: string;
+                data?: string;
+                steps?: {
+                    action: string;
+                    status: components["schemas"]["MarkStatus"];
+                    /**
+                     * @description The Gherkin keyword the step was written with (`Given`, `When`, `Then`, `And`, `But` or `*`), shown before the action. Cucumber and other Gherkin reporters send it; a plain step omits it.
+                     * @enum {string}
+                     */
+                    keyword?: "Given" | "When" | "Then" | "And" | "But" | "*";
+                    durationMs?: number;
+                    error?: string;
+                    expected?: string;
+                    data?: string;
+                    steps?: {
+                        action: string;
+                        status: components["schemas"]["MarkStatus"];
+                        /**
+                         * @description The Gherkin keyword the step was written with (`Given`, `When`, `Then`, `And`, `But` or `*`), shown before the action. Cucumber and other Gherkin reporters send it; a plain step omits it.
+                         * @enum {string}
+                         */
+                        keyword?: "Given" | "When" | "Then" | "And" | "But" | "*";
+                        durationMs?: number;
+                        error?: string;
+                        expected?: string;
+                        data?: string;
+                        steps?: {
+                            action: string;
+                            status: components["schemas"]["MarkStatus"];
+                            /**
+                             * @description The Gherkin keyword the step was written with (`Given`, `When`, `Then`, `And`, `But` or `*`), shown before the action. Cucumber and other Gherkin reporters send it; a plain step omits it.
+                             * @enum {string}
+                             */
+                            keyword?: "Given" | "When" | "Then" | "And" | "But" | "*";
+                            durationMs?: number;
+                            error?: string;
+                            expected?: string;
+                            data?: string;
+                            steps?: {
+                                action: string;
+                                status: components["schemas"]["MarkStatus"];
+                                /**
+                                 * @description The Gherkin keyword the step was written with (`Given`, `When`, `Then`, `And`, `But` or `*`), shown before the action. Cucumber and other Gherkin reporters send it; a plain step omits it.
+                                 * @enum {string}
+                                 */
+                                keyword?: "Given" | "When" | "Then" | "And" | "But" | "*";
+                                durationMs?: number;
+                                error?: string;
+                                expected?: string;
+                                data?: string;
+                                steps?: {
+                                    action: string;
+                                    status: components["schemas"]["MarkStatus"];
+                                    /**
+                                     * @description The Gherkin keyword the step was written with (`Given`, `When`, `Then`, `And`, `But` or `*`), shown before the action. Cucumber and other Gherkin reporters send it; a plain step omits it.
+                                     * @enum {string}
+                                     */
+                                    keyword?: "Given" | "When" | "Then" | "And" | "But" | "*";
+                                    durationMs?: number;
+                                    error?: string;
+                                    expected?: string;
+                                    data?: string;
+                                    steps?: {
+                                        action: string;
+                                        status: components["schemas"]["MarkStatus"];
+                                        /**
+                                         * @description The Gherkin keyword the step was written with (`Given`, `When`, `Then`, `And`, `But` or `*`), shown before the action. Cucumber and other Gherkin reporters send it; a plain step omits it.
+                                         * @enum {string}
+                                         */
+                                        keyword?: "Given" | "When" | "Then" | "And" | "But" | "*";
+                                        durationMs?: number;
+                                        error?: string;
+                                        expected?: string;
+                                        data?: string;
+                                        steps?: {
+                                            action: string;
+                                            status: components["schemas"]["MarkStatus"];
+                                            /**
+                                             * @description The Gherkin keyword the step was written with (`Given`, `When`, `Then`, `And`, `But` or `*`), shown before the action. Cucumber and other Gherkin reporters send it; a plain step omits it.
+                                             * @enum {string}
+                                             */
+                                            keyword?: "Given" | "When" | "Then" | "And" | "But" | "*";
+                                            durationMs?: number;
+                                            error?: string;
+                                            expected?: string;
+                                            data?: string;
+                                            steps?: {
+                                                action: string;
+                                                status: components["schemas"]["MarkStatus"];
+                                                /**
+                                                 * @description The Gherkin keyword the step was written with (`Given`, `When`, `Then`, `And`, `But` or `*`), shown before the action. Cucumber and other Gherkin reporters send it; a plain step omits it.
+                                                 * @enum {string}
+                                                 */
+                                                keyword?: "Given" | "When" | "Then" | "And" | "But" | "*";
+                                                durationMs?: number;
+                                                error?: string;
+                                                expected?: string;
+                                                data?: string;
+                                                steps?: {
+                                                    action: string;
+                                                    status: components["schemas"]["MarkStatus"];
+                                                    /**
+                                                     * @description The Gherkin keyword the step was written with (`Given`, `When`, `Then`, `And`, `But` or `*`), shown before the action. Cucumber and other Gherkin reporters send it; a plain step omits it.
+                                                     * @enum {string}
+                                                     */
+                                                    keyword?: "Given" | "When" | "Then" | "And" | "But" | "*";
+                                                    durationMs?: number;
+                                                    error?: string;
+                                                    expected?: string;
+                                                    data?: string;
+                                                }[];
+                                            }[];
+                                        }[];
+                                    }[];
+                                }[];
+                            }[];
+                        }[];
+                    }[];
+                }[];
+            }[];
+            /** @description Links about this execution — an issue, a TMS page, a build log — for example `[{ "url": "https://jira.example.com/browse/PRB-7", "name": "PRB-7" }]`: at most 20 per result. `url` is an absolute `http:` or `https:` URL, trimmed, at most 2048 characters; any other scheme (`javascript:`, `data:`, `file:`, `ftp:`) or a relative URL is refused with 422. `name` is optional, trimmed, 1–255 characters. Stored in the order sent. */
+            links?: components["schemas"]["ResultLinkInput"][];
+            case?: components["schemas"]["ReportCaseInput"];
+            /** @description The attempt number of this test in this upload, from 1. */
+            attempt?: number;
+            error?: components["schemas"]["ReportErrorInput"];
+            /** @description The test file, relative to the repository root. */
+            file?: string;
+            /** @description What the test printed. Kept only for an execution that failed, and only its last 16000 characters. */
+            output?: string;
+            /** @description The code owners of the test file. */
+            owners?: string[];
+            /** @description True when CI did not block on this failure because the test is quarantined. */
+            quarantined?: boolean;
+            /**
+             * @description Why the test ran again although it had not failed.
+             * @enum {string}
+             */
+            repeat?: "new_test";
+        };
+        ReportResultOutcome: {
+            /** @enum {string} */
+            outcome: "recorded";
+            caseUlid: string;
+            resultUlid: string;
+            /** @enum {boolean} */
+            created?: true;
+        } | {
+            /** @enum {string} */
+            outcome: "unmatched";
+            /** @enum {string} */
+            reason: "case_not_found" | "title_required" | "invalid_display_id";
+        };
+        /** @description The reporter process that sends the results. Detection compares executions of one commit only between uploads with the same workflow and job, and never compares local uploads. Without `upload` the facts come from the `source` of the run. */
+        ReportUploadInput: {
+            /** @description Names this reporter process; every chunk of the process repeats it. */
+            key: string;
+            /** @description The reporter and its version, such as `jest 0.5.0`. */
+            client?: string | null;
+            framework?: string | null;
+            /** @description Separates executions of the same test that must not be compared, such as a platform. */
+            variant?: string | null;
+            /**
+             * @description False for a run on a developer machine.
+             * @default true
+             */
+            ci?: boolean;
+            /** @description The CI provider, such as `gitlab_ci`. */
+            provider?: string | null;
+            repository?: string | null;
+            branch?: string | null;
+            commit?: string | null;
+            commitAuthor?: string | null;
+            pullRequestNumber?: number | null;
+            /** Format: uri */
+            pullRequestUrl?: string | null;
+            workflow?: string | null;
+            job?: string | null;
+            /** Format: uri */
+            jobUrl?: string | null;
+            ciRunId?: string | null;
+            ciRunAttempt?: number | null;
+            shard?: string | null;
+            /** @description Identifies the job execution that produced the results; two uploads of one attempt are only compared when it is the same. */
+            machine?: string | null;
+            /** Format: date-time */
+            startedAt?: string | null;
+            /**
+             * @description True on the last chunk: detection then runs at once instead of waiting.
+             * @default false
+             */
+            finished?: boolean;
+            /** @description The exit code the test command would have had without quarantine. */
+            originalExitCode?: number | null;
+            /** @description The exit code the test command has. */
+            exitCode?: number | null;
+        };
+        ResultAttachmentCommitItem: {
+            ulid: string;
+            position: number;
+            objectKey?: string;
+            mime?: string;
+            byteSize?: number;
+            originalFilename?: string;
+            disposition?: components["schemas"]["ResultAttachmentDisposition"];
+            thumbKey?: string | null;
+            width?: number | null;
+            height?: number | null;
+            /** @description The step of this result the file belongs to: the step's `position` in the result's `resultSteps` on the attempt snapshot (depth-first pre-order from 0, as the report entry's `steps` were sent). Must name an existing step of this result, otherwise the whole commit is a 422 and nothing is written. On a new item, omitted or null attaches the file to the result itself. On an existing row, omitted keeps its current step, null moves it back to the result, and an index moves it to that step. Step attachments count toward the same per-result limit of 20 files. */
+            stepIndex?: number | null;
+        };
+        /** @enum {string} */
+        ResultAttachmentDisposition: "inline" | "attachment";
+        ResultAttachmentResponse: {
+            ulid: string;
+            objectKey: string;
+            position: number;
+            mime: string;
+            byteSize: number;
+            originalFilename: string;
+            disposition: components["schemas"]["ResultAttachmentDisposition"];
+            thumbKey: string | null;
+            width: number | null;
+            height: number | null;
+            /** @description The step of the result this file belongs to (its `position` in the snapshot's `resultSteps`), or null for a result-level attachment. Resend it as is on a commit. */
+            stepIndex: number | null;
+        };
+        ResultLinkInput: {
+            /** Format: uri */
+            url: string;
+            name?: string;
+        };
+        RunCaseKey: {
+            caseDisplayId: string;
+            automationKey: string | null;
+            parameters: components["schemas"]["ParameterValue"][];
+        };
+        RunCaseKeysPage: {
+            items: components["schemas"]["RunCaseKey"][];
+            nextCursor: string | null;
+        };
+        RunConfigurationSummary: {
+            ulid: string;
+            configurationUlid: string | null;
+            groupName: string;
+            valueName: string;
+        };
+        RunResponse: {
+            ulid: string;
+            projectUlid: string;
+            runNumber: number;
+            displayId: string;
+            name: string;
+            /** @description The description as Markdown: paragraphs, headings, lists, task lists, tables, links and images (`![alt](attachment:<ULID>)`). At most 2000 characters of plain text. Send `description` or `descriptionDocument`, not both; `null` clears the description. */
+            description: string | null;
+            /** @description The description as its versioned rich-text document (`type: "doc"`), the lossless form the web app edits. Send `descriptionDocument` or `description`, not both; `null` clears the description. */
+            descriptionDocument: ({
+                /** @enum {string} */
+                type: "doc";
+            } & {
+                [key: string]: unknown;
+            }) | null;
+            environment: {
+                ulid: string;
+                name: string;
+                slug: string;
+            } | null;
+            environmentId: string | null;
+            defaultAssigneeUlid: string | null;
+            state: components["schemas"]["GithubIssueState"];
+            startedAt: number;
+            finishedAt: number | null;
+            closedAt: number | null;
+            abortedAt: number | null;
+            status: components["schemas"]["TestOutcomeStatus"];
+            total: number;
+            executed: number;
+            passRate: number;
+            /** @description Who created the run: a member or an API token. Null when the member or token no longer resolves (an erased account or a deleted token). */
+            author: components["schemas"]["MemberUserRef"] | components["schemas"]["ApiTokenUserRef"] | null;
+            counts: components["schemas"]["RunStatusCounts"];
+            firstResultAt: number | null;
+            lastResultAt: number | null;
+            totalDurationMs: number;
+            estimate: number | null;
+            milestoneId: string | null;
+            milestone: {
+                ulid: string;
+                name: string;
+            } | null;
+            tags: string[] | null;
+            configurations: components["schemas"]["RunConfigurationSummary"][];
+            source: {
+                /** @enum {string|null} */
+                provider: "github_actions" | "gitlab_ci" | "circleci" | "azure_pipelines" | "jenkins" | "bitbucket_pipelines" | "buildkite" | "travis_ci" | "teamcity" | "aws_codebuild" | "google_cloud_build" | "drone" | "semaphore" | "bamboo" | "evergreen" | "other" | null;
+                repository: string | null;
+                branch: string | null;
+                commit: string | null;
+                commitAuthor: string | null;
+                pullRequestNumber: number | null;
+                workflow: string | null;
+                ciRunId: string | null;
+                ciRunAttempt: number | null;
+                ciJob: string | null;
+                buildUrl: string | null;
+            } | null;
+            /** @description True when the job of a forked pull request reported it. Its results count nowhere else: no test, defect, release, environment or project changes with them. */
+            fromFork?: boolean;
+            /** @description Only in the answer to a run create from a test plan or a run clone, when the project lets only approved test cases into runs: how many cases of the plan or of the source run were left out because they are not approved. */
+            notApprovedSkippedCount?: number;
+        };
+        RunStatusCounts: {
+            passed: number;
+            failed: number;
+            blocked: number;
+            skipped: number;
+            untested: number;
+            retested?: number;
+        };
+        /** @enum {string} */
+        SnapBuildJobStatus: "pending" | "progress" | "complete" | "error" | "expired";
+        SnapBuildPage: {
+            items: components["schemas"]["SnapBuildResponse"][];
+            page: number;
+            pageSize: number;
+            total: number;
+        };
+        SnapBuildResponse: {
+            ulid: string;
+            number: number;
+            name: string;
+            commit: string;
+            branch: string;
+            baseBranch: string | null;
+            pullRequestNumber: number | null;
+            /** @description The CI nonce the build was created with; its shards and finalize share it. */
+            ciNonce: string | null;
+            jobStatus: components["schemas"]["SnapBuildJobStatus"];
+            /** @enum {string|null} */
+            errorCode: "screenshot_limit_reached" | "diff_failed" | null;
+            /**
+             * @description Set when the build is finalized: reference (pushed to the default branch), check (compared with a baseline) or orphan (no baseline found).
+             * @enum {string|null}
+             */
+            type: "reference" | "check" | "orphan" | null;
+            /**
+             * @description Set when every comparison is done: no-changes or changes-detected.
+             * @enum {string|null}
+             */
+            conclusion: "no-changes" | "changes-detected" | null;
+            /**
+             * @description rejected when any changed, added or removed screenshot is rejected, accepted when every one of them is accepted, otherwise null.
+             * @enum {string|null}
+             */
+            reviewStatus: "accepted" | "rejected" | null;
+            /** @description The baseline build this build is compared with. */
+            baseBuildUlid: string | null;
+            shardTotal: number | null;
+            shardsFinalized: number;
+            screenshotCount: number;
+            /** @description Screenshots of the build by comparison status. */
+            diffCounts: {
+                pending: number;
+                added: number;
+                removed: number;
+                unchanged: number;
+                changed: number;
+                error: number;
+            };
+            runUlid: string | null;
+            /** @description The test run the build belongs to. A run with status failed, or an aborted run, keeps the build from being a baseline. */
+            run: {
+                ulid: string;
+                displayId: string;
+                name: string;
+                status: components["schemas"]["TestOutcomeStatus"];
+            } | null;
+            /** @description The build page in the Probara app. */
+            url: string;
+            /** @description Links to the GitHub repository linked to the project; null when none is linked. */
+            repository: {
+                url: string;
+                commitUrl: string;
+                pullRequestUrl: string | null;
+            } | null;
+            createdAt: number;
+            finalizedAt: number | null;
+        };
+        /** @enum {string} */
+        SnapColorMode: "light" | "dark";
+        SnapFileUploadResponse: {
+            sha256: string;
+            /** @description False when Probara already held this digest and the body was not stored again. */
+            stored: boolean;
+        };
+        SnapScreenshotInput: {
+            name: string;
+            sha256: string;
+            browser?: string;
+            viewport?: {
+                width: number;
+                height: number;
+            };
+            colorMode?: components["schemas"]["SnapColorMode"];
+            threshold?: number;
+            test?: {
+                automationKey?: string;
+                caseDisplayIds?: string[];
+                titlePath?: string[];
+                file?: string;
+                line?: number;
+                column?: number;
+                retry?: number;
+                retries?: number;
+                /** @description Position of the screenshot among those the test took in this attempt, from 0. The build page orders the journey of a test by it. */
+                captureIndex?: number;
+                annotations?: {
+                    type: string;
+                    description?: string;
+                }[];
+                tags?: string[];
+                runCaseUlid?: string;
+            };
+            browserVersion?: string;
+            /** @description The page the screenshot was taken of. */
+            url?: string;
+            /** @description The Probara package that uploaded the screenshot. */
+            sdk?: {
+                name: string;
+                version: string;
+            };
+            /** @description The test framework that drove the browser, such as @playwright/test. */
+            automationLibrary?: {
+                name: string;
+                version: string;
+            };
+        };
+        SnapShardDeclaration: {
+            index: number;
+            total: number;
+        };
+        StabilityCiKnownTests: {
+            items: {
+                caseDisplayId: string;
+                automationKey: string | null;
+            }[];
+            nextCursor: string | null;
+        };
+        StabilityCiPolicy: {
+            quarantineEnabled: boolean;
+            quarantined: components["schemas"]["StabilityCiQuarantinedTest"][];
+            repeatNewTests: {
+                enabled: boolean;
+                /** @description True when a new test that both passed and failed blocks CI. */
+                failOnFlaky: boolean;
+                /** @description How many times to repeat by the duration of the first attempt. */
+                steps: {
+                    underMs: number;
+                    repeats: number;
+                }[];
+                faultyMinTests: number;
+                faultyPercent: number;
+            };
+            nextCursor: string | null;
+        };
+        StabilityCiPolicyInput: {
+            /** @description The name or slug of the environment the results will be reported with. */
+            environment?: string | null;
+            /** @description The same environment by its ULID. */
+            environmentId?: string | null;
+            /** @description The run the results will be added to. Its environment and configurations replace the others. */
+            runUlid?: string | null;
+            variant?: string | null;
+            /** @description The repository the results come from, such as `acme/shop`. */
+            repository?: string | null;
+            configurations?: {
+                group: string;
+                name: string;
+            }[];
+            /** @description The same configurations by their ULIDs. */
+            configurationUlids?: string[];
+            cursor?: string | null;
+        };
+        StabilityCiQuarantinedTest: {
+            caseDisplayId: string;
+            automationKey: string | null;
+            title: string;
+            /** @description The parameters that tell the combinations of the test apart. Keep only these from the parameters of a result before you compare it; ignore the others. */
+            parameterNames: string[];
+            /** @description Null when every combination is quarantined, except the ones in `exceptParameters`. Otherwise exactly this combination is: a result with more or fewer of the `parameterNames` is another one and blocks. */
+            parameters: {
+                [key: string]: string;
+            } | null;
+            /** @description Only with `parameters` null: the combinations that block anyway. */
+            exceptParameters?: {
+                [key: string]: string;
+            }[];
+            /** @enum {string} */
+            status: "healthy" | "flaky" | "broken";
+            /** @enum {string} */
+            source: "override" | "automatic";
+        };
+        StabilityForkCredential: {
+            /** @description Send it as `Authorization: Bearer` in the calls of this workflow run. */
+            token: string;
+            expiresAt: number;
+        };
+        StageResultAttachmentsResponse: {
+            attachments: components["schemas"]["StagedResultAttachmentRef"][];
+        };
+        StagedResultAttachmentRef: {
+            ulid: string;
+            objectKey: string;
+            mime: string;
+            byteSize: number;
+            originalFilename: string;
+            disposition: components["schemas"]["ResultAttachmentDisposition"];
+            thumbKey: string | null;
+            width: number | null;
+            height: number | null;
+        };
+        /** @enum {string} */
+        StepKeyword: "Given" | "When" | "Then" | "And" | "But" | "*";
+        SubmitReportInput: {
+            /** @description The run to record into: `{ ulid }` of an open run of the project, or a new run. A new run whose `source` has `provider: github_actions`, a `repository` and a `ciRunId` groups parallel CI jobs: the report appends to the project's run of that repository, CI run id and attempt (`ciRunAttempt`, 1 when omitted) and creates it only when there is none, so every job of one workflow run reports into ONE run. `options.close: true` closes it, and a later report with results or an `upload` opens it again; a job reporting after the run close endpoint closed it or it was aborted is refused with 409 `ci_run_closed` and nothing is written. Another attempt (a re-run) starts its own run. */
+            run: {
+                ulid: string;
+                /** @description Where the run came from, every field optional. `repository` is `owner/name`, with nested groups when the host has them; with `provider: github_actions` it is exactly `owner/name` and the commit is a 7–40 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only. */
+                source?: {
+                    /** @enum {string|null} */
+                    provider?: "github_actions" | "gitlab_ci" | "circleci" | "azure_pipelines" | "jenkins" | "bitbucket_pipelines" | "buildkite" | "travis_ci" | "teamcity" | "aws_codebuild" | "google_cloud_build" | "drone" | "semaphore" | "bamboo" | "evergreen" | "other" | null;
+                    repository?: string | null;
+                    branch?: string | null;
+                    commit?: string | null;
+                    commitAuthor?: string | null;
+                    pullRequestNumber?: number | null;
+                    workflow?: string | null;
+                    ciRunId?: string | null;
+                    ciRunAttempt?: number | null;
+                    ciJob?: string | null;
+                    /** Format: uri */
+                    buildUrl?: string | null;
+                } | null;
+            } | {
+                name: string;
+                /** @description The description as Markdown: paragraphs, headings, lists, task lists, tables, links and images (`![alt](attachment:<ULID>)`). At most 2000 characters of plain text. Send `description` or `descriptionDocument`, not both; `null` clears the description. */
+                description?: string | null;
+                environmentId?: string | null;
+                /** @description The environment by name, for CI tools: it is matched by name, ignoring case, and then by slug against the live environments of the project, and one is created when none matches. The name needs at least one letter or digit (a-z, 0-9). Not together with `environmentId`. */
+                environment?: string | null;
+                milestoneId?: string | null;
+                /** @description The milestone to link, by reference: a display id `M-<n>`, or else the exact (case-sensitive) name of a milestone of the project. A value shaped like a display id is only ever read as one. Deleted milestones never match; an unknown one is a 422 naming `milestone`. Not together with `milestoneId`. */
+                milestone?: string;
+                /** @description The test plan to link, by reference: a display id `PLAN-<n>`, or else the exact (case-sensitive) name of a test plan of the project. A value shaped like a display id is only ever read as one. Deleted plans never match; an unknown one is a 422 naming `plan`. Same effect as `planUlid`, and not together with it. */
+                plan?: string;
+                configurationUlids?: string[];
+                /** @description Configuration values to tag the run with, by name: `group` is the exact (case-sensitive) name of a configuration group of the project and `name` the exact name of a value in it. At most 20, each group at most once. Deleted groups and values never match; an unknown one is a 422 naming `configurations`. Not together with `configurationUlids`. */
+                configurations?: {
+                    group: string;
+                    name: string;
+                }[];
+                tags?: string[] | null;
+                /** @description Where the run came from, every field optional. `repository` is `owner/name`, with nested groups when the host has them; with `provider: github_actions` it is exactly `owner/name` and the commit is a 7–40 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only. */
+                source?: {
+                    /** @enum {string|null} */
+                    provider?: "github_actions" | "gitlab_ci" | "circleci" | "azure_pipelines" | "jenkins" | "bitbucket_pipelines" | "buildkite" | "travis_ci" | "teamcity" | "aws_codebuild" | "google_cloud_build" | "drone" | "semaphore" | "bamboo" | "evergreen" | "other" | null;
+                    repository?: string | null;
+                    branch?: string | null;
+                    commit?: string | null;
+                    commitAuthor?: string | null;
+                    pullRequestNumber?: number | null;
+                    workflow?: string | null;
+                    ciRunId?: string | null;
+                    ciRunAttempt?: number | null;
+                    ciJob?: string | null;
+                    /** Format: uri */
+                    buildUrl?: string | null;
+                } | null;
+            };
+            /** @description The results to record, 1–500 entries — or none with an `upload`, to finish it, or when `options.close` is true: such a report records nothing and only closes its run (how the final job of a grouped CI run closes it). Across all entries, one report carries at most 10000 result steps (`steps`, every level counted), at most 10000 case steps (`case.steps`) and at most 1000 case tag names (`case.tags`), case steps and tags counted whether or not the entry creates its case; a report over a total is refused with 422 and nothing is written. Send larger batches in chunks that reuse the run the first chunk returned. */
+            results: components["schemas"]["ReportResultEntry"][];
+            upload?: components["schemas"]["ReportUploadInput"];
+            /** @default {} */
+            options?: {
+                /** @default true */
+                createMissingCases?: boolean;
+                suiteUlid?: string;
+                /** @default false */
+                close?: boolean;
+                /** @description Emails of organization members, 1–20, trimmed and compared ignoring case; a repeated email counts once. Every run case whose result from this report is `failed` (the last entry for the case decides) and that has no assignee is assigned to one of them, round-robin in the order given, following the order of the entries. A run case that already has an assignee keeps it; passed, skipped and blocked run cases are never touched. An email that is not an active member of the organization whose role can execute runs and who can access the project is skipped with one warning that gives only how many did not match; assignment never fails the report. */
+                assignFailedTo?: string[];
+            };
+        };
+        SubmitReportResponse: {
+            run: {
+                ulid: string;
+                displayId: string;
+                state: components["schemas"]["GithubIssueState"];
+            };
+            results: components["schemas"]["ReportResultOutcome"][];
+            summary: {
+                recorded: number;
+                created: number;
+                unmatched: number;
+            };
+            /** @description The stored upload; read it with `GET …/stability/uploads/{uploadUlid}`. Null when the report only closed its run. */
+            upload: {
+                ulid: string;
+            } | null;
+            /** @description What the report skipped without failing — for example a case field it could not resolve (`Unknown field "Sevrity" was skipped`). Present only when there is one; deduplicated, at most 20 items of at most 300 characters, the last one counting those left out. */
+            warnings?: string[];
+        };
+        /** @enum {string} */
+        TestOutcomeStatus: "untested" | "retested" | "passed" | "failed" | "skipped" | "blocked";
+        /**
+         * @description `active` for a current member of the organization; `former` for a member who left it. A former member keeps their name and image.
+         * @enum {string}
+         */
+        UserRefStatus: "active" | "former";
     };
     responses: {
         /** @description Rate limited (`too_many_requests`): the organization's per-minute API request ceiling, or this operation's own limit, was exceeded. Wait `Retry-After` seconds before retrying. A refusal by the plan ceiling also carries `RateLimit-Policy` and `RateLimit` with `r=0`. */
@@ -317,69 +1271,14 @@ export interface operations {
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
+                /** @description The project code, for example `SHOP`. */
                 projectId: string;
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
-                "application/json": {
-                    /** @description The globs the client matched files with, such as `features/**\/*.feature`. Every feature's path must match one (422 otherwise). Only synced cases whose file matches the scope are archived when the sync does not include their scenario; synced cases outside it are left untouched. */
-                    scope: string[];
-                    /** @description Suite the feature suites are created under; the project root when absent. */
-                    suiteUlid?: string;
-                    /** @description Compute and return the outcome without writing anything. */
-                    dryRun?: boolean;
-                    features: {
-                        /** @description Repository-relative POSIX path of the `.feature` file, such as `features/checkout/pay.feature`: no leading `/`, no `\`, no empty, `.` or `..` segment, ending in `.feature`, at most 1000 characters. */
-                        path: string;
-                        name: string;
-                        description?: string;
-                        /** @description Tag names written on the feature, inherited by every scenario. */
-                        tags: string[];
-                        scenarios: {
-                            /** @description The scenario's automation key: `<path> > <Feature name> > <Scenario name>`, built with key v1 (`buildAutomationKey` in `@probara/core`). A Scenario Outline has one key, without its Examples values. Two scenarios of one sync with the same key are refused with 422. */
-                            automationKey: string;
-                            name: string;
-                            /** @description Line of the `Scenario:` keyword in the file. */
-                            line: number;
-                            description?: string;
-                            /** @description Tag names written on the scenario, without the `@`. `probara:<case display ID>` binds the scenario to that case of the project, whatever its automation key, and is not stored as a tag. */
-                            tags: string[];
-                            /** @description The `Rule:` the scenario is written under: a suite below its feature suite. */
-                            rule?: {
-                                name: string;
-                                tags: string[];
-                            };
-                            /** @description The Background steps that run before the scenario (the feature one, then the rule one): the case's preconditions. */
-                            background?: {
-                                /** @enum {string} */
-                                keyword: "Given" | "When" | "Then" | "And" | "But" | "*";
-                                text: string;
-                                /** @description The step's Doc String or Data Table as raw text, without the delimiters. */
-                                argument?: string;
-                            }[];
-                            steps: {
-                                /** @enum {string} */
-                                keyword: "Given" | "When" | "Then" | "And" | "But" | "*";
-                                text: string;
-                                /** @description The step's Doc String or Data Table as raw text, without the delimiters. */
-                                argument?: string;
-                            }[];
-                            /** @description The Examples tables of a Scenario Outline; absent for a plain Scenario. Their headers and rows become one group parameter named `Examples`: the union of the headers in first-seen order, every row in order, a missing cell empty. A single-column table becomes a single parameter instead. A table set the parameter rules cannot hold refuses the scenario with 422. */
-                            examples?: {
-                                name?: string;
-                                header: string[];
-                                rows: string[][];
-                            }[];
-                            /**
-                             * Format: uri
-                             * @description An `https:` link to the scenario in the repository, shown on the case.
-                             */
-                            url?: string;
-                        }[];
-                    }[];
-                };
+                "application/json": components["schemas"]["GherkinSyncInput"];
             };
         };
         responses: {
@@ -389,32 +1288,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        dryRun: boolean;
-                        summary: {
-                            created: number;
-                            updated: number;
-                            moved: number;
-                            restored: number;
-                            archived: number;
-                            unchanged: number;
-                        };
-                        /** @description One entry per scenario sent, then one per archived case. */
-                        cases: {
-                            /** @enum {string} */
-                            action: "created" | "updated" | "moved" | "restored" | "archived" | "unchanged";
-                            automationKey: string;
-                            /** @description The case's key before a move; null for every other action. */
-                            previousAutomationKey: string | null;
-                            /** @description Null for a case a dry run would create. */
-                            caseUlid: string | null;
-                            /** @description Null for a case a dry run would create. */
-                            caseDisplayId: string | null;
-                            path: string;
-                            /** @description Null for an archived case. */
-                            line: number | null;
-                        }[];
-                    };
+                    "application/json": components["schemas"]["GherkinSyncResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -423,14 +1297,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Forbidden (`forbidden`): the role cannot write test cases */
@@ -439,14 +1306,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Project, or `suiteUlid`, not found */
@@ -455,14 +1315,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Validation failed (`validation_failed`), nothing written: the body breaks the request schema (an unknown field, a feature path that is not a repository-relative `.feature` path, more than 1,000 scenarios in all, more than 20 scope globs); a feature path matches none of `scope`; two scenarios share one automation key (both lines are named); a `@probara:` tag names an unknown case or a case of another project, a scenario carries two `@probara:` tags, or two scenarios bind one case */
@@ -471,14 +1324,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             429: components["responses"]["TooManyRequests"];
@@ -492,264 +1338,14 @@ export interface operations {
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
+                /** @description The project code, for example `SHOP`. */
                 projectId: string;
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
-                "application/json": {
-                    /** @description The run to record into: `{ ulid }` of an open run of the project, or a new run. A new run whose `source` has `provider: github_actions`, a `repository` and a `ciRunId` groups parallel CI jobs: the report appends to the project's run of that repository, CI run id and attempt (`ciRunAttempt`, 1 when omitted) and creates it only when there is none, so every job of one workflow run reports into ONE run. That run stays open until a final job sends `options.close: true` (or closes it through the run close endpoint); a job reporting after it was closed or aborted is refused with 409 `ci_run_closed` and nothing is written. Another attempt (a re-run) starts its own run. */
-                    run: {
-                        ulid: string;
-                        /** @description Where the run came from, every field optional. `repository` is `owner/name`; with `provider: github_actions` the commit is a 7–40 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only. */
-                        source?: {
-                            /** @enum {string|null} */
-                            provider?: "github_actions" | "other" | null;
-                            repository?: string | null;
-                            branch?: string | null;
-                            commit?: string | null;
-                            commitAuthor?: string | null;
-                            pullRequestNumber?: number | null;
-                            workflow?: string | null;
-                            ciRunId?: string | null;
-                            ciRunAttempt?: number | null;
-                            ciJob?: string | null;
-                            /** Format: uri */
-                            buildUrl?: string | null;
-                        } | null;
-                    } | {
-                        name: string;
-                        /** @description The description as Markdown: paragraphs, headings, lists, task lists, tables, links and images (`![alt](attachment:<ULID>)`). At most 2000 characters of plain text. Send `description` or `descriptionDocument`, not both; `null` clears the description. */
-                        description?: string | null;
-                        environmentId?: string | null;
-                        /** @description The environment by name, for CI tools: its slug is matched against the live environments of the project, and a new environment is created when none matches. Not together with `environmentId`. */
-                        environment?: string | null;
-                        milestoneId?: string | null;
-                        /** @description The milestone to link, by reference: a display id `M-<n>`, or else the exact (case-sensitive) name of a milestone of the project. A value shaped like a display id is only ever read as one. Deleted milestones never match; an unknown one is a 422 naming `milestone`. Not together with `milestoneId`. */
-                        milestone?: string;
-                        /** @description The test plan to link, by reference: a display id `PLAN-<n>`, or else the exact (case-sensitive) name of a test plan of the project. A value shaped like a display id is only ever read as one. Deleted plans never match; an unknown one is a 422 naming `plan`. Same effect as `planUlid`, and not together with it. */
-                        plan?: string;
-                        configurationUlids?: string[];
-                        /** @description Configuration values to tag the run with, by name: `group` is the exact (case-sensitive) name of a configuration group of the project and `name` the exact name of a value in it. At most 20, each group at most once. Deleted groups and values never match; an unknown one is a 422 naming `configurations`. Not together with `configurationUlids`. */
-                        configurations?: {
-                            group: string;
-                            name: string;
-                        }[];
-                        tags?: string[] | null;
-                        /** @description Where the run came from, every field optional. `repository` is `owner/name`; with `provider: github_actions` the commit is a 7–40 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only. */
-                        source?: {
-                            /** @enum {string|null} */
-                            provider?: "github_actions" | "other" | null;
-                            repository?: string | null;
-                            branch?: string | null;
-                            commit?: string | null;
-                            commitAuthor?: string | null;
-                            pullRequestNumber?: number | null;
-                            workflow?: string | null;
-                            ciRunId?: string | null;
-                            ciRunAttempt?: number | null;
-                            ciJob?: string | null;
-                            /** Format: uri */
-                            buildUrl?: string | null;
-                        } | null;
-                    };
-                    /** @description The results to record, 1–500 entries — or none when `options.close` is true: such a report records nothing and only closes its run (how the final job of a grouped CI run closes it). Across all entries, one report carries at most 10000 result steps (`steps`, every level counted), at most 10000 case steps (`case.steps`) and at most 1000 case tag names (`case.tags`), case steps and tags counted whether or not the entry creates its case; a report over a total is refused with 422 and nothing is written. Send larger batches in chunks that reuse the run the first chunk returned. */
-                    results: {
-                        caseDisplayId?: string;
-                        /** @description Stable key that links an automated test to a case for CI reporting, for example `e2e/login.spec.ts > Login > rejects bad password`: trimmed, 1–1024 characters, no control characters; a key holding a control character (such as a newline or a tab) is refused with 422. Unique per project across active and archived cases. */
-                        automationKey?: string;
-                        title?: string;
-                        suitePath?: string[];
-                        /** @enum {string} */
-                        status: "passed" | "failed" | "skipped" | "blocked";
-                        durationMs?: number;
-                        /** @description The result comment as Markdown: paragraphs, headings, lists, task lists, tables, links and images (`![alt](attachment:<ULID>)`). At most 4000 characters of plain text. Send `notes` or `notesDocument`, not both; `null` clears the comment. */
-                        notes?: string;
-                        /** Format: date-time */
-                        executedAt?: string;
-                        /** @description The parameters this execution ran with, name to value, for example `{ "browser": "chromium" }`: at most 20 entries; names and values are trimmed, a name has 1–100 characters and a value at most 500. Two names that are equal once trimmed, and the name `__proto__`, are refused with 422. Stored in the order sent. */
-                        parameters?: {
-                            [key: string]: string;
-                        };
-                        /** @description The names, among `parameters`, that are context rather than test data: the environment of the execution, such as a Playwright project, a Cypress browser or a retry attempt. The result stores and shows them like every other parameter, but a report never makes a context parameter one of the parameters of a case it creates. Each name must be one of this result's `parameters` and listed once; otherwise the result is refused with 422. */
-                        contextParameters?: string[];
-                        /** @description The steps this execution ran, as a tree: each step may nest its own `steps`. At most 200 steps per result counted across all levels, nested at most 10 levels deep (a top-level step is level 1). `action` is trimmed, 1–2000 characters; `keyword` is an optional Gherkin keyword (`Given`, `When`, `Then`, `And`, `But` or `*`), any other value is refused with 422; `expected` and `data` at most 2000; `error` at most 4000. A step's index is its position in a depth-first, pre-order walk of the tree, starting at 0. */
-                        steps?: {
-                            action: string;
-                            /** @enum {string} */
-                            status: "passed" | "failed" | "skipped" | "blocked";
-                            /**
-                             * @description The Gherkin keyword the step was written with (`Given`, `When`, `Then`, `And`, `But` or `*`), shown before the action. Cucumber and other Gherkin reporters send it; a plain step omits it.
-                             * @enum {string}
-                             */
-                            keyword?: "Given" | "When" | "Then" | "And" | "But" | "*";
-                            durationMs?: number;
-                            error?: string;
-                            expected?: string;
-                            data?: string;
-                            steps?: {
-                                action: string;
-                                /** @enum {string} */
-                                status: "passed" | "failed" | "skipped" | "blocked";
-                                /**
-                                 * @description The Gherkin keyword the step was written with (`Given`, `When`, `Then`, `And`, `But` or `*`), shown before the action. Cucumber and other Gherkin reporters send it; a plain step omits it.
-                                 * @enum {string}
-                                 */
-                                keyword?: "Given" | "When" | "Then" | "And" | "But" | "*";
-                                durationMs?: number;
-                                error?: string;
-                                expected?: string;
-                                data?: string;
-                                steps?: {
-                                    action: string;
-                                    /** @enum {string} */
-                                    status: "passed" | "failed" | "skipped" | "blocked";
-                                    /**
-                                     * @description The Gherkin keyword the step was written with (`Given`, `When`, `Then`, `And`, `But` or `*`), shown before the action. Cucumber and other Gherkin reporters send it; a plain step omits it.
-                                     * @enum {string}
-                                     */
-                                    keyword?: "Given" | "When" | "Then" | "And" | "But" | "*";
-                                    durationMs?: number;
-                                    error?: string;
-                                    expected?: string;
-                                    data?: string;
-                                    steps?: {
-                                        action: string;
-                                        /** @enum {string} */
-                                        status: "passed" | "failed" | "skipped" | "blocked";
-                                        /**
-                                         * @description The Gherkin keyword the step was written with (`Given`, `When`, `Then`, `And`, `But` or `*`), shown before the action. Cucumber and other Gherkin reporters send it; a plain step omits it.
-                                         * @enum {string}
-                                         */
-                                        keyword?: "Given" | "When" | "Then" | "And" | "But" | "*";
-                                        durationMs?: number;
-                                        error?: string;
-                                        expected?: string;
-                                        data?: string;
-                                        steps?: {
-                                            action: string;
-                                            /** @enum {string} */
-                                            status: "passed" | "failed" | "skipped" | "blocked";
-                                            /**
-                                             * @description The Gherkin keyword the step was written with (`Given`, `When`, `Then`, `And`, `But` or `*`), shown before the action. Cucumber and other Gherkin reporters send it; a plain step omits it.
-                                             * @enum {string}
-                                             */
-                                            keyword?: "Given" | "When" | "Then" | "And" | "But" | "*";
-                                            durationMs?: number;
-                                            error?: string;
-                                            expected?: string;
-                                            data?: string;
-                                            steps?: {
-                                                action: string;
-                                                /** @enum {string} */
-                                                status: "passed" | "failed" | "skipped" | "blocked";
-                                                /**
-                                                 * @description The Gherkin keyword the step was written with (`Given`, `When`, `Then`, `And`, `But` or `*`), shown before the action. Cucumber and other Gherkin reporters send it; a plain step omits it.
-                                                 * @enum {string}
-                                                 */
-                                                keyword?: "Given" | "When" | "Then" | "And" | "But" | "*";
-                                                durationMs?: number;
-                                                error?: string;
-                                                expected?: string;
-                                                data?: string;
-                                                steps?: {
-                                                    action: string;
-                                                    /** @enum {string} */
-                                                    status: "passed" | "failed" | "skipped" | "blocked";
-                                                    /**
-                                                     * @description The Gherkin keyword the step was written with (`Given`, `When`, `Then`, `And`, `But` or `*`), shown before the action. Cucumber and other Gherkin reporters send it; a plain step omits it.
-                                                     * @enum {string}
-                                                     */
-                                                    keyword?: "Given" | "When" | "Then" | "And" | "But" | "*";
-                                                    durationMs?: number;
-                                                    error?: string;
-                                                    expected?: string;
-                                                    data?: string;
-                                                    steps?: {
-                                                        action: string;
-                                                        /** @enum {string} */
-                                                        status: "passed" | "failed" | "skipped" | "blocked";
-                                                        /**
-                                                         * @description The Gherkin keyword the step was written with (`Given`, `When`, `Then`, `And`, `But` or `*`), shown before the action. Cucumber and other Gherkin reporters send it; a plain step omits it.
-                                                         * @enum {string}
-                                                         */
-                                                        keyword?: "Given" | "When" | "Then" | "And" | "But" | "*";
-                                                        durationMs?: number;
-                                                        error?: string;
-                                                        expected?: string;
-                                                        data?: string;
-                                                        steps?: {
-                                                            action: string;
-                                                            /** @enum {string} */
-                                                            status: "passed" | "failed" | "skipped" | "blocked";
-                                                            /**
-                                                             * @description The Gherkin keyword the step was written with (`Given`, `When`, `Then`, `And`, `But` or `*`), shown before the action. Cucumber and other Gherkin reporters send it; a plain step omits it.
-                                                             * @enum {string}
-                                                             */
-                                                            keyword?: "Given" | "When" | "Then" | "And" | "But" | "*";
-                                                            durationMs?: number;
-                                                            error?: string;
-                                                            expected?: string;
-                                                            data?: string;
-                                                            steps?: {
-                                                                action: string;
-                                                                /** @enum {string} */
-                                                                status: "passed" | "failed" | "skipped" | "blocked";
-                                                                /**
-                                                                 * @description The Gherkin keyword the step was written with (`Given`, `When`, `Then`, `And`, `But` or `*`), shown before the action. Cucumber and other Gherkin reporters send it; a plain step omits it.
-                                                                 * @enum {string}
-                                                                 */
-                                                                keyword?: "Given" | "When" | "Then" | "And" | "But" | "*";
-                                                                durationMs?: number;
-                                                                error?: string;
-                                                                expected?: string;
-                                                                data?: string;
-                                                            }[];
-                                                        }[];
-                                                    }[];
-                                                }[];
-                                            }[];
-                                        }[];
-                                    }[];
-                                }[];
-                            }[];
-                        }[];
-                        /** @description Links about this execution — an issue, a TMS page, a build log — for example `[{ "url": "https://jira.example.com/browse/PRB-7", "name": "PRB-7" }]`: at most 20 per result. `url` is an absolute `http:` or `https:` URL, trimmed, at most 2048 characters; any other scheme (`javascript:`, `data:`, `file:`, `ftp:`) or a relative URL is refused with 422. `name` is optional, trimmed, 1–255 characters. Stored in the order sent. */
-                        links?: {
-                            /** Format: uri */
-                            url: string;
-                            name?: string;
-                        }[];
-                        /** @description Applied only when this entry creates the case: the first entry of a new automation key (with `title`). Ignored, without a warning, when the entry matches an existing case or a case an earlier entry of the same report creates — a report never changes the content of an existing case. */
-                        case?: {
-                            /** @description The description as Markdown: paragraphs, headings, lists, task lists, tables, links and images (`![alt](attachment:<ULID>)`). At most 4000 characters of plain text. Send `description` or `descriptionDocument`, not both; `null` clears the description. */
-                            description?: string | null;
-                            /** @description Tag names, at most 50, each trimmed to 1–80 characters; an unknown name is added to the organization's tag catalog, like tagging a case. */
-                            tags?: string[];
-                            /** @description Field values by field name, at most 50. A name is a system field key (`priority`, `severity`, `type`, `layer`, `behavior`, `status`, `preconditions`, `postconditions`, `is_flaky`) or the title of a test case custom field visible to the project (in any language it is authored in), matched ignoring case; 1–200 characters once trimmed, and two names equal ignoring case and padding are refused with 422. A value names an option of a select or radio field (ignoring case; `;` separates the options of a multi-select); a checkbox is false for `false`, `0`, `no` or `n` and true otherwise; other fields take the value as text, checked against the field type (a number, a URL, a `YYYY-MM-DD` date), at most 4000 characters. A field or value that does not resolve — an unknown name, an unknown option, a value the field type refuses, a member field (not settable by name), a name several fields share, or a second name for a field already given — is skipped and reported in `warnings`; it never fails the report. An empty value is skipped silently. */
-                            fields?: {
-                                [key: string]: string;
-                            };
-                            /** @description The case's steps in order, at most 500: `action` trimmed to 1–2000 characters, `expected` and `data` at most 2000 each. */
-                            steps?: {
-                                action: string;
-                                expected?: string | null;
-                                data?: string | null;
-                            }[];
-                        };
-                    }[];
-                    /** @default {} */
-                    options?: {
-                        /** @default true */
-                        createMissingCases?: boolean;
-                        suiteUlid?: string;
-                        /** @default false */
-                        close?: boolean;
-                        /** @description Emails of organization members, 1–20, trimmed and compared ignoring case; a repeated email counts once. Every run case whose result from this report is `failed` (the last entry for the case decides) and that has no assignee is assigned to one of them, round-robin in the order given, following the order of the entries. A run case that already has an assignee keeps it; passed, skipped and blocked run cases are never touched. An email that is not an active member of the organization whose role can execute runs and who can access the project is skipped with one warning that gives only how many did not match; assignment never fails the report. */
-                        assignFailedTo?: string[];
-                    };
-                };
+                "application/json": components["schemas"]["SubmitReportInput"];
             };
         };
         responses: {
@@ -759,34 +1355,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        run: {
-                            ulid: string;
-                            displayId: string;
-                            /** @enum {string} */
-                            state: "open" | "closed";
-                        };
-                        results: ({
-                            /** @enum {string} */
-                            outcome: "recorded";
-                            caseUlid: string;
-                            resultUlid: string;
-                            /** @enum {boolean} */
-                            created?: true;
-                        } | {
-                            /** @enum {string} */
-                            outcome: "unmatched";
-                            /** @enum {string} */
-                            reason: "case_not_found" | "title_required" | "invalid_display_id";
-                        })[];
-                        summary: {
-                            recorded: number;
-                            created: number;
-                            unmatched: number;
-                        };
-                        /** @description What the report skipped without failing — for example a case field it could not resolve (`Unknown field "Sevrity" was skipped`). Present only when there is one; deduplicated, at most 20 items of at most 300 characters, the last one counting those left out. */
-                        warnings?: string[];
-                    };
+                    "application/json": components["schemas"]["SubmitReportResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -795,14 +1364,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Forbidden (`forbidden`): the role cannot execute runs and write test cases, or the organization lacks the Integrations entitlement (CI reporting is available on paid plans only, whatever the credential) */
@@ -811,14 +1373,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Project, reused run or options.suiteUlid not found */
@@ -827,30 +1382,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description The reused run is closed or aborted (`conflict`); the grouped GitHub Actions run of this CI run attempt is closed or aborted (`ci_run_closed`, `details.runUlid`); the project changed during the report in a way it cannot reconcile, e.g. a new key now held by an archived case (`conflict`); or the API result quota is exhausted (`api_result_limit_exceeded`). Nothing is written. */
+            /** @description The reused run is closed or aborted (`conflict`); the grouped GitHub Actions run of this CI run attempt was aborted, or closed outside a report (`ci_run_closed`, `details.runUlid`); the project changed during the report in a way it cannot reconcile, e.g. a new key now held by an archived case (`conflict`); or the API result quota is exhausted (`api_result_limit_exceeded`). Nothing is written. */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Body is not `application/json` (`unsupported_media_type`) */
@@ -859,14 +1400,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Validation failed (`validation_failed`), nothing written: the body breaks the request schema — for example an unknown field, an empty `results` without `options.close` or more than 500, an entry with neither `caseDisplayId` nor `automationKey`, a `run` matching neither shape, a run reference given in both forms, or an invalid `source` — a created run names an unknown milestone, plan or configuration (`details.field` names it), or an `Idempotency-Key` reused with a different body */
@@ -875,14 +1409,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             429: components["responses"]["TooManyRequests"];
@@ -896,72 +1423,14 @@ export interface operations {
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
+                /** @description The project code, for example `SHOP`. */
                 projectId: string;
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
-                "application/json": {
-                    name: string;
-                    /** @description The description as Markdown: paragraphs, headings, lists, task lists, tables, links and images (`![alt](attachment:<ULID>)`). At most 2000 characters of plain text. Send `description` or `descriptionDocument`, not both; `null` clears the description. */
-                    description?: string | null;
-                    /** @description The description as its versioned rich-text document (`type: "doc"`), the lossless form the web app edits. Send `descriptionDocument` or `description`, not both; `null` clears the description. */
-                    descriptionDocument?: ({
-                        /** @enum {string} */
-                        type: "doc";
-                    } & {
-                        [key: string]: unknown;
-                    }) | null;
-                    environmentId?: string | null;
-                    /** @description The environment by name, for CI tools: its slug is matched against the live environments of the project, and a new environment is created when none matches. Not together with `environmentId`. */
-                    environment?: string | null;
-                    defaultAssigneeUlid?: string | null;
-                    caseUlids?: string[];
-                    caseAssignees?: {
-                        caseUlid: string;
-                        assigneeUlid: string;
-                    }[];
-                    startedAt?: number;
-                    milestoneId?: string | null;
-                    /** @description The milestone to link, by reference: a display id `M-<n>`, or else the exact (case-sensitive) name of a milestone of the project. A value shaped like a display id is only ever read as one. Deleted milestones never match; an unknown one is a 422 naming `milestone`. Not together with `milestoneId`. */
-                    milestone?: string;
-                    customFieldValues?: {
-                        fieldUlid: string;
-                        /** @description The value, checked against the field's type: `short_text` a string of 1–500 characters and `paragraph` Markdown whose plain text is 1–4000 characters (its document goes in `valueDocument`); `url` a URL; `number` a string holding a finite number (for example `"42"` or `"-1.5"`), not a JSON number; `date_picker` a real calendar date as `YYYY-MM-DD`; `checkbox` a boolean (the strings `"true"` and `"false"` are also accepted); `select_single` and `radio` the ULID of one of the field's options; `select_multi` a list of the field's option ULIDs without duplicates; `user_picker` the user ULID of a current organization member. `null`, a blank string or an empty list means no value: the field is left unset. A required field must get a value, except on create when the field has a default, which is then stored (never for `user_picker`). A value that breaks its type rule is refused with 422. */
-                        value?: unknown;
-                        /** @description A paragraph value as its rich-text document (`type: "doc"`), the lossless form the web app edits. Send `value` or `valueDocument`, not both, and only on a paragraph field; `null` clears it. A document that breaks the paragraph rule is refused with 422. */
-                        valueDocument?: unknown;
-                    }[];
-                    planUlid?: string;
-                    /** @description The test plan to link, by reference: a display id `PLAN-<n>`, or else the exact (case-sensitive) name of a test plan of the project. A value shaped like a display id is only ever read as one. Deleted plans never match; an unknown one is a 422 naming `plan`. Same effect as `planUlid`, and not together with it. */
-                    plan?: string;
-                    tags?: string[] | null;
-                    configurationUlids?: string[];
-                    /** @description Configuration values to tag the run with, by name: `group` is the exact (case-sensitive) name of a configuration group of the project and `name` the exact name of a value in it. At most 20, each group at most once. Deleted groups and values never match; an unknown one is a 422 naming `configurations`. Not together with `configurationUlids`. */
-                    configurations?: {
-                        group: string;
-                        name: string;
-                    }[];
-                    /** @description Where the run came from, every field optional. `repository` is `owner/name`; with `provider: github_actions` the commit is a 7–40 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only. */
-                    source?: {
-                        /** @enum {string|null} */
-                        provider?: "github_actions" | "other" | null;
-                        repository?: string | null;
-                        branch?: string | null;
-                        commit?: string | null;
-                        commitAuthor?: string | null;
-                        pullRequestNumber?: number | null;
-                        workflow?: string | null;
-                        ciRunId?: string | null;
-                        ciRunAttempt?: number | null;
-                        ciJob?: string | null;
-                        /** Format: uri */
-                        buildUrl?: string | null;
-                    } | null;
-                    /** @description true allows creating the run without cases, for CI tools that report results into it later; cases from caseUlids or planUlid are still added. Request-only: not stored. */
-                    automated?: boolean;
-                };
+                "application/json": components["schemas"]["CreateRunInput"];
             };
         };
         responses: {
@@ -971,97 +1440,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        ulid: string;
-                        projectUlid: string;
-                        runNumber: number;
-                        displayId: string;
-                        name: string;
-                        /** @description The description as Markdown: paragraphs, headings, lists, task lists, tables, links and images (`![alt](attachment:<ULID>)`). At most 2000 characters of plain text. Send `description` or `descriptionDocument`, not both; `null` clears the description. */
-                        description: string | null;
-                        /** @description The description as its versioned rich-text document (`type: "doc"`), the lossless form the web app edits. Send `descriptionDocument` or `description`, not both; `null` clears the description. */
-                        descriptionDocument: ({
-                            /** @enum {string} */
-                            type: "doc";
-                        } & {
-                            [key: string]: unknown;
-                        }) | null;
-                        environment: {
-                            ulid: string;
-                            name: string;
-                            slug: string;
-                        } | null;
-                        environmentId: string | null;
-                        environmentName: string | null;
-                        defaultAssigneeUlid: string | null;
-                        /** @enum {string} */
-                        state: "open" | "closed";
-                        startedAt: number;
-                        finishedAt: number | null;
-                        closedAt: number | null;
-                        abortedAt: number | null;
-                        /** @enum {string} */
-                        status: "untested" | "retested" | "passed" | "failed" | "skipped" | "blocked";
-                        total: number;
-                        executed: number;
-                        passRate: number;
-                        author: {
-                            /** @enum {string} */
-                            kind: "user";
-                            ulid: string;
-                            displayName: string;
-                            avatarKey: string | null;
-                            /** @description Generated glyph spec `v1:<seed>[:<colorSeed>[:<background>[:c]]]`: `seed` and `colorSeed` are 1-16 characters of `a-z0-9` (`colorSeed` may be empty); `background` is empty or one of `solid`, `split`, `quarter`, `ring`, `halo`, `stripes`, `horizon`, `polka`; `c` marks curated colors; trailing empty parts are omitted. Example: `v1:ada7:b2:ring:c`. */
-                            avatarGlyph: string | null;
-                        } | {
-                            /** @enum {string} */
-                            kind: "api_token";
-                            ulid: string;
-                            name: string;
-                            /** @enum {string|null} */
-                            app: "junit" | "playwright" | "jest" | "cypress" | "vitest" | "cucumber" | null;
-                        } | null;
-                        counts: {
-                            passed: number;
-                            failed: number;
-                            blocked: number;
-                            skipped: number;
-                            untested: number;
-                            retested?: number;
-                        };
-                        firstResultAt: number | null;
-                        lastResultAt: number | null;
-                        totalDurationMs: number;
-                        estimate: number | null;
-                        milestoneId: string | null;
-                        milestone: {
-                            ulid: string;
-                            name: string;
-                        } | null;
-                        tags: string[] | null;
-                        configurations: {
-                            ulid: string;
-                            configurationUlid: string | null;
-                            groupName: string;
-                            valueName: string;
-                        }[];
-                        source: {
-                            /** @enum {string|null} */
-                            provider: "github_actions" | "other" | null;
-                            repository: string | null;
-                            branch: string | null;
-                            commit: string | null;
-                            commitAuthor: string | null;
-                            pullRequestNumber: number | null;
-                            workflow: string | null;
-                            ciRunId: string | null;
-                            ciRunAttempt: number | null;
-                            ciJob: string | null;
-                            buildUrl: string | null;
-                        } | null;
-                        /** @description Only in the answer to a run create from a test plan or a run clone, when the project lets only approved test cases into runs: how many cases of the plan or of the source run were left out because they are not approved. */
-                        notApprovedSkippedCount?: number;
-                    };
+                    "application/json": components["schemas"]["RunResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -1070,14 +1449,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Forbidden (`forbidden`): the role cannot execute runs; `automated: true` on an organization without the Integrations entitlement (CI reporting is paid, a manual run is not); or an app token creating a run without `automated: true` */
@@ -1086,14 +1458,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Another run of the project already holds this GitHub Actions run attempt (`conflict`, `details.runUlid`); nothing is created; or the upload took too long to be saved and expired (`conflict`); upload the file again */
@@ -1102,14 +1467,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Validation failed (e.g. caseUlids is empty or exceeds 5000 entries, or is omitted without planUlid, plan or automated: true; a reference given in both its ULID and its name form; or an unknown milestone, plan or configuration, with `details.field` naming it) */
@@ -1118,14 +1476,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             429: components["responses"]["TooManyRequests"];
@@ -1170,74 +1521,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        items: {
-                            ulid: string;
-                            number: number;
-                            name: string;
-                            commit: string;
-                            branch: string;
-                            baseBranch: string | null;
-                            pullRequestNumber: number | null;
-                            /** @description The CI nonce the build was created with; its shards and finalize share it. */
-                            ciNonce: string | null;
-                            /** @enum {string} */
-                            jobStatus: "pending" | "progress" | "complete" | "error" | "expired";
-                            /** @enum {string|null} */
-                            errorCode: "screenshot_limit_reached" | "diff_failed" | null;
-                            /**
-                             * @description Set when the build is finalized: reference (pushed to the default branch), check (compared with a baseline) or orphan (no baseline found).
-                             * @enum {string|null}
-                             */
-                            type: "reference" | "check" | "orphan" | null;
-                            /**
-                             * @description Set when every comparison is done: no-changes or changes-detected.
-                             * @enum {string|null}
-                             */
-                            conclusion: "no-changes" | "changes-detected" | null;
-                            /**
-                             * @description rejected when any changed, added or removed screenshot is rejected, accepted when every one of them is accepted, otherwise null.
-                             * @enum {string|null}
-                             */
-                            reviewStatus: "accepted" | "rejected" | null;
-                            /** @description The baseline build this build is compared with. */
-                            baseBuildUlid: string | null;
-                            shardTotal: number | null;
-                            shardsFinalized: number;
-                            screenshotCount: number;
-                            /** @description Screenshots of the build by comparison status. */
-                            diffCounts: {
-                                pending: number;
-                                added: number;
-                                removed: number;
-                                unchanged: number;
-                                changed: number;
-                                error: number;
-                            };
-                            runUlid: string | null;
-                            /** @description The test run the build belongs to. A run with status failed, or an aborted run, keeps the build from being a baseline. */
-                            run: {
-                                ulid: string;
-                                displayId: string;
-                                name: string;
-                                /** @enum {string} */
-                                status: "untested" | "retested" | "passed" | "failed" | "skipped" | "blocked";
-                            } | null;
-                            /** @description The build page in the Probara app. */
-                            url: string;
-                            /** @description Links to the GitHub repository linked to the project; null when none is linked. */
-                            repository: {
-                                url: string;
-                                commitUrl: string;
-                                pullRequestUrl: string | null;
-                            } | null;
-                            createdAt: number;
-                            finalizedAt: number | null;
-                        }[];
-                        page: number;
-                        pageSize: number;
-                        total: number;
-                    };
+                    "application/json": components["schemas"]["SnapBuildPage"];
                 };
             };
             /** @description Unauthorized */
@@ -1246,14 +1530,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description The caller cannot access the project (`forbidden`) */
@@ -1262,14 +1539,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description No project with this code (`not_found`) */
@@ -1278,14 +1548,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Validation failed */
@@ -1294,14 +1557,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             429: components["responses"]["TooManyRequests"];
@@ -1320,28 +1576,9 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
-                "application/json": {
-                    /** @default default */
-                    name?: string;
-                    commit: string;
-                    branch: string;
-                    baseBranch?: string;
-                    pullRequestNumber?: number;
-                    ciProvider?: string;
-                    ciNonce?: string;
-                    shard?: {
-                        index: number;
-                        total: number;
-                    };
-                    runUlid?: string;
-                    /** @description The merge base of the head commit and its base branch, then its ancestors, closest first. Probara picks the baseline build among them. */
-                    parentCommits?: string[];
-                    files: {
-                        sha256: string;
-                    }[];
-                };
+                "application/json": components["schemas"]["CreateSnapBuildRequest"];
             };
         };
         responses: {
@@ -1351,75 +1588,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        build: {
-                            ulid: string;
-                            number: number;
-                            name: string;
-                            commit: string;
-                            branch: string;
-                            baseBranch: string | null;
-                            pullRequestNumber: number | null;
-                            /** @description The CI nonce the build was created with; its shards and finalize share it. */
-                            ciNonce: string | null;
-                            /** @enum {string} */
-                            jobStatus: "pending" | "progress" | "complete" | "error" | "expired";
-                            /** @enum {string|null} */
-                            errorCode: "screenshot_limit_reached" | "diff_failed" | null;
-                            /**
-                             * @description Set when the build is finalized: reference (pushed to the default branch), check (compared with a baseline) or orphan (no baseline found).
-                             * @enum {string|null}
-                             */
-                            type: "reference" | "check" | "orphan" | null;
-                            /**
-                             * @description Set when every comparison is done: no-changes or changes-detected.
-                             * @enum {string|null}
-                             */
-                            conclusion: "no-changes" | "changes-detected" | null;
-                            /**
-                             * @description rejected when any changed, added or removed screenshot is rejected, accepted when every one of them is accepted, otherwise null.
-                             * @enum {string|null}
-                             */
-                            reviewStatus: "accepted" | "rejected" | null;
-                            /** @description The baseline build this build is compared with. */
-                            baseBuildUlid: string | null;
-                            shardTotal: number | null;
-                            shardsFinalized: number;
-                            screenshotCount: number;
-                            /** @description Screenshots of the build by comparison status. */
-                            diffCounts: {
-                                pending: number;
-                                added: number;
-                                removed: number;
-                                unchanged: number;
-                                changed: number;
-                                error: number;
-                            };
-                            runUlid: string | null;
-                            /** @description The test run the build belongs to. A run with status failed, or an aborted run, keeps the build from being a baseline. */
-                            run: {
-                                ulid: string;
-                                displayId: string;
-                                name: string;
-                                /** @enum {string} */
-                                status: "untested" | "retested" | "passed" | "failed" | "skipped" | "blocked";
-                            } | null;
-                            /** @description The build page in the Probara app. */
-                            url: string;
-                            /** @description Links to the GitHub repository linked to the project; null when none is linked. */
-                            repository: {
-                                url: string;
-                                commitUrl: string;
-                                pullRequestUrl: string | null;
-                            } | null;
-                            createdAt: number;
-                            finalizedAt: number | null;
-                        };
-                        /** @description The shard this upload finalizes. */
-                        shardUlid: string;
-                        /** @description Digests Probara does not hold yet; upload each before finalizing the shard. */
-                        missingFiles: string[];
-                    };
+                    "application/json": components["schemas"]["CreateSnapBuildResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -1428,14 +1597,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description The caller lacks `runs.execute` or `test-cases.write`, or cannot access the project (`forbidden`) */
@@ -1444,14 +1606,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description No project with this code (`not_found`) */
@@ -1460,14 +1615,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description The build is no longer `pending` (finalized, failed or expired) and takes no more uploads (`conflict`); the shard index is already finalized; or the build with this name and nonce has another commit or shard total (`conflict`) */
@@ -1476,14 +1624,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description A field is invalid, or `runUlid` is not a run of this project (`validation_failed`) */
@@ -1492,14 +1633,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             429: components["responses"]["TooManyRequests"];
@@ -1524,69 +1658,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        ulid: string;
-                        number: number;
-                        name: string;
-                        commit: string;
-                        branch: string;
-                        baseBranch: string | null;
-                        pullRequestNumber: number | null;
-                        /** @description The CI nonce the build was created with; its shards and finalize share it. */
-                        ciNonce: string | null;
-                        /** @enum {string} */
-                        jobStatus: "pending" | "progress" | "complete" | "error" | "expired";
-                        /** @enum {string|null} */
-                        errorCode: "screenshot_limit_reached" | "diff_failed" | null;
-                        /**
-                         * @description Set when the build is finalized: reference (pushed to the default branch), check (compared with a baseline) or orphan (no baseline found).
-                         * @enum {string|null}
-                         */
-                        type: "reference" | "check" | "orphan" | null;
-                        /**
-                         * @description Set when every comparison is done: no-changes or changes-detected.
-                         * @enum {string|null}
-                         */
-                        conclusion: "no-changes" | "changes-detected" | null;
-                        /**
-                         * @description rejected when any changed, added or removed screenshot is rejected, accepted when every one of them is accepted, otherwise null.
-                         * @enum {string|null}
-                         */
-                        reviewStatus: "accepted" | "rejected" | null;
-                        /** @description The baseline build this build is compared with. */
-                        baseBuildUlid: string | null;
-                        shardTotal: number | null;
-                        shardsFinalized: number;
-                        screenshotCount: number;
-                        /** @description Screenshots of the build by comparison status. */
-                        diffCounts: {
-                            pending: number;
-                            added: number;
-                            removed: number;
-                            unchanged: number;
-                            changed: number;
-                            error: number;
-                        };
-                        runUlid: string | null;
-                        /** @description The test run the build belongs to. A run with status failed, or an aborted run, keeps the build from being a baseline. */
-                        run: {
-                            ulid: string;
-                            displayId: string;
-                            name: string;
-                            /** @enum {string} */
-                            status: "untested" | "retested" | "passed" | "failed" | "skipped" | "blocked";
-                        } | null;
-                        /** @description The build page in the Probara app. */
-                        url: string;
-                        /** @description Links to the GitHub repository linked to the project; null when none is linked. */
-                        repository: {
-                            url: string;
-                            commitUrl: string;
-                            pullRequestUrl: string | null;
-                        } | null;
-                        createdAt: number;
-                        finalizedAt: number | null;
-                    };
+                    "application/json": components["schemas"]["SnapBuildResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -1595,14 +1667,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description The caller cannot access the project (`forbidden`) */
@@ -1611,14 +1676,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description No project with this code, or no build with this ULID in it (`not_found`) */
@@ -1627,14 +1685,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Validation failed */
@@ -1643,14 +1694,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             429: components["responses"]["TooManyRequests"];
@@ -1667,6 +1711,7 @@ export interface operations {
                 /** @description The project code, for example `SHOP`. */
                 projectId: string;
                 buildUlid: string;
+                /** @description The lowercase hex SHA-256 digest of the file. */
                 sha256: string;
             };
             cookie?: never;
@@ -1683,11 +1728,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        sha256: string;
-                        /** @description False when Probara already held this digest and the body was not stored again. */
-                        stored: boolean;
-                    };
+                    "application/json": components["schemas"]["SnapFileUploadResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -1696,14 +1737,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description The caller lacks `runs.execute` or `test-cases.write`, or cannot access the project (`forbidden`) */
@@ -1712,14 +1746,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description No project with this code, or no build with this ULID in it (`not_found`) */
@@ -1728,14 +1755,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description The build is no longer `pending` (finalized, failed or expired) and takes no more uploads (`conflict`) */
@@ -1744,14 +1764,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description The body is not the PNG the path names (`validation_failed`); `details.reason` is one of `content_type_not_png`, `content_length_required`, `file_too_large`, `content_signature_mismatch`, `image_side_too_large`, `image_too_many_pixels`, `content_length_mismatch`, `sha256_mismatch` */
@@ -1760,14 +1773,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             429: components["responses"]["TooManyRequests"];
@@ -1788,53 +1794,9 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
-                "application/json": {
-                    screenshots: {
-                        name: string;
-                        sha256: string;
-                        browser?: string;
-                        viewport?: {
-                            width: number;
-                            height: number;
-                        };
-                        /** @enum {string} */
-                        colorMode?: "light" | "dark";
-                        threshold?: number;
-                        test?: {
-                            automationKey?: string;
-                            caseDisplayIds?: string[];
-                            titlePath?: string[];
-                            file?: string;
-                            line?: number;
-                            column?: number;
-                            retry?: number;
-                            retries?: number;
-                            /** @description Position of the screenshot among those the test took in this attempt, from 0. The build page orders the journey of a test by it. */
-                            captureIndex?: number;
-                            annotations?: {
-                                type: string;
-                                description?: string;
-                            }[];
-                            tags?: string[];
-                            runCaseUlid?: string;
-                        };
-                        browserVersion?: string;
-                        /** @description The page the screenshot was taken of. */
-                        url?: string;
-                        /** @description The Probara package that uploaded the screenshot. */
-                        sdk?: {
-                            name: string;
-                            version: string;
-                        };
-                        /** @description The test framework that drove the browser, such as @playwright/test. */
-                        automationLibrary?: {
-                            name: string;
-                            version: string;
-                        };
-                    }[];
-                };
+                "application/json": components["schemas"]["FinalizeSnapShardRequest"];
             };
         };
         responses: {
@@ -1844,69 +1806,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        ulid: string;
-                        number: number;
-                        name: string;
-                        commit: string;
-                        branch: string;
-                        baseBranch: string | null;
-                        pullRequestNumber: number | null;
-                        /** @description The CI nonce the build was created with; its shards and finalize share it. */
-                        ciNonce: string | null;
-                        /** @enum {string} */
-                        jobStatus: "pending" | "progress" | "complete" | "error" | "expired";
-                        /** @enum {string|null} */
-                        errorCode: "screenshot_limit_reached" | "diff_failed" | null;
-                        /**
-                         * @description Set when the build is finalized: reference (pushed to the default branch), check (compared with a baseline) or orphan (no baseline found).
-                         * @enum {string|null}
-                         */
-                        type: "reference" | "check" | "orphan" | null;
-                        /**
-                         * @description Set when every comparison is done: no-changes or changes-detected.
-                         * @enum {string|null}
-                         */
-                        conclusion: "no-changes" | "changes-detected" | null;
-                        /**
-                         * @description rejected when any changed, added or removed screenshot is rejected, accepted when every one of them is accepted, otherwise null.
-                         * @enum {string|null}
-                         */
-                        reviewStatus: "accepted" | "rejected" | null;
-                        /** @description The baseline build this build is compared with. */
-                        baseBuildUlid: string | null;
-                        shardTotal: number | null;
-                        shardsFinalized: number;
-                        screenshotCount: number;
-                        /** @description Screenshots of the build by comparison status. */
-                        diffCounts: {
-                            pending: number;
-                            added: number;
-                            removed: number;
-                            unchanged: number;
-                            changed: number;
-                            error: number;
-                        };
-                        runUlid: string | null;
-                        /** @description The test run the build belongs to. A run with status failed, or an aborted run, keeps the build from being a baseline. */
-                        run: {
-                            ulid: string;
-                            displayId: string;
-                            name: string;
-                            /** @enum {string} */
-                            status: "untested" | "retested" | "passed" | "failed" | "skipped" | "blocked";
-                        } | null;
-                        /** @description The build page in the Probara app. */
-                        url: string;
-                        /** @description Links to the GitHub repository linked to the project; null when none is linked. */
-                        repository: {
-                            url: string;
-                            commitUrl: string;
-                            pullRequestUrl: string | null;
-                        } | null;
-                        createdAt: number;
-                        finalizedAt: number | null;
-                    };
+                    "application/json": components["schemas"]["SnapBuildResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -1915,14 +1815,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description The caller lacks `runs.execute` or `test-cases.write`, or cannot access the project (`forbidden`) */
@@ -1931,14 +1824,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description No project with this code, or no build with this ULID in it (`not_found`); or no shard with this ULID in the build */
@@ -1947,14 +1833,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description A screenshot names a file Probara does not hold (`conflict`, `details.missingFiles` lists the digests to upload); The build is no longer `pending` (finalized, failed or expired) and takes no more uploads (`conflict`); or the shard does not fit in what is left of the plan’s monthly Snap screenshot allowance (`snap_screenshot_limit_reached`): nothing from the shard is stored and the build becomes `error` with `errorCode: screenshot_limit_reached` */
@@ -1963,14 +1842,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description A field is invalid, or two screenshots of the build share one test, name, browser, viewport and color mode (`validation_failed`) */
@@ -1979,14 +1851,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             429: components["responses"]["TooManyRequests"];
@@ -2014,69 +1879,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        ulid: string;
-                        number: number;
-                        name: string;
-                        commit: string;
-                        branch: string;
-                        baseBranch: string | null;
-                        pullRequestNumber: number | null;
-                        /** @description The CI nonce the build was created with; its shards and finalize share it. */
-                        ciNonce: string | null;
-                        /** @enum {string} */
-                        jobStatus: "pending" | "progress" | "complete" | "error" | "expired";
-                        /** @enum {string|null} */
-                        errorCode: "screenshot_limit_reached" | "diff_failed" | null;
-                        /**
-                         * @description Set when the build is finalized: reference (pushed to the default branch), check (compared with a baseline) or orphan (no baseline found).
-                         * @enum {string|null}
-                         */
-                        type: "reference" | "check" | "orphan" | null;
-                        /**
-                         * @description Set when every comparison is done: no-changes or changes-detected.
-                         * @enum {string|null}
-                         */
-                        conclusion: "no-changes" | "changes-detected" | null;
-                        /**
-                         * @description rejected when any changed, added or removed screenshot is rejected, accepted when every one of them is accepted, otherwise null.
-                         * @enum {string|null}
-                         */
-                        reviewStatus: "accepted" | "rejected" | null;
-                        /** @description The baseline build this build is compared with. */
-                        baseBuildUlid: string | null;
-                        shardTotal: number | null;
-                        shardsFinalized: number;
-                        screenshotCount: number;
-                        /** @description Screenshots of the build by comparison status. */
-                        diffCounts: {
-                            pending: number;
-                            added: number;
-                            removed: number;
-                            unchanged: number;
-                            changed: number;
-                            error: number;
-                        };
-                        runUlid: string | null;
-                        /** @description The test run the build belongs to. A run with status failed, or an aborted run, keeps the build from being a baseline. */
-                        run: {
-                            ulid: string;
-                            displayId: string;
-                            name: string;
-                            /** @enum {string} */
-                            status: "untested" | "retested" | "passed" | "failed" | "skipped" | "blocked";
-                        } | null;
-                        /** @description The build page in the Probara app. */
-                        url: string;
-                        /** @description Links to the GitHub repository linked to the project; null when none is linked. */
-                        repository: {
-                            url: string;
-                            commitUrl: string;
-                            pullRequestUrl: string | null;
-                        } | null;
-                        createdAt: number;
-                        finalizedAt: number | null;
-                    };
+                    "application/json": components["schemas"]["SnapBuildResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -2085,14 +1888,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description The caller lacks `runs.execute` or `test-cases.write`, or cannot access the project (`forbidden`) */
@@ -2101,14 +1897,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description No project with this code, or no build with this ULID in it (`not_found`) */
@@ -2117,14 +1906,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description The build failed or expired, or no shard of it is finalized yet (`conflict`) */
@@ -2133,14 +1915,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description The build is finalized by its shards: it has no nonce, or it has a shard total (`validation_failed`) */
@@ -2149,14 +1924,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             429: components["responses"]["TooManyRequests"];
@@ -2175,13 +1943,9 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
-                "application/json": {
-                    /** @default default */
-                    name?: string;
-                    ciNonce: string;
-                };
+                "application/json": components["schemas"]["FinalizeSnapBuildByNonceRequest"];
             };
         };
         responses: {
@@ -2191,69 +1955,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        ulid: string;
-                        number: number;
-                        name: string;
-                        commit: string;
-                        branch: string;
-                        baseBranch: string | null;
-                        pullRequestNumber: number | null;
-                        /** @description The CI nonce the build was created with; its shards and finalize share it. */
-                        ciNonce: string | null;
-                        /** @enum {string} */
-                        jobStatus: "pending" | "progress" | "complete" | "error" | "expired";
-                        /** @enum {string|null} */
-                        errorCode: "screenshot_limit_reached" | "diff_failed" | null;
-                        /**
-                         * @description Set when the build is finalized: reference (pushed to the default branch), check (compared with a baseline) or orphan (no baseline found).
-                         * @enum {string|null}
-                         */
-                        type: "reference" | "check" | "orphan" | null;
-                        /**
-                         * @description Set when every comparison is done: no-changes or changes-detected.
-                         * @enum {string|null}
-                         */
-                        conclusion: "no-changes" | "changes-detected" | null;
-                        /**
-                         * @description rejected when any changed, added or removed screenshot is rejected, accepted when every one of them is accepted, otherwise null.
-                         * @enum {string|null}
-                         */
-                        reviewStatus: "accepted" | "rejected" | null;
-                        /** @description The baseline build this build is compared with. */
-                        baseBuildUlid: string | null;
-                        shardTotal: number | null;
-                        shardsFinalized: number;
-                        screenshotCount: number;
-                        /** @description Screenshots of the build by comparison status. */
-                        diffCounts: {
-                            pending: number;
-                            added: number;
-                            removed: number;
-                            unchanged: number;
-                            changed: number;
-                            error: number;
-                        };
-                        runUlid: string | null;
-                        /** @description The test run the build belongs to. A run with status failed, or an aborted run, keeps the build from being a baseline. */
-                        run: {
-                            ulid: string;
-                            displayId: string;
-                            name: string;
-                            /** @enum {string} */
-                            status: "untested" | "retested" | "passed" | "failed" | "skipped" | "blocked";
-                        } | null;
-                        /** @description The build page in the Probara app. */
-                        url: string;
-                        /** @description Links to the GitHub repository linked to the project; null when none is linked. */
-                        repository: {
-                            url: string;
-                            commitUrl: string;
-                            pullRequestUrl: string | null;
-                        } | null;
-                        createdAt: number;
-                        finalizedAt: number | null;
-                    };
+                    "application/json": components["schemas"]["SnapBuildResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -2262,14 +1964,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description The caller lacks `runs.execute` or `test-cases.write`, or cannot access the project (`forbidden`) */
@@ -2278,14 +1973,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description No project with this code, or no build with this name and nonce in it (`not_found`) */
@@ -2294,14 +1982,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description The build failed or expired, or no shard of it is finalized yet (`conflict`) */
@@ -2310,14 +1991,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description A field is invalid, or the build is finalized by its shards because it has a shard total (`validation_failed`) */
@@ -2326,17 +2000,211 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             429: components["responses"]["TooManyRequests"];
+        };
+    };
+    listStabilityCiKnownTests: {
+        parameters: {
+            query?: {
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The project code, for example `SHOP`. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of tests */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StabilityCiKnownTests"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not allowed (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such project (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    readStabilityCiPolicy: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional. Makes this request safely retryable: identical retries within the 24-hour retention window replay the original response (with an `Idempotency-Replayed: true` response header) instead of re-executing the mutation. A duplicate received while the first request is still in flight responds `409` with a `Retry-After` header. A retry of a request whose response could not be recorded (neither JSON nor UTF-8 text, or a body over 64 KB) responds `409` without `Retry-After`: the request never runs again. Reusing the key with a different request (different method, path, or body) responds `422`. The value must be non-empty and no longer than 255 visible ASCII characters, or the request responds `400`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The project code, for example `SHOP`. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StabilityCiPolicyInput"];
+            };
+        };
+        responses: {
+            /** @description The policy */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StabilityCiPolicy"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not allowed (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No such project (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description An invalid body (`validation_failed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    createStabilityForkCredential: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional. Makes this request safely retryable: identical retries within the 24-hour retention window replay the original response (with an `Idempotency-Replayed: true` response header) instead of re-executing the mutation. A duplicate received while the first request is still in flight responds `409` with a `Retry-After` header. A retry of a request whose response could not be recorded (neither JSON nor UTF-8 text, or a body over 64 KB) responds `409` without `Retry-After`: the request never runs again. Reusing the key with a different request (different method, path, or body) responds `422`. The value must be non-empty and no longer than 255 visible ASCII characters, or the request responds `400`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateStabilityForkCredentialInput"];
+            };
+        };
+        responses: {
+            /** @description The credential */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StabilityForkCredential"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Refused (`not_found`). The answer never says which check failed */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description An invalid body (`validation_failed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Rate limited (`too_many_requests`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     listRunCaseKeys: {
@@ -2359,17 +2227,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        items: {
-                            caseDisplayId: string;
-                            automationKey: string | null;
-                            parameters: {
-                                name: string;
-                                value: string;
-                            }[];
-                        }[];
-                        nextCursor: string | null;
-                    };
+                    "application/json": components["schemas"]["RunCaseKeysPage"];
                 };
             };
             /** @description Unauthorized */
@@ -2378,14 +2236,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Forbidden */
@@ -2394,14 +2245,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Run not found in the organization */
@@ -2410,14 +2254,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Validation failed */
@@ -2426,14 +2263,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             429: components["responses"]["TooManyRequests"];
@@ -2463,97 +2293,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        ulid: string;
-                        projectUlid: string;
-                        runNumber: number;
-                        displayId: string;
-                        name: string;
-                        /** @description The description as Markdown: paragraphs, headings, lists, task lists, tables, links and images (`![alt](attachment:<ULID>)`). At most 2000 characters of plain text. Send `description` or `descriptionDocument`, not both; `null` clears the description. */
-                        description: string | null;
-                        /** @description The description as its versioned rich-text document (`type: "doc"`), the lossless form the web app edits. Send `descriptionDocument` or `description`, not both; `null` clears the description. */
-                        descriptionDocument: ({
-                            /** @enum {string} */
-                            type: "doc";
-                        } & {
-                            [key: string]: unknown;
-                        }) | null;
-                        environment: {
-                            ulid: string;
-                            name: string;
-                            slug: string;
-                        } | null;
-                        environmentId: string | null;
-                        environmentName: string | null;
-                        defaultAssigneeUlid: string | null;
-                        /** @enum {string} */
-                        state: "open" | "closed";
-                        startedAt: number;
-                        finishedAt: number | null;
-                        closedAt: number | null;
-                        abortedAt: number | null;
-                        /** @enum {string} */
-                        status: "untested" | "retested" | "passed" | "failed" | "skipped" | "blocked";
-                        total: number;
-                        executed: number;
-                        passRate: number;
-                        author: {
-                            /** @enum {string} */
-                            kind: "user";
-                            ulid: string;
-                            displayName: string;
-                            avatarKey: string | null;
-                            /** @description Generated glyph spec `v1:<seed>[:<colorSeed>[:<background>[:c]]]`: `seed` and `colorSeed` are 1-16 characters of `a-z0-9` (`colorSeed` may be empty); `background` is empty or one of `solid`, `split`, `quarter`, `ring`, `halo`, `stripes`, `horizon`, `polka`; `c` marks curated colors; trailing empty parts are omitted. Example: `v1:ada7:b2:ring:c`. */
-                            avatarGlyph: string | null;
-                        } | {
-                            /** @enum {string} */
-                            kind: "api_token";
-                            ulid: string;
-                            name: string;
-                            /** @enum {string|null} */
-                            app: "junit" | "playwright" | "jest" | "cypress" | "vitest" | "cucumber" | null;
-                        } | null;
-                        counts: {
-                            passed: number;
-                            failed: number;
-                            blocked: number;
-                            skipped: number;
-                            untested: number;
-                            retested?: number;
-                        };
-                        firstResultAt: number | null;
-                        lastResultAt: number | null;
-                        totalDurationMs: number;
-                        estimate: number | null;
-                        milestoneId: string | null;
-                        milestone: {
-                            ulid: string;
-                            name: string;
-                        } | null;
-                        tags: string[] | null;
-                        configurations: {
-                            ulid: string;
-                            configurationUlid: string | null;
-                            groupName: string;
-                            valueName: string;
-                        }[];
-                        source: {
-                            /** @enum {string|null} */
-                            provider: "github_actions" | "other" | null;
-                            repository: string | null;
-                            branch: string | null;
-                            commit: string | null;
-                            commitAuthor: string | null;
-                            pullRequestNumber: number | null;
-                            workflow: string | null;
-                            ciRunId: string | null;
-                            ciRunAttempt: number | null;
-                            ciJob: string | null;
-                            buildUrl: string | null;
-                        } | null;
-                        /** @description Only in the answer to a run create from a test plan or a run clone, when the project lets only approved test cases into runs: how many cases of the plan or of the source run were left out because they are not approved. */
-                        notApprovedSkippedCount?: number;
-                    };
+                    "application/json": components["schemas"]["RunResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -2562,14 +2302,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Forbidden */
@@ -2578,14 +2311,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Run not found */
@@ -2594,14 +2320,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Run already closed or aborted (`conflict`); project archived (`project_archived`) */
@@ -2610,14 +2329,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Validation failed */
@@ -2626,14 +2338,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             429: components["responses"]["TooManyRequests"];
@@ -2652,25 +2357,9 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
-                "application/json": {
-                    attachments: {
-                        ulid: string;
-                        position: number;
-                        objectKey?: string;
-                        mime?: string;
-                        byteSize?: number;
-                        originalFilename?: string;
-                        /** @enum {string} */
-                        disposition?: "inline" | "attachment";
-                        thumbKey?: string | null;
-                        width?: number | null;
-                        height?: number | null;
-                        /** @description The step of this result the file belongs to: the step's `position` in the result's `resultSteps` on the attempt snapshot (depth-first pre-order from 0, as the report entry's `steps` were sent). Must name an existing step of this result, otherwise the whole commit is a 422 and nothing is written. On a new item, omitted or null attaches the file to the result itself. On an existing row, omitted keeps its current step, null moves it back to the result, and an index moves it to that step. Step attachments count toward the same per-result limit of 20 files. */
-                        stepIndex?: number | null;
-                    }[];
-                };
+                "application/json": components["schemas"]["CommitResultAttachmentsInput"];
             };
         };
         responses: {
@@ -2680,23 +2369,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        attachments: {
-                            ulid: string;
-                            objectKey: string;
-                            position: number;
-                            mime: string;
-                            byteSize: number;
-                            originalFilename: string;
-                            /** @enum {string} */
-                            disposition: "inline" | "attachment";
-                            thumbKey: string | null;
-                            width: number | null;
-                            height: number | null;
-                            /** @description The step of the result this file belongs to (its `position` in the snapshot's `resultSteps`), or null for a result-level attachment. Resend it as is on a commit. */
-                            stepIndex: number | null;
-                        }[];
-                    };
+                    "application/json": components["schemas"]["CommitResultAttachmentsResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -2705,14 +2378,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Viewer (`forbidden`), an app token leaving out a committed row (`forbidden`), not the assigned tester while the project locks results to the assignee (`run_case_assignee_locked`), or project locked (`project_locked`) */
@@ -2721,14 +2387,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Run or result not found */
@@ -2737,14 +2396,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Run aborted, or closed while the project does not allow results in closed runs (`conflict`); a staged ref was already committed (`staging_already_committed`); project archived (`project_archived`); or the upload took too long to be saved and expired (`conflict`); upload the file again */
@@ -2753,14 +2405,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Organization storage quota exceeded (`storage_quota_exceeded`) */
@@ -2769,14 +2414,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Body is not `application/json` (`unsupported_media_type`) */
@@ -2785,14 +2423,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Invalid body, more than 20 attachments, a `stepIndex` that is not a reported step of this result, or an invalid or expired staged ref (`validation_failed`) */
@@ -2801,14 +2432,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             429: components["responses"]["TooManyRequests"];
@@ -2824,7 +2448,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "multipart/form-data": {
                     /** @description One or more `file` parts (max 20 per request) */
@@ -2839,20 +2463,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        attachments: {
-                            ulid: string;
-                            objectKey: string;
-                            mime: string;
-                            byteSize: number;
-                            originalFilename: string;
-                            /** @enum {string} */
-                            disposition: "inline" | "attachment";
-                            thumbKey: string | null;
-                            width: number | null;
-                            height: number | null;
-                        }[];
-                    };
+                    "application/json": components["schemas"]["StageResultAttachmentsResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -2861,14 +2472,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Viewer (`forbidden`), not the assigned tester while the project locks results to the assignee (`run_case_assignee_locked`), or project locked (`project_locked`) */
@@ -2877,14 +2481,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Run or result not found */
@@ -2893,14 +2490,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Run aborted, or closed while the project does not allow results in closed runs (`conflict`); project archived (`project_archived`) */
@@ -2909,14 +2499,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Request body over the Cloudflare limit (100 MB). Refused at the edge before it reaches the API, so the body is not the API error envelope. */
@@ -2932,14 +2515,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             429: components["responses"]["TooManyRequests"];
@@ -2949,14 +2525,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        error: {
-                            /** @enum {string} */
-                            code: "validation_failed" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable";
-                            message: string;
-                            details?: unknown;
-                        };
-                    };
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

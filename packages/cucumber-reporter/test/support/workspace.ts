@@ -80,7 +80,7 @@ async function installCucumber(nodeModules: string): Promise<void> {
   };
   for (const name of Object.keys(manifest.dependencies ?? {})) {
     await mkdir(dirname(join(nodeModules, name)), { recursive: true });
-    await symlink(join(siblings, name), join(nodeModules, name));
+    await symlink(join(siblings, name), join(nodeModules, name), 'junction');
   }
 }
 
@@ -93,7 +93,7 @@ export async function createWorkspace(files: Record<string, string>): Promise<Wo
   await mkdir(reporterDir, { recursive: true });
   await cp(join(PACKAGE_DIR, 'package.json'), join(reporterDir, 'package.json'));
   await cp(join(PACKAGE_DIR, 'dist'), join(reporterDir, 'dist'), { recursive: true });
-  await symlink(CORE_DIR, join(nodeModules, '@probara', 'core'));
+  await symlink(CORE_DIR, join(nodeModules, '@probara', 'core'), 'junction');
   for (const [path, content] of Object.entries(files)) {
     await mkdir(dirname(join(dir, path)), { recursive: true });
     await writeFile(join(dir, path), content);

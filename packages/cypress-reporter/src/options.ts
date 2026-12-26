@@ -120,9 +120,13 @@ export interface Setup extends AdapterSetup {
  * The core options of a run: the reporter options, with `rootDir` defaulting to `rootDir` (the
  * directory Cypress reports spec files relative to: `projectRoot`, else the working directory), the
  * reporter's client name, and a logger on stdout ({@link LOG_STREAM}). An option it does not know
- * is left out with a warning.
+ * is left out with a warning. `cypressVersion` goes with the upload, when the config says it.
  */
-export function resolveSetup(options: ProbaraCypressOptions, rootDir: string): Setup {
+export function resolveSetup(
+  options: ProbaraCypressOptions,
+  rootDir: string,
+  cypressVersion?: string,
+): Setup {
   const {
     keyIncludesFile: keyOption,
     captureOutput: captureOption,
@@ -188,6 +192,7 @@ export function resolveSetup(options: ProbaraCypressOptions, rootDir: string): S
     rootDir,
     clientName: CLIENT_NAME,
     logStream: LOG_STREAM,
+    upload: { framework: cypressVersion === undefined ? 'cypress' : `cypress ${cypressVersion}` },
     adapterProblems: [
       keyIncludesFile.problem,
       captureOutput.problem,

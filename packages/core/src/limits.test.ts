@@ -14,6 +14,8 @@ interface Schema {
   additionalProperties?: Schema;
   maxLength?: number;
   pattern?: string;
+  $ref?: string;
+  maximum?: number;
 }
 
 interface Operation {
@@ -22,9 +24,27 @@ interface Operation {
   responses: Record<string, { content?: Record<string, { schema: Schema }> }>;
 }
 
-const spec = JSON.parse(
+const document = JSON.parse(
   readFileSync(new URL('../openapi/probara-api.json', import.meta.url), 'utf8'),
-) as { paths: Record<string, Record<string, Operation>> };
+) as { components: { schemas: Record<string, Schema> } };
+
+/** `value` with every reference to a named schema replaced by the schema, a recursive one cut. */
+function resolved(value: unknown, inside: readonly string[] = []): unknown {
+  if (Array.isArray(value)) return value.map((item) => resolved(item, inside));
+  if (typeof value !== 'object' || value === null) return value;
+  const { $ref, ...rest } = value as Schema;
+  const own = Object.fromEntries(
+    Object.entries(rest).map(([key, item]) => [key, resolved(item, inside)]),
+  );
+  if ($ref === undefined || inside.includes($ref)) return own;
+  const name = $ref.replace('#/components/schemas/', '');
+  return {
+    ...(resolved(document.components.schemas[name], [...inside, $ref]) as Schema),
+    ...own,
+  };
+}
+
+const spec = resolved(document) as { paths: Record<string, Record<string, Operation>> };
 
 const request = spec.paths['/api/v1/projects/{projectId}/reports']?.['post']?.requestBody.content[
   'application/json'
@@ -138,6 +158,22 @@ describe('contract limits', () => {
     expect(limits.EMAIL_PATTERN.source).toBe(emails.items?.pattern);
     expect(limits.EMAIL_PATTERN.test('ana@example.com')).toBe(true);
     expect(limits.EMAIL_PATTERN.test('ana@example')).toBe(false);
+  });
+
+  it('match the upload and the execution of a report', () => {
+    const upload = at(request, 'upload');
+    expect(limits.MAX_UPLOAD_KEY_LENGTH).toBe(at(upload, 'key').maxLength);
+    expect(limits.MAX_UPLOAD_CLIENT_LENGTH).toBe(at(upload, 'client').maxLength);
+    expect(limits.MAX_UPLOAD_LABEL_LENGTH).toBe(at(upload, 'framework').maxLength);
+    expect(limits.MAX_UPLOAD_LABEL_LENGTH).toBe(at(upload, 'shard').maxLength);
+    expect(limits.MAX_UPLOAD_MACHINE_LENGTH).toBe(at(upload, 'machine').maxLength);
+    expect(limits.MAX_VARIANT_LENGTH).toBe(at(upload, 'variant').maxLength);
+    expect(limits.MAX_ATTEMPT).toBe(at(entry, 'attempt').maximum);
+    expect(limits.MAX_FILE_LENGTH).toBe(at(entry, 'file').maxLength);
+    expect(limits.MAX_ERROR_MESSAGE_LENGTH).toBe(at(entry, 'error', 'message').maxLength);
+    expect(limits.MAX_ERROR_TYPE_LENGTH).toBe(at(entry, 'error', 'type').maxLength);
+    expect(limits.MAX_OWNERS).toBe(at(entry, 'owners').maxItems);
+    expect(limits.MAX_OWNER_LENGTH).toBe(at(entry, 'owners').items?.maxLength);
   });
 
   it('match the page size of the run case keys', () => {

@@ -23,6 +23,12 @@ export type {
   ReportResponse,
   ReportResultEntry,
   ReportRunInput,
+  ReportUpload,
+  QuarantinedTest,
+  StabilityKnownTest,
+  StabilityKnownTestsPage,
+  StabilityPolicyPage,
+  StabilityPolicyRequest,
   ResultStatus,
   RunCaseKey,
   ListSnapBuildsQuery,
@@ -112,6 +118,7 @@ export {
   type StepError,
 } from './channel.js';
 export { detailsOf, type AttemptDetails } from './channel-details.js';
+export { endOfOutput, endOfOutputFiles } from './test-output.js';
 export {
   detectCiSource,
   detectSnapCiSource,
@@ -119,6 +126,33 @@ export {
   type ReadTextFile,
   type SnapCiInfo,
 } from './ci.js';
+export { detectCiContext, type CiContext } from './ci-context.js';
+export type { GitFacts, GitReader } from './git.js';
+export type { FailedTest } from './failed-tests.js';
+export type {
+  QuarantinedFailure,
+  QuarantineFailure,
+  QuarantineSummary,
+  RunOutcome,
+} from './quarantine.js';
+export {
+  readRunVerdicts,
+  isWrappedDryRun,
+  RUN_COMMAND_VARIABLE,
+  RUN_DRY_RUN_VARIABLE,
+  RUN_VERDICT_VARIABLE,
+  verdictFileOf,
+  writeRunVerdict,
+  type RunVerdict,
+} from './run-verdict.js';
+export {
+  createNewTestRepeater,
+  loadRepeatPlan,
+  type NewTestRepeater,
+  type RepeatableTest,
+} from './new-tests.js';
+export { createRepeatRules, type RepeatPlan, type RepeatRules } from './repeat-rules.js';
+export type { StoredUpload, UploadOptions } from './upload.js';
 export { closeRun, type CloseRunOptions, type CloseRunSummary } from './close-run.js';
 export {
   createRun,
@@ -164,6 +198,7 @@ export {
   type DisabledCause,
   type ProbaraOptions,
   type ProbaraRunOptions,
+  type QuarantineMode,
   type RunConfiguration,
   type ResolveConfigContext,
   type ResolvedConfig,
@@ -180,6 +215,7 @@ export { createConsoleLogger, redact, silentLogger, type Logger } from './logger
 export {
   applyMetadataMessage,
   CASE_ANNOTATION,
+  NO_REPEAT_ANNOTATION,
   emptyMetadata,
   readMetadataMessages,
   type AttemptMetadata,
@@ -194,6 +230,7 @@ export {
   type MetadataValues,
 } from './metadata-recorder.js';
 export {
+  nativeTagsOf,
   caseOf,
   linkedCaseIds,
   metadataResultFields,
@@ -223,6 +260,7 @@ export {
 } from './result.js';
 export {
   createReporter,
+  previewQuarantine,
   projectOfCase,
   type ProjectReportSummary,
   type ProbaraReporter,
@@ -267,6 +305,8 @@ export {
 export {
   groupsCiRun,
   sanitizeRunSource,
+  RUN_SOURCE_PROVIDERS,
+  type CiSource,
   type RunSource,
   type RunSourceProvider,
 } from './source.js';

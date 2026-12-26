@@ -4,6 +4,8 @@
  */
 import { createClient, type ClientOptions, type ProbaraClient } from './client.js';
 import type { ConfigResolution, ResolvedConfig, ResolvedRun } from './config.js';
+import { forkCredentials } from './fork-credential.js';
+import type { GitReader } from './git.js';
 import { createConsoleLogger, redact, type Logger } from './logger.js';
 import type { RunSource } from './source.js';
 
@@ -13,6 +15,8 @@ export interface RuntimeOptions {
   logger?: Logger | undefined;
   /** The environment `PROBARA_*` and CI variables are read from. Defaults to `process.env`. */
   env?: Readonly<Record<string, string | undefined>> | undefined;
+  /** Reads the branch, commit, author and repository the CI does not say. Defaults to git itself. */
+  git?: GitReader | undefined;
   /** Defaults to the global `fetch`. */
   fetch?: typeof fetch | undefined;
   /** Waits between retries; see {@link ClientOptions.sleep}. Defaults to `setTimeout`. */
@@ -40,11 +44,27 @@ export function messageOf(error: unknown): string {
 }
 
 /** The token candidates to redact before the configuration is known to be valid. */
-export function secretsOf(options: { apiToken?: unknown }, env: Env): string[] {
-  const candidates: unknown[] = [options.apiToken, env.PROBARA_API_TOKEN];
+export function secretsOf(
+  options: { apiToken?: unknown; githubToken?: unknown },
+  env: Env,
+): string[] {
+  const candidates: unknown[] = [
+    options.apiToken,
+    env.PROBARA_API_TOKEN,
+    options.githubToken,
+    env.PROBARA_GITHUB_TOKEN,
+    env.GITHUB_TOKEN,
+  ];
   return candidates
     .map((secret) => (typeof secret === 'string' ? secret.trim() : ''))
     .filter((secret) => secret !== '');
+}
+
+/** The secrets of a resolved configuration. */
+export function configSecrets({ apiToken, fork }: ResolvedConfig): string[] {
+  return [apiToken, ...(fork === undefined ? [] : [fork.githubToken])].filter(
+    (secret) => secret !== '',
+  );
 }
 
 /** A logger that redacts every message and swallows its own failures. */
@@ -62,10 +82,10 @@ export function safeLogger(inner: Logger, secrets: readonly string[]): Logger {
 /** The safe logger of a resolution: the given logger, else the console at the resolved debug level. */
 export function loggerOf(
   resolution: ConfigResolution,
-  options: RuntimeOptions & { apiToken?: unknown; debug?: unknown },
+  options: RuntimeOptions & { apiToken?: unknown; githubToken?: unknown; debug?: unknown },
   env: Env,
 ): Logger {
-  const secrets = resolution.ok ? [resolution.config.apiToken] : secretsOf(options, env);
+  const secrets = resolution.ok ? configSecrets(resolution.config) : secretsOf(options, env);
   const debug = resolution.ok
     ? resolution.config.debug
     : typeof options.debug === 'boolean'
@@ -74,16 +94,35 @@ export function loggerOf(
   return safeLogger(options.logger ?? createConsoleLogger({ debug }), secrets);
 }
 
-/** The client of a resolved configuration, with the seams of `options`. Throws a TypeError. */
+/**
+ * The client of a resolved configuration, with the seams of `options`. `warn` says why the job of a
+ * fork got no credential. Throws a TypeError.
+ */
 export function clientOf(
   config: ResolvedConfig,
   options: RuntimeOptions,
   logger: Logger,
+  warn: (message: string) => void = (message) => {
+    logger.warn(message);
+  },
 ): ProbaraClient {
   const { now } = options;
-  return createClient({
+  const { fork } = config;
+  const credentialOf =
+    fork === undefined
+      ? undefined
+      : forkCredentials({
+          job: fork,
+          baseUrl: config.baseUrl,
+          fetch: options.fetch ?? globalThis.fetch,
+          now: () => (now === undefined ? Date.now() : now().getTime()),
+          exchange: (body) => client.createForkCredential(body),
+          warn,
+        });
+  const client = createClient({
     baseUrl: config.baseUrl,
-    apiToken: config.apiToken,
+    apiToken: credentialOf ?? config.apiToken,
+    secrets: configSecrets(config),
     timeoutMs: config.timeoutMs,
     maxRetries: config.maxRetries,
     logger,
@@ -93,6 +132,7 @@ export function clientOf(
     ...(now === undefined ? {} : { now: () => now().getTime() }),
     ...(config.clientName === undefined ? {} : { clientName: config.clientName }),
   });
+  return client;
 }
 
 /** The page of a run in Probara, in the configured project unless `projectId` names another. */
@@ -102,6 +142,11 @@ export function runUrlOf(
   projectId: string = config.projectId,
 ): string {
   return `${config.baseUrl}/projects/${encodeURIComponent(projectId)}/runs/${encodeURIComponent(displayId)}`;
+}
+
+/** The page of a test case in Probara. */
+export function caseUrlOf(config: ResolvedConfig, projectId: string, displayId: string): string {
+  return `${config.baseUrl}/projects/${encodeURIComponent(projectId)}?case=${encodeURIComponent(displayId)}`;
 }
 
 /** The fields of a new run in a request body, only those set: the same in a report and a creation. */

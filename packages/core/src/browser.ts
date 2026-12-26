@@ -55,6 +55,7 @@ export {
   MAX_OUTPUT_BYTES,
   type StreamOutput,
 } from './output-capture.js';
+export { createRepeatRules, type RepeatPlan, type RepeatRules } from './repeat-rules.js';
 export {
   checkSnapName,
   checkSnapThreshold,

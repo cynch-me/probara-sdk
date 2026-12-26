@@ -17,6 +17,11 @@ const TOKEN_VARIABLE = [
   'PROBARA_API_TOKEN',
   'The API token (required). There is no flag for it: a command line leaks.',
 ] as const;
+/** What reports a pull request from a fork, whose job has no secret. */
+const FORK_TOKEN_VARIABLE = [
+  'PROBARA_GITHUB_TOKEN',
+  'Else GITHUB_TOKEN. Without PROBARA_API_TOKEN, reports a pull request from a fork in GitHub Actions, when the project takes them.',
+] as const;
 /** The Vis endpoints act as a person: an app token, bound to a reporting app, is refused there. */
 const VIS_TOKEN_VARIABLE = [
   'PROBARA_API_TOKEN',
@@ -31,20 +36,48 @@ const IMPORT_ENABLED_VARIABLE = [
   'PROBARA_ENABLED',
   `${ENABLED_OFF}. The files are still read, so a missing or invalid file exits 2, and --fail-on-failed-tests still exits 3 when a test failed or an unhandled error was left out.`,
 ] as const;
+const ENABLED_RUN_VARIABLE = [
+  'PROBARA_ENABLED',
+  `${ENABLED_OFF}, and the exit code is the command's.`,
+] as const;
 const ENABLED_VARIABLE = [
   'PROBARA_ENABLED',
   `${ENABLED_OFF}, and the exit code is 0 unless the command line is wrong (exit 2).`,
 ] as const;
 
+/** What every import that takes `--fail-on-failed-tests` says of quarantine. */
+const QUARANTINE_GATE =
+  'With --fail-on-failed-tests, a test quarantined in Probara does not fail the command: the exit code is 0 when every failure is quarantined, nothing else failed and Probara recorded them. --test-exit-code does the same with the exit code of the test command, so a crash its report does not show still fails the job.';
+
+const TIMESTAMP_LIMITS =
+  'A timestamp in the future, or over an hour, 24 hours or 30 days old, is a warning too: Probara compares the runs of a test by when it ran.';
+
 export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
+  run: {
+    usage: 'probara run [options] -- <command...>',
+    summary: 'Run a test command, and exit 0 when only quarantined tests failed',
+    details: [
+      'Runs the command with its input and output untouched, sends the reports it writes to one Probara run, and exits with its exit code. When the command failed only because of tests quarantined in Probara, the exit code is 0. Wrap the test command alone, not a script that also builds or lints: what the reports do not say cannot be told apart.',
+      'Name each report with --junit, --cucumber, --bazel or --xcresult: files, directories or globs, quoted so the shell leaves them to probara. A report that was there before the command, a missing, empty or cut one, a failure outside a test, an exit code the tool does not use for failed tests, a signal, or Probara out of reach keep the exit code of the command.',
+      'Cypress needs no report: the Probara reporter of the command (@probara/cypress-reporter) sends the results and decides. The reporters of Playwright, Jest, Vitest and Cucumber change the exit code themselves and need no probara run.',
+      'probara run create and probara run close manage a run that several jobs share.',
+    ],
+    example: [
+      'probara run --junit "reports/*.xml" -- pytest --junitxml=reports/pytest.xml',
+      'probara run --bazel bep.json -- bazel test //... --build_event_json_file=bep.json',
+      'probara run -- cypress run',
+    ],
+    environment: [TOKEN_VARIABLE, FORK_TOKEN_VARIABLE, ENABLED_RUN_VARIABLE],
+  },
   'import junit': {
     usage: 'probara import junit [options] <paths...>',
     summary: 'Import JUnit XML files into one Probara run',
     details: [
       'Each path is a file, a directory (every *.xml beneath it) or a glob, relative to the current directory. Quote globs so the shell leaves them to probara. Every file is parsed before anything is sent: one invalid file sends nothing.',
       'Tests link to cases by a probara_case property or by a <PROJECT>-<n> id in their name; the others match by automation key, and missing cases are created.',
+      QUARANTINE_GATE,
     ],
-    environment: [TOKEN_VARIABLE, IMPORT_ENABLED_VARIABLE],
+    environment: [TOKEN_VARIABLE, FORK_TOKEN_VARIABLE, IMPORT_ENABLED_VARIABLE],
   },
   'import results': {
     usage: 'probara import results [options] <paths...>',
@@ -60,10 +93,55 @@ export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
     usage: 'probara import cucumber [options] <paths...>',
     summary: 'Import Cucumber JSON reports as the results of their scenarios',
     details: [
-      'Reads the Cucumber JSON that cucumber-js (--format json), Cucumber-JVM, Reqnroll and playwright-bdd write. Each path is a file, a directory (every *.json beneath it) or a glob, relative to the current directory. Every file is read and checked before anything is sent: one invalid file sends nothing.',
+      'Reads the Cucumber JSON that cucumber-js (--format json), Cucumber-JVM and playwright-bdd write. Each path is a file, a directory (every *.json beneath it) or a glob, relative to the current directory. Every file is read and checked before anything is sent: one invalid file sends nothing.',
       'A scenario is keyed the way probara sync gherkin keys it: its feature file, read under --root-dir, gives its Feature and Scenario names, and each row of a Scenario Outline is a result with the Examples values as its parameters. A feature file that is not there keys the scenarios by the names in the report.',
+      QUARANTINE_GATE,
     ],
-    environment: [TOKEN_VARIABLE, IMPORT_ENABLED_VARIABLE],
+    environment: [TOKEN_VARIABLE, FORK_TOKEN_VARIABLE, IMPORT_ENABLED_VARIABLE],
+  },
+  'import bazel': {
+    usage: 'probara import bazel [options] <paths...>',
+    summary: 'Import the tests of a Bazel build from its build events',
+    details: [
+      'Each path is a build event file, or a glob: JSON (--build_event_json_file) or binary (--build_event_binary_file). The test.xml of every attempt it names is read, so run it on the machine of the build; with remote execution, build with --remote_download_regex=.*/test.xml.',
+      'A target from the cache did not run: its results are not reported. A test without a file has its target as the file, and its code owners are those of the package of the target. A target without a test.xml is one test.',
+      QUARANTINE_GATE,
+    ],
+    example: [
+      'bazel test //... --build_event_json_file=bep.json || true',
+      'probara import bazel bep.json --fail-on-failed-tests',
+    ],
+    environment: [TOKEN_VARIABLE, FORK_TOKEN_VARIABLE, IMPORT_ENABLED_VARIABLE],
+  },
+  'import xcresult': {
+    usage: 'probara import xcresult [options] <paths...>',
+    summary: 'Import the tests of Xcode result bundles',
+    details: [
+      'Each path is an .xcresult bundle, a directory (every bundle beneath it) or a glob. A bundle is read with xcresulttool, which needs macOS and Xcode 16 or later. Anywhere else, give the JSON it writes: xcrun xcresulttool get test-results tests --path App.xcresult > tests.json.',
+      'The xUnit files of swift test --xunit-output are JUnit files: probara import junit reads them, with the same names.',
+      'Neither says where a test is declared: the .swift files under --root-dir (at most 5,000, without build folders) are read to send its file and its code owners. Run the import in the checkout of the tests.',
+      QUARANTINE_GATE,
+    ],
+    example: ['probara import xcresult build/App.xcresult --fail-on-failed-tests'],
+    environment: [TOKEN_VARIABLE, FORK_TOKEN_VARIABLE, IMPORT_ENABLED_VARIABLE],
+  },
+  'validate junit': {
+    usage: 'probara validate junit [options] <paths...>',
+    summary: 'Check JUnit files before importing them',
+    details: [
+      'Each path is a file, a directory (every *.xml beneath it) or a glob. Prints whether each file can be imported, and warns about what makes its results worse: tests without a name, a time, a timestamp or a file, tests that share a name, and counts that do not add up. Nothing is sent, and no token is needed.',
+      TIMESTAMP_LIMITS,
+    ],
+    environment: [],
+  },
+  'validate bazel': {
+    usage: 'probara validate bazel [options] <paths...>',
+    summary: 'Check Bazel build event files before importing them',
+    details: [
+      'Each path is a build event file, or a glob: JSON (--build_event_json_file) or binary (--build_event_binary_file). Prints how many tests each file gives, with the test.xml files it names, and warns about what the import would do without: a target without a test.xml, a target from the cache, a cut file, a failure outside the tests. Nothing is sent, and no token is needed.',
+      TIMESTAMP_LIMITS,
+    ],
+    environment: [],
   },
   'run create': {
     usage: 'probara run create [options]',
@@ -81,7 +159,7 @@ export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
     usage: 'probara run close [options]',
     summary: 'Close a run once every shard reported into it',
     details: [
-      'Closes the run of --run-ulid (PROBARA_RUN_ULID). Without one, in GitHub Actions, it closes the run the jobs of its workflow run reported into: run it in a final job, with needs on every test job and if: always().',
+      'Closes the run of --run-ulid (PROBARA_RUN_ULID). Without one, in GitHub Actions, it closes the run the jobs of its workflow run reported into. That is only needed when the jobs leave it open (PROBARA_CLOSE_RUN=false): run it in a final job, with needs on every test job and if: always(). A job that reports after it opens the run again.',
       'A run that is already closed (or aborted) counts as closed: the exit code is 0.',
     ],
     environment: [TOKEN_VARIABLE, ENABLED_VARIABLE],

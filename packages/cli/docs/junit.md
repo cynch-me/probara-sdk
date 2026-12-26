@@ -14,18 +14,18 @@ shows how each part of a report is read, then how each framework should write it
 
 ## From JUnit elements to results
 
-| JUnit                                          | Probara                                                                |
-| ---------------------------------------------- | ---------------------------------------------------------------------- |
-| `<testsuites>` or a single root `<testsuite>`  | One import. Every file of the command goes into the same run.          |
-| `<testsuite>`, nested ones included            | A group of testcases. Its `timestamp` is when they ran.                |
-| `<testcase>`                                   | One result, or one per case it links to ([linking](linking.md)).       |
-| `classname`, `name` (and `file`)               | The title path, file and automation key, per [dialect](#dialects)      |
-| `time` (seconds)                               | The duration, in milliseconds (rounded)                                |
-| `<failure>`, `<error>`, `<skipped>`, none      | The status (see below)                                                 |
-| `message` and text of the outcome element      | The notes: the message, then the stack or output                       |
-| `<system-out>`, `<system-err>` of the testcase | Scanned for attachments; attached as text files with `--attach-output` |
-| `<property name="probara_case">`               | Case ids ([linking](linking.md#the-probara_case-property))             |
-| `<property name="probara_attachment">`         | A file to attach ([attachments](attachments.md))                       |
+| JUnit                                          | Probara                                                           |
+| ---------------------------------------------- | ----------------------------------------------------------------- |
+| `<testsuites>` or a single root `<testsuite>`  | One import. Every file of the command goes into the same run.     |
+| `<testsuite>`, nested ones included            | A group of testcases. Its `timestamp` is when they ran.           |
+| `<testcase>`                                   | One result, or one per case it links to ([linking](linking.md)).  |
+| `classname`, `name` (and `file`)               | The title path, file and automation key, per [dialect](#dialects) |
+| `time` (seconds)                               | The duration, in milliseconds (rounded)                           |
+| `<failure>`, `<error>`, `<skipped>`, none      | The status (see below)                                            |
+| `message` and text of the outcome element      | The notes: the message, then the stack or output                  |
+| `<system-out>`, `<system-err>` of the testcase | Its end is the output of a failed result ([output](#output))      |
+| `<property name="probara_case">`               | Case ids ([linking](linking.md#the-probara_case-property))        |
+| `<property name="probara_attachment">`         | A file to attach ([attachments](attachments.md))                  |
 
 Other properties, suite-level output and the counts on `<testsuite>` are not read. A testcase
 without a `name`, or whose name holds no title (a Playwright name of only `›`), is skipped with a
@@ -33,31 +33,12 @@ warning that names the file.
 
 ### Statuses
 
-| The testcase has   | Status                                               | Notes                                 |
-| ------------------ | ---------------------------------------------------- | ------------------------------------- |
-| no outcome element | `passed`                                             | —                                     |
-| `<failure>`        | `failed`                                             | message and body                      |
-| `<error>`          | `failed`, or `blocked` with `--error-status blocked` | message and body                      |
-| `<skipped>`        | `skipped`                                            | `Skipped: <reason>` when there is one |
+| The testcase has                                    | Results                                        |
+| --------------------------------------------------- | ---------------------------------------------- |
+| `<flakyFailure>` or `<flakyError>` only (it passed) | one `failed` per element, then one `passed`    |
+| `<failure>` or `<error>` plus `<rerunFailure>`...   | one `failed` for the error and one per element |
 
-A `<failure>` wins over an `<error>` on the same testcase (such as a teardown error after a failed
-assertion). A failure or error wins over `<skipped>`. Frameworks use `<error>` for an unexpected
-exception or a broken setup; `--error-status blocked` records those as blocked, so they stand out
-from assertion failures. `--fail-on-failed-tests` counts failed and blocked results, and the errors
-that a dialect leaves out of the results, such as Vitest 5's unhandled errors ([Vitest](#vitest)).
-
-The notes hold at most 4000 characters: core strips ANSI colors and cuts the rest with
-`…[truncated]`.
-
-### Flaky tests and reruns
-
-A report that keeps every attempt of a rerun test (Surefire with `rerunFailingTestsCount`,
-Playwright with `includeRetries`) gives one result per test, with the final outcome:
-
-| The testcase has                                    | Status   | Notes                                                  |
-| --------------------------------------------------- | -------- | ------------------------------------------------------ |
-| `<flakyFailure>` or `<flakyError>` only (it passed) | `passed` | `Passed after 1 failed attempt.` and the first failure |
-| `<failure>` or `<error>` plus `<rerunFailure>`...   | `failed` | the error, then `Failed in all 3 attempts.`            |
+gotestsum with `--rerun-fails` writes the testcase again for each run: those are attempts too.
 
 Without those options, most tools write only the final attempt: a flaky test is a plain pass.
 
@@ -65,8 +46,9 @@ Without those options, most tools write only the final attempt: a flaky test is 
 
 - **Duration**: the testcase `time`, in seconds, times 1000 and rounded. A testcase without a
   numeric `time` (Playwright's skipped tests) has no duration.
-- **When it ran**: the `timestamp` of its `<testsuite>`, sent as the execution time of every result
-  of that suite. A suite without a timestamp (Surefire) sends none.
+- **When it ran**: the `timestamp` of the testcase (GoogleTest), else of its `<testsuite>`, else of the
+  root. A test without any (Surefire) sends none. `probara validate junit` warns about a time in the
+  future and about one over an hour, 24 hours or 30 days old.
 - **Time zones**: a timestamp with `Z` or an offset (`2026-09-29T14:05:00-05:00`) is exact. One
   without an offset is read as the local time of the machine that runs the import, except for
   Jest: jest-junit writes UTC without an offset, so the CLI adds the `Z`. If the tests ran in
@@ -74,8 +56,10 @@ Without those options, most tools write only the final attempt: a flaky test is 
 
 ### Output
 
-`<system-out>` and `<system-err>` are not copied into the notes. The CLI reads them for
-`[[ATTACHMENT|path]]` lines, and `--attach-output` attaches them as `system-out.txt` and
+A failed or blocked result carries what the test printed: the last 16,000 characters of its
+`<system-out>`, then its `<system-err>`. An attempt that has its own (a Surefire rerun) carries that one.
+They are not copied into the notes. The CLI also reads them for `[[ATTACHMENT|path]]` lines, and
+`--attach-output` attaches them as `system-out.txt` and
 `system-err.txt` ([attachments](attachments.md#test-output)).
 
 ### Suites of created cases
@@ -236,8 +220,8 @@ npx @probara/cli import junit reports/playwright.xml
 - **Statuses**: an `expect` failure is `<failure>`, a thrown error is `<error>`. The skip reason
   comes from the `skip` property Playwright writes.
 - **Retries**: by default a flaky test is a plain pass, and its time is the sum of every attempt.
-  `includeRetries` (the `PLAYWRIGHT_JUNIT_INCLUDE_RETRIES=1` variable) keeps each attempt, and the
-  notes say `Passed after 1 failed attempt.`
+  `includeRetries` (the `PLAYWRIGHT_JUNIT_INCLUDE_RETRIES=1` variable) keeps each attempt, and each
+  is a result.
 - **Attachments**: Playwright writes `[[ATTACHMENT|...]]` lines for attachments with a `path`
   only. Attachments with a `body` (`testInfo.attach('note', { body })`) never reach the XML, so
   the CLI cannot upload them: write them to a file and attach the path instead.
@@ -297,8 +281,8 @@ JUnit 5):
 - **Linking**: `@DisplayName("SHOP-12 logs in")` with the phrased reporter, or `SHOP_12` in the
   method name. `TestReporter.publishEntry` does not reach the XML.
 - **Statuses**: an `AssertionFailedError` is `<failure>`, any other exception `<error>`.
-- **Reruns**: with `-Dsurefire.rerunFailingTestsCount=2`, a test that passes on a retry is
-  recorded as passed, with the first failure in the notes. With reruns on, Surefire drops the
+- **Reruns**: with `-Dsurefire.rerunFailingTestsCount=2`, a test that passes on a retry has a
+  failed result per failed run, then a passed one. With reruns on, Surefire drops the
   output of passing tests.
 - **Timestamps**: Surefire writes none, so no execution time is sent.
 
@@ -339,8 +323,10 @@ two packages of the same name as one.
 - **Identity**: the package, then the test name split on `/`:
   `example.com/shop/cart > TestCart > adds_an_item`. Go writes spaces in subtest names as `_`.
 - **Parent tests**: gotestsum writes a parent test as a testcase of its own, next to its subtests.
-  The CLI drops a parent that has subtests, unless it failed on its own (none of its subtests
-  failed), so a failure is never lost and never counted twice.
+  The CLI drops a parent that has subtests, unless it failed by itself: none of its subtests failed,
+  or its own output has an error line (`cart_test.go:12: ...`) or a panic. A line of `t.Log` looks
+  the same, so a parent that logs is kept too when a subtest fails. A `t.Fail()` without a message
+  next to a failed subtest leaves no line, and is not seen: use `t.Error`.
 - **Statuses**: every failure is `<failure>`; the notes hold the test's output (`=== RUN`, the
   `file.go:17:` lines and `--- FAIL`). The skip reason is taken from the `t.Skip` line.
 - **Panics**: a panic ends the test binary, so the tests of that package that had not run yet are
@@ -548,6 +534,71 @@ blocked	-	api.orders > rejects an unknown order
 passed	-	health check
 Total: 3 results from 1 file (2 passed, 0 failed, 0 skipped, 1 blocked)
 ```
+
+### Commands of other tools
+
+These write a report that is read as `generic`:
+
+| Tool                  | Command                                                                                    | Needs                                             |
+| --------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------- |
+| RSpec                 | `bundle exec rspec --format progress --format RspecJunitFormatter --out reports/rspec.xml` | the gem `rspec_junit_formatter`                   |
+| PHPUnit               | `vendor/bin/phpunit --log-junit reports/phpunit.xml`                                       | nothing                                           |
+| Pest                  | `vendor/bin/pest --log-junit reports/pest.xml`                                             | nothing                                           |
+| NUnit, xUnit, MSTest  | `dotnet test --logger "junit;LogFilePath=reports/{assembly}.xml"`                          | the package `JunitXml.TestLogger` in each project |
+| Robot Framework       | `robot --outputdir reports --xunit robot.xml tests`                                        | nothing                                           |
+| Gradle                | `./gradlew test`, which writes `build/test-results/test/*.xml`                             | nothing                                           |
+| GoogleTest            | `./cart_test --gtest_output=xml:reports/cart.xml`                                          | nothing                                           |
+| CTest                 | `ctest --output-junit reports/ctest.xml`                                                   | CMake 3.21                                        |
+| Swift Testing, XCTest | `swift test --xunit-output reports/swift.xml`                                              | nothing                                           |
+| Mocha                 | `npx mocha --reporter mocha-junit-reporter --reporter-options mochaFile=reports/mocha.xml` | the package `mocha-junit-reporter`                |
+
+## Repeat new tests
+
+When a project repeats new tests (its stability settings), `probara run` does it for any tool that
+writes JUnit. `--repeat-command` is the command that runs **one** test. Once the main command ends, it
+runs for each test of the `--junit` report that the project does not know yet, 10, 5, 3 or 2 times by
+how long the test took, as the project says:
+
+```text
+probara run --junit reports/pytest.xml --repeat-command 'pytest "{id}" --junitxml={report}' -- pytest --junitxml=reports/pytest.xml
+```
+
+| Tool    | `--repeat-command`                                                                                          |
+| ------- | ----------------------------------------------------------------------------------------------------------- |
+| pytest  | `pytest "{id}" --junitxml={report}`                                                                         |
+| Go      | `gotestsum --junitfile {report} -- -count=1 -run "{id}" {class}`                                            |
+| RSpec   | `bundle exec rspec "{file}" --example-matches "^{name:regex}$" --format RspecJunitFormatter --out {report}` |
+| PHPUnit | `vendor/bin/phpunit --filter "/::{name:regex}$/" --log-junit {report} "{file}"`                             |
+| Gradle  | `./gradlew test --rerun --tests "{id}"` (Gradle 7.6)                                                        |
+| Maven   | `mvn test "-Dtest={id}"`                                                                                    |
+
+Quote the whole command with single quotes in a POSIX shell, so that it does not read `$`.
+
+| Placeholder | Stands for                                                                                                                                                                          |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `{id}`      | What the tool selects a test by: `tests/test_cart.py::TestCart::test_pays` for pytest, `^TestCart$/^pays$` for Go, `acme.CartTest#pays` for Surefire, `<class>.<name>` for the rest |
+| `{name}`    | The `name` of the testcase                                                                                                                                                          |
+| `{class}`   | Its `classname`                                                                                                                                                                     |
+| `{file}`    | Its `file`; for pytest, the file of its module                                                                                                                                      |
+| `{report}`  | A new JUnit file for the repeat. Without it, the files of `--junit` that the repeat writes are read                                                                                 |
+
+`{name:regex}` (and the same for the others) escapes the value for a regular expression.
+
+- **No shell runs it**: the command is split into arguments first, and a name stays inside the argument
+  its placeholder is in, whatever it holds. So `&&`, `|` and `$VARIABLE` mean nothing here: put them in a
+  script and start that. A placeholder in the script of a shell (`sh -c "... {name}"`) is an error.
+- **On Windows**, a `.bat` or `.cmd` file (`gradlew.bat`, `mvn.cmd`) cannot take a quote: a test with one in
+  its name is not repeated, with a warning. The same goes for a name that would read as an option.
+- **The exit code**: a new test that passed at least once does not fail the job, unless the project says
+  that a flaky new test does. One that never passed does, and so does any other failure.
+- **Only a known pass counts**: a repeat that skips the test, writes no report, does not hold the test in it,
+  crashes, or exits with an error although the test passed is no pass. A warning says which.
+- **Opt out** of repeats with `--repeat-exclude "Cart.pays*"`: the whole name of the test, or
+  `<class>.<name>`, where `*` stands for any text. Repeat it for more patterns. `PROBARA_REPEAT_NEW_TESTS=0`
+  turns repeats off for a run.
+- A test without a `time` in the report is not repeated, nor two testcases of one name. Nothing is when too
+  many tests look new at once.
+- `--dry-run` repeats too, and sends nothing.
 
 ## See also
 

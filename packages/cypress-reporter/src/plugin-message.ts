@@ -54,6 +54,8 @@ export interface ProbaraExpose {
   runCasesOnly: boolean;
   /** Whether `cy.probaraSnap` captures: not in `cypress open`, which sends no Probara Snap build. */
   snap: boolean;
+  /** Whether the support file asks which tests are new: never in `cypress open`. */
+  repeatNewTests: boolean;
 }
 
 /** Whether `message` is one of ours: the only shape the reporter answers. */

@@ -182,11 +182,11 @@ export async function installPackages(dir: string, jest: JestVersion): Promise<v
   await mkdir(reporterDir);
   await cp(join(PACKAGE_DIR, 'package.json'), join(reporterDir, 'package.json'));
   await cp(join(PACKAGE_DIR, 'dist'), join(reporterDir, 'dist'), { recursive: true });
-  await symlink(CORE_DIR, join(dir, 'node_modules', '@probara', 'core'));
-  await symlink(JEST_JUNIT_DIR, join(dir, 'node_modules', 'jest-junit'));
-  await symlink(jest.jsdom, join(dir, 'node_modules', 'jest-environment-jsdom'));
+  await symlink(CORE_DIR, join(dir, 'node_modules', '@probara', 'core'), 'junction');
+  await symlink(JEST_JUNIT_DIR, join(dir, 'node_modules', 'jest-junit'), 'junction');
+  await symlink(jest.jsdom, join(dir, 'node_modules', 'jest-environment-jsdom'), 'junction');
   await mkdir(join(dir, 'node_modules', '@babel'), { recursive: true });
-  await symlink(BABEL_COMMONJS_DIR, join(dir, 'node_modules', BABEL_COMMONJS));
+  await symlink(BABEL_COMMONJS_DIR, join(dir, 'node_modules', BABEL_COMMONJS), 'junction');
 }
 
 /**

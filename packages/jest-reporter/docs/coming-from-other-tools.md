@@ -132,13 +132,13 @@ describe('checkout', () => {
 
 ### Not ported
 
-| Test IT                                                 | Why                                                                                                                              |
-| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `automaticUpdationLinksToTestCases`, updating autotests | A report never changes an existing case: people own what is written there ([created cases only](metadata.md#created-cases-only)) |
-| `testit.externalId()`                                   | The key comes from the file and the names, the same as `probara import junit`'s; link a case by its id instead                   |
-| Setup and teardown steps from hooks                     | Hooks are how a test runs, not what it specifies; wrap what matters in `probara.step()`                                          |
-| `testRunLinks` (links on the run)                       | The run records its CI build URL, branch and commit on its own; links belong to results (`probara.link()`)                       |
-| `certValidation: false`                                 | TLS verification cannot be turned off; give Node your certificate authority instead ([network](network.md))                      |
+| Test IT                                                 | Why                                                                                                                                  |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `automaticUpdationLinksToTestCases`, updating autotests | A report only adds tags to an existing case: people own what is written there ([created cases only](metadata.md#created-cases-only)) |
+| `testit.externalId()`                                   | The key comes from the file and the names, the same as `probara import junit`'s; link a case by its id instead                       |
+| Setup and teardown steps from hooks                     | Hooks are how a test runs, not what it specifies; wrap what matters in `probara.step()`                                              |
+| `testRunLinks` (links on the run)                       | The run records its CI build URL, branch and commit on its own; links belong to results (`probara.link()`)                           |
+| `certValidation: false`                                 | TLS verification cannot be turned off; give Node your certificate authority instead ([network](network.md))                          |
 
 ## ReportPortal
 
@@ -286,15 +286,15 @@ test('refunds an order', async () => {
 
 ### What works differently
 
-| Topic                               | Allure                                                                        | Probara                                                                                                                   |
-| ----------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Statuses                            | `failed` for an assertion, `broken` for any other error                       | `failed` for both, with the error in the notes: no guess from the error's type ([statuses](statuses.md))                  |
-| A failing `afterEach` or `afterAll` | The test stays passed; only the hook's fixture is broken                      | Jest's verdict: a failing `afterEach` fails its test, a failing `afterAll` adds a failed result for the file              |
-| A test plan                         | Excluded tests still run, hooks included, and are only left out of the report | `runCasesOnly` skips them before they run, and does not report them                                                       |
-| Attachments                         | Each one wrapped in a step of its own                                         | On the result, or on the step they were attached in                                                                       |
-| Retries and history                 | One result file per attempt; the report generator groups them                 | Every attempt is a result of the run; the case keeps its history across runs                                              |
-| Watch mode                          | Result files pile up in `resultsDir`                                          | One run for the whole session ([watch mode](watch.md))                                                                    |
-| Case fields                         | Labels on every result                                                        | Fields and tags of the case a report creates; an existing case keeps its own ([metadata](metadata.md#created-cases-only)) |
+| Topic                               | Allure                                                                        | Probara                                                                                                                                         |
+| ----------------------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Statuses                            | `failed` for an assertion, `broken` for any other error                       | `failed` for both, with the error in the notes: no guess from the error's type ([statuses](statuses.md))                                        |
+| A failing `afterEach` or `afterAll` | The test stays passed; only the hook's fixture is broken                      | Jest's verdict: a failing `afterEach` fails its test, a failing `afterAll` adds a failed result for the file                                    |
+| A test plan                         | Excluded tests still run, hooks included, and are only left out of the report | `runCasesOnly` skips them before they run, and does not report them                                                                             |
+| Attachments                         | Each one wrapped in a step of its own                                         | On the result, or on the step they were attached in                                                                                             |
+| Retries and history                 | One result file per attempt; the report generator groups them                 | Every attempt is a result of the run; the case keeps its history across runs                                                                    |
+| Watch mode                          | Result files pile up in `resultsDir`                                          | One run for the whole session ([watch mode](watch.md))                                                                                          |
+| Case fields                         | Labels on every result                                                        | Fields and tags of the case a report creates; an existing case only gets the tags it does not have ([metadata](metadata.md#created-cases-only)) |
 
 ### Not ported
 
@@ -303,7 +303,7 @@ test('refunds an order', async () => {
 | `testCaseId()`, `historyId()`              | The key comes from the file and the names, the same as `probara import junit`'s; link a case by its id instead                                    |
 | Setup and teardown fixtures from hooks     | Hooks are how a test runs, not what it specifies; wrap what matters in `probara.step()`                                                           |
 | `broken` status                            | A guess from the error's type; Probara keeps four statuses and the whole error                                                                    |
-| `categories`, known, muted and flaky flags | Triage lives in Probara, on the results and defects; every attempt is a result, so flakiness shows in the history                                 |
+| `categories`, known, muted and flaky flags | Probara finds the flaky tests, and a [quarantined](quarantine.md) one does not fail the job                                                       |
 | `owner()`                                  | A Probara case has no owner field; assign failed results instead ([assign failed results](assign-failed.md))                                      |
 | Masked, hidden and excluded parameters     | Parameters are shown with the result and never part of the key: leave a secret out rather than masking it                                         |
 | `logStep()` with a failed or broken status | A step's status is what its body did: a step that throws fails                                                                                    |
@@ -374,15 +374,15 @@ before: the helpers make them possible.
 
 ### Not ported
 
-| trcli                                                            | Why                                                                                                                              |
-| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `--update-existing-cases`, `--update-strategy`, `refs`           | A report never changes an existing case: people own what is written there ([created cases only](metadata.md#created-cases-only)) |
-| `custom_automation_id` override                                  | The key comes from the file and the names, the same as `probara import junit`'s; link a case by its id instead                   |
-| `--result-fields`, `testrail_result_field`                       | Probara results have no custom fields: parameters (`probara.parameters()`) and links (`probara.link()`) carry the extra data     |
-| `--test-run-ref`                                                 | The run records its CI build URL, branch and commit; issues link from results (`probara.issue()`)                                |
-| `--insecure`                                                     | TLS verification cannot be turned off; give Node your certificate authority instead ([network](network.md))                      |
-| The `bdd`, `multisuite` and `saucectl` parsers, `quality_rating` | Jest has no Gherkin scenarios; a run spans one project, and [`projects`](projects.md#several-probara-projects) splits by case id |
-| Rollback on failure                                              | A result recorded is kept: rolling back would lose the ones that went through                                                    |
+| trcli                                                            | Why                                                                                                                                  |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `--update-existing-cases`, `--update-strategy`, `refs`           | A report only adds tags to an existing case: people own what is written there ([created cases only](metadata.md#created-cases-only)) |
+| `custom_automation_id` override                                  | The key comes from the file and the names, the same as `probara import junit`'s; link a case by its id instead                       |
+| `--result-fields`, `testrail_result_field`                       | Probara results have no custom fields: parameters (`probara.parameters()`) and links (`probara.link()`) carry the extra data         |
+| `--test-run-ref`                                                 | The run records its CI build URL, branch and commit; issues link from results (`probara.issue()`)                                    |
+| `--insecure`                                                     | TLS verification cannot be turned off; give Node your certificate authority instead ([network](network.md))                          |
+| The `bdd`, `multisuite` and `saucectl` parsers, `quality_rating` | Jest has no Gherkin scenarios; a run spans one project, and [`projects`](projects.md#several-probara-projects) splits by case id     |
+| Rollback on failure                                              | A result recorded is kept: rolling back would lose the ones that went through                                                        |
 
 ## See also
 

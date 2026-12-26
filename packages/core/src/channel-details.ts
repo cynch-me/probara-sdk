@@ -21,6 +21,8 @@ export interface AttemptDetails {
   caseSteps: CaseStep[];
   /** The files attached outside any step. */
   attachments: AttachmentInput[];
+  /** The files that hold what the test printed, one per stream, when the adapter captured it. */
+  outputFiles?: string[];
 }
 
 const UNFINISHED = 'The step had not finished when the test ended';
@@ -139,6 +141,7 @@ export function detailsOf(lines: readonly ChannelLine[], dir: string): AttemptDe
   const nodes = new Map<string, StepNode>();
   const roots: StepNode[] = [];
   const attachments: AttachmentInput[] = [];
+  const outputFiles: string[] = [];
   for (const line of lines) {
     switch (line.type) {
       case 'message':
@@ -175,6 +178,7 @@ export function detailsOf(lines: readonly ChannelLine[], dir: string): AttemptDe
       case 'attachment': {
         const file = attachmentOf(line, dir);
         if (file === undefined) break;
+        if (line.output === true && file.path !== undefined) outputFiles.push(file.path);
         const node = line.step === undefined ? undefined : nodes.get(line.step);
         (node?.files ?? attachments).push(file);
         break;
@@ -194,5 +198,6 @@ export function detailsOf(lines: readonly ChannelLine[], dir: string): AttemptDe
       ...(data === undefined ? {} : { data }),
     })),
     attachments,
+    ...(outputFiles.length === 0 ? {} : { outputFiles }),
   };
 }

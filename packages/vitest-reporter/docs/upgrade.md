@@ -117,7 +117,7 @@ test.each([[{ note }]])('stores %o', () => {});
 
 - **Browser mode** has a new provider package, `@vitest/browser-playwright`, with
   `provider: playwright()` ([browser mode](browser-mode.md)).
-- **Vitest tags** (4.1 and later) join the tags of the cases a report creates; Vitest refuses a tag
+- **Vitest tags** (4.1 and later) join the tags of their cases; Vitest refuses a tag
   its config does not declare ([Vitest tags](metadata.md#vitest-tags)).
 - **Text bodies of `context.annotate()`** need `bodyEncoding: 'utf-8'` from Vitest 4.1.3 on: Vitest
   labels a body base64 otherwise ([Vitest annotations](attachments.md#vitest-annotations)).

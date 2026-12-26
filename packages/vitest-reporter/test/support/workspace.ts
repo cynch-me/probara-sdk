@@ -190,8 +190,8 @@ export async function installPackages(dir: string, vitest: VitestVersion): Promi
   await mkdir(reporterDir);
   await cp(join(PACKAGE_DIR, 'package.json'), join(reporterDir, 'package.json'));
   await cp(join(PACKAGE_DIR, 'dist'), join(reporterDir, 'dist'), { recursive: true });
-  await symlink(CORE_DIR, join(dir, 'node_modules', '@probara', 'core'));
-  await symlink(vitest.dir, join(dir, 'node_modules', 'vitest'));
+  await symlink(CORE_DIR, join(dir, 'node_modules', '@probara', 'core'), 'junction');
+  await symlink(vitest.dir, join(dir, 'node_modules', 'vitest'), 'junction');
 }
 
 /** The fixture projects of `test/fixtures/`, one folder each. */

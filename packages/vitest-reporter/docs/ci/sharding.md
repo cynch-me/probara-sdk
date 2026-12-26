@@ -1,8 +1,8 @@
 # Sharding and CI
 
 Outside GitHub Actions, each `vitest run --shard` makes its own run unless the shards are tied
-together. In GitHub Actions the shards of one workflow run share one run, closed by a final job
-([parallel jobs](github-actions.md#parallel-jobs-one-run-closed-by-the-final-job)). Elsewhere, two
+together. In GitHub Actions the shards of one workflow run share one run,
+with nothing to set up ([parallel jobs](github-actions.md#parallel-jobs-one-run)). Elsewhere, two
 patterns give **one** run for the whole pipeline. The jobs that report need `PROBARA_API_TOKEN`, an
 app token from the **Vitest** card in **Integrations**
 ([get a token](../configuration.md#get-a-token)), set up as in [your CI's guide](#see-also).

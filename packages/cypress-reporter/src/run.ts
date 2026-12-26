@@ -27,7 +27,15 @@ import {
   uploadSnapScreenshots,
 } from '@probara/core';
 import type { BrowserAttachment } from './browser-message.js';
-import type { CypressScreenshotDetails } from './cypress.js';
+import type { CypressRunResults, CypressScreenshotDetails, CypressSpecStats } from './cypress.js';
+import {
+  addSpec,
+  decidingResult,
+  handOver,
+  newTally,
+  runOutcomeOf,
+  type FailureTally,
+} from './outcome.js';
 import {
   BROWSER_FILE,
   appendLine,
@@ -129,6 +137,8 @@ interface RunState {
   parallel: boolean;
   /** The Probara Snap screenshots of the last attempt of each test, by the test of its results. */
   snaps: Map<string, SnapScreenshotInput[]>;
+  /** What failed so far, for the exit code. */
+  tally: FailureTally;
   /** How many results each test of the spec that is ending handed over so far. */
   attempts: Map<string, number>;
   /** Whether a result was handed to the reporter: its run can no longer be swapped. */
@@ -176,6 +186,7 @@ export function openRun(setup: Setup, interactive: boolean): RunState | undefine
     interactive,
     parallel: false,
     snaps: new Map(),
+    tally: newTally(),
     attempts: new Map(),
     reported: false,
     testContext: undefined,
@@ -221,13 +232,20 @@ export function addScreenshot(spec: string, details: CypressScreenshotDetails): 
  * failed results. A spec that failed without any result of its own (Cypress could not parse it, so
  * it built no reporter) gets the one failed result that keeps it from showing green.
  */
-export function endSpec(spec: string, video: string | null, failures: number): void {
+export function endSpec(
+  spec: string,
+  video: string | null,
+  stats: CypressSpecStats | undefined,
+  failOnFlaky = false,
+): void {
+  const failures = stats?.failures ?? 0;
   const current = state;
   if (current === undefined) return;
   const sent = readResults(current.dir, spec);
   if (sent === undefined) {
     if (failures > 0) {
       reportSpecFailure(current, spec, failures);
+      current.tally.otherFailures.push(`${spec}: ${SPEC_FAILED_TO_RUN}`);
     }
     writeJson(current.dir, stateFile(spec), { video, failures, tests: 0 } satisfies SpecState);
     return;
@@ -238,12 +256,17 @@ export function endSpec(spec: string, video: string | null, failures: number): v
   countSelection(current, sent.selection);
   for (let index = 0; index < sent.ignored; index += 1) current.adapter.countIgnored();
   const browser = readBrowser(current.dir);
+  /** The results of each test of the spec, one per attempt. */
+  const attempts = new Map<string, TestResultInput[]>();
   for (const { test, input: handed } of sent.results) {
     const input = takeSnaps(current, test, handed, browser);
     const result = withVideo(input, current.setup.attachVideos ? video : null);
     current.adapter.count(result, test);
     addResult(current, result);
+    attempts.set(test, [...(attempts.get(test) ?? []), result]);
   }
+  const deciding = [...attempts.values()].flatMap((of) => decidingResult(of, failOnFlaky) ?? []);
+  addSpec(current.tally, spec, deciding, stats);
   writeJson(current.dir, stateFile(spec), {
     video,
     failures,
@@ -450,7 +473,7 @@ export function setBrowser(name: string | undefined): void {
  * `after:run`: every result the run has is sent, and the run it created is closed. Cypress awaits
  * this, so nothing is left to a process that is about to be killed.
  */
-export function completeRun(): Promise<ReportSummary | undefined> {
+export function completeRun(results?: CypressRunResults): Promise<ReportSummary | undefined> {
   const current = state;
   if (current === undefined) return Promise.resolve(undefined);
   if (current.completing !== undefined) return current.completing;
@@ -460,9 +483,13 @@ export function completeRun(): Promise<ReportSummary | undefined> {
     const line = current.adapter.summaryLine();
     if (line !== undefined) current.logger.info(line);
   }
+  const env = current.setup.core.env ?? process.env;
   current.completing = current.reporter
-    .complete()
+    .complete(current.interactive ? undefined : runOutcomeOf(current.tally, results, env))
     .then(async (summary) => {
+      if (!handOver(summary.quarantine, results, env)) {
+        current.logger.warn('Could not hand the quarantine decision to probara run');
+      }
       logRun(summary, current);
       await uploadSnaps(current, summary);
       // Every line of the run is written by now, its last one (`Attached … files to results`) a
@@ -508,7 +535,7 @@ export function testContextRun(): Promise<string | undefined> {
 /** The run the options reuse (`run.ulid`, `PROBARA_RUN_ULID`), which needs no opening. */
 function reusedRun(run: RunState): string | undefined {
   const { core } = run.setup;
-  const resolution = resolveConfig(core, core.env ?? process.env);
+  const resolution = resolveConfig(core, core.env ?? process.env, { forkReports: true });
   return resolution.ok && 'ulid' in resolution.config.run ? resolution.config.run.ulid : undefined;
 }
 

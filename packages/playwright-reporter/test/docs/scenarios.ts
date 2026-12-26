@@ -35,6 +35,23 @@ export const SCENARIOS: Readonly<Record<string, Scenario>> = {
       fake.fail('report', { status: 403, body: probaraError('forbidden') });
     },
   },
+  /** `pays by card` of `docs/quarantine.md` is quarantined. */
+  quarantine: {
+    setup: (fake) => {
+      fake.setStability('SHOP', {
+        quarantined: [
+          {
+            caseDisplayId: 'SHOP-41',
+            automationKey: 'cart.spec.ts > pays by card',
+            title: 'pays by card',
+            parameters: null,
+            status: 'flaky',
+            source: 'automatic',
+          },
+        ],
+      });
+    },
+  },
   /** The token is refused. */
   unauthorized: {
     setup: (fake) => {

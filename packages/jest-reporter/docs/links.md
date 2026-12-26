@@ -114,7 +114,7 @@ $ npx jest
 | More than 20 links in a result                   | The first 20 are sent, with a warning            |
 | A retry                                          | Starts without links: each attempt sends its own |
 
-Links belong to the result, not to the case: an existing case never changes, and each result keeps
+Links belong to the result, not to the case: a report never adds one to a case, and each result keeps
 the links its attempt added.
 
 ## See also

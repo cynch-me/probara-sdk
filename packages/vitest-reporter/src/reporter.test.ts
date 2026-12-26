@@ -96,7 +96,7 @@ describe('ProbaraVitestReporter', () => {
     };
     await expect(reporter.onTestRunEnd([broken as never], [])).resolves.toBeUndefined();
     expect(lines.join('\n')).toContain('planted: the tree broke');
-    expect(silent.requests).toEqual([]);
+    expect(silent.requests.filter((url) => String(url).includes('/reports'))).toEqual([]);
   });
 
   it('reports an options value that is not an object as core does, and never throws', async () => {
@@ -182,7 +182,7 @@ describe('ProbaraVitestReporter', () => {
     const text = lines.join('\n');
     expect(text).toContain('Vitest did not run 1 test file of this run');
     expect(text).toContain('Vitest reported 2 unhandled errors outside the tests');
-    expect(silent.requests).toEqual([]);
+    expect(silent.requests.filter((url) => String(url).includes('/reports'))).toEqual([]);
   });
 
   it.each([
@@ -452,6 +452,7 @@ describe('one-time notices and the session of the first run (V-D122)', () => {
       apiToken: 'prb_test_TOKEN',
       baseUrl: 'http://probara.invalid',
       env: {},
+      repeatNewTests: false,
       fetch: silentFetch().fetch,
     });
     reporter.onInit(vitest);

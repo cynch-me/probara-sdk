@@ -29,6 +29,15 @@ const OWN_SETTINGS = [
 const ULID = '01J9Z3K4M5N6P7Q8R9S0T1V2W3';
 const CREDENTIALS = { PROBARA_API_TOKEN: 'prb_docs_token', PROBARA_PROJECT: 'SHOP' };
 
+/** The job of a pull request from a fork: GitHub gives it a token of its own, and no secret. */
+const FORK_JOB = {
+  PROBARA_API_TOKEN: '',
+  GITHUB_ACTIONS: 'true',
+  GITHUB_EVENT_NAME: 'pull_request',
+  GITHUB_RUN_ID: '4242',
+  GITHUB_TOKEN: 'ghs_job',
+};
+
 /** A cell as a reader sees it: without the backticks around code. */
 function plain(cell: string): string {
   return cell.replace(/`/g, '').replace(/\\\|/g, '|').trim();
@@ -71,7 +80,7 @@ function probe(options: ProbaraVitestOptions, env: Record<string, string>) {
     { ...options, env, logger: silent },
     { rootDir: '/work/shop', sink: silent },
   );
-  const resolution: ConfigResolution = resolveConfig(setup.core, env);
+  const resolution: ConfigResolution = resolveConfig(setup.core, env, { forkReports: true });
   const own = Object.fromEntries(
     OWN_SETTINGS.map((name) => [name, setup[name as keyof typeof setup]]),
   );
@@ -82,10 +91,35 @@ function probe(options: ProbaraVitestOptions, env: Record<string, string>) {
 
 /** Each variable, a value of it, and the option value that means the same. */
 const SAMPLES: Readonly<
-  Record<string, { env: string; option: unknown; base?: ProbaraVitestOptions }>
+  Record<
+    string,
+    { env: string; option: unknown; base?: ProbaraVitestOptions; job?: Record<string, string> }
+  >
 > = {
   PROBARA_ENABLED: { env: 'false', option: false },
   PROBARA_API_TOKEN: { env: 'prb_other_token', option: 'prb_other_token' },
+  // Only read for the pull request of a fork, which has no API token.
+  PROBARA_GITHUB_TOKEN: { env: 'ghs_other', option: 'ghs_other', job: FORK_JOB },
+  PROBARA_CI: { env: 'true', option: true },
+  PROBARA_CI_PROVIDER: { env: 'gitlab_ci', option: 'gitlab_ci' },
+  PROBARA_REPOSITORY: { env: 'acme/shop', option: 'acme/shop' },
+  PROBARA_COMMIT_AUTHOR: { env: 'ana', option: 'ana' },
+  PROBARA_PULL_REQUEST_NUMBER: { env: '12', option: 12 },
+  PROBARA_PULL_REQUEST_URL: {
+    env: 'https://github.com/acme/shop/pull/12',
+    option: 'https://github.com/acme/shop/pull/12',
+  },
+  PROBARA_WORKFLOW: { env: 'CI', option: 'CI' },
+  PROBARA_CI_RUN_ID: { env: '4242', option: '4242' },
+  PROBARA_CI_RUN_ATTEMPT: { env: '2', option: 2 },
+  PROBARA_CI_JOB: { env: 'test', option: 'test' },
+  PROBARA_CI_JOB_URL: { env: 'https://ci.example.com/j/1', option: 'https://ci.example.com/j/1' },
+  PROBARA_SHARD: { env: '2/4', option: '2/4' },
+  PROBARA_MACHINE: { env: 'runner-7', option: 'runner-7' },
+  PROBARA_VARIANT: { env: 'linux', option: 'linux' },
+  PROBARA_CODEOWNERS: { env: 'OWNERS', option: 'OWNERS' },
+  PROBARA_QUARANTINE: { env: 'dry-run', option: 'dry-run' },
+  PROBARA_REPEAT_NEW_TESTS: { env: 'false', option: false },
   PROBARA_PROJECT: { env: 'WEB', option: 'WEB' },
   PROBARA_BASE_URL: { env: 'https://probara.example.com', option: 'https://probara.example.com' },
   PROBARA_RUN_ULID: { env: ULID, option: ULID },
@@ -163,6 +197,7 @@ describe('docs/configuration.md options table', () => {
     const sample = SAMPLES[row.variable];
     expect(sample, `a sample value of ${row.variable} in SAMPLES`).toBeDefined();
     const base = sample?.base ?? {};
+    const job = { ...CREDENTIALS, ...sample?.job };
     // Messages name where a setting came from: the variable, or the option.
     const unnamed = (value: unknown) =>
       JSON.parse(
@@ -171,13 +206,11 @@ describe('docs/configuration.md options table', () => {
           .replaceAll(row.variable, '<setting>')
           .replaceAll(row.option, '<setting>'),
       ) as unknown;
-    const byVariable = unnamed(probe(base, { ...CREDENTIALS, [row.variable]: sample?.env ?? '' }));
-    const byOption = unnamed(
-      probe({ ...base, ...optionsWith(row.option, sample?.option) }, CREDENTIALS),
-    );
+    const byVariable = unnamed(probe(base, { ...job, [row.variable]: sample?.env ?? '' }));
+    const byOption = unnamed(probe({ ...base, ...optionsWith(row.option, sample?.option) }, job));
 
     expect(byVariable).toEqual(byOption);
-    expect(byVariable).not.toEqual(unnamed(probe(base, CREDENTIALS)));
+    expect(byVariable).not.toEqual(unnamed(probe(base, job)));
   });
 
   it.each(

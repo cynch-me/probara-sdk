@@ -16,7 +16,16 @@ export function realOptions(): OptionEntry[] {
   return optionsOf(PACKAGE_DIR, 'ProbaraVitestOptions');
 }
 
+/** How `probara run` hears the decision of the reporter: it sets them, not the user. */
+const SET_BY_PROBARA_RUN = new Set([
+  'PROBARA_RUN_COMMAND',
+  'PROBARA_RUN_DRY_RUN',
+  'PROBARA_RUN_VERDICT_FILE',
+]);
+
 /** Every `PROBARA_*` variable the source of core and of the reporter reads. */
 export function variablesInSource(): string[] {
-  return variablesIn([join(PACKAGE_DIR, 'src'), join(PACKAGE_DIR, '..', 'core', 'src')]);
+  return variablesIn([join(PACKAGE_DIR, 'src'), join(PACKAGE_DIR, '..', 'core', 'src')]).filter(
+    (variable) => !SET_BY_PROBARA_RUN.has(variable),
+  );
 }

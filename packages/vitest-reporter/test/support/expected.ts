@@ -260,20 +260,10 @@ export const ATTEMPTS_RUN: Entries = {
   'tests/attempts.test.ts > is a known bug kept failing | -': ['failed'],
 };
 
-/**
- * The parameters of each execution of the retried or repeated tests of `ATTEMPTS_RUN`, in order: the
- * `attempt` from the second attempt on, and the `repeat` from the second repeat on (V-D10).
- */
-export const ATTEMPT_PARAMETERS: Readonly<Record<string, readonly Record<string, string>[]>> = {
-  'tests/attempts.test.ts > passes on its second attempt | -': [{}, { attempt: '2' }],
-  'tests/attempts.test.ts > fails on every attempt | -': [{}, { attempt: '2' }, { attempt: '3' }],
-  'tests/attempts.test.ts > repeats, and retries each repeat | -': [
-    {},
-    { attempt: '2' },
-    { repeat: '2' },
-    { repeat: '2', attempt: '2' },
-    { repeat: '3' },
-    { repeat: '3', attempt: '2' },
-  ],
-  'tests/attempts.test.ts > concurrent passes on its second attempt | -': [{}, { attempt: '2' }],
+/** The `attempt` of each execution of the retried or repeated tests of `ATTEMPTS_RUN`, in order. */
+export const ATTEMPT_NUMBERS: Readonly<Record<string, readonly number[]>> = {
+  'tests/attempts.test.ts > passes on its second attempt | -': [1, 2],
+  'tests/attempts.test.ts > fails on every attempt | -': [1, 2, 3],
+  'tests/attempts.test.ts > repeats, and retries each repeat | -': [1, 2, 3, 4, 5, 6],
+  'tests/attempts.test.ts > concurrent passes on its second attempt | -': [1, 2],
 };

@@ -1,8 +1,8 @@
 # Sharding and CI
 
 Outside GitHub Actions, each `playwright test` creates its own run by default, so four shards make
-four runs. In GitHub Actions the shards of one workflow run share one run, closed by a final job
-([parallel jobs](github-actions.md#parallel-jobs-one-run-closed-by-the-final-job)). Elsewhere, to
+four runs. In GitHub Actions the shards of one workflow run share one run,
+with nothing to set up ([parallel jobs](github-actions.md#parallel-jobs-one-run)). Elsewhere, to
 get **one** run for the whole pipeline, pick one of two patterns. Every job that reports needs
 `PROBARA_API_TOKEN`, an app token from the **Playwright** card in **Integrations**
 ([get a token](../configuration.md#get-a-token)), set up as in

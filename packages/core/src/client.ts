@@ -21,6 +21,11 @@ import type {
   RunCaseKeysPage,
   SnapBuild,
   SnapBuildPage,
+  StabilityKnownTestsPage,
+  ForkCredential,
+  ForkCredentialRequest,
+  StabilityPolicyPage,
+  StabilityPolicyRequest,
   StageAttachmentsResponse,
   UploadSnapFileResponse,
 } from './api.js';
@@ -61,7 +66,13 @@ import {
 export interface ClientOptions {
   /** Such as `https://app.probara.net`. */
   baseUrl: string;
-  apiToken: string;
+  /**
+   * The token, or what gives the credential of a project: a pull request from a fork has one that
+   * only reads the stability of that project and sends its reports.
+   */
+  apiToken: string | ((projectId: string) => Promise<string>);
+  /** More text no error or log line may show. */
+  secrets?: readonly string[];
   /** Defaults to the global `fetch`. */
   fetch?: typeof fetch;
   /** Timeout of one attempt, including reading its body: an integer from 1 to 600000. Defaults to 30000. */
@@ -224,6 +235,44 @@ export interface ProbaraClient {
    * @throws ProbaraNetworkError when every attempt failed to get a response.
    */
   listRunCaseKeys(runUlid: string, options?: ListRunCaseKeysPageOptions): Promise<RunCaseKeysPage>;
+
+  /**
+   * Exchanges the token of a GitHub Actions job for a credential
+   * (`POST /api/v1/public/stability/fork-credentials`). Sent without the token of the client, and
+   * never to where an answer redirects.
+   *
+   * @throws ProbaraApiError on an error response: `404` whatever the reason of a refusal.
+   * @throws ProbaraNetworkError when every attempt failed to get a response.
+   */
+  createForkCredential(
+    body: ForkCredentialRequest,
+    options?: SignalOptions,
+  ): Promise<ForkCredential>;
+
+  /**
+   * Reads one page of the stability policy of a project
+   * (`POST /api/v1/projects/{projectId}/stability/ci-policy`): the tests quarantined where the
+   * results belong, and how new tests are repeated. It changes nothing, so it takes no idempotency
+   * key; transient failures are retried like {@link submitReport}.
+   *
+   * @throws ProbaraApiError on an error response or a `200` body that is not a policy.
+   * @throws ProbaraNetworkError when every attempt failed to get a response.
+   */
+  readStabilityPolicy(
+    projectId: string,
+    body: StabilityPolicyRequest,
+    options?: SignalOptions,
+  ): Promise<StabilityPolicyPage>;
+
+  /**
+   * Reads one page of the tests a project knows
+   * (`GET /api/v1/projects/{projectId}/stability/ci-known-tests`), like
+   * {@link readStabilityPolicy}.
+   */
+  listStabilityKnownTests(
+    projectId: string,
+    options?: SignalOptions & { cursor?: string },
+  ): Promise<StabilityKnownTestsPage>;
 
   /**
    * Syncs the Gherkin scenarios of a project (`POST /api/v1/projects/{projectId}/gherkin-sync`),
@@ -627,6 +676,77 @@ function isRunCaseKeysPage(value: unknown): value is RunCaseKeysPage {
   );
 }
 
+/** Whether `value` names a test: a case, and its automation key or none. */
+function isKnownTest(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const { caseDisplayId, automationKey } = value as Record<string, unknown>;
+  return (
+    typeof caseDisplayId === 'string' &&
+    (typeof automationKey === 'string' || automationKey === null)
+  );
+}
+
+function isStabilityKnownTestsPage(value: unknown): value is StabilityKnownTestsPage {
+  if (typeof value !== 'object' || value === null) return false;
+  const { items, nextCursor } = value as Record<string, unknown>;
+  return (
+    Array.isArray(items) &&
+    items.every(isKnownTest) &&
+    (typeof nextCursor === 'string' || nextCursor === null)
+  );
+}
+
+function isQuarantinedTest(value: unknown): boolean {
+  if (!isKnownTest(value)) return false;
+  const { parameters, parameterNames, exceptParameters } = value as Record<string, unknown>;
+  // Without them a combination nobody quarantined could be excused.
+  if (!Array.isArray(parameterNames) || !parameterNames.every((name) => typeof name === 'string')) {
+    return false;
+  }
+  return parameters === null
+    ? Array.isArray(exceptParameters) && exceptParameters.every(isObject)
+    : isObject(parameters);
+}
+
+function isObject(value: unknown): boolean {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isRepeatPolicy(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const { enabled, failOnFlaky, steps, faultyMinTests, faultyPercent } = value as Record<
+    string,
+    unknown
+  >;
+  return (
+    typeof enabled === 'boolean' &&
+    typeof failOnFlaky === 'boolean' &&
+    typeof faultyMinTests === 'number' &&
+    typeof faultyPercent === 'number' &&
+    Array.isArray(steps) &&
+    steps.every((step) => {
+      if (typeof step !== 'object' || step === null) return false;
+      const { underMs, repeats } = step as Record<string, unknown>;
+      return typeof underMs === 'number' && typeof repeats === 'number';
+    })
+  );
+}
+
+function isStabilityPolicyPage(value: unknown): value is StabilityPolicyPage {
+  if (typeof value !== 'object' || value === null) return false;
+  const { quarantineEnabled, quarantined, repeatNewTests, nextCursor } = value as Record<
+    string,
+    unknown
+  >;
+  return (
+    typeof quarantineEnabled === 'boolean' &&
+    Array.isArray(quarantined) &&
+    quarantined.every(isQuarantinedTest) &&
+    isRepeatPolicy(repeatNewTests) &&
+    (typeof nextCursor === 'string' || nextCursor === null)
+  );
+}
+
 function isSnapBuild(value: unknown): value is SnapBuild {
   if (typeof value !== 'object' || value === null) return false;
   const { ulid, number, url, jobStatus } = value as Record<string, unknown>;
@@ -784,6 +904,10 @@ function noContent(name: string): Operation<void> {
 interface RequestSpec {
   readonly method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   readonly path: string;
+  /** The project a credential of its own is enough for; none for any other request. */
+  readonly projectId?: string;
+  /** Whether it carries a secret in its body instead of the token of the client. */
+  readonly anonymous?: true;
   /**
    * Content-Type, Content-Encoding and body of one attempt; none for a read. A multipart body lets
    * fetch write its Content-Type.
@@ -815,6 +939,29 @@ const LIST_RUN_CASE_KEYS: Operation<RunCaseKeysPage> = {
   name: 'run case keys request',
   expected: 'a page of run case keys',
   isResponse: isRunCaseKeysPage,
+};
+
+const STABILITY_POLICY: Operation<StabilityPolicyPage> = {
+  name: 'stability policy request',
+  expected: 'a stability policy',
+  isResponse: isStabilityPolicyPage,
+};
+
+const STABILITY_KNOWN_TESTS: Operation<StabilityKnownTestsPage> = {
+  name: 'known tests request',
+  expected: 'a page of known tests',
+  isResponse: isStabilityKnownTestsPage,
+};
+
+const FORK_CREDENTIAL: Operation<ForkCredential> = {
+  name: 'credential request',
+  expected: 'a credential',
+  isResponse: (value): value is ForkCredential => {
+    const { token, expiresAt } = (value ?? {}) as Record<string, unknown>;
+    return (
+      typeof token === 'string' && HEADER_SAFE_TOKEN.test(token) && typeof expiresAt === 'number'
+    );
+  },
 };
 
 const GHERKIN_SYNC: Operation<GherkinSyncResponse> = {
@@ -888,7 +1035,10 @@ function redactedCause(error: unknown, clean: (text: string) => string, depth = 
 /** Creates a client of the Probara report API: reports, runs and result attachments. */
 export function createClient(options: ClientOptions): ProbaraClient {
   const { apiToken } = options;
-  if (typeof apiToken !== 'string' || !HEADER_SAFE_TOKEN.test(apiToken)) {
+  if (
+    typeof apiToken !== 'function' &&
+    (typeof apiToken !== 'string' || !HEADER_SAFE_TOKEN.test(apiToken))
+  ) {
     throw new TypeError('apiToken must be visible ASCII characters without spaces');
   }
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -907,7 +1057,25 @@ export function createClient(options: ClientOptions): ProbaraClient {
   const logger = options.logger ?? silentLogger;
   const clientName = options.clientName?.replace(/[^\x20-\x7E]/g, '').trim() ?? '';
   const userAgent = `${clientName === '' ? '' : `${clientName} `}probara-core/${VERSION} node/${process.versions.node}`;
-  const clean = (text: string) => redact(text, [apiToken]);
+  const secrets = [...(options.secrets ?? []), ...(typeof apiToken === 'string' ? [apiToken] : [])];
+  const clean = (text: string) => redact(text, secrets);
+
+  /** The `Authorization` of a request made with the credential of its project. */
+  async function credentialOf(
+    { projectId }: RequestSpec,
+    read: (projectId: string) => Promise<string>,
+  ): Promise<{ Authorization: string }> {
+    if (projectId === undefined) {
+      throw new ProbaraApiError('A pull request from a fork cannot make this request', {
+        status: 403,
+        code: 'forbidden',
+        retryable: false,
+      });
+    }
+    const token = await read(projectId);
+    if (!secrets.includes(token)) secrets.push(token);
+    return { Authorization: `Bearer ${token}` };
+  }
 
   function backoffMs(retry: number): number {
     const base = Math.min(BASE_DELAY_MS * 2 ** retry, MAX_BACKOFF_MS);
@@ -988,6 +1156,12 @@ export function createClient(options: ClientOptions): ProbaraClient {
     const url = `${baseUrl}${spec.path}`;
     const attempts = maxRetries + 1;
     const title = capitalize(operation.name);
+    const authorization =
+      spec.anonymous === true
+        ? {}
+        : typeof apiToken === 'string'
+          ? { Authorization: `Bearer ${apiToken}` }
+          : await credentialOf(spec, apiToken);
     const label =
       idempotencyKey === undefined ? operation.name : `${operation.name} ${idempotencyKey}`;
 
@@ -998,7 +1172,7 @@ export function createClient(options: ClientOptions): ProbaraClient {
       const init: RequestInit = {
         method: spec.method,
         headers: {
-          Authorization: `Bearer ${apiToken}`,
+          ...authorization,
           ...(contentType === undefined ? {} : { 'Content-Type': contentType }),
           ...(contentEncoding === undefined ? {} : { 'Content-Encoding': contentEncoding }),
           Accept: 'application/json',
@@ -1006,6 +1180,7 @@ export function createClient(options: ClientOptions): ProbaraClient {
           'User-Agent': userAgent,
         },
         ...(body === undefined ? {} : { body }),
+        ...(spec.anonymous === true ? { redirect: 'error' as const } : {}),
       };
       const outcome = await attempt(url, init, signal, spec.timeoutMs);
       const last = number >= attempts;
@@ -1062,7 +1237,7 @@ export function createClient(options: ClientOptions): ProbaraClient {
   return {
     async submitReport(projectId, body, options) {
       const path = `/api/v1/projects/${encodeURIComponent(projectId)}/reports`;
-      return send(SUBMIT_REPORT, jsonRequest('POST', path, body, options));
+      return send(SUBMIT_REPORT, { ...jsonRequest('POST', path, body, options), projectId });
     },
     async createRun(projectId, body, options) {
       const path = `/api/v1/projects/${encodeURIComponent(projectId)}/runs`;
@@ -1098,6 +1273,38 @@ export function createClient(options: ClientOptions): ProbaraClient {
       return send(LIST_RUN_CASE_KEYS, {
         method: 'GET',
         path: `/api/v1/runs/${encodeURIComponent(runUlid)}/case-keys${search}`,
+        signal,
+        timeoutMs,
+      });
+    },
+    async createForkCredential(body, { signal } = {}) {
+      const text = JSON.stringify(body);
+      return send(FORK_CREDENTIAL, {
+        method: 'POST',
+        path: '/api/v1/public/stability/fork-credentials',
+        anonymous: true,
+        body: () => ({ contentType: 'application/json', body: text }),
+        signal,
+        timeoutMs,
+      });
+    },
+    async readStabilityPolicy(projectId, body, { signal } = {}) {
+      const text = JSON.stringify(body);
+      return send(STABILITY_POLICY, {
+        method: 'POST',
+        path: `/api/v1/projects/${encodeURIComponent(projectId)}/stability/ci-policy`,
+        projectId,
+        body: () => ({ contentType: 'application/json', body: text }),
+        signal,
+        timeoutMs,
+      });
+    },
+    async listStabilityKnownTests(projectId, { cursor, signal } = {}) {
+      const search = cursor === undefined ? '' : `?cursor=${encodeURIComponent(cursor)}`;
+      return send(STABILITY_KNOWN_TESTS, {
+        method: 'GET',
+        path: `/api/v1/projects/${encodeURIComponent(projectId)}/stability/ci-known-tests${search}`,
+        projectId,
         signal,
         timeoutMs,
       });

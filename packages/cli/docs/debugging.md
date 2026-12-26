@@ -54,6 +54,11 @@ Total: 10 results from 1 file (7 passed, 2 failed, 1 skipped, 0 blocked)
 - A dry run ignores `PROBARA_ENABLED`, and exits 0 unless a file or an option is wrong (exit 2)
   or a result is one core could not send (exit 1, like a real import; `invalid` in `--json`; a
   bug in the CLI).
+- With `--fail-on-failed-tests` it exits as the real import would: 0 when no test failed or only
+  [quarantined](quarantine.md) ones did, 3 otherwise. The token is needed to read the quarantined
+  tests; without it, or with Probara out of reach, a failed test exits 3.
+- `probara run --dry-run` runs the command, sends nothing and exits as quarantine says. The Probara
+  reporters of the command send nothing either; Probara Snap and the error monitoring SDKs still do.
 - It warns about attachments it cannot find, but uploads nothing.
 - With `--status-mapping`, each line shows the status it would be sent with; an entry
   `--status-filter` leaves out ends in `filtered: not sent`, and the total counts them
@@ -190,6 +195,24 @@ $ probara import junit junit.xml --json
         }
       }
     ],
+    "failedTests": [
+      {
+        "title": "login rejects a wrong password",
+        "automationKey": "login rejects a wrong password",
+        "error": "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: \"granted\"\nReceived: \"denied\"",
+        "quarantined": false,
+        "caseDisplayId": "SHOP-102",
+        "url": "https://app.probara.net/projects/SHOP?case=SHOP-102"
+      },
+      {
+        "title": "login crashes on an unexpected exception",
+        "automationKey": "login crashes on an unexpected exception",
+        "error": "TypeError: Cannot read properties of undefined (reading \"token\")",
+        "quarantined": false,
+        "caseDisplayId": "SHOP-103",
+        "url": "https://app.probara.net/projects/SHOP?case=SHOP-103"
+      }
+    ],
     "run": {
       "ulid": "01J9Z3K4M5N6P7Q8R9S0T1V2W3",
       "displayId": "R-1",
@@ -217,6 +240,7 @@ $ probara import junit junit.xml --debug
 [probara] Base URL: https://app.probara.net
 [probara] Missing cases: created
 [probara] Attachments: on
+[probara] Sending stability policy request (attempt 1 of 3)
 [probara] Sending report 4e4f1052-acfb-41a7-815f-6f246f074aad (attempt 1 of 5)
 [probara] Recorded 10 results (10 new cases, 0 unmatched) in R-1 (closed): https://app.probara.net/projects/SHOP/runs/R-1
 ```

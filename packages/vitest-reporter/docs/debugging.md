@@ -80,6 +80,7 @@ repeats of warnings, and says why reporting is off when it is:
 
 ```text
 $ PROBARA_DEBUG=true npx vitest run
+[probara] Sending stability policy request (attempt 1 of 3)
 [probara] Sending 3 results of 3 tests (3 passed, 0 failed, 0 skipped, 0 blocked)
 [probara] Sending report 4f8d2c1a-9b3e-4c5d-8e7f-0a1b2c3d4e5f (attempt 1 of 5)
 [probara] Recorded 3 results (2 new cases, 0 unmatched) in R-1 (closed): https://app.probara.net/projects/SHOP/runs/R-1

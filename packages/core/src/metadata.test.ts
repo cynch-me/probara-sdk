@@ -35,6 +35,7 @@ describe('readMetadataMessages', () => {
       { type: 'id', value: ['PRB-1'] },
       { type: 'id', value: ['PRB-2, PRB-1', ' PRB-3 '] },
       { type: 'ignore' },
+      { type: 'noRepeat' },
     ]);
     expect(problems).toEqual([]);
     expect({ ...metadata.parameters }).toEqual({ browser: 'firefox', retries: '2' });
@@ -42,6 +43,7 @@ describe('readMetadataMessages', () => {
     expect(metadata.tags).toEqual(['smoke', 'checkout', 'regression']);
     expect(metadata.ids).toEqual(['PRB-1', 'PRB-2', 'PRB-3']);
     expect(metadata.ignored).toBe(true);
+    expect(metadata.noRepeat).toBe(true);
   });
 
   it('keeps links and issues in call order, trimmed, a blank name left out', () => {

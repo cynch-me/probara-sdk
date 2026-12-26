@@ -7,6 +7,7 @@ import type { ReportRequest, ReportResponse } from './api.js';
 import type { Logger } from './logger.js';
 import { createReporter, type ReporterOptions } from './reporter.js';
 import { readResultsFile } from './results-file.js';
+import { VERSION } from './version.js';
 import type { TestResultInput } from './result.js';
 
 const TOKEN = 'probara_live_S3CRETtoken';
@@ -45,6 +46,7 @@ function fakeServer(
     const url = new URL(
       typeof input === 'string' ? input : input instanceof URL ? input : input.url,
     );
+    if (url.pathname.endsWith('/stability/ci-policy')) return json(404, {});
     const report = /^\/api\/v1\/projects\/([^/]+)\/reports$/.exec(url.pathname);
     if (report === null) return json(200, { ulid: SHOP_RUN, displayId: 'R-1', state: 'closed' });
     reports += 1;
@@ -57,6 +59,7 @@ function fakeServer(
     }
     const body = JSON.parse(init.body as string) as ReportRequest;
     const response: ReportResponse = {
+      upload: null,
       run: {
         ulid: projectId === 'SHOP' ? SHOP_RUN : `01J9Z3K4M5N6P7Q8R9S0T1V${projectId}`,
         displayId: 'R-1',
@@ -93,6 +96,14 @@ function result(title: string, overrides: Partial<TestResultInput> = {}): TestRe
   };
 }
 
+/** The upload of a reporter that knows neither a CI nor a checkout. */
+const UPLOAD = {
+  key: expect.any(String) as string,
+  client: `@probara/core/${VERSION}`,
+  ci: false,
+  startedAt: expect.any(String) as string,
+};
+
 let files = 0;
 
 /** A fresh results file path, and a reporter writing to it. */
@@ -105,6 +116,7 @@ function setup(options: ReporterOptions & { server?: Parameters<typeof fakeServe
   const { server, ...rest } = options;
   const log = capturingLogger();
   const reporter = createReporter({
+    git: () => Promise.resolve({}),
     env: ENV,
     fetch: fakeServer(server),
     sleep: () => Promise.resolve(),
@@ -155,6 +167,7 @@ describe('the results file of a reporter', () => {
       rootDir: process.cwd(),
       createMissingCases: true,
       statusMapping: { failed: 'blocked' },
+      upload: UPLOAD,
       results: [
         {
           identity: { file: 'e2e/cart.spec.ts', titlePath: ['Cart', 'logs in'] },
@@ -649,6 +662,7 @@ describe('readResultsFile', () => {
         statusFilter: ['skipped'],
         assignFailedTo: ['ana@example.com'],
       },
+      upload: { ...UPLOAD, branch: 'main' },
       results: [
         {
           identity: { file: 'e2e/cart.spec.ts', titlePath: ['Cart', 'a'] },

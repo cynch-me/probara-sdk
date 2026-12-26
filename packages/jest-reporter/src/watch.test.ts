@@ -60,7 +60,7 @@ async function jestRun(
       ...options,
     },
   );
-  void reporter.onRunStart();
+  await reporter.onRunStart();
   const file = fakeTest('src/cart.test.js');
   reporter.onTestFileStart(file);
   const attempts = titles.map((title) => fakeCaseResult(30, { titles: ['cart', title] }));

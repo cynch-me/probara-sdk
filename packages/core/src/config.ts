@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import type { ResultStatus } from './api.js';
-import { detectCiSource, envReader, type CiInfo } from './ci.js';
+import { detectCiContext } from './ci-context.js';
+import { envReader } from './ci.js';
 import { MAX_RETRIES, MAX_TIMEOUT_MS } from './client.js';
 import {
   EMAIL_PATTERN,
@@ -17,11 +18,13 @@ import {
   MAX_RUN_NAME_LENGTH,
   MAX_TAG_LENGTH,
   MAX_TAGS,
+  MAX_VARIANT_LENGTH,
   ULID_PATTERN,
 } from './limits.js';
 import { isIssueUrlTemplate } from './links.js';
 import { isResultStatus, RESULT_STATUSES } from './result.js';
-import { sanitizeRunSource, type RunSource } from './source.js';
+import { sanitizeRunSource, type CiSource, type RunSource } from './source.js';
+import { forkJobOf, isPullRequestJob, type ForkJob } from './fork-credential.js';
 import { toMultiline, toSingleLine, truncate } from './text.js';
 
 /** A configuration value of a run by name: the value `name` of the configuration group `group`. */
@@ -75,6 +78,12 @@ export interface ProbaraOptions {
   enabled?: boolean | undefined;
   /** `PROBARA_API_TOKEN`. */
   apiToken?: string | undefined;
+  /**
+   * `PROBARA_GITHUB_TOKEN`, else `GITHUB_TOKEN`. For a pull request from a fork in GitHub Actions,
+   * which gets no API token: the token of the job, exchanged at Probara for a short credential that
+   * only reports this workflow run. Never used when there is an API token.
+   */
+  githubToken?: string | undefined;
   /** `PROBARA_PROJECT`: the project code (capital letters and digits), such as `SHOP`. */
   projectId?: string | undefined;
   /** `PROBARA_BASE_URL`. Defaults to `https://app.probara.net`. */
@@ -87,17 +96,44 @@ export interface ProbaraOptions {
   /**
    * Overrides the detected CI source field by field (a blank field counts as unset); `false` sends
    * no source. On GitHub Actions the detected source names the workflow run (`provider`,
-   * `repository`, `ciRunId`, `ciRunAttempt`): the jobs of one run report into one run.
+   * `repository`, `ciRunId`, `ciRunAttempt`): the jobs of one run report into one run. What the CI
+   * does not say (always outside a CI) is read from git. Each field has a variable:
+   * `PROBARA_BRANCH`, `PROBARA_COMMIT`, `PROBARA_COMMIT_AUTHOR`, `PROBARA_REPOSITORY`,
+   * `PROBARA_PULL_REQUEST_NUMBER`, `PROBARA_PULL_REQUEST_URL`, `PROBARA_WORKFLOW`,
+   * `PROBARA_CI_RUN_ID`, `PROBARA_CI_RUN_ATTEMPT`, `PROBARA_CI_JOB`, `PROBARA_CI_JOB_URL`,
+   * `PROBARA_SHARD`, `PROBARA_BUILD_URL`, `PROBARA_CI_PROVIDER` and `PROBARA_CI`.
    */
-  source?: RunSource | false | undefined;
+  source?: CiSource | false | undefined;
+  /**
+   * `PROBARA_VARIANT`: separates executions of the same tests that must not be compared with each
+   * other, such as `linux` and `windows`. At most 255 characters.
+   */
+  variant?: string | undefined;
+  /**
+   * `PROBARA_CODEOWNERS`: the CODEOWNERS file the owners of each test file come from, relative to the
+   * repository root. Defaults to the one GitHub (or GitLab) reads.
+   */
+  codeowners?: string | undefined;
+  /**
+   * `PROBARA_QUARANTINE`. Whether the failure of a test quarantined in Probara leaves the exit code
+   * of the run alone. Defaults to `true`: Probara decides which tests are. `false` turns it off, and
+   * `'dry-run'` only says what it would do.
+   */
+  quarantine?: boolean | 'dry-run' | undefined;
+  /**
+   * `PROBARA_REPEAT_NEW_TESTS`. Whether a test the project does not know yet is repeated when the
+   * project asks for it. Defaults to `true`; `false` never repeats.
+   */
+  repeatNewTests?: boolean | undefined;
   /** `PROBARA_CREATE_MISSING_CASES`. Defaults to `true`. */
   createMissingCases?: boolean | undefined;
   /** `PROBARA_SUITE_ULID`: the suite created cases go under. */
   suiteUlid?: string | undefined;
   /**
    * `PROBARA_CLOSE_RUN`. Defaults to `true` for a new run, `false` for a reused one. Parallel
-   * GitHub Actions jobs that share the run of their workflow run set it to `false`, and a final job
-   * closes that run (`closeRun()`, `probara run close`).
+   * GitHub Actions jobs share the run of their workflow run: a job that ends after another closed it
+   * opens it again. With `false` in all of them, a final job closes it once (`closeRun()`,
+   * `probara run close`).
    */
   closeRun?: boolean | undefined;
   /**
@@ -184,12 +220,35 @@ export interface ResolvedProject {
   readonly closeRun: boolean;
 }
 
+/** What the upload of a reporter carries besides the fields of its run source. */
+export interface ResolvedUpload {
+  readonly ci: boolean;
+  readonly pullRequestUrl?: string;
+  readonly jobUrl?: string;
+  readonly shard?: string;
+  readonly machine?: string;
+  readonly variant?: string;
+}
+
+/** Whether quarantine changes the exit code, only says what it would do, or is off. */
+export type QuarantineMode = 'on' | 'dry-run' | 'off';
+
 export interface ResolvedConfig {
+  /** Empty for the job of a fork (`fork`), which has none. */
   readonly apiToken: string;
+  /** The pull request job of a fork that reports with a credential of its own. */
+  readonly fork?: ForkJob;
   readonly projectId: string;
   readonly baseUrl: string;
   readonly run: ResolvedRun;
   readonly source: Readonly<RunSource>;
+  /** Whether `source` is sent at all (`source: false` turns it off): git then completes it. */
+  readonly sendSource: boolean;
+  readonly upload: ResolvedUpload;
+  readonly quarantine: QuarantineMode;
+  readonly repeatNewTests: boolean;
+  /** `codeowners`, when set. */
+  readonly codeowners?: string;
   readonly createMissingCases: boolean;
   readonly suiteUlid?: string;
   readonly closeRun: boolean;
@@ -225,6 +284,11 @@ export type ConfigResolution =
 export interface ResolveConfigContext {
   /** The clock of the default run name. Defaults to the current time. */
   now?: () => Date;
+  /**
+   * Whether a pull request from a fork may use a credential of its own (`fork`): for what only
+   * reads the stability of the project and sends reports.
+   */
+  forkReports?: boolean;
 }
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -817,7 +881,7 @@ function resolveRunUlids(settings: Settings, option: unknown): Setting<Map<strin
 }
 
 /** The fields of a source, each with the type of its value. */
-const SOURCE_FIELDS: readonly (readonly [keyof RunSource, 'string' | 'number'])[] = [
+const SOURCE_FIELDS: readonly (readonly [keyof CiSource, 'string' | 'number' | 'boolean'])[] = [
   ['branch', 'string'],
   ['commit', 'string'],
   ['buildUrl', 'string'],
@@ -829,30 +893,21 @@ const SOURCE_FIELDS: readonly (readonly [keyof RunSource, 'string' | 'number'])[
   ['ciRunId', 'string'],
   ['ciRunAttempt', 'number'],
   ['ciJob', 'string'],
+  ['pullRequestUrl', 'string'],
+  ['ciJobUrl', 'string'],
+  ['shard', 'string'],
+  ['machine', 'string'],
+  ['ci', 'boolean'],
 ];
-
-/** The source the CI detected: on GitHub Actions, its provider too. */
-function detectedSourceOf(detected: CiInfo): RunSource {
-  const source: RunSource = {};
-  for (const [field] of SOURCE_FIELDS) {
-    if (field === 'provider') continue;
-    const value = detected[field];
-    if (value !== undefined) Object.assign(source, { [field]: value });
-  }
-  // Only GitHub Actions detects the CI run fields; other providers send none of them.
-  return detected.provider === 'github-actions'
-    ? { provider: 'github_actions', ...source }
-    : source;
-}
 
 function resolveSource(
   settings: Settings,
   option: ProbaraOptions['source'],
-  detected: CiInfo,
-): RunSource {
-  if (option === false) return {};
-  const fromCi = detectedSourceOf(detected);
+  detected: CiSource,
+): CiSource {
+  if (option === false) return detected.ci === undefined ? {} : { ci: detected.ci };
   const merged: Record<string, unknown> = {};
+  let isNamed = false;
   for (const [field, type] of SOURCE_FIELDS) {
     const explicit: unknown = option?.[field];
     if (explicit !== undefined && typeof explicit !== type) {
@@ -862,10 +917,61 @@ function resolveSource(
     }
     // Like every other option, a blank explicit field counts as unset.
     const value = typeof explicit === 'string' && explicit.trim() === '' ? undefined : explicit;
-    const chosen = value ?? fromCi[field];
+    const chosen = value ?? detected[field];
     if (chosen !== undefined) merged[field] = chosen;
+    // Naming the CI says there is one, as PROBARA_CI_PROVIDER does.
+    if (field === 'provider' && value !== undefined) isNamed = true;
+  }
+  if (isNamed && option?.ci === undefined && settings.read('PROBARA_CI') === undefined) {
+    merged.ci = true;
   }
   return sanitizeRunSource(merged, (message) => settings.warnings.push(message));
+}
+
+/** `source` as a run carries it, and what only the upload does. */
+function splitSource(source: CiSource): { source: RunSource; upload: ResolvedUpload } {
+  const { ci = false, pullRequestUrl, ciJobUrl, shard, machine, ...run } = source;
+  return {
+    source: run,
+    upload: {
+      ci,
+      ...(pullRequestUrl === undefined ? {} : { pullRequestUrl }),
+      ...(ciJobUrl === undefined ? {} : { jobUrl: ciJobUrl }),
+      ...(shard === undefined ? {} : { shard }),
+      ...(machine === undefined ? {} : { machine }),
+    },
+  };
+}
+
+function resolveVariant(settings: Settings, option: unknown): string | undefined {
+  const setting = settings.string(option, 'variant', 'PROBARA_VARIANT');
+  const variant = toSingleLine(setting?.value ?? '');
+  if (variant.length <= MAX_VARIANT_LENGTH) return variant === '' ? undefined : variant;
+  settings.problems.push(
+    `${setting?.label ?? 'variant'} is longer than ${MAX_VARIANT_LENGTH} characters`,
+  );
+  return undefined;
+}
+
+const DRY_RUN = 'dry-run';
+
+/** `quarantine`, else `PROBARA_QUARANTINE`: `true`, `false` or `dry-run`; on by default. */
+function resolveQuarantine(settings: Settings, option: unknown): QuarantineMode {
+  const fromEnv = settings.read('PROBARA_QUARANTINE')?.toLowerCase();
+  if (option === DRY_RUN || (option === undefined && fromEnv === DRY_RUN)) return DRY_RUN;
+  const allowed = "true, false or 'dry-run'";
+  if (option !== undefined && typeof option !== 'boolean') {
+    settings.problems.push(`quarantine must be ${allowed}`);
+    return 'off';
+  }
+  if (option === undefined && fromEnv !== undefined) {
+    if (!TRUE_VALUES.has(fromEnv) && !FALSE_VALUES.has(fromEnv)) {
+      settings.problems.push(`PROBARA_QUARANTINE must be ${allowed}`);
+      return 'off';
+    }
+    return TRUE_VALUES.has(fromEnv) ? 'on' : 'off';
+  }
+  return option === false ? 'off' : 'on';
 }
 
 /** The status rules of a configuration: `statusMapping`, then `statusFilter`. */
@@ -1010,9 +1116,6 @@ export function resolveConfig(
       warnings,
     };
   }
-  if (apiToken === undefined && !settings.invalid.has('apiToken')) {
-    problems.push('The API token is not set: pass apiToken or set PROBARA_API_TOKEN');
-  }
   if (projectId === undefined && !settings.invalid.has('projectId')) {
     problems.push('The project is not set: pass projectId or set PROBARA_PROJECT');
   }
@@ -1023,6 +1126,20 @@ export function resolveConfig(
     if (isHttpBaseUrl(baseUrlSetting.value)) baseUrl = baseUrlSetting.value.replace(/\/+$/, '');
     else
       problems.push(`${baseUrlSetting.label} must be an http(s) URL without a query or fragment`);
+  }
+
+  const githubToken =
+    settings.string(options.githubToken, 'githubToken', 'PROBARA_GITHUB_TOKEN')?.value ??
+    settings.read('GITHUB_TOKEN');
+  let fork: ForkJob | undefined;
+  if (apiToken === undefined && !settings.invalid.has('apiToken')) {
+    const missing = 'The API token is not set: pass apiToken or set PROBARA_API_TOKEN';
+    if (context.forkReports !== true || !isPullRequestJob(env)) problems.push(missing);
+    else {
+      const job = forkJobOf(githubToken, env, baseUrl);
+      if (typeof job === 'string') problems.push(`${missing}. Or ${job}`);
+      else fork = job;
+    }
   }
 
   const runOptions = options.run ?? {};
@@ -1056,7 +1173,7 @@ export function resolveConfig(
     );
   }
 
-  const ci = detectCiSource(env);
+  const ci = detectCiContext(env);
   const defaultName = () =>
     ci.buildName ?? defaultRunName(context.now === undefined ? new Date() : context.now());
   const newRun =
@@ -1090,7 +1207,13 @@ export function resolveConfig(
     }
   }
 
-  const source = resolveSource(settings, options.source, ci);
+  const { source, upload } = splitSource(resolveSource(settings, options.source, ci.source));
+  const variant = resolveVariant(settings, options.variant);
+  const codeowners = settings.string(options.codeowners, 'codeowners', 'PROBARA_CODEOWNERS');
+  const quarantine = resolveQuarantine(settings, options.quarantine);
+  const repeatNewTests =
+    settings.boolean(options.repeatNewTests, 'repeatNewTests', 'PROBARA_REPEAT_NEW_TESTS')?.value ??
+    true;
   const createMissingCases =
     settings.boolean(
       options.createMissingCases,
@@ -1155,17 +1278,23 @@ export function resolveConfig(
   const statusFilter = resolveStatusFilter(settings, options.statusFilter);
   const assignFailedTo = resolveAssignFailedTo(settings, options.assignFailedTo);
 
-  if (problems.length > 0 || apiToken === undefined || projectId === undefined) {
+  if (problems.length > 0 || projectId === undefined) {
     return { ok: false, disabled: false, problems, warnings };
   }
 
   const clientNameLine = clientName === undefined ? '' : toSingleLine(clientName);
   const config: ResolvedConfig = {
-    apiToken: apiToken.value,
+    apiToken: apiToken?.value ?? '',
+    ...(fork === undefined ? {} : { fork }),
     projectId: projectId.value,
     baseUrl,
     run,
     source,
+    sendSource: options.source !== false,
+    upload: { ...upload, ...(variant === undefined ? {} : { variant }) },
+    quarantine,
+    repeatNewTests,
+    ...(codeowners === undefined ? {} : { codeowners: codeowners.value }),
     createMissingCases,
     ...(suiteUlid === undefined ? {} : { suiteUlid }),
     closeRun,
@@ -1175,7 +1304,8 @@ export function resolveConfig(
     chunkSize,
     timeoutMs,
     maxRetries,
-    uploadAttachments,
+    // The credential of a fork cannot upload files.
+    uploadAttachments: uploadAttachments && fork === undefined,
     attachmentConcurrency,
     statusMapping,
     statusFilter,
@@ -1239,7 +1369,7 @@ export function reuseRuns<T extends ProbaraOptions & { env?: Env | undefined }>(
   runs: Readonly<Record<string, string>>,
 ): T {
   const env = options.env ?? process.env;
-  const resolution = resolveConfig(options, env);
+  const resolution = resolveConfig(options, env, { forkReports: true });
   if (!resolution.ok) return options;
   const { config } = resolution;
   const ulids: Record<string, string> = {};

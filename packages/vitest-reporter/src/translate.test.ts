@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import type { TestResultInput } from '@probara/core';
 import { describe, expect, it } from 'vitest';
 import {
@@ -35,17 +36,25 @@ function resultOf(test: ReportedTest, ctx: TranslationContext): TestResultInput 
 }
 
 describe('toResultInput, for an execution of a retried or repeated test', () => {
-  it('names the attempt from the second one on, and the repeat from the second repeat on', () => {
-    expect(resultOf(reported({ retry: 1 }), context).identity.parameters).toEqual({ attempt: '2' });
-    expect(resultOf(reported({ repeat: 1, retry: 1 }), context).identity.parameters).toEqual({
-      repeat: '2',
-      attempt: '2',
-    });
-    expect(resultOf(reported({ repeat: 2 }), context).identity.parameters).toEqual({ repeat: '3' });
+  it('sends which attempt it is, never as a parameter: every attempt is the same test', () => {
+    const input = resultOf(reported({ repeat: 1, retry: 1, attempt: 4 }), context);
+    expect(input).toMatchObject({ attempt: 4, file: FILE });
+    expect(input).not.toHaveProperty('repeat');
+    expect(input.identity).not.toHaveProperty('parameters');
   });
 
-  it('sends no attempt parameter for the first execution, which is the test as it always was', () => {
-    expect(resultOf(reported(), context).identity).not.toHaveProperty('parameters');
+  it('says that the execution is one of the repeats of a new test', () => {
+    expect(resultOf(reported({ attempt: 2, newTest: true }), context).repeat).toBe('new_test');
+  });
+});
+
+describe('toResultInput, for the native tags of a test', () => {
+  it('adds them to the case, but for the ones that say something to Probara', () => {
+    const input = resultOf(
+      reported({ tags: ['@smoke', 'PRB-4', 'probara_no_repeat', 'slow'] }),
+      context,
+    );
+    expect(input.case).toEqual({ tags: ['smoke', 'slow'] });
   });
 });
 
@@ -180,7 +189,7 @@ describe('toResultInput, for the files of probara.attach()', () => {
         name: 'receipt',
         fileName: 'receipt.txt',
         contentType: 'text/plain',
-        path: `/run/probara/files/${COPY}`,
+        path: join('/run/probara/files', COPY),
         temporary: true,
       }),
     ]);
@@ -211,7 +220,7 @@ describe('toResultInput, for a blob merged elsewhere', () => {
       resultOf(test, { ...context, filesDir: '/merge/attachments/probara' }).attachments,
     ).toEqual([
       expect.objectContaining({
-        path: '/shard/attachments/probara/files/0b6f1c2e-6f3a-4c1e-9d55-5a1f0c2b7e10',
+        path: join('/shard/attachments/probara/files', '0b6f1c2e-6f3a-4c1e-9d55-5a1f0c2b7e10'),
       }),
     ]);
   });
@@ -319,6 +328,15 @@ describe('toResultInput, for the console output of an execution', () => {
       { name: 'stdout.log', body: Buffer.from('hello\n'), contentType: 'text/plain' },
       { name: 'stderr.log', body: Buffer.from('careful\n'), contentType: 'text/plain' },
     ]);
+  });
+
+  it('sends what a failed execution printed, in the order it was written', () => {
+    const logs = [
+      { type: 'stderr' as const, content: 'careful\n', time: 1 },
+      { type: 'stdout' as const, content: 'hello\n', time: 2 },
+    ];
+    expect(resultOf(reported({ logs, state: 'failed' }), context).output).toBe('careful\nhello');
+    expect(resultOf(reported({ logs }), context)).not.toHaveProperty('output');
   });
 
   it('attaches no output to an execution that wrote none', () => {

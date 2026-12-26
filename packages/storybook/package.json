@@ -1,6 +1,6 @@
 {
   "name": "@probara/storybook",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Probara Snap for Storybook: a screenshot of every story, in every mode, without writing tests.",
   "license": "Apache-2.0",
   "type": "module",

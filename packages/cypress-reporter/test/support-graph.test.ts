@@ -63,6 +63,7 @@ describe('the built support entry', () => {
     // the frame of a spec, whatever pulls the support file in.
     expect(ownModulesOf(graph)).toEqual([
       'browser-message.js',
+      'reporter-options.js',
       'support-api.js',
       'support-snap.js',
       'support.js',
@@ -103,6 +104,7 @@ describe('the built test context entry', () => {
     expect(nodeImports).toEqual([]);
     expect(ownModulesOf(graph)).toEqual([
       'browser-message.js',
+      'reporter-options.js',
       'support-api.js',
       'support-snap.js',
       'support.js',

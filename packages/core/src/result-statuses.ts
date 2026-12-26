@@ -36,6 +36,34 @@ export function outcomeOf(status: ResultStatus): StatusOutcome {
   return BUILT_IN_OUTCOMES[status];
 }
 
+/**
+ * The names the frameworks and formats Probara reads give a status besides those of
+ * {@link RESULT_STATUSES}, in lowercase. A JUnit file may hold others, so a mapping of one that is not
+ * here is suspicious, not wrong.
+ */
+const NATIVE_STATUSES: ReadonlySet<string> = new Set([
+  'ambiguous',
+  'disabled',
+  'error',
+  'expected_failure',
+  'failure',
+  'incomplete',
+  'interrupted',
+  'notrun',
+  'pending',
+  'retry',
+  'timedout',
+  'timeout',
+  'todo',
+  'undefined',
+  'unknown',
+]);
+
+/** Whether `name`, in lowercase, is a status every organization has or one a framework gives. */
+export function isKnownStatusName(name: string): boolean {
+  return isResultStatus(name) || NATIVE_STATUSES.has(name);
+}
+
 /** Whether `value` can be the slug of a status, whether an organization has it or not. */
 export function isStatusSlug(value: unknown): value is string {
   return (

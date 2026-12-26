@@ -30,15 +30,29 @@ export function scenarioStatus(statuses: readonly ResultStatus[]): ResultStatus 
   return 'passed';
 }
 
+/** Cucumber's statuses from best to worst, as its `getWorstTestStepResult` orders them. */
+const FROM_BEST_TO_WORST = [
+  'unknown',
+  'passed',
+  'skipped',
+  'pending',
+  'undefined',
+  'ambiguous',
+  'failed',
+];
+
 /**
  * Cucumber's own name of the status of a scenario, in lowercase (`undefined`, `pending`,
- * `ambiguous`): that of its first step or hook that ended like the scenario; `undefined` when none
+ * `ambiguous`): the worst of its steps and hooks that ended like the scenario; `undefined` when none
  * has a name.
  */
 export function nativeScenarioStatus(statuses: readonly unknown[]): string | undefined {
   const ended = scenarioStatus(statuses.map(cucumberStepStatus));
-  const first = statuses.find((status) => cucumberStepStatus(status) === ended);
-  return typeof first === 'string' ? first.toLowerCase() : undefined;
+  return statuses
+    .filter((status) => typeof status === 'string')
+    .filter((status) => cucumberStepStatus(status) === ended)
+    .map((status) => status.toLowerCase())
+    .sort((a, b) => FROM_BEST_TO_WORST.indexOf(b) - FROM_BEST_TO_WORST.indexOf(a))[0];
 }
 
 /**

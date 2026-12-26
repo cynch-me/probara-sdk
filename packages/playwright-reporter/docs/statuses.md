@@ -151,10 +151,9 @@ test('refunds an order', async ({ browserName }) => {
   in. A slug the organization does not have is named in one warning, with the ones it has, and its
   results keep their original status.
 - A hidden status is recorded, with a warning.
-- When the statuses cannot be read (a pull request from a fork cannot read them), the results keep
-  their original status, with one warning.
-- What a status means is its outcome, never its name: a result sent as a success, or as neither, has
-  no error in its notes. The exit code does not change, and a quarantined test is excused only when
+- When the statuses cannot be read, the results keep their original status, with one warning.
+- What a status means is its outcome, never its name: the error of a result sent as a success, or
+  as neither, is only in its notes. The exit code does not change, and a quarantined test is excused only when
   its failure is recorded as a failure.
 
 ## See also

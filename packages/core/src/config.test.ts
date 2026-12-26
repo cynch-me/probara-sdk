@@ -1223,6 +1223,23 @@ describe('resolveConfig', () => {
       ).toMatchObject(resolved);
     });
 
+    it('warns about a status on the left of the mapping that nothing is called, without echoing it', () => {
+      const names = 'passed, failed, skipped, blocked, invalid, or a name your framework uses';
+      expect(
+        resolveWith({ statusMapping: { faild: 'blocked', timedOut: 'blocked' } }),
+      ).toMatchObject({
+        ok: true,
+        config: { statusMapping: { faild: 'blocked', timedout: 'blocked' } },
+        warnings: [`statusMapping maps a status Probara does not know: use ${names}`],
+      });
+      expect(
+        resolveWith({}, { ...credentials, PROBARA_STATUS_MAPPING: 'faild=blocked' }).warnings,
+      ).toEqual([`PROBARA_STATUS_MAPPING maps a status Probara does not know: use ${names}`]);
+      expect(
+        resolveWith({ statusMapping: { expected_failure: 'passed', error: 'blocked' } }).warnings,
+      ).toEqual([]);
+    });
+
     it('never echoes the token in a reason, problem or warning', () => {
       const misplaced = resolveWith({
         baseUrl: `ftp://${TOKEN}`,

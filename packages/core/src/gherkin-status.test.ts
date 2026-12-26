@@ -58,10 +58,12 @@ describe('scenarioStatus', () => {
 });
 
 describe('nativeScenarioStatus', () => {
-  it('is the first Cucumber status that decided the one of the scenario, in lowercase', () => {
+  it('is the status Cucumber gives the scenario: the worst of those that decided it, in lowercase', () => {
     expect(nativeScenarioStatus(['PASSED', 'UNDEFINED', 'SKIPPED'])).toBe('undefined');
     expect(nativeScenarioStatus(['passed', 'pending', 'skipped'])).toBe('pending');
-    expect(nativeScenarioStatus(['SKIPPED', 'AMBIGUOUS', 'FAILED'])).toBe('ambiguous');
+    expect(nativeScenarioStatus(['PENDING', 'UNDEFINED'])).toBe('undefined');
+    expect(nativeScenarioStatus(['SKIPPED', 'AMBIGUOUS', 'FAILED'])).toBe('failed');
+    expect(nativeScenarioStatus(['PASSED', 'UNKNOWN'])).toBe('unknown');
   });
 
   it('is undefined for a scenario with no status to tell', () => {

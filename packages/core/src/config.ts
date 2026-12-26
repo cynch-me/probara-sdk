@@ -22,7 +22,12 @@ import {
   ULID_PATTERN,
 } from './limits.js';
 import { isIssueUrlTemplate } from './links.js';
-import { isResultStatus, isStatusSlug } from './result-statuses.js';
+import {
+  isKnownStatusName,
+  isResultStatus,
+  isStatusSlug,
+  RESULT_STATUSES,
+} from './result-statuses.js';
 import { sanitizeRunSource, type CiSource, type RunSource } from './source.js';
 import { forkJobOf, isPullRequestJob, type ForkJob } from './fork-credential.js';
 import { toMultiline, toSingleLine, truncate } from './text.js';
@@ -1022,13 +1027,24 @@ function statusMappingOf(
   return mapping;
 }
 
+/** Warns about a mapping that is probably misspelled: a result never has that status. */
+function warnUnknownStatuses(settings: Settings, mapping: StatusMapping, label: string): void {
+  if (Object.keys(mapping).every(isKnownStatusName)) return;
+  settings.warnings.push(
+    `${label} maps a status Probara does not know: use ${RESULT_STATUSES.join(', ')}, or a name your framework uses`,
+  );
+}
+
 function resolveStatusMapping(settings: Settings, option: unknown): StatusMapping {
   if (option !== undefined) {
     const mapping =
       typeof option === 'object' && option !== null && !Array.isArray(option)
         ? statusMappingOf(Object.entries(option))
         : 'invalid';
-    if (typeof mapping === 'object') return mapping;
+    if (typeof mapping === 'object') {
+      warnUnknownStatuses(settings, mapping, 'statusMapping');
+      return mapping;
+    }
     settings.problems.push(
       mapping === 'repeated'
         ? 'statusMapping maps a status twice'
@@ -1046,7 +1062,10 @@ function resolveStatusMapping(settings: Settings, option: unknown): StatusMappin
       return [from, rest.length === 0 ? to : undefined];
     });
   const mapping = statusMappingOf(entries);
-  if (typeof mapping === 'object') return mapping;
+  if (typeof mapping === 'object') {
+    warnUnknownStatuses(settings, mapping, variable);
+    return mapping;
+  }
   settings.problems.push(
     mapping === 'repeated'
       ? `${variable} maps a status twice`

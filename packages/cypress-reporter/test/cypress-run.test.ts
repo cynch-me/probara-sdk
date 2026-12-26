@@ -30,6 +30,7 @@ import {
   type CommandRun,
   type Workspace,
   outputOf,
+  writeProject,
 } from './support/workspace.js';
 
 /** Cypress starts in seconds and a run of four specs takes longer than one: minutes, not seconds. */
@@ -312,6 +313,47 @@ describe('a run of one spec, with settings that need a run of their own', () => 
       '0 failed, 1 skipped, 1 blocked)',
     );
   });
+
+  it(
+    'sends the status a test set, also when the test throws before Cypress runs a command',
+    async () => {
+      const spec = 'cypress/e2e/own-status.cy.js';
+      const fake = await startFakeProbara({
+        token: TOKEN,
+        statuses: [{ slug: 'known_issue', outcome: 'failure' }],
+      });
+      const workspace = await createWorkspace('project', { broken: false });
+      try {
+        await writeProject(workspace.dir, {
+          [spec]: `describe('Own status', () => {
+  it('throws at once', () => {
+    probara.status('known_issue');
+    throw new Error('declined');
+  });
+  it('fails in a command', () => {
+    probara.status('known_issue');
+    cy.wrap(1).should('equal', 2, { timeout: 0 });
+  });
+  it('sets none', () => {});
+});
+`,
+        });
+        await workspace.cypress(
+          ['--browser', 'electron', '--spec', spec],
+          probaraEnv(fake.baseUrl, { [RETRIES]: '0' }),
+        );
+        expect(entriesOf(fake)).toEqual({
+          [`${spec} > Own status throws at once | -`]: ['known_issue'],
+          [`${spec} > Own status fails in a command | -`]: ['known_issue'],
+          [`${spec} > Own status sets none | -`]: ['passed'],
+        });
+      } finally {
+        await fake.close();
+        await workspace.remove();
+      }
+    },
+    TIMEOUT,
+  );
 
   it(
     'leaves the results a statusFilter names out, and says how many',

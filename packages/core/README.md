@@ -545,12 +545,12 @@ with an `ownStatus` is sent with it, whatever the mapping says.
 The same as variables: `PROBARA_STATUS_MAPPING=failed=blocked,skipped=passed` and
 `PROBARA_STATUS_FILTER=passed` (comma-separated, trimmed, in any case). A value that cannot be a slug
 (a lowercase letter, then lowercase letters, digits, `_` or `-`), an entry that is not `<status>=<slug>`, or a status mapped twice is an
-invalid value: reporting is off with a problem.
+invalid value: reporting is off with a problem. A status on the left that no framework uses (`faild`) is a
+warning.
 
 Before it sends a status that is not built in, core reads the organization's statuses, once per report. A slug
 the organization does not have is named in one warning, with the ones it has, and its results are sent with
-their original status. So are all of them, with one warning, when the statuses cannot be read (a fork cannot
-read them). A hidden status is recorded, and Probara warns about it. What a status means is its outcome
+their original status. So are all of them, with one warning, when the statuses cannot be read. A hidden status is recorded, and Probara warns about it. What a status means is its outcome
 (`success`, `failure` or `none`), never its slug: only a result sent as a failure carries its error and output,
 and quarantine excuses only a failure that Probara recorded as one.
 Filtered results are counted in the summary's `filtered` (one per case) and logged at info; they

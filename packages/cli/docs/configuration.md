@@ -387,8 +387,9 @@ Total: 10 results from 1 file (7 passed, 2 failed, 1 skipped, 0 blocked); 1 filt
 The mapping and the filter change what is sent, not the test outcomes: the `Results:` line, the
 `tests` counts of `--json` and `--fail-on-failed-tests` (exit 3) still count the statuses of the
 JUnit files, and `--fail-on-failed-tests` still fails on the unhandled errors that Vitest 5
-leaves out. The summary of a real import counts the results left out in `filtered`. An unknown
-status, a pair without `=` or a status mapped twice is an error (exit 2).
+leaves out. The summary of a real import counts the results left out in `filtered`. A value
+that cannot be a slug, a pair without `=` or a status mapped twice is an error (exit 2); a status on
+the left that no framework uses, such as `faild`, is a warning.
 
 ## Assigning failed results
 

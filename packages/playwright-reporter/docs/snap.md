@@ -389,10 +389,19 @@ A job that runs no test at all does it with
 
 ## A run without screenshots
 
-A run that takes no screenshot sends no build, even with `snap` on, unless it is one of several jobs. When a whole run
-without screenshots has to be seen, as after somebody deleted the last visual test, add `snapAllowEmpty: true`
-(`PROBARA_SNAP_ALLOW_EMPTY=true`) to `snap: true`. The build then says that every screenshot of its baseline was
-removed: on a pull request it waits for a review, and on the default branch it is the next baseline.
+A whole run that takes no screenshot sends no build, even with `snap: true`. These do send one:
+
+- **A [part of the tests](#a-part-of-the-tests) with `snap: true`**: a build without screenshots, in which nothing is
+  removed.
+- **One of several jobs with `snap: true`**, which only says that it is done.
+- **A run with `snapSkipped`**, which [passes at once](#skip-the-visual-tests).
+- **A run with `snapAllowEmpty: true`** (`PROBARA_SNAP_ALLOW_EMPTY=true`) and `snap: true`, for when a whole run without
+  screenshots has to be seen, as after somebody deleted the last visual test. The build says that every screenshot of
+  its baseline was removed: on a pull request it waits for a review, and on the default branch it is the next baseline.
+
+A required check waits for good when no build is sent. Keep `snap: true` in the runs of a part of the tests, such as
+`playwright test --only-changed`, and [skip](#skip-the-visual-tests) the runs that never take a screenshot. The reporter warns when a
+part of the tests sent no build, once any Snap option is set: without one, nothing says that the project has visual tests.
 
 ## Send the screenshots later
 
@@ -434,6 +443,32 @@ PROBARA_SNAP_MODE=monitoring PROBARA_SNAP_BUILD_NAME=production npx playwright t
 [Probara Snap in CI](https://github.com/cynch-me/probara-sdk/blob/main/packages/cli/docs/ci/snap.md) has
 whole jobs: parallel ones, a part of the tests, a merge queue and a schedule.
 
+## Electron
+
+`probaraSnap` takes the window of an [Electron](https://playwright.dev/docs/api/class-electron) app as it takes a page:
+
+<!-- not-run: Electron is not installed here -->
+
+```ts
+import { probaraSnap } from '@probara/playwright-reporter';
+import { _electron as electron, test } from '@playwright/test';
+
+test('shows the main window', async () => {
+  const app = await electron.launch({ args: ['main.js'] });
+  try {
+    const window = await app.firstWindow();
+    await probaraSnap(window, 'main-window', { scale: 'css' });
+  } finally {
+    await app.close();
+  }
+});
+```
+
+- The browser of the screenshot is `electron`, and its size the one of the window. Create the window with
+  `useContentSize: true`, so that the frame each system draws takes nothing from it.
+- `viewports` does not work here, since the app sizes its own window: call `setContentSize` in `app.evaluate` instead.
+- On Linux the job needs a display: `xvfb-run npx playwright test`.
+
 ## Sharded runs
 
 Each shard uploads its own screenshots, and the shards of one CI run join one build, which is
@@ -450,7 +485,7 @@ reporter: [['list'], ['@probara/playwright-reporter', { snap: true }]],
 
 With it, a shard that takes no screenshot still tells Probara it is done, so the build does not wait
 for it. Without it, a shard sends only the screenshots it took and the reporter warns that the build
-may never complete; a run that takes no screenshot sends nothing to Probara Snap. A run without
+may never complete; a shard that takes none sends nothing to Probara Snap. A run without
 shards does not need the option.
 
 A `--shard` run carries its total, so the build completes with its last shard:

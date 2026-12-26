@@ -457,6 +457,17 @@ describe('ProbaraVitestReporter with Snap screenshots', () => {
     expect(lines.filter((line) => line.includes('ran a part of the tests'))).toHaveLength(2);
   });
 
+  it('warns when what changed holds no visual test and the snap option is off, since no build is sent', async () => {
+    await run([], { config: { changed: 'origin/main' }, options: { snapBuildName: 'mobile' } });
+    await run([], { options: { snapSubset: true } });
+
+    expect(fake.snapBuilds()).toEqual([]);
+    const warning = expect.stringMatching(/no Snap build.*set snap: true/) as unknown;
+    expect(snapLines()).toEqual([warning, warning]);
+    await run([], { config: { changed: 'origin/main' } });
+    expect(snapLines()).toHaveLength(2);
+  });
+
   it('says what to set for a filter by name or file, and sends a whole build', async () => {
     const cart = () =>
       moduleOf('cart.test.ts', 'renders', filesDir, [snapped(filesDir, 'cart', 1)]);

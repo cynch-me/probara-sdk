@@ -60,6 +60,23 @@ function attachedByTest(steps: readonly TestStep[]): Set<unknown> {
   );
 }
 
+/**
+ * Whether a file whose name says nothing is one Playwright took: it attaches its own to the hook that ends the test,
+ * and the ones a test pushes to `testInfo.attachments` to another step or to none. Before 1.50 no step says.
+ */
+function mayBeAutomatic(steps: readonly TestStep[], attachment: unknown): boolean {
+  const held = steps.map((step) => ({
+    category: step.category,
+    attachments: (step as { attachments?: readonly unknown[] }).attachments,
+  }));
+  return (
+    held.every(({ attachments }) => attachments === undefined) ||
+    held.some(
+      ({ category, attachments }) => category === 'hook' && attachments?.includes(attachment),
+    )
+  );
+}
+
 /** What the project says of the pages of its tests. */
 function pageFactsOf(
   test: TestCase,
@@ -128,7 +145,10 @@ export function snapsOfAttempt(
         const { name, path } = attachment;
         if (name !== 'screenshot' || path === undefined || theirs.has(attachment)) return [];
         const page = own.exec(basename(path))?.[1];
-        if (page === undefined && !(isMerged && MERGED_FILE.test(basename(path)))) return [];
+        const isUnnamed = isMerged && MERGED_FILE.test(basename(path));
+        if (page === undefined && !(isUnnamed && mayBeAutomatic(result.steps, attachment))) {
+          return [];
+        }
         return [{ path, page: Number(page ?? 0) }];
       })
       .sort((one, other) => one.page - other.page)

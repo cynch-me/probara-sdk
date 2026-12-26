@@ -321,10 +321,18 @@ A job that runs no test at all does it with
 
 ## A run without screenshots
 
-A run that takes no screenshot sends no build, unless it is one of several machines with `snap` on. When a whole run
-without screenshots has to be seen, as after somebody deleted the last visual test, set `snapAllowEmpty: true`
-(`PROBARA_SNAP_ALLOW_EMPTY=true`). The build then says that every screenshot of its baseline was
-removed: on a pull request it waits for a review, and on the default branch it is the next baseline.
+A run that takes no screenshot sends no build. These do send one:
+
+- **A run with `snapAllowEmpty: true`** (`PROBARA_SNAP_ALLOW_EMPTY=true`), for when a whole run without screenshots has to
+  be seen, as after somebody deleted the last visual test. The build says that every screenshot of its baseline was
+  removed: on a pull request it waits for a review, and on the default branch it is the next baseline.
+- **A [part of the tests](#a-part-of-the-tests) with `snapAllowEmpty: true`**: in its build nothing is removed.
+- **One of several machines with `snap: true`**, which only says that it is done.
+- **A run with `snapSkipped`**, which [passes at once](#skip-the-visual-tests).
+
+A required check waits for good when no build is sent. Set `snapAllowEmpty: true` in the runs of a part of the tests, and
+[skip](#skip-the-visual-tests) the runs that never take a screenshot. The reporter warns when a part of the tests sent
+no build, once any Snap option is set: without one, nothing says that the project has visual tests.
 
 ## Send the screenshots later
 

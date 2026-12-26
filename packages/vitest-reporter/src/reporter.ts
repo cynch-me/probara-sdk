@@ -18,6 +18,7 @@ import {
   runUlidOf,
   snapsOf,
   resolveSnapSubset,
+  warnUnsentSnapSubset,
   uploadSnapScreenshots,
   type AdapterSession,
   type Logger,
@@ -156,6 +157,8 @@ function testOf(test: ReportedTest): string {
 /** The warning of a sharded run that sends Snap screenshots without the `snap` option. */
 const SNAP_OPTION_MISSING =
   'This sharded run sends Probara Snap screenshots without the snap option: set snap: true (PROBARA_SNAP=true) in every shard, or the build will not complete when a shard takes no screenshot';
+
+const SEND_WITHOUT_SCREENSHOTS = 'set snap: true (PROBARA_SNAP=true)';
 
 /** How the command of the run picks its tests. */
 function testSelectionOf(vitest: Vitest): SnapTestSelection {
@@ -780,7 +783,7 @@ export default class ProbaraVitestReporter implements Reporter {
   /**
    * Sends the screenshots as one shard of a Snap build; core logs the build or the failure. With the `snap` option, a
    * shard of a sharded run is sent without screenshots too: its build waits for every shard, and so is a job that joins
-   * a build by a nonce that was set, and a subset. Without it, a run that took none sends and logs nothing. A skipped
+   * a build by a nonce that was set, and a subset. Without it, a run that took none sends nothing, and warns when it ran a part of the visual tests. A skipped
    * run always sends its build, and one that saves its screenshots always writes its list. With `snapFailOnUploadFailure`,
    * a failure sets the exit code of the process. A shard that writes a blob sends nothing: the merge run holds its screenshots.
    */
@@ -804,9 +807,13 @@ export default class ProbaraVitestReporter implements Reporter {
       this.failRun(refused);
       return;
     }
-    if (screenshots.length === 0 && !setup.snap && !skipped && !saves) return;
     const picked =
       this.selection === undefined ? this.selectionOfRun() : { varying: 'runCasesOnly' };
+    if (screenshots.length === 0 && !setup.snap && !skipped && !saves) {
+      const settings = { ...setup.snapUpload, defaults: setup.snapDefaults };
+      warnUnsentSnapSubset(settings, picked, { remedy: SEND_WITHOUT_SCREENSHOTS }, this.logger);
+      return;
+    }
     const subset = skipped
       ? undefined
       : resolveSnapSubset(setup.snapUpload.subset, picked, this.logger);

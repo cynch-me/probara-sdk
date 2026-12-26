@@ -94,9 +94,10 @@ describe('the examples of the docs', () => {
     '%s has only examples the harness can run',
     (name, page) => {
       expect(page.problems).toEqual([]);
-      // Only code of another tool is left out, and only where Qase is compared.
-      if (name !== 'docs/migrating-from-qase.md') expect(page.notRun).toEqual([]);
-      for (const { reason } of page.notRun) expect(reason).toMatch(/Qase/);
+      // Only code of another tool is left out, and the app of Electron, whose types `electron.test.ts` checks.
+      const leftOut = { 'docs/migrating-from-qase.md': /Qase/, 'docs/snap.md': /Electron/ }[name];
+      if (leftOut === undefined) expect(page.notRun).toEqual([]);
+      else for (const { reason } of page.notRun) expect(reason).toMatch(leftOut);
     },
   );
 

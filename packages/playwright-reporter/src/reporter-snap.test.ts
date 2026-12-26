@@ -426,6 +426,26 @@ describe('ProbaraPlaywrightReporter with Snap screenshots', () => {
       expect(lines.filter((line) => line.includes('--last-failed'))).toHaveLength(1);
     });
 
+    it('warns of every build it does not send because no visual test of it ran and the snap option is off', async () => {
+      process.argv = ['node', 'playwright', 'test', '--only-changed=origin/main'];
+      const warnings = () => lines.filter((line) => line.startsWith('warn: '));
+      await reporterOf().onEnd();
+      expect(warnings()).toEqual([]);
+
+      await reporterOf({}, {}, { snapDefaults: { fullPage: true } }).onEnd();
+      expect(warnings()).toEqual([
+        expect.stringMatching(/--only-changed.*no Snap build.*set snap: true/),
+      ]);
+
+      const names = { values: ['desktop', 'mobile'], get: () => 'desktop' };
+      const reporter = reporterOf({}, {}, { snapBuildName: names });
+      reporter.onTestEnd(fakeTest(), fakeResult({ attachments: await snapped(['home', 1]) }));
+      await reporter.onEnd();
+      expect(fake.snapBuilds()).toMatchObject([{ name: 'desktop', options: { subset: true } }]);
+      expect(warnings()).toHaveLength(2);
+      expect(warnings()[1]).toMatch(/no Snap build "mobile"/);
+    });
+
     it('says what to set for a filter by title, and sends a whole build', async () => {
       process.argv = ['node', 'playwright', 'test', '--grep', '@visual'];
       const reporter = reporterOf({}, {}, { snap: true });
@@ -638,6 +658,19 @@ describe('ProbaraPlaywrightReporter with Snap screenshots', () => {
       const screenshots = await sent({ snapScreenshots: true }, { attachments, steps });
       expect(screenshots?.map(({ name, sha256 }) => [name, sha256])).toEqual([
         ['login > logs in', createHash('sha256').update(png(4)).digest('hex')],
+      ]);
+    });
+
+    it('are not the files a test pushed to its attachments, which no step holds in a merged report', async () => {
+      const step = (category: string, attachments: unknown[], steps: unknown[] = []) =>
+        ({ category, attachments, steps }) as never;
+      const pushed = shot(`${'d'.repeat(40)}.png`, 10);
+      const inHook = shot(`${'e'.repeat(40)}.png`, 11);
+      const attachments = [pushed, inHook, merged];
+      const steps = [step('hook', [merged], [step('hook', [inHook])]), step('pw:api', [])];
+      const screenshots = await sent({ snapScreenshots: true }, { attachments, steps });
+      expect(screenshots?.map(({ sha256 }) => sha256)).toEqual([
+        createHash('sha256').update(png(4)).digest('hex'),
       ]);
     });
 

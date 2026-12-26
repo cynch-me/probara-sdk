@@ -71,20 +71,21 @@ describe('the TypeScript examples', () => {
       '@probara/storybook/test-runner': src('test-runner.ts'),
     };
     const files = new Map(
-      ['README.md', 'docs/stories.md', 'docs/test-runner.md'].flatMap((path) =>
-        fencedBlocks(page(path))
-          .filter(({ lang }) => lang === 'ts')
-          .map(({ content, line }) => [
-            join(
-              PACKAGE_DIR,
-              'test',
-              'fixtures',
-              'docs',
-              'src',
-              `${path.replace('/', '-')}-${line}.ts`,
-            ),
-            content,
-          ]),
+      ['README.md', 'docs/stories.md', 'docs/changed-stories.md', 'docs/test-runner.md'].flatMap(
+        (path) =>
+          fencedBlocks(page(path))
+            .filter(({ lang }) => lang === 'ts')
+            .map(({ content, line }) => [
+              join(
+                PACKAGE_DIR,
+                'test',
+                'fixtures',
+                'docs',
+                'src',
+                `${path.replace('/', '-')}-${line}.ts`,
+              ),
+              content,
+            ]),
       ),
     );
     expect(files.size).toBeGreaterThan(8);

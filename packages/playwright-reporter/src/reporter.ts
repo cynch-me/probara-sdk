@@ -15,6 +15,7 @@ import {
   openRunEarly,
   resolveConfig,
   resolveSnapSubset,
+  warnUnsentSnapSubset,
   uploadSnapScreenshots,
   type AdapterSession,
   type Logger,
@@ -39,6 +40,8 @@ import { VERSION } from './version.js';
 
 const SNAP_OPTION_MISSING =
   'This sharded run sends Probara Snap screenshots without the snap option: set snap: true (PROBARA_SNAP=true) in every shard, or the build will not complete when a shard takes no screenshot';
+
+const SEND_WITHOUT_SCREENSHOTS = 'set snap: true (PROBARA_SNAP=true)';
 
 /**
  * `config.shard` as Probara Snap counts it, the index from 0: none for a run without shards, a
@@ -96,6 +99,7 @@ export default class ProbaraPlaywrightReporter implements Reporter {
   private snapOnly = false;
   /** Whether the screenshots Playwright takes by itself go to Snap too. */
   private snapScreenshots = false;
+  private snapDefaults: Setup['snapDefaults'];
   private snapFailure: Setup['snapFailure'] = () => undefined;
   /** The Playwright of the run, as the automation library of each screenshot. */
   private automationLibrary: SnapScreenshotInput['automationLibrary'];
@@ -142,6 +146,7 @@ export default class ProbaraPlaywrightReporter implements Reporter {
       this.snap = setup.snap;
       this.snapOnly = setup.snapOnly;
       this.snapScreenshots = setup.snapScreenshots;
+      this.snapDefaults = setup.snapDefaults;
       this.snapFailure = setup.snapFailure;
       this.handDefaults(setup);
       this.shard = snapShardOf(config);
@@ -304,7 +309,7 @@ export default class ProbaraPlaywrightReporter implements Reporter {
    * Sends the screenshots as one shard of each Snap build; core logs the build or the failure. With
    * the `snap` option, a shard of a sharded run is sent without screenshots too: its build waits
    * for every shard, and so are a job that joins a build by a nonce that was set and a subset.
-   * Without it, a run that took none sends and logs nothing. A skipped run always sends its build, and one that
+   * Without it, a run that took none sends nothing, and warns when it ran a part of the visual tests. A skipped run always sends its build, and one that
    * saves its screenshots always writes its list. Answers why the run must fail, if it must.
    */
   private async uploadSnaps(
@@ -351,6 +356,25 @@ export default class ProbaraPlaywrightReporter implements Reporter {
     if (this.snaps.size > 0 && !skipped) {
       if (sharded && !this.snap) this.logger?.warn(SNAP_OPTION_MISSING);
       if (this.textRendering !== undefined) this.logger?.warn(this.textRendering);
+    }
+    const unsent = alone
+      ? []
+      : [...builds].flatMap(([name, screenshots]) => (screenshots.length === 0 ? [name] : []));
+    if (unsent.length > 0 && !this.snap) {
+      const { snapBuild, snapDefaults, snapScreenshots } = this;
+      warnUnsentSnapSubset(
+        {
+          ...snapBuild,
+          defaults: snapDefaults,
+          ...(takesPart || snapScreenshots || this.snapBuildNames.length > 0 ? { snap: true } : {}),
+        },
+        testSelectionOf(process.argv),
+        {
+          remedy: SEND_WITHOUT_SCREENSHOTS,
+          buildNames: unsent.filter((name) => name !== undefined),
+        },
+        this.logger,
+      );
     }
     for (const [buildName, screenshots] of builds) {
       if (screenshots.length === 0 && !alone) continue;

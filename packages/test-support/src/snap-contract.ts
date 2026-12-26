@@ -1,6 +1,15 @@
 /** What the Snap API of Probara refuses of a screenshot and of the body of a file, as the server does. */
 
 export const SNAP_SHA256 = /^[0-9a-f]{64}$/;
+const BUILD_NAME = /^(?=.*[\p{L}\p{N}\p{P}\p{S}])(?:[\p{L}\p{M}\p{N}\p{P}\p{S} ]|\u200C|\u200D)+$/u;
+const MAX_BUILD_NAME = 100;
+
+/** The name of a build as Probara keeps it, or `undefined` when it refuses it: `SnapBuildNameSchema` of the server. */
+export function snapBuildNameOf(value: unknown): string | undefined {
+  const name = typeof value === 'string' ? value.trim() : '';
+  const kept = name.length > MAX_BUILD_NAME ? '' : name.normalize('NFC');
+  return BUILD_NAME.test(kept) ? kept : undefined;
+}
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 /** Where the IHDR chunk of a PNG holds its width, then its height: after the signature, the length and the type. */

@@ -609,7 +609,7 @@ describe('the Snap routes of the fake Probara', () => {
     });
     expect((await post(byNonce, {})).status).toBe(422);
     expect((await post(byNonce, { ciNonce: '  ' })).status).toBe(422);
-    expect((await post(byNonce, { ciNonce: 'pipeline-10', name: 'not a name' })).status).toBe(422);
+    expect((await post(byNonce, { ciNonce: 'pipeline-10', name: 'two\nlines' })).status).toBe(422);
   });
 
   it('refuses a shard beyond the screenshot allowance and fails its build', async () => {

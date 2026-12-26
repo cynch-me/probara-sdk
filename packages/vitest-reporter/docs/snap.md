@@ -357,10 +357,19 @@ A job that runs no test at all does it with
 
 ## A run without screenshots
 
-A run that takes no screenshot sends no build, even with `snap` on, unless it is one of several jobs. When a whole run
-without screenshots has to be seen, as after somebody deleted the last visual test, add `snapAllowEmpty: true`
-(`PROBARA_SNAP_ALLOW_EMPTY=true`) to `snap: true`. The build then says that every screenshot of its baseline was
-removed: on a pull request it waits for a review, and on the default branch it is the next baseline.
+A whole run that takes no screenshot sends no build, even with `snap: true`. These do send one:
+
+- **A [part of the tests](#a-part-of-the-tests) with `snap: true`**: a build without screenshots, in which nothing is
+  removed.
+- **One of several jobs with `snap: true`**, which only says that it is done.
+- **A run with `snapSkipped`**, which [passes at once](#skip-the-visual-tests).
+- **A run with `snapAllowEmpty: true`** (`PROBARA_SNAP_ALLOW_EMPTY=true`) and `snap: true`, for when a whole run without
+  screenshots has to be seen, as after somebody deleted the last visual test. The build says that every screenshot of
+  its baseline was removed: on a pull request it waits for a review, and on the default branch it is the next baseline.
+
+A required check waits for good when no build is sent. Keep `snap: true` in the runs of a part of the tests, such as
+`vitest --changed`, and [skip](#skip-the-visual-tests) the runs that never take a screenshot. The reporter warns when a
+part of the tests sent no build, once any Snap option is set: without one, nothing says that the project has visual tests.
 
 ## Send the screenshots later
 
@@ -409,7 +418,7 @@ reporters: ['default', ['@probara/vitest-reporter', { snap: true }]],
 
 With it, a shard that takes no screenshot still tells Probara it is done, so the build does not wait
 for it. Without it, a shard sends only the screenshots it took and the reporter warns that the build
-may never complete; a run that takes no screenshot sends nothing to Probara Snap. A run without
+may never complete; a shard that takes none sends nothing to Probara Snap. A run without
 `--shard` does not need the option.
 
 A `--shard` run carries its total, so the build completes with its last shard:

@@ -364,6 +364,19 @@ describe('the plugin of a run whose tests call cy.probaraSnap', () => {
     ]);
   });
 
+  it('warns when a part of the tests took no screenshot, since it sends no build without snapAllowEmpty', async () => {
+    const part = [resultOf('Cart adds an item', 'passed')];
+    await run(plugin({ snapSubset: true }), part);
+    expect(fake.snapBuilds()).toEqual([]);
+    expect(snapLines()).toEqual([
+      expect.stringMatching(/^warn: .*no Snap build.*snapAllowEmpty: true/),
+    ]);
+
+    resetRun();
+    await run(plugin({ snapSubset: true, snapAllowEmpty: true }), part);
+    expect(fake.snapBuilds()).toMatchObject([{ options: { subset: true }, screenshots: [] }]);
+  });
+
   it('reports a run Cypress could not finish as failed', async () => {
     const events = plugin();
     await run(events, [resultOf('Cart adds an item', 'passed', snapped('cart', 1))], undefined, {

@@ -28,6 +28,7 @@ import {
   type SnapTestReport,
   type TestResultInput,
   resolveSnapSubset,
+  warnUnsentSnapSubset,
   uploadSnapScreenshots,
 } from '@probara/core';
 import type { BrowserAttachment } from './browser-message.js';
@@ -341,11 +342,13 @@ function testReportOf(results: CypressRunResults | undefined): SnapTestReport | 
 const SNAP_OPTION_MISSING =
   'This parallel run sends Probara Snap screenshots without the snap option: set snap: true (PROBARA_SNAP=true) on every machine, or "probara snap finalize" finds no build when no machine takes a screenshot';
 
+const SEND_WITHOUT_SCREENSHOTS = 'set snapAllowEmpty: true (PROBARA_SNAP_ALLOW_EMPTY=true)';
+
 /**
  * Sends the screenshots of the run to Probara Snap; core logs the build or the failure. With `snap`, the run is one
  * machine of several: it joins their build by the nonce they share, without screenshots too, and
  * `probara snap finalize` completes the build. Without it, the run is a build of its own unless a nonce was set, and
- * one that took no screenshot sends and logs nothing; a machine of a parallel run (`--parallel`) that took some joins the build of
+ * one that took no screenshot sends nothing, and warns when it ran a part of the visual tests; a machine of a parallel run (`--parallel`) that took some joins the build of
  * the run all the same, and says once what it misses. A skipped run always sends its build, which waits for no one, a
  * run with `snapAllowEmpty` sends one without screenshots, and one that saves them always writes its list. A
  * session of `cypress open` sends none.
@@ -371,10 +374,15 @@ async function uploadSnaps(
     return;
   }
   const empty = snap || skipped || allowEmpty === true || saves;
-  if (screenshots.length === 0 && !empty) return;
+  const picked =
+    run.setup.runCasesOnly && run.selection !== undefined ? { varying: 'runCasesOnly' } : {};
+  if (screenshots.length === 0 && !empty) {
+    const settings = { ...snapUpload, defaults: run.setup.snapDefaults };
+    warnUnsentSnapSubset(settings, picked, { remedy: SEND_WITHOUT_SCREENSHOTS }, run.logger);
+    return;
+  }
   const joins = snap || run.parallel || snapUpload.nonce !== undefined;
   if (run.parallel && !snap && !skipped && !saves) run.logger.warn(SNAP_OPTION_MISSING);
-  const picked = run.setup.runCasesOnly && run.selection !== undefined;
   const runUlid = summary?.run?.ulid;
   const sent = await uploadSnapScreenshots({
     ...run.setup.core,
@@ -382,11 +390,7 @@ async function uploadSnaps(
     screenshots,
     parallel: joins,
     ...snapUpload,
-    subset: resolveSnapSubset(
-      snapUpload.subset,
-      picked ? { varying: 'runCasesOnly' } : {},
-      run.logger,
-    ),
+    subset: resolveSnapSubset(snapUpload.subset, picked, run.logger),
     testReport,
     ...(runUlid === undefined ? {} : { runUlid }),
   });

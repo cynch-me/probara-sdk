@@ -156,6 +156,7 @@ The reporter also records the result of each test of the run in Probara, stories
 ## Pages
 
 - [Stories](docs/stories.md): parameters, modes, viewports, play functions, hooks and names.
+- [Only the changed stories](docs/changed-stories.md): `--changed` in a pull request, with its workflow.
 - [Test runner](docs/test-runner.md): the same screenshots with `@storybook/test-runner`.
 - [Coming from another tool](docs/coming-from-other-tools.md).
 

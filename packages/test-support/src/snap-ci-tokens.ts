@@ -96,8 +96,12 @@ export function createSnapCiTokens(ci: FakeSnapCi | undefined) {
   const issue = (grant: Omit<Grant, 'expiresAt'>): Reply => {
     const token = `fake-snap-${grant.kind}-${grants.size + 1}`;
     const expiresAt = Date.now() + (ci?.lifetimeMs ?? LIFETIME_MS);
+    const { branch, pullRequestNumber } = grant;
     grants.set(token, { ...grant, expiresAt });
-    return { status: 201, body: { token, expiresAt, projectCode: ci?.project } };
+    return {
+      status: 201,
+      body: { token, expiresAt, projectCode: ci?.project, branch, pullRequestNumber },
+    };
   };
 
   const isGranted = (grant: Grant, body: Record<string, unknown>): boolean => {
@@ -140,6 +144,9 @@ export function createSnapCiTokens(ci: FakeSnapCi | undefined) {
       const { event = 'push', branch = 'feat/cart', runId = RUN_ID, ...job } = ci.job ?? {};
       if (job.commit !== undefined && commit !== job.commit) {
         return refused(403, 'snap_commit_mismatch');
+      }
+      if (![undefined, branch].includes(body['branch'] as string | undefined)) {
+        return refused(403, 'snap_branch_mismatch');
       }
       if (![undefined, job.pullRequestNumber ?? pullRequestNumber].includes(pullRequestNumber)) {
         return refused(403, 'snap_pull_request_mismatch');

@@ -44,6 +44,7 @@ import {
 import {
   pngSizeOf,
   SNAP_SHA256,
+  snapBuildNameOf,
   snapChargeOf,
   snapFileProblem,
   snapFileType,
@@ -374,7 +375,6 @@ const MAX_CASE_KEYS_PAGE = 200;
 const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 const SNAP_COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const MAX_SNAP_NONCE_LENGTH = 200;
-const SNAP_BUILD_NAME = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/;
 const MAX_SNAP_ITEMS = 5000;
 const MAX_SNAP_PARENT_COMMITS = 300;
 function refusedSnap(message: string, details?: unknown): FakeReply {
@@ -609,13 +609,12 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
   function createSnapBuild(projectId: string, raw: unknown): FakeReply {
     const body = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
     const { commit, branch, files, ciNonce, shard, runUlid, parentCommits } = body;
-    const name = body['name'] ?? 'default';
+    const name = snapBuildNameOf(body['name'] ?? 'default');
     if (typeof commit !== 'string' || !SNAP_COMMIT.test(commit)) {
       return refusedSnap('commit: must be a full lowercase SHA');
     }
     if (typeof branch !== 'string' || branch === '') return refusedSnap('branch: Required');
-    if (typeof name !== 'string' || !SNAP_BUILD_NAME.test(name))
-      return refusedSnap('name: Invalid');
+    if (name === undefined) return refusedSnap('name: Invalid');
     if (!Array.isArray(files) || files.length > MAX_SNAP_ITEMS)
       return refusedSnap('files: Invalid');
     const declared = files.map((file) => (file as { sha256?: unknown } | null)?.sha256);
@@ -904,11 +903,9 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
 
   function finalizeSnapBuildByNonce(projectId: string, raw: unknown): FakeReply {
     const body = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
-    const name =
-      typeof body['name'] === 'string' ? body['name'].trim() : (body['name'] ?? 'default');
+    const name = snapBuildNameOf(body['name'] ?? 'default');
     const ciNonce = typeof body['ciNonce'] === 'string' ? body['ciNonce'].trim() : undefined;
-    if (typeof name !== 'string' || !SNAP_BUILD_NAME.test(name))
-      return refusedSnap('name: Invalid');
+    if (name === undefined) return refusedSnap('name: Invalid');
     if (ciNonce === undefined || ciNonce === '' || ciNonce.length > MAX_SNAP_NONCE_LENGTH) {
       return refusedSnap('ciNonce: Invalid');
     }

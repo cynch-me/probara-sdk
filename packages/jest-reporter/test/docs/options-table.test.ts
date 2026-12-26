@@ -7,6 +7,7 @@
 import { join } from 'node:path';
 import { resolveConfig, type ConfigResolution } from '@probara/core';
 import { read, tableAfter } from '@probara/test-support/docs/markdown';
+import { pullRequestJobEnv } from '@probara/test-support/fake-probara';
 import { describe, expect, it } from 'vitest';
 import { resolveSetup, type ProbaraJestOptions } from '../../src/options.js';
 import { PACKAGE_DIR } from './markdown.js';
@@ -24,13 +25,7 @@ const ULID = '01J9Z3K4M5N6P7Q8R9S0T1V2W3';
 const CREDENTIALS = { PROBARA_API_TOKEN: 'prb_docs_token', PROBARA_PROJECT: 'SHOP' };
 
 /** The job of a pull request from a fork: GitHub gives it a token of its own, and no secret. */
-const FORK_JOB = {
-  PROBARA_API_TOKEN: '',
-  GITHUB_ACTIONS: 'true',
-  GITHUB_EVENT_NAME: 'pull_request',
-  GITHUB_RUN_ID: '4242',
-  GITHUB_TOKEN: 'ghs_job',
-};
+const FORK_JOB = pullRequestJobEnv();
 
 /** A cell as a reader sees it: without the backticks around code. */
 function plain(cell: string): string {

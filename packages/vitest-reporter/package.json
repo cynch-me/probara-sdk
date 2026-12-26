@@ -1,6 +1,6 @@
 {
   "name": "@probara/vitest-reporter",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Vitest reporter that sends every test result to Probara.",
   "license": "Apache-2.0",
   "type": "module",
@@ -12,6 +12,10 @@
         "default": "./dist/browser.js"
       },
       "default": "./dist/index.js"
+    },
+    "./browser": {
+      "types": "./dist/browser.d.ts",
+      "default": "./dist/browser.js"
     },
     "./setup": {
       "types": "./dist/setup.d.ts",
@@ -61,7 +65,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@probara/core": "workspace:*"
+    "@probara/core": "workspace:*",
+    "@vitest/pretty-format": "^5.0.2"
   },
   "peerDependencies": {
     "vitest": "^3.2.0 || ^4.0.0 || ^5.0.0"

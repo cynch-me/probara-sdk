@@ -10,6 +10,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { buildWhenStale, VIS_CAPTURE_BUILD } from '@probara/test-support/build';
+import { mapsWithoutSources } from '@probara/test-support/source-maps';
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as source from '../src/index.js';
 import * as replaySource from '../src/replay.js';
@@ -34,6 +35,10 @@ beforeAll(async () => {
 }, 120_000);
 
 describe('the build of @probara/vis-capture', () => {
+  it('ships no source map without its sources', () => {
+    expect(mapsWithoutSources(DIST)).toEqual([]);
+  });
+
   it('writes an ES module with the exports of the source, and its types', async () => {
     const built = (await import(pathToFileURL(join(DIST, 'index.js')).href)) as object;
     expect(Object.keys(built).sort()).toEqual(Object.keys(source).sort());

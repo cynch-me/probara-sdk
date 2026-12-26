@@ -59,23 +59,25 @@ Any changed key is a test that would get a new case.
 
 | Needs   | Supported                                                                 |
 | ------- | ------------------------------------------------------------------------- |
-| Cypress | 15.10.0 and later (the peer range); tested on 16.1.1                      |
+| Cypress | 12.0.0 and later (the peer range); tested on 12.0.0 and 16.1.1            |
 | Node.js | 22.12 and later (the `engines` field), for the Node that starts `cypress` |
 
-Cypress 15.10.0 is the first version with `Cypress.expose()`: the plugin hands the browser its
-settings in `config.expose`, and the `probara.*` helpers of the support file read them with
-`Cypress.expose('probara')`. On an older Cypress the helpers would have nothing to read, hence the
-peer range.
+The plugin hands the browser its settings in `config.expose` from Cypress 15.10.0, the first version
+with `Cypress.expose()`. Before it, they go in `config.env`, under `probara`: they hold no secret,
+and `Cypress.env('probara')` reads them.
 
 The reporter and its plugin run in two Node.js processes:
 
-| Process                                 | Its Node.js                                                             |
-| --------------------------------------- | ----------------------------------------------------------------------- |
-| The plugin (`setupNodeEvents`)          | The Node.js on your machine that starts `cypress`: 22.12 or later       |
-| The reporter (`reporter` in the config) | The Node.js bundled in Cypress: 22.19 in Cypress 15.10, 24.15 in 16.1.1 |
+| Process                                 | Its Node.js                                                                       |
+| --------------------------------------- | --------------------------------------------------------------------------------- |
+| The plugin (`setupNodeEvents`)          | The Node.js on your machine that starts `cypress`: 22.12 or later                 |
+| The reporter (`reporter` in the config) | The Node.js bundled in Cypress: 16 in Cypress 12, 22.19 in 15.10, 24.15 in 16.1.1 |
 
-Cypress 15 still runs on Node.js 20; this reporter does not, so a project on Cypress 15 and Node.js
-20 has to upgrade Node.js first.
+The Node.js of Cypress 12 has no `fetch`, so on Cypress 12 only the plugin can send results: without
+it the reporter reports nothing, and says so.
+
+Older versions of Cypress run on older versions of Node.js; this reporter does not, so a project on
+Node.js 20 has to upgrade Node.js first.
 
 ## 0.x notes
 

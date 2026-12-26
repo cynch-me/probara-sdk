@@ -65,9 +65,11 @@ function windowsFolders(): Record<string, string> {
 
 /** Nothing of the real environment (CI variables, PROBARA_*, CYPRESS_*) leaks in, but the machine's. */
 function childEnv(env: Record<string, string>): Record<string, string> {
+  const install = process.env.PROBARA_TEST_CYPRESS_INSTALL;
   return {
     PATH: process.env.PATH ?? '',
     HOME: process.env.HOME ?? '',
+    ...(install === undefined ? {} : { CYPRESS_CACHE_FOLDER: join(install, 'cache') }),
     ...display(),
     ...windowsFolders(),
     ...env,
@@ -163,7 +165,8 @@ async function installPackages(dir: string): Promise<void> {
   const reporterDir = join(dir, 'node_modules', '@probara', 'cypress-reporter');
   await mkdir(reporterDir);
   await cp(join(PACKAGE_DIR, 'package.json'), join(reporterDir, 'package.json'));
-  await cp(join(PACKAGE_DIR, 'dist'), join(reporterDir, 'dist'), { recursive: true });
+  for (const folder of ['dist', 'support', 'test-context'])
+    await cp(join(PACKAGE_DIR, folder), join(reporterDir, folder), { recursive: true });
   await symlink(CORE_DIR, join(dir, 'node_modules', '@probara', 'core'), 'junction');
   await symlink(CYPRESS_DIR, join(dir, 'node_modules', 'cypress'), 'junction');
 }

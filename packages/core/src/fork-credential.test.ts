@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { closeRun } from './close-run.js';
 import { resolveConfig } from './config.js';
 import { loadRepeatPlan } from './new-tests.js';
@@ -90,6 +93,19 @@ beforeEach(() => {
     }
   };
 });
+const events = mkdtempSync(join(tmpdir(), 'probara-core-fork-'));
+afterAll(() => {
+  rmSync(events, { recursive: true, force: true });
+});
+
+/** The event of a pull request whose branch is in `head`. */
+function eventOf(head: string): string {
+  const path = join(events, `${head.replace('/', '-')}.json`);
+  const event = { pull_request: { head: { repo: { full_name: head } } } };
+  writeFileSync(path, JSON.stringify(event));
+  return path;
+}
+
 const routes = () => sent.map(({ route }) => route);
 
 const env = (extra: Record<string, string | undefined> = {}) => ({
@@ -101,6 +117,8 @@ const env = (extra: Record<string, string | undefined> = {}) => ({
   GITHUB_EVENT_NAME: 'pull_request',
   GITHUB_RUN_ID: '4242',
   GITHUB_TOKEN,
+  GITHUB_REPOSITORY: 'acme/shop',
+  GITHUB_EVENT_PATH: eventOf('octocat/shop'),
   ...extra,
 });
 const pays: TestResultInput = {
@@ -160,7 +178,9 @@ describe('the reports of a pull request from a fork', () => {
 
   it('never names a run to reuse in the policy: the results of a fork go into a run of their own', async () => {
     await run(env({ PROBARA_RUN_ULID: '01J8Z0000000000000000000R2' }));
-    expect(sent.find(({ route }) => route === 'ci-policy')?.body).toEqual({});
+    expect(sent.find(({ route }) => route === 'ci-policy')?.body).toEqual({
+      repository: 'acme/shop',
+    });
   });
 
   it('warns once when Probara refuses, and keeps the exit code', async () => {
@@ -197,6 +217,8 @@ describe('the reports of a pull request from a fork', () => {
   it.each<[string, Record<string, string | undefined>]>([
     ['a push', { GITHUB_EVENT_NAME: 'push' }],
     ['pull_request_target', { GITHUB_EVENT_NAME: 'pull_request_target' }],
+    ['a pull request of the repository itself', { GITHUB_EVENT_PATH: eventOf('Acme/Shop') }],
+    ['a pull request whose event cannot be read', { GITHUB_EVENT_PATH: undefined }],
     ['another CI', { GITHUB_ACTIONS: undefined }],
     ['a job without the token', { GITHUB_TOKEN: undefined }],
     ['a job without a project', { PROBARA_PROJECT: undefined }],
@@ -204,6 +226,23 @@ describe('the reports of a pull request from a fork', () => {
   ])('exchanges nothing for %s', async (_what, extra) => {
     await run(env(extra));
     expect(sent).toEqual([]);
+  });
+
+  it('says what each pull request without a token needs', () => {
+    const problemOf = (extra: Record<string, string | undefined>) => {
+      const resolution = resolveConfig({}, env(extra), { forkReports: true });
+      return !resolution.ok && !resolution.disabled ? resolution.problems.join('; ') : '';
+    };
+    const missing = 'The API token is not set: pass apiToken or set PROBARA_API_TOKEN';
+    expect(problemOf({ GITHUB_EVENT_PATH: eventOf('acme/shop') })).toBe(
+      `${missing}. This pull request is not from a fork, so the job can have the secret`,
+    );
+    expect(problemOf({ GITHUB_EVENT_PATH: undefined })).toBe(
+      `${missing}. GITHUB_EVENT_PATH does not say whether this pull request is from a fork, whose job needs no API token`,
+    );
+    expect(problemOf({ GITHUB_TOKEN: undefined })).toContain(
+      'a pull request from a fork gets no secrets: pass GITHUB_TOKEN to the job to report it',
+    );
   });
 
   it('is only for what the credential may call', async () => {

@@ -89,8 +89,9 @@ export function installNewTests(
       const supported = typeof first.calculateTestStatus === 'function';
       const file = cypress.spec.relative;
       const titles = tests.map((test) => test.titlePath());
-      chain.task('probara', { kind: 'new-tests', file, tests: titles }, { log: false }).then(
-        (given) => {
+      chain
+        .task('probara', { kind: 'new-tests', file, tests: titles }, { log: false })
+        .then({ log: false }, (given) => {
           const answer = newTestsAnswerOf(given);
           if (answer === undefined) return;
           if (!supported) {
@@ -107,9 +108,7 @@ export function installNewTests(
               afterEachError: () => afterEachErrorOf(context.cy()?.state?.('runnable')),
             });
           }
-        },
-        { log: false },
-      );
+        });
     } catch {
       // The tests run once, as without this.
     }

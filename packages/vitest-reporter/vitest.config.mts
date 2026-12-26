@@ -20,6 +20,8 @@ export default defineConfig({
     ],
   },
   test: {
+    // external: git refuses every remote but a local one, so no test fetches from the origin of this checkout.
+    env: { GIT_ALLOW_PROTOCOL: 'file' },
     // The end-to-end tests run the real Vitest with the built reporter; each builds it first
     // (`test/support/reporter-build.ts`).
     include: ['src/**/*.test.ts', 'test/**/*.test.ts'],

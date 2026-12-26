@@ -5,14 +5,23 @@
  * is not nested under its parent. Without a reporter's slot in the browser, every helper does nothing.
  * A file of `probara.attach()` is copied by the `probaraAttach` command, which the browser setup installs (V10).
  */
-import { ATTACH_COMMAND, browserCommandOf, type BrowserAttachRequest } from './browser-commands.js';
+import { createSnapPage, parseSnapDefaults } from '@probara/core/browser';
+import {
+  ATTACH_COMMAND,
+  browserCommandOf,
+  SNAP_COMMAND,
+  SNAP_TARGET_ATTRIBUTE,
+  type BrowserAttachRequest,
+  type BrowserSnapRequest,
+} from './browser-commands.js';
 import {
   BROWSER_PAGE_KEY,
-  createProbaraSnap,
-  type SnapDocument,
-  type SnapPage,
+  createSnapHelpers,
+  SNAP_DEFAULTS_SLOT,
+  type SnapBrowserPage,
 } from './browser-snap.js';
 import { currentTestSlot } from './current-test-slot.js';
+import { serializeSnapshot } from './serialize-snapshot.js';
 import {
   createProbaraHelpers,
   type Probara,
@@ -26,7 +35,11 @@ export type {
   ProbaraStepOptions,
   ProbaraValues,
 } from './probara-helpers.js';
-export type { ProbaraSnapOptions } from '@probara/core/browser';
+export type {
+  ProbaraAriaSnapshotOptions,
+  ProbaraSnapOptions,
+  ProbaraTextSnapshotOptions,
+} from './browser-snap.js';
 
 /** The steps running now, innermost last. */
 const running: StepScope[] = [];
@@ -84,29 +97,153 @@ export const probara: Probara = createProbaraHelpers({
 });
 
 /** Vitest's `page` of this browser, as the browser setup file left it; none without the setup. */
-function pageOf(): SnapPage | undefined {
+function pageOf(): SnapBrowserPage | undefined {
   const page: unknown = Reflect.get(globalThis, BROWSER_PAGE_KEY);
   return typeof page === 'object' && page !== null && 'screenshot' in page
-    ? (page as SnapPage)
+    ? (page as SnapBrowserPage)
     : undefined;
 }
 
+/** The part of an element of the page this module uses. */
+interface PageElement {
+  readonly style: { transform: string };
+  getAttribute(name: string): string | null;
+  setAttribute(name: string, value: string): void;
+  removeAttribute(name: string): void;
+}
+
+interface PageDocument {
+  readonly documentElement: unknown;
+  readonly body: unknown;
+  querySelector(selector: string): PageElement | null;
+}
+
+interface PageFrame {
+  readonly style: Record<'width' | 'height', string>;
+  getAttribute(name: string): string | null;
+  removeAttribute(name: string): void;
+}
+
+const page = globalThis as unknown as {
+  innerWidth?: number;
+  innerHeight?: number;
+  frameElement?: PageFrame | null;
+  document?: PageDocument;
+  parent?: {
+    document: PageDocument;
+    getComputedStyle(element: PageElement): { transform: string };
+  };
+};
+
+function askProvider(request: BrowserSnapRequest): Promise<unknown> {
+  return browserCommandOf(SNAP_COMMAND)?.(request) ?? Promise.resolve(null);
+}
+
+/** Asked for once: a page keeps its browser. */
+let version: Promise<string | undefined> | undefined;
+
+function browserVersion(): Promise<string | undefined> {
+  version ??= askProvider({ do: 'version' }).then(
+    (answer) => (typeof answer === 'string' && answer !== '' ? answer : undefined),
+    () => undefined,
+  );
+  return version;
+}
+
+async function ariaOf(element: unknown): Promise<string | undefined> {
+  const target = element as PageElement;
+  const id = String((counter += 1));
+  target.setAttribute(SNAP_TARGET_ATTRIBUTE, id);
+  try {
+    const answer = await askProvider({ do: 'aria', target: id });
+    return typeof answer === 'string' ? answer : undefined;
+  } finally {
+    target.removeAttribute(SNAP_TARGET_ATTRIBUTE);
+  }
+}
+
 /**
- * Takes a screenshot of the test's page for Probara Snap, named `name` (unique within the test):
- * `await probaraSnap('checkout')`. Before the capture it waits for the fonts, stops CSS animations and
- * transitions, hides the caret, and applies the masking: `mask` (and elements with
- * `data-probara-snap-mask`) are painted over, `hide` (and `data-probara-snap-hide`) made invisible,
- * `remove` taken out of the layout. The reporter uploads the screenshots at the end of the run.
- *
- * @throws on a name already used in the test, an invalid name or threshold, and when the browser
- *   provider cannot take the screenshot.
+ * Vitest 3 and 4 shrink the frame of a test whose viewport is larger than the window (`#vitest-tester`), and the screenshot
+ * with it. A page of another origin around the frame is left alone.
  */
-export const probaraSnap = createProbaraSnap({
+function unscale(): () => void {
+  try {
+    const tester = page.parent?.document.querySelector('#vitest-tester');
+    if (tester == null) return () => undefined;
+    const scale = page.parent?.getComputedStyle(tester).transform ?? 'none';
+    if (scale === 'none') return () => undefined;
+    const bare = tester.getAttribute('style') === null;
+    const before = tester.style.transform;
+    tester.style.transform = 'none';
+    return () => {
+      tester.style.transform = before;
+      if (bare) tester.removeAttribute('style');
+    };
+  } catch {
+    return () => undefined;
+  }
+}
+
+/** What overflows the frame of a test is never painted: it is grown while a capture reaches outside of it. */
+function grow(sides: 'height' | 'both'): () => void {
+  const frame = page.frameElement;
+  if (frame == null) return () => undefined;
+  const { width, height } = createSnapPage(globalThis).facts().document;
+  const bare = frame.getAttribute('style') === null;
+  const { width: widthBefore, height: heightBefore } = frame.style;
+  if (sides === 'both' && width > (page.innerWidth ?? 0)) frame.style.width = `${width}px`;
+  if (height > (page.innerHeight ?? 0)) frame.style.height = `${height}px`;
+  return () => {
+    frame.style.width = widthBefore;
+    frame.style.height = heightBefore;
+    if (bare) frame.removeAttribute('style');
+  };
+}
+
+const helpers = createSnapHelpers({
   current: () => currentTestSlot()?.current(),
   page: pageOf,
-  document: () => (globalThis as { document?: SnapDocument }).document,
+  held: () => createSnapPage(globalThis),
+  document: () => page.document,
   attach: (file) => probara.attach(file),
+  aria: ariaOf,
+  browserVersion,
+  unhover: async () => {
+    if (page.document?.querySelector(':hover') != null) await askProvider({ do: 'unhover' });
+  },
+  unscale,
+  grow,
+  serialize: serializeSnapshot,
+  defaults: () => parseSnapDefaults(Reflect.get(globalThis, SNAP_DEFAULTS_SLOT)),
   warn: (message) => {
     console.warn(`[probara] ${message}`);
   },
 });
+
+/**
+ * Takes a screenshot of the test's page for Probara Snap, named `name` (unique within the test; the titles of the test and
+ * a count when unset): `await probaraSnap('checkout')`. Before the capture it holds the page still (`stabilize`): it waits
+ * for the fonts, the images and the busy elements, stops the animations and hides the caret and the scrollbars; then it
+ * applies the masking (`mask`, `hide`, `remove` and the `data-probara-snap` attributes). The page is given back as it was. The
+ * reporter uploads the screenshots at the end of the run.
+ *
+ * @throws on a name already used in the test, an invalid name or option, a page that does not settle, and when the browser
+ *   provider cannot take the screenshot.
+ */
+export const { probaraSnap } = helpers;
+
+/**
+ * Captures the ARIA snapshot of the test's page, the accessibility tree as YAML, without a screenshot:
+ * `await probaraAriaSnapshot('checkout')`. It needs the Playwright provider, with Playwright 1.49.
+ *
+ * @throws as {@link probaraSnap}.
+ */
+export const { probaraAriaSnapshot } = helpers;
+
+/**
+ * Captures a value as text for Probara Snap: `await probaraTextSnapshot(order, { name: 'order' })`. A string is kept as it
+ * is, and any other value, an element too, is printed as Vitest prints it in a snapshot.
+ *
+ * @throws on a name already used in the test and on an invalid option.
+ */
+export const { probaraTextSnapshot } = helpers;

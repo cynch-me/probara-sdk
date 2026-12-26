@@ -13,7 +13,7 @@ import type {
 import { ProbaraApiError, type ProbaraClient } from './client.js';
 import type { ResolvedConfig } from './config.js';
 import { clientOf, type RuntimeOptions } from './runtime.js';
-import type { Logger } from './logger.js';
+import { debugOnly, type Logger } from './logger.js';
 
 /** The policy of a project for one environment, variant and set of configurations. */
 export type StabilityPolicy = Omit<StabilityPolicyPage, 'nextCursor'>;
@@ -23,14 +23,6 @@ const MAX_PAGES = 200;
 /** A policy that does not answer soon is not worth holding the end of a test run for. */
 const POLICY_TIMEOUT_MS = 10_000;
 const POLICY_RETRIES = 2;
-
-/** `logger` with every level written at debug: what a failure means is the caller's to say. */
-function debugOnly(logger: Logger): Logger {
-  const debug = (message: string) => {
-    logger.debug(message);
-  };
-  return { debug, info: debug, warn: debug, error: debug };
-}
 
 /** The client of the policy reads: quick to give up, its retries logged at debug. */
 export function policyClientOf(
@@ -46,8 +38,10 @@ export function policyClientOf(
     },
     options,
     debugOnly(logger),
-    (message) => {
-      logger.warn(message);
+    {
+      warn: (message) => {
+        logger.warn(message);
+      },
     },
   );
 }

@@ -20,7 +20,7 @@ it('SHOP-7 renders the home page', async () => {
   await probaraSnap('page-masked', { mask: ['h1'] });
   await probaraSnap('page-whole', {
     fullPage: true,
-    threshold: 0.1,
+    diff: 'sensitive',
     hide: ['.clock'],
     remove: ['.banner'],
   });

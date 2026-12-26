@@ -5,10 +5,18 @@
  * reporter process loads too, never import Vitest (V-D1, V-D7).
  */
 
+export interface TestSuite {
+  readonly name: string;
+  readonly filepath?: string | undefined;
+  readonly suite?: TestSuite | undefined;
+}
+
 /** The part of a running Vitest test the helpers use. */
 export interface RunningTest {
   readonly name: string;
   readonly file?: { readonly filepath: string } | undefined;
+  /** The `describe` it is in, if any; a file is one with a `filepath`. */
+  readonly suite?: TestSuite | undefined;
   /** Vitest's `task.meta`: the helpers write their `probara` entry here, the reporter reads it. */
   meta: Record<string, unknown>;
   /** `test.concurrent`: the test runs alongside others of its file. */

@@ -1,6 +1,14 @@
+import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import type { Logger } from './logger.js';
-import { waitForSnapBuild, type WaitSnapOptions } from './snap-wait.js';
+import { ProbaraApiError } from './client.js';
+import {
+  findSnapReferenceBuild,
+  SnapBuildNotFound,
+  waitForSnapBuild,
+  type SnapReferenceLookup,
+  type WaitSnapOptions,
+} from './snap-wait.js';
 
 const TOKEN = 'probara_live_S3CRETtoken';
 const BASE_URL = 'https://app.probara.test';
@@ -83,6 +91,7 @@ function setup(builds: Build[], states: Build[] = [], options: Partial<WaitSnapO
   const wait = () =>
     waitForSnapBuild({
       env: ENV,
+      cwd: tmpdir(),
       fetch: fetchImpl,
       random: () => 0,
       logger,
@@ -281,6 +290,60 @@ describe('waitForSnapBuild', () => {
     ]);
   });
 
+  it('reads no endpoint but the list of builds and the build, and says what a refused token lacks', async () => {
+    const urls: string[] = [];
+    const { wait, loud } = setup([], [], {
+      nonce: 'nightly-7',
+      fetch: (input) => {
+        urls.push(new URL(input).pathname);
+        return Promise.resolve(
+          json(403, {
+            error: {
+              code: 'forbidden',
+              message: 'an app token may only make the calls of its scopes',
+            },
+          }),
+        );
+      },
+    });
+
+    expect(await wait()).toMatchObject({
+      status: 'failed',
+      error: { status: 403, code: 'forbidden' },
+    });
+    expect(urls).toEqual(['/api/v1/projects/SHOP/snap/builds']);
+    expect(loud()).toEqual([
+      'error: Could not wait for the Snap build: Probara answered 403 forbidden: an app token may only make the calls of its scopes: PROBARA_API_TOKEN must be allowed to read the Snap builds of SHOP: an app token needs the Test reporting scope, any other token the access to the project',
+    ]);
+  });
+
+  it('finds the build by PROBARA_SNAP_NONCE and PROBARA_SNAP_BUILD_NAME, and by a commit that was set', async () => {
+    const variables = { PROBARA_SNAP_NONCE: 'nightly-7', PROBARA_SNAP_BUILD_NAME: 'mobile' };
+    const byVariable = setup([build({ name: 'mobile', ciNonce: 'nightly-7' })], [complete()], {
+      env: { ...ENV, ...variables },
+    });
+    expect((await byVariable.wait()).status).toBe('complete');
+    expect(byVariable.urls[0]).toBe(
+      '/api/v1/projects/SHOP/snap/builds?name=mobile&ciNonce=nightly-7&pageSize=1',
+    );
+
+    const byCommit = setup([build()], [complete()], {
+      env: { ...ENV, PROBARA_COMMIT: 'b'.repeat(40) },
+      commit: COMMIT,
+    });
+    expect((await byCommit.wait()).status).toBe('complete');
+    expect(byCommit.urls[0]).toBe(
+      `/api/v1/projects/SHOP/snap/builds?name=default&commit=${COMMIT}&pageSize=1`,
+    );
+  });
+
+  it('says that a skipped build took no screenshots', async () => {
+    const skipped = setup([build()], [{ ...complete(), type: 'skipped' }], { buildUlid: ULID });
+
+    expect(await skipped.wait()).toMatchObject({ status: 'complete', unacceptedChanges: false });
+    expect(skipped.lines.join('\n')).toContain('is complete: skipped, without screenshots');
+  });
+
   it('sends nothing while reporting is off, and never logs the token', async () => {
     const off = setup([build()], [], {
       buildUlid: ULID,
@@ -290,5 +353,59 @@ describe('waitForSnapBuild', () => {
     expect(await off.wait()).toEqual({ status: 'disabled' });
     expect(off.urls).toEqual([]);
     expect(off.lines.join('\n')).not.toContain(TOKEN);
+  });
+});
+
+describe('findSnapReferenceBuild', () => {
+  type Client = Parameters<typeof findSnapReferenceBuild>[0];
+  const refused = (status: number, code: string) =>
+    new ProbaraApiError(`HTTP ${status}`, { status, code, retryable: false });
+
+  async function asked(
+    lookup: SnapReferenceLookup,
+    env: Record<string, string> = {},
+    error?: Error,
+  ) {
+    const queries: unknown[] = [];
+    const client = {
+      getSnapReferenceBuild: (projectId: string, query: unknown) => {
+        queries.push([projectId, query]);
+        return error === undefined ? Promise.resolve(build()) : Promise.reject(error);
+      },
+    } as unknown as Client;
+    const outcome = await findSnapReferenceBuild(client, 'SHOP', lookup, env).catch(
+      (thrown: unknown) => thrown,
+    );
+    return { queries, outcome };
+  }
+
+  it('asks for the name and the mode, and for the branch only when given', async () => {
+    const plain = await asked({});
+    expect(plain.outcome).toMatchObject({ ulid: ULID });
+    expect(plain.queries).toEqual([['SHOP', { name: 'default', mode: 'ci' }]]);
+    expect((await asked({}, { PROBARA_SNAP_BUILD_NAME: 'web' })).queries).toEqual([
+      ['SHOP', { name: 'web', mode: 'ci' }],
+    ]);
+    expect(
+      (await asked({ buildName: 'live', branch: 'release/*', mode: 'monitoring' })).queries,
+    ).toEqual([['SHOP', { name: 'live', mode: 'monitoring', branch: 'release/*' }]]);
+  });
+
+  it('says which name, branch and mode have no baseline, and passes the other errors on', async () => {
+    const missing = refused(404, 'not_found');
+    const message = async (lookup: SnapReferenceLookup) =>
+      ((await asked(lookup, {}, missing)).outcome as Error).message;
+    expect((await asked({}, {}, missing)).outcome).toBeInstanceOf(SnapBuildNotFound);
+    expect(await message({})).toBe(
+      'no Snap build named "default" can be the baseline of the base branch of the project (mode ci)',
+    );
+    expect(await message({ buildName: 'web', branch: 'release/*' })).toBe(
+      'no Snap build named "web" can be the baseline of the branch release/* (mode ci)',
+    );
+    expect(await message({ mode: 'monitoring' })).toBe(
+      'no Snap build named "default" can be the baseline of any branch (mode monitoring)',
+    );
+    const invalid = refused(422, 'validation_failed');
+    expect((await asked({ branch: '[' }, {}, invalid)).outcome).toBe(invalid);
   });
 });

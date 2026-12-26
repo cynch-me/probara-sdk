@@ -12,6 +12,6 @@
       "@probara/core/browser": ["../core/src/browser.ts"]
     }
   },
-  "include": ["src", "test", "scripts", "vitest.config.mts"],
+  "include": ["src", "test", "scripts", "vitest.config.mts", "tsdown.config.mts"],
   "exclude": ["test/fixtures"]
 }

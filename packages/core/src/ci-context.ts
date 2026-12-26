@@ -7,13 +7,20 @@
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { detectCiSource, envReader, type CiInfo, type ReadTextFile } from './ci.js';
+import {
+  detectCiSource,
+  envReader,
+  payloadOf,
+  positiveInteger,
+  type CiInfo,
+  type Env,
+  type Read,
+  type ReadTextFile,
+} from './ci.js';
 import { repositoryOf } from './git.js';
 import { MAX_UPLOAD_MACHINE_LENGTH } from './limits.js';
 import type { CiSource, RunSourceProvider } from './source.js';
 
-type Env = Readonly<Record<string, string | undefined>>;
-type Read = (name: string) => string | undefined;
 type Fields = Omit<CiSource, 'provider' | 'ci'>;
 /** The fields a provider reads, `undefined` when its variables are missing. */
 type Detected = { [field in keyof Fields]?: Fields[field] | undefined };
@@ -23,12 +30,6 @@ export interface CiContext {
   source: CiSource & { ci: boolean };
   /** A readable build name such as `CI #42`, the default run name. */
   buildName?: string;
-}
-
-function positiveInteger(value: string | undefined): number | undefined {
-  if (value === undefined || !/^\d+$/.test(value)) return undefined;
-  const number = Number(value);
-  return Number.isSafeInteger(number) && number > 0 ? number : undefined;
 }
 
 /** `text` built from `values`, or `undefined` when any is missing. */
@@ -89,17 +90,12 @@ interface GitHubPullRequest {
 }
 
 function gitHubPullRequest(read: Read, readFile: ReadTextFile): GitHubPullRequest {
-  const path = read('GITHUB_EVENT_PATH');
-  if (path === undefined || read('GITHUB_EVENT_NAME')?.startsWith('pull_request') !== true) {
-    return {};
-  }
-  try {
-    const event = JSON.parse(readFile(path)) as { pull_request?: GitHubPullRequest | null } | null;
-    return event?.pull_request ?? {};
-  } catch {
-    // No payload to read: the variables still name the branch and, on a merge ref, the number.
-    return {};
-  }
+  if (read('GITHUB_EVENT_NAME')?.startsWith('pull_request') !== true) return {};
+  const event = payloadOf(read('GITHUB_EVENT_PATH'), readFile);
+  // Without a payload the variables still name the branch and, on a merge ref, the number.
+  return (
+    (event as { pull_request?: GitHubPullRequest | null } | null | undefined)?.pull_request ?? {}
+  );
 }
 
 function textOf(value: unknown): string | undefined {

@@ -55,6 +55,7 @@ describe('command lines of the docs', () => {
       'packages/cli/docs/ci/bitbucket.md',
       'packages/cli/docs/ci/buildkite.md',
       'packages/cli/docs/ci/sharding.md',
+      'packages/cli/docs/ci/snap.md',
     ]) {
       expect(files).toContain(page);
     }

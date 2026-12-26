@@ -58,7 +58,9 @@ warning says so and the failures fail the job as usual.
 - An error outside a test (a file that failed to load, a global setup or teardown), a `beforeAll` or
   `afterAll` that failed, a run that timed out (`globalTimeout`) or was interrupted, and a run
   `maxFailures` (`-x`) cut short.
-- `failOnFlakyTests` with a flaky test that is not quarantined.
+- A flaky test with `failOnFlakyTests`, even a quarantined one: Playwright fails the run although the test
+  passed on a retry. The log names it.
+- Probara Snap screenshots that `snapFailOnUploadFailure` requires and that were not sent.
 - A failed test left out with `probara.ignore()`: nobody can see it in Probara.
 - A shard with the `blob` reporter only: the job that runs `merge-reports` with the reporter
   decides.

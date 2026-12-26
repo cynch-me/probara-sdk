@@ -21,26 +21,60 @@ export interface GitFacts {
 /** Reads the facts of the checkout `cwd` is in. Never rejects. */
 export type GitReader = (cwd: string) => Promise<GitFacts>;
 
-const GIT_TIMEOUT_MS = 5000;
+const GIT_TIMEOUT_MS = 120_000;
+const FACT_TIMEOUT_MS = 5000;
+const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
 
-/** The output of git, trimmed; `undefined` when it fails, says nothing or is missing. */
-function git(cwd: string, args: readonly string[]): Promise<string | undefined> {
-  return new Promise((done) => {
+/**
+ * Runs git with `args` in `cwd` and resolves its stdout; rejects when git fails, is missing or takes longer than
+ * `timeoutMs`, which a request to the remote gives.
+ */
+export type GitRunner = (
+  args: readonly string[],
+  cwd: string,
+  timeoutMs?: number,
+) => Promise<string>;
+
+/**
+ * git from the PATH, without a shell, never prompting for credentials. Only a fetch reaches the
+ * remote: a read of a partial clone does not download the objects it lacks.
+ */
+export const runGit: GitRunner = (args, cwd, timeoutMs = GIT_TIMEOUT_MS) =>
+  new Promise((resolve, reject) => {
     execFile(
       'git',
       [...args],
       {
         cwd,
-        timeout: GIT_TIMEOUT_MS,
+        timeout: Math.min(timeoutMs, GIT_TIMEOUT_MS),
+        maxBuffer: MAX_OUTPUT_BYTES,
         windowsHide: true,
-        env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' },
+        env: {
+          ...process.env,
+          GIT_TERMINAL_PROMPT: '0',
+          GIT_OPTIONAL_LOCKS: '0',
+          ...(args[0] === 'fetch' ? {} : { GIT_NO_LAZY_FETCH: '1' }),
+        },
       },
-      (error, stdout) => {
-        const text = stdout.trim();
-        done(error !== null || text === '' ? undefined : text);
+      (error, stdout, stderr) => {
+        if (error === null) {
+          resolve(stdout);
+          return;
+        }
+        const failure: Error = Object.assign(error, { stderr });
+        reject(failure);
       },
     );
   });
+
+/** The output of git, trimmed; `undefined` when it fails, says nothing or is missing. */
+async function git(cwd: string, args: readonly string[]): Promise<string | undefined> {
+  try {
+    const text = (await runGit(args, cwd, FACT_TIMEOUT_MS)).trim();
+    return text === '' ? undefined : text;
+  } catch {
+    return undefined;
+  }
 }
 
 /**

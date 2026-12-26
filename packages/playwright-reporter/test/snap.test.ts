@@ -5,7 +5,7 @@
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { readdir } from 'node:fs/promises';
+import { cp, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { startFakeProbara, type FakeProbara } from '@probara/test-support/fake-probara';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -41,7 +41,11 @@ function snapEnv(fake: FakeProbara, extra: Record<string, string> = {}): Record<
   });
 }
 
-type Screenshot = { name: string; sha256: string; test: { retry: number; captureIndex: number } };
+type Screenshot = {
+  name: string;
+  sha256: string;
+  test: { retry: number; captureIndex: number; project?: string };
+};
 
 function screenshotsOf(fake: FakeProbara, build = 0): Screenshot[] {
   return (fake.snapBuilds()[build]?.screenshots ?? []) as Screenshot[];
@@ -83,6 +87,8 @@ describe('playwright test with probaraSnap', () => {
         browserVersion: '131.0',
         url: 'https://shop.test/pages',
         viewport: { width: 1280, height: 720 },
+        document: { width: 1280, height: 720 },
+        mediaType: 'screen',
         colorMode: 'light',
         sdk: { name: '@probara/playwright-reporter', version: VERSION },
         automationLibrary: { name: '@playwright/test', version: PLAYWRIGHT_VERSION },
@@ -91,14 +97,15 @@ describe('playwright test with probaraSnap', () => {
           caseDisplayIds: ['PRB-7'],
           titlePath: ['pages', 'home'],
           file: 'pages.spec.js',
-          line: 21,
+          line: 41,
           column: 3,
           retry: 0,
           retries: 1,
           captureIndex: 0,
+          annotations: [{ type: 'issue', description: 'SHOP-9', file: 'pages.spec.js', line: 41 }],
         },
       },
-      expect.objectContaining({ name: 'home-menu', sha256: sha256Of(2), threshold: 0.1 }),
+      expect.objectContaining({ name: 'home-menu', sha256: sha256Of(2), diff: 'sensitive' }),
       expect.objectContaining({ name: 'cart', sha256: sha256Of(11) }),
       expect.objectContaining({ name: 'twice', sha256: sha256Of(20) }),
       expect.objectContaining({ name: 'broken', sha256: sha256Of(31) }),
@@ -213,4 +220,57 @@ describe('merged blob reports with probaraSnap', () => {
       ['broken', sha256Of(31)],
     ]);
   });
+});
+
+describe('two Playwright projects that run the same tests', () => {
+  const PROJECTS = 'playwright.snap-projects.config.js';
+  let workspace: Workspace;
+
+  beforeAll(async () => {
+    workspace = await createWorkspace();
+  }, TIMEOUT);
+
+  afterAll(async () => {
+    await workspace.remove();
+  });
+
+  it(
+    'send the screenshots of each, also when only one of them runs, and from merged reports',
+    async () => {
+      const sent = async (args: readonly string[]) => {
+        const fake = await startFakeProbara({ token: TOKEN });
+        const run = await workspace.playwright([...args, REPORTER], snapEnv(fake));
+        await fake.close();
+        expect(run.exitCode, run.stdout + run.stderr).toBe(0);
+        return screenshotsOf(fake)
+          .map(({ name, test }) => [name, test.project])
+          .sort();
+      };
+      const both = [
+        ['home', 'english'],
+        ['home', 'spanish'],
+        ['home-menu', 'english'],
+        ['home-menu', 'spanish'],
+      ];
+      const config = ['test', '--config', PROJECTS];
+
+      expect(await sent(config)).toEqual(both);
+      expect(await sent([...config, '--project=spanish'])).toEqual([
+        ['home', 'spanish'],
+        ['home-menu', 'spanish'],
+      ]);
+      for (const project of ['spanish', 'english']) {
+        await workspace.playwright([...config, `--project=${project}`, '--reporter=blob'], {
+          PLAYWRIGHT_BLOB_OUTPUT_FILE: join(workspace.dir, 'blobs', `${project}.zip`),
+        });
+      }
+      await cp(join(workspace.dir, 'blobs/spanish.zip'), join(workspace.dir, 'one/spanish.zip'));
+      expect(await sent(['merge-reports', 'one'])).toEqual([
+        ['home', 'spanish'],
+        ['home-menu', 'spanish'],
+      ]);
+      expect(await sent(['merge-reports', 'blobs'])).toEqual(both);
+    },
+    TIMEOUT,
+  );
 });

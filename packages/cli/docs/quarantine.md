@@ -93,6 +93,8 @@ quarantine always fails it. Parameters the case does not declare do not count.
   report does not use for failed tests. pytest, Jest, Vitest, Playwright, gotestsum and Maven
   Surefire use 1, Bazel 3 and Xcode 65; other reports accept any. `--failed-tests-exit-code` names
   the code of a script that changes it.
+- For `probara run`: Probara Snap screenshots that the `snapFailOnUploadFailure` of a reporter requires and that
+  were not sent. An import with `--test-exit-code` does not hear of them.
 
 What a tool does not write in its report cannot be seen in it: a coverage threshold that failed with
 the same exit code as the tests, an RSpec error outside the examples, or a build step in the same

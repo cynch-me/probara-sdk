@@ -22,6 +22,26 @@ const PASSES = "test('passes', () => {});\n";
 const FLAKY = "test('is quarantined', () => { expect(1).toBe(2); });\n";
 const BROKEN = "test('is broken', () => { expect(1).toBe(2); });\n";
 
+/** A test that captures a stand-in page, whose screenshot is one byte after the PNG signature. */
+const CAPTURES = `
+import { probaraSnap } from '@probara/playwright-reporter';
+const size = { width: 1280, height: 720 };
+const held = {
+  hold() {}, pending: () => [], fix() {}, conceal() {}, restore() {},
+  facts: () => ({ viewport: size, document: size, colorMode: 'light', mediaType: 'screen', url: 'https://shop.test/', userAgent: '' }),
+};
+const page = {
+  evaluate: async () => false,
+  evaluateHandle: async () => ({ evaluate: async (act, given) => act(held, given), dispose: async () => {} }),
+  locator: (selector) => ({ selector }),
+  screenshot: async () => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]),
+  viewportSize: () => size,
+  url: () => 'https://shop.test/',
+  context: () => ({ browser: () => ({ browserType: () => ({ name: () => 'chromium' }), version: () => '131.0' }) }),
+};
+test('is new', async () => { await probaraSnap(page, 'cart'); });
+`;
+
 const QUARANTINED = {
   caseDisplayId: 'PRB-7',
   automationKey: 'cart.spec.js > is quarantined',
@@ -177,6 +197,40 @@ describe('quarantine and repeats in playwright test', () => {
   );
 
   it(
+    'says that failOnFlakyTests fails the run, even for a quarantined test',
+    async () => {
+      const result = await run(
+        {
+          'cart.spec.js':
+            "test('is quarantined', ({}, info) => { expect(info.retry).toBe(1); });\n",
+        },
+        { config: 'retries: 1, failOnFlakyTests: true' },
+      );
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toMatch(
+        /failOnFlakyTests.*is quarantined.*quarantine does not excuse/i,
+      );
+    },
+    TIMEOUT,
+  );
+
+  it(
+    'fails a run of quarantined failures whose screenshots had to be sent and were not',
+    async () => {
+      const files = { 'cart.spec.js': FLAKY + CAPTURES };
+      const lost = await run(files, { config: 'retries: 0' });
+      expect(lost.stderr).toContain('Could not send');
+      expect(lost.exitCode).toBe(0);
+      const required = await run(files, {
+        env: { PROBARA_SNAP_FAIL_ON_UPLOAD_FAILURE: 'true' },
+      });
+      expect(required.stderr).toContain('Exit code 0 instead of 1');
+      expect(required.exitCode).toBe(1);
+    },
+    TIMEOUT,
+  );
+
+  it(
     'keeps the exit code when Probara cannot be reached, or quarantine is off',
     async () => {
       const files = { 'cart.spec.js': FLAKY };
@@ -241,6 +295,57 @@ describe('quarantine and repeats in playwright test', () => {
           ['cart.spec.js > is new', 3, 'new_test', 'passed'],
           ['cart.spec.js > passes', 1, null, 'passed'],
         ]);
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'sends the screenshots of the first copy of a new test only',
+      async () => {
+        fake.setStability('PRB', { repeatNewTests: REPEATS, knownTests: [known('passes')] });
+        const result = await run(
+          { 'cart.spec.js': PASSES + CAPTURES },
+          {
+            config: 'repeatEach: 11',
+            env: {
+              PROBARA_REPEAT_NEW_TESTS: '1',
+              PROBARA_COMMIT: 'a'.repeat(40),
+              PROBARA_BRANCH: 'feat/cart',
+            },
+          },
+        );
+        expect(result.exitCode).toBe(0);
+        expect(entries()).toHaveLength(4);
+        const [build] = fake.snapBuilds();
+        expect(build?.screenshots).toHaveLength(1);
+        expect(build?.screenshots[0]).not.toHaveProperty('repeat');
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'sends the screenshots of the next copy when the first one failed before it took them',
+      async () => {
+        fake.setStability('PRB', { repeatNewTests: REPEATS, knownTests: [known('passes')] });
+        const late = CAPTURES.replace(
+          "async () => { await probaraSnap(page, 'cart'); }",
+          "async ({}, info) => { await probaraSnap(page, 'home'); if (info.repeatEachIndex === 0) throw new Error('no'); await probaraSnap(page, 'cart'); }",
+        );
+        const result = await run(
+          { 'cart.spec.js': PASSES + late },
+          {
+            config: 'repeatEach: 11',
+            env: {
+              PROBARA_REPEAT_NEW_TESTS: '1',
+              PROBARA_COMMIT: 'a'.repeat(40),
+              PROBARA_BRANCH: 'feat/cart',
+            },
+          },
+        );
+        expect(result.exitCode).toBe(0);
+        const screenshots = fake.snapBuilds()[0]?.screenshots ?? [];
+        expect(screenshots.map(({ name }) => name).sort()).toEqual(['cart', 'home']);
+        for (const screenshot of screenshots) expect(screenshot).not.toHaveProperty('repeat');
       },
       TIMEOUT,
     );

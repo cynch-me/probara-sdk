@@ -1,0 +1,4 @@
+{
+  "main": "../dist/webpack4/support.js",
+  "types": "../dist/support.d.ts"
+}

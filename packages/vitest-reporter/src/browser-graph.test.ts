@@ -1,7 +1,7 @@
 /**
  * The browser entries load no Node module (V10, the graph test of Cypress C-Y1b). The built browser setup files and the
  * `probara.*` browser entry are followed through their static imports: none may import a `node:` or built-in module,
- * nor the main entry of `@probara/core` (it reads the file system); `@probara/core/metadata` is the light entry they use.
+ * nor the main entry of `@probara/core` (it reads the file system); `@probara/core/browser` is the light entry they use.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { builtinModules } from 'node:module';
@@ -70,9 +70,9 @@ describe('the browser entries of the package', () => {
     expect(nodeImportsOf(graph)).toEqual([]);
   });
 
-  it('take the helpers of the core metadata entry, not the core main entry', () => {
+  it('take the helpers of the core browser entry, not the core main entry', () => {
     const specifiers = [...graphOf(BROWSER_ENTRIES).values()].flat();
-    expect(specifiers).toContain('@probara/core/metadata');
+    expect(specifiers).toContain('@probara/core/browser');
     expect(specifiers).not.toContain('@probara/core');
   });
 

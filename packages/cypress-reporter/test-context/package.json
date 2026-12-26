@@ -1,0 +1,4 @@
+{
+  "main": "../dist/webpack4/test-context.js",
+  "types": "../dist/test-context.d.ts"
+}

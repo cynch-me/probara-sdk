@@ -17,6 +17,11 @@ const TOKEN_VARIABLE = [
   'PROBARA_API_TOKEN',
   'The API token (required). There is no flag for it: a command line leaks.',
 ] as const;
+/** A Snap build may be sent with what the CI job itself is, when it has no token. */
+const SNAP_TOKEN_VARIABLE = [
+  'PROBARA_API_TOKEN',
+  'The API token, or an upload key of the project. Without one, a GitHub Actions job signs in itself: with the permission id-token: write, or as the pull request of a fork. There is no flag for it: a command line leaks.',
+] as const;
 /** What reports a pull request from a fork, whose job has no secret. */
 const FORK_TOKEN_VARIABLE = [
   'PROBARA_GITHUB_TOKEN',
@@ -26,6 +31,11 @@ const FORK_TOKEN_VARIABLE = [
 const VIS_TOKEN_VARIABLE = [
   'PROBARA_API_TOKEN',
   'A personal API token (required): app tokens (probara_app_...) cannot use these commands. There is no flag for it: a command line leaks.',
+] as const;
+/** What signs a job in without a token uploads only: reading the images of a build takes a token. */
+const IMAGE_TOKEN_VARIABLE = [
+  'PROBARA_API_TOKEN',
+  'The API token (required): an app token with the test-reporting scope, an upload key of the project, or a personal one. There is no flag for it: a command line leaks.',
 ] as const;
 const ENABLED_OFF = 'false turns reporting off: nothing is sent';
 /**
@@ -176,42 +186,73 @@ export const COMMAND_HELP: Readonly<Record<CommandName, CommandHelp>> = {
   },
   'snap finalize': {
     usage: 'probara snap finalize [options]',
-    summary: 'Finalize the Snap build the machines of a Cypress run sent',
+    summary: 'Finalize the Snap build the jobs of a run joined by a nonce',
     details: [
-      'For the machines of a Cypress run, which join one Probara Snap build by the nonce they share, without a total (snap: true in the reporter options of every machine): the build is complete once this command says so. Run it in a final job, after every machine, even when tests failed.',
-      'The build is the one of --project with the name of --build-name and the nonce of --nonce, resolved as the reporter resolves them: without --nonce, the nonce the CI gives. A build that is already finalized counts as finalized: the exit code is 0. A run sharded with --shard (Playwright, Vitest) carries its total and needs no finalize: its last shard completes the build.',
+      'For the jobs that join one Probara Snap build by the nonce they share, without a total: the machines of a Cypress run (snap: true in the reporter options of every machine), and any job with PROBARA_SNAP_NONCE set and no shard. The build is complete once this command says so. Run it in a final job, after every one of them, even when tests failed.',
+      'Without a build name (--build-name or PROBARA_SNAP_BUILD_NAME), every build of the nonce is finalized, and each one is logged; with one, only that build. The nonce is the one of --nonce, resolved as the reporter resolves it: without it, the nonce the CI gives. A build that is already finalized counts as finalized.',
+      'Exit 0: every build is finalized. Exit 1: Probara refused one or could not be reached, no job sent a build with the nonce, or a build got no screenshots yet; the other builds are finalized all the same. Exit 2: no nonce is known, or the command line is wrong.',
+      'A run sharded with --shard (Playwright, Vitest) carries its total and needs no finalize: its last shard completes the build.',
+      'With --skip-if-empty, a nonce no job sent a build with gets a skipped build, which passes: for a pipeline whose visual jobs do not always run.',
     ],
     example: [
       'probara snap finalize',
       'probara snap finalize --build-name mobile --nonce "$PIPELINE_ID"',
     ],
-    environment: [TOKEN_VARIABLE, ENABLED_VARIABLE],
+    environment: [SNAP_TOKEN_VARIABLE, ENABLED_VARIABLE],
+  },
+  'snap skip': {
+    usage: 'probara snap skip [options]',
+    summary: 'Send a Snap build without screenshots, which passes at once',
+    details: [
+      'For a change that needs no visual test, such as one that only touches the docs, when the status of Probara Snap is a required check: the build passes without comparing anything. Give it the --build-name of the build it stands for.',
+      'The build is the one of the commit and the branch the CI builds, or git has checked out (--commit and --branch win).',
+    ],
+    example: ['probara snap skip', 'probara snap skip --build-name storybook'],
+    environment: [SNAP_TOKEN_VARIABLE, ENABLED_VARIABLE],
+  },
+  'snap download': {
+    usage: 'probara snap download [options]',
+    summary: 'Write the screenshots of a compared Snap build to a directory',
+    details: [
+      'Writes every screenshot of the build to a file named as it, in folders at each /, with the extension of its type: cart.png, cart.jpg, cart.aria.yml, cart.json. With --diffs, it writes only what differs: cart.base.png is the baseline, cart.png the screenshot and cart.diff.png the marked changes. The directory must be empty or new. Two screenshots of one name, such as two browsers, are told apart by a number: cart (2).png.',
+      'The build is found as probara snap wait finds it: the one of --build; else the newest with the name of --build-name and the nonce of --nonce or of the CI, then of the commit. With --reference, it is the build the next one of the name would be compared with instead, to open it on your machine: on the base branch of the project, or on the branch of --branch. With --mode monitoring, it is a scheduled build, of any branch without --branch. It must be compared already.',
+    ],
+    example: [
+      'probara snap download --build 01J9Z3K4M5N6P7Q8R9S0T1V2W3',
+      'probara snap download --diffs --output snap-diffs',
+      'probara snap download --reference --build-name storybook',
+      "probara snap download --reference --branch 'release/*'",
+    ],
+    environment: [IMAGE_TOKEN_VARIABLE, ENABLED_VARIABLE],
   },
   'snap wait': {
     usage: 'probara snap wait [options]',
     summary: 'Wait until Probara has compared a Snap build, and exit with its outcome',
     details: [
       'For a CI without the GitHub status Probara posts on the commit: run it after the jobs that send the screenshots. It reads the build every 5 seconds until every screenshot is compared (exit 0), the build ends with an error or expires, or --max-wait passes (exit 1). With --fail-on-changes, a build whose changes its review did not accept exits 4: accept them in Probara, then run the job again. A reference build needs no review and exits 0 unless its review rejected it.',
-      'The build is the one of --build; else the newest of --project with the name of --build-name and the nonce of --nonce (PROBARA_SNAP_NONCE); else, without either, the newest with the nonce the CI gives, then the newest of the commit the CI builds (PROBARA_COMMIT wins). A build that no lookup finds exits 1 at once.',
+      'The build is the one of --build; else the newest of --project with the name of --build-name and the nonce of --nonce (PROBARA_SNAP_NONCE); else, without either, the newest with the nonce the CI gives, then the newest of the commit of --commit (PROBARA_COMMIT, else the one the CI builds or git has checked out). A build that no lookup finds exits 1 at once.',
     ],
     example: [
       'probara snap wait --fail-on-changes',
       'probara snap wait --build-name mobile --nonce "$PIPELINE_ID" --max-wait 600',
     ],
-    environment: [TOKEN_VARIABLE, ENABLED_VARIABLE],
+    environment: [SNAP_TOKEN_VARIABLE, ENABLED_VARIABLE],
   },
   'snap upload': {
-    usage: 'probara snap upload [options] <dir>',
-    summary: 'Send every PNG under a directory as the screenshots of a Snap build',
+    usage: 'probara snap upload [options] <dir>...',
+    summary: 'Send the images of directories as the screenshots of a Snap build',
     details: [
-      'Every .png file under the directory, in its folders too, is one screenshot, named by its path from the directory without .png (checkout/cart.png is checkout/cart). --browser, --viewport and --color-mode describe them all: upload each set of screenshots of another browser, viewport or color mode with its own command. Use it for screenshots another tool took, such as the stories of a Storybook.',
-      'The build is the one of the commit and the branch the CI builds (PROBARA_COMMIT and PROBARA_BRANCH win). The jobs of a run split with --shard join one build by their nonce, and so do the machines of a run split with --parallel, which probara snap finalize then completes.',
+      'Every PNG, JPEG, WebP, AVIF and GIF under the directory, in its folders too, is one screenshot, named by its path from the directory without the extension (checkout/cart.png is checkout/cart). A cart.aria.yml is the ARIA snapshot of cart. --files and --ignore pick others, and texts such as **/*.json, which keep their extension in the name. --browser, --viewport and --color-mode describe them all; a checkout/cart.png.probara.json next to a file describes that one, and wins. Use it for screenshots another tool took, such as the stories of a Storybook.',
+      'The build is the one of the commit and the branch the CI builds, or git has checked out (--commit and --branch win). It is compared with the base branch of the pull request, else with the default branch of the repository (--base-branch wins), or with --reference-branch or --reference-commit. With --mode monitoring, it is compared with the latest accepted monitoring build of its name.',
+      'A folder a reporter saved its screenshots in (snapOutput or PROBARA_SNAP_OUTPUT) is sent as the reporter would have sent it: the names, the tests, the texts, the traces and the options of the build. Give the folder of every package at once: each build name is a build of its own, and --build-name puts all in one.',
+      'The jobs of a run split with --shard join one build by their nonce, and the last shard completes it. The machines of a run split with --parallel, and every job given a --nonce without a --shard, join one build too, which waits for probara snap finalize.',
     ],
     example: [
       'probara snap upload screenshots --browser chromium --viewport 1280x720',
       'probara snap upload screenshots --shard 2/3',
+      'probara snap upload packages/*/.probara-snap',
     ],
-    environment: [TOKEN_VARIABLE, ENABLED_VARIABLE],
+    environment: [SNAP_TOKEN_VARIABLE, ENABLED_VARIABLE],
   },
   'vis list': {
     usage: 'probara vis list [options]',
@@ -504,6 +545,7 @@ function table(rows: readonly (readonly string[])[]): string[] {
 
 function optionRow(option: OptionSpec, command: CommandName): string[] {
   const described = describeOption(option, command);
+  const shownDefault = option.commandDefaults?.[command] ?? option.default;
   const description =
     option.type === 'list'
       ? `${described} (repeatable, or comma-separated)`
@@ -515,7 +557,7 @@ function optionRow(option: OptionSpec, command: CommandName): string[] {
     description,
     ...(option.choices === undefined ? [] : [`values: ${option.choices.join(', ')}`]),
     ...(option.env === undefined ? [] : [`env: ${option.env}`]),
-    ...(option.default === undefined ? [] : [`default: ${option.default}`]),
+    ...(shownDefault === undefined ? [] : [`default: ${shownDefault}`]),
   ];
 }
 

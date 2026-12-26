@@ -1,0 +1,19 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "ES2024.String", "DOM", "DOM.Iterable"],
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    // Tests and type checks read the other packages from their sources, so they never need their builds.
+    "paths": {
+      "@probara/core": ["../core/src/index.ts"],
+      "@probara/core/browser": ["../core/src/browser.ts"],
+      "@probara/core/metadata": ["../core/src/metadata-entry.ts"],
+      "@probara/playwright-reporter/capture": ["../playwright-reporter/src/snap-capture.ts"],
+      "@probara/vitest-reporter": ["../vitest-reporter/src/index.ts"],
+      "@probara/vitest-reporter/browser": ["../vitest-reporter/src/browser.ts"]
+    }
+  },
+  "include": ["src", "test", "scripts", "vitest.config.mts", "tsdown.config.ts"],
+  "exclude": ["test/fixtures"]
+}

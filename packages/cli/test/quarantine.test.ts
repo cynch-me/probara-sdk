@@ -5,7 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { startFakeProbara, type FakeProbara } from '@probara/test-support/fake-probara';
+import {
+  pullRequestJobEnv,
+  startFakeProbara,
+  type FakeProbara,
+} from '@probara/test-support/fake-probara';
 import { configuredEnv, runCli, TOKEN, type CliRun } from './support/run-cli.js';
 
 let fake: FakeProbara;
@@ -575,6 +579,27 @@ process.exit(${code});`,
     expect(silent.exitCode).toBe(4);
   });
 
+  it('never excuses a run whose reporter had to send its Snap screenshots and could not', async () => {
+    const failed = { client: 'probara-playwright', status: 'snap_failed', exitCodes: [] };
+    const excused = { client: 'probara-cypress', status: 'excused', exitCodes: [1] };
+    writeFileSync(
+      join(dir, 'tool.cjs'),
+      `const { appendFileSync, writeFileSync } = require('node:fs');
+writeFileSync('a.xml', ${JSON.stringify(ONLY_QUARANTINED)});
+for (const verdict of ${JSON.stringify([excused, failed])}) {
+  appendFileSync(process.env.PROBARA_RUN_VERDICT_FILE, JSON.stringify(verdict) + '\\n');
+}
+process.exit(1);`,
+    );
+    for (const args of [[], ['--junit', 'a.xml']]) {
+      const result = await cli(['run', ...args, '--', process.execPath, 'tool.cjs']);
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain(
+        'probara-playwright could not send the Snap screenshots the run needs',
+      );
+    }
+  });
+
   it('writes a summary of the command and its reports', async () => {
     await run({ 'a.xml': ONLY_QUARANTINED }, 1, ['--junit', '*.xml', '--summary-file', 's.json']);
     expect(JSON.parse(readFileSync(join(dir, 's.json'), 'utf8'))).toMatchObject({
@@ -610,13 +635,7 @@ process.exit(${code});`,
 });
 
 describe('a pull request from a fork', () => {
-  const FORK = {
-    PROBARA_API_TOKEN: '',
-    GITHUB_ACTIONS: 'true',
-    GITHUB_EVENT_NAME: 'pull_request',
-    GITHUB_RUN_ID: '4242',
-    GITHUB_TOKEN: 'ghs_job_token',
-  };
+  const FORK = pullRequestJobEnv();
   const both = async () => {
     const files = { 'a.xml': ONLY_QUARANTINED };
     const wrapped = await cli(['run', '--junit', 'a.xml', '--', ...command(files, 1)], FORK);

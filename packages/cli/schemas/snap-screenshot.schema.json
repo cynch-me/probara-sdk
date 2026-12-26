@@ -1,0 +1,287 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://unpkg.com/@probara/cli/schemas/snap-screenshot.schema.json",
+  "title": "A screenshot of Probara Snap",
+  "description": "What the .probara.json next to a file says of it to \"probara snap upload\". Each field wins over the flags.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "name": {
+      "description": "The name of the screenshot. Without it, the path of the file without its extension.",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "description": {
+      "description": "A note shown with the screenshot in the review, of up to 2,000 characters.",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "tags": {
+      "description": "The tags of the screenshot, up to 50 of 128 characters.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "pattern": "\\S"
+      }
+    },
+    "baseName": {
+      "description": "The name the screenshot had before, or a list of them in order.",
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        }
+      ]
+    },
+    "kind": {
+      "description": "What the file is. Without it, its extension says so. \"failure\" marks the screenshot of a failed test, which is not compared.",
+      "enum": ["image", "failure", "aria", "text"]
+    },
+    "parentName": {
+      "description": "For an ARIA snapshot: the name of the image it was taken with, which must have the same test, browser, viewport, color mode and repeat.",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "diff": {
+      "description": "How different the images must be to count as a change.",
+      "anyOf": [
+        {
+          "enum": ["strict", "sensitive", "standard", "tolerant", "relaxed"]
+        },
+        {
+          "type": "object",
+          "required": ["detectors"],
+          "properties": {
+            "detectors": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "required": ["colorThreshold", "minDiffArea"],
+                "properties": {
+                  "colorThreshold": {
+                    "description": "How much the color of a pixel must change to count.",
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "minDiffArea": {
+                    "description": "The smallest area that is a change: pixels (4px), a share (0.5%) or the smaller of both (min(20px, 0.02%)).",
+                    "type": "string",
+                    "pattern": "^\\s*(?:\\d+(?:\\.\\d+)?px|(?:0*100(?:\\.0+)?|0*\\d{1,2}(?:\\.\\d+)?)%|min\\(\\s*(?:\\d+(?:\\.\\d+)?px\\s*,\\s*(?:0*100(?:\\.0+)?|0*\\d{1,2}(?:\\.\\d+)?)%|(?:0*100(?:\\.0+)?|0*\\d{1,2}(?:\\.\\d+)?)%\\s*,\\s*\\d+(?:\\.\\d+)?px)\\s*\\))\\s*$"
+                  }
+                }
+              }
+            },
+            "antialiasing": {
+              "description": "What to leave out: the smoothed edges (classic), also text drawn less than a pixel away (subpixel), or nothing (off).",
+              "enum": ["classic", "subpixel", "off"]
+            }
+          }
+        }
+      ]
+    },
+    "browser": {
+      "description": "The browser that took it, such as chromium.",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "browserVersion": {
+      "description": "The version of the browser.",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "viewport": {
+      "description": "The size of the viewport, in pixels.",
+      "type": "object",
+      "required": ["width", "height"],
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "document": {
+      "description": "The size of the whole page, in pixels.",
+      "type": "object",
+      "required": ["width", "height"],
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "colorMode": {
+      "description": "The color scheme of the page.",
+      "enum": ["light", "dark"]
+    },
+    "mediaType": {
+      "description": "The media the page was drawn for.",
+      "enum": ["screen", "print"]
+    },
+    "locale": {
+      "description": "The language of the page, such as es.",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "url": {
+      "description": "The page that was captured, an http or https address.",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "repeat": {
+      "description": "Which repetition of the test took it, from 0.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "trace": {
+      "description": "The Playwright trace of the test, a ZIP file: its path from the directory of the screenshot.",
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "story": {
+      "description": "The Storybook story it shows.",
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "\\S"
+        }
+      }
+    },
+    "test": {
+      "description": "The test that took it.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "automationKey": {
+          "description": "The automation key of the test in Probara.",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "project": {
+          "description": "The project of the runner, such as mobile.",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "caseDisplayIds": {
+          "description": "The test cases the test is linked to, such as SHOP-45.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        },
+        "titlePath": {
+          "description": "The titles of the suites and of the test, from the outside in.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        },
+        "file": {
+          "description": "The file of the test.",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "line": {
+          "description": "The line of the test, from 1.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "column": {
+          "description": "The column of the test, from 1.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "retry": {
+          "description": "Which attempt took it, from 0.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "retries": {
+          "description": "How many times the test may be retried.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "tags": {
+          "description": "The tags of the test.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        },
+        "captureIndex": {
+          "description": "The place of the screenshot among the ones of its test, from 0.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "annotations": {
+          "description": "The annotations of the test.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["type"],
+            "properties": {
+              "type": {
+                "description": "What it says, such as issue or skip.",
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "description": {
+                "type": "string"
+              },
+              "file": {
+                "description": "The file that declares it.",
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "line": {
+                "description": "The line that declares it, from 1.",
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "automationLibrary": {
+      "description": "The library that took it: { \"name\", \"version\" }.",
+      "type": "object"
+    },
+    "sdk": {
+      "description": "The package that describes it: { \"name\", \"version\" }.",
+      "type": "object"
+    }
+  }
+}

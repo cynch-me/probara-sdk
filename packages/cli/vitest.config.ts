@@ -12,6 +12,8 @@ export default defineConfig({
     },
   },
   test: {
+    // external: git refuses every remote but a local one, so no test fetches from the origin of this checkout.
+    env: { GIT_ALLOW_PROTOCOL: 'file' },
     include: ['src/**/*.test.ts', 'test/**/*.test.ts'],
     // Fixture suites fail on purpose: they produce the JUnit reports the dialect tests read.
     exclude: [...configDefaults.exclude, 'test/fixtures/**'],

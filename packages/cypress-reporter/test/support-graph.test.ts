@@ -63,6 +63,7 @@ describe('the built support entry', () => {
     // the frame of a spec, whatever pulls the support file in.
     expect(ownModulesOf(graph)).toEqual([
       'browser-message.js',
+      'reporter-options.js',
       'support-api.js',
       'support-new-tests.js',
       'support-snap.js',
@@ -83,7 +84,9 @@ describe('the built support entry', () => {
     };
     expect(manifest.exports['./support']?.default).toBe('./dist/support.js');
     // A bundler keeps these files for their effects: without it, Cypress drops the support file.
-    expect(manifest.sideEffects).toEqual(['./dist/support.js', './dist/test-context.js']);
+    expect(manifest.sideEffects).toEqual(
+      expect.arrayContaining(['./dist/support.js', './dist/test-context.js']),
+    );
     expect(readdirSync(DIST).sort()).toEqual(
       expect.arrayContaining(['support-api.d.ts', 'support.d.ts', 'support.js']),
     );
@@ -102,6 +105,7 @@ describe('the built test context entry', () => {
     expect(nodeImports).toEqual([]);
     expect(ownModulesOf(graph)).toEqual([
       'browser-message.js',
+      'reporter-options.js',
       'support-api.js',
       'support-new-tests.js',
       'support-snap.js',

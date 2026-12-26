@@ -50,6 +50,14 @@ export function createConsoleLogger(options: {
   };
 }
 
+/** `logger` with every level written at debug: what a failure means is the caller's to say. */
+export function debugOnly(logger: Logger): Logger {
+  const debug = (message: string) => {
+    logger.debug(message);
+  };
+  return { debug, info: debug, warn: debug, error: debug };
+}
+
 /** A logger that writes nothing. */
 export const silentLogger: Logger = {
   debug() {},

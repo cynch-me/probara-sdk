@@ -8,22 +8,27 @@
  * `after:run`, once.
  */
 import { randomUUID } from 'node:crypto';
-import { resolve } from 'node:path';
+import { basename, posix, resolve } from 'node:path';
 import {
   closeRunCommand,
   createAdapterSession,
   createReporter,
+  keepLastTaken,
   openRunEarly,
   resolveConfig,
   sessionOptions,
   snapsOf,
+  snapTestOf,
   type AdapterSession,
   type AttachmentInput,
   type Logger,
   type ProbaraReporter,
   type ReportSummary,
   type SnapScreenshotInput,
+  type SnapTestReport,
   type TestResultInput,
+  resolveSnapSubset,
+  warnUnsentSnapSubset,
   uploadSnapScreenshots,
 } from '@probara/core';
 import type { BrowserAttachment } from './browser-message.js';
@@ -44,6 +49,7 @@ import {
   SELECTION_FILE,
   copyFile,
   copyInto,
+  listensForExit,
   readResults,
   readScreenshots,
   readSelections,
@@ -54,6 +60,7 @@ import {
   startSession,
   stateFile,
   writeBytes,
+  writeFailure,
   writeJson,
   type ScreenshotRecord,
   type SessionLine,
@@ -135,7 +142,7 @@ interface RunState {
   interactive: boolean;
   /** `cypress run --parallel`: this machine runs a part of the specs only. */
   parallel: boolean;
-  /** The Probara Snap screenshots of the last attempt of each test, by the test of its results. */
+  /** The Probara Snap screenshots of the last attempt of each test, by the test of its results or their own name. */
   snaps: Map<string, SnapScreenshotInput[]>;
   /** What failed so far, for the exit code. */
   tally: FailureTally;
@@ -143,6 +150,8 @@ interface RunState {
   attempts: Map<string, number>;
   /** Whether a result was handed to the reporter: its run can no longer be swapped. */
   reported: boolean;
+  /** Why the run must fail although its tests may have passed (`snapFailOnUploadFailure`). */
+  failure: string | undefined;
   /** The run of the test context, once asked for. */
   testContext: Promise<string | undefined> | undefined;
 }
@@ -189,6 +198,7 @@ export function openRun(setup: Setup, interactive: boolean): RunState | undefine
     tally: newTally(),
     attempts: new Map(),
     reported: false,
+    failure: undefined,
     testContext: undefined,
   };
   return state;
@@ -225,6 +235,33 @@ export function addScreenshot(spec: string, details: CypressScreenshotDetails): 
     ...(typeof testAttemptIndex === 'number' ? { testAttemptIndex } : {}),
   };
   writeJson(current.dir, screenshotsFile(spec), [...readScreenshots(current.dir, spec), shot]);
+  if (current.setup.snapScreenshots) snapScreenshot(current, spec, details);
+}
+
+/** The most characters the name of a screenshot takes: a longer one loses its start. */
+const MAX_SNAP_NAME = 255;
+/** What Cypress ends the file name of a screenshot of a retry with. */
+const ATTEMPT = / \(attempt \d+\)/;
+
+/**
+ * Keeps a screenshot of `cy.screenshot` for Probara Snap, one of a retry in place of that of the attempt before.
+ * Cypress does not say which test took it, so the spec and the name of the file name it.
+ */
+function snapScreenshot(run: RunState, spec: string, details: CypressScreenshotDetails): void {
+  const { path, name, testFailure } = details;
+  const folder = posix.dirname(name ?? '');
+  const own = `${folder === '.' ? '' : `${folder}/`}${basename(path, '.png')}`;
+  const failure = testFailure === true;
+  const full = `${spec} ${failure ? own : own.replace(ATTEMPT, '')}`.slice(-MAX_SNAP_NAME);
+  const browser = readBrowser(run.dir);
+  run.snaps.set(`screenshot ${full}`, [
+    {
+      name: full,
+      path,
+      ...(failure ? { kind: 'failure' as const } : {}),
+      ...(browser === undefined ? {} : { browser }),
+    },
+  ]);
 }
 
 /**
@@ -275,8 +312,8 @@ export function endSpec(
 }
 
 /**
- * Keeps the Probara Snap screenshots of an attempt as those of its test, and answers its result without them: a
- * retry takes them again, so the last attempt replaces the ones before.
+ * Keeps the Probara Snap screenshots of an attempt as those of its test, with the ones only an earlier attempt took, and
+ * answers its result without them.
  */
 function takeSnaps(
   run: RunState,
@@ -291,39 +328,96 @@ function takeSnaps(
     rootDir: run.setup.core.rootDir,
     browser,
   });
-  run.snaps.delete(test);
-  if (screenshots.length > 0) run.snaps.set(test, screenshots);
+  for (const { path } of input.attachments ?? []) nameFailure(run, path, handed, retry);
+  if (screenshots.length > 0) {
+    const earlier = run.snaps.get(test) ?? [];
+    run.snaps.delete(test);
+    run.snaps.set(test, keepLastTaken(earlier, screenshots));
+  }
   return input;
+}
+
+/** Gives the screenshot of a failure the test whose result carries the same file. */
+function nameFailure(
+  run: RunState,
+  path: string | undefined,
+  result: TestResultInput,
+  retry: number,
+): void {
+  if (path === undefined) return;
+  for (const failure of [...run.snaps.values()].flat()) {
+    if (failure.kind !== 'failure' || failure.path !== path) continue;
+    failure.test = snapTestOf(result, { retry, rootDir: run.setup.core.rootDir });
+  }
+}
+
+function testReportOf(results: CypressRunResults | undefined): SnapTestReport | undefined {
+  if (results === undefined) return undefined;
+  const { status, totalFailed = 0, totalDuration, startedTestsAt } = results;
+  const startedAt = Date.parse(startedTestsAt ?? '');
+  return {
+    status: status === 'failed' || totalFailed > 0 ? 'failed' : 'passed',
+    ...(Number.isNaN(startedAt) ? {} : { startedAt }),
+    ...(totalDuration === undefined ? {} : { durationMs: totalDuration }),
+  };
 }
 
 const SNAP_OPTION_MISSING =
   'This parallel run sends Probara Snap screenshots without the snap option: set snap: true (PROBARA_SNAP=true) on every machine, or "probara snap finalize" finds no build when no machine takes a screenshot';
 
+const SEND_WITHOUT_SCREENSHOTS = 'set snapAllowEmpty: true (PROBARA_SNAP_ALLOW_EMPTY=true)';
+
 /**
  * Sends the screenshots of the run to Probara Snap; core logs the build or the failure. With `snap`, the run is one
  * machine of several: it joins their build by the nonce they share, without screenshots too, and
- * `probara snap finalize` completes the build. Without it, the run is a build of its own, and one that took no
- * screenshot sends and logs nothing; a machine of a parallel run (`--parallel`) that took some joins the build of
- * the run all the same, and says once what it misses. A session of `cypress open` sends none.
+ * `probara snap finalize` completes the build. Without it, the run is a build of its own unless a nonce was set, and
+ * one that took no screenshot sends nothing, and warns when it ran a part of the visual tests; a machine of a parallel run (`--parallel`) that took some joins the build of
+ * the run all the same, and says once what it misses. A skipped run always sends its build, which waits for no one, a
+ * run with `snapAllowEmpty` sends one without screenshots, and one that saves them always writes its list. A
+ * session of `cypress open` sends none.
  */
-async function uploadSnaps(run: RunState, summary: ReportSummary | undefined): Promise<void> {
+async function uploadSnaps(
+  run: RunState,
+  summary: ReportSummary | undefined,
+  testReport: SnapTestReport | undefined,
+): Promise<void> {
   const screenshots = [...run.snaps.values()].flat();
   run.snaps.clear();
-  const { snap, snapBuildName, snapNonce } = run.setup;
-  if (run.interactive || !run.reporter.enabled) return;
-  if (screenshots.length === 0 && !snap) return;
-  const joins = snap || run.parallel;
-  if (run.parallel && !snap) run.logger.warn(SNAP_OPTION_MISSING);
+  const { snap, snapUpload } = run.setup;
+  const skipped = snapUpload.skipped === true;
+  if (run.interactive || !(run.reporter.enabled || run.setup.snapOnly)) return;
+  const { output, allowEmpty } = snapUpload;
+  const saves = output !== undefined;
+  const refused = run.setup.snapFailure(
+    undefined,
+    screenshots.length > 0 || snap || skipped || saves,
+  );
+  if (refused !== undefined) {
+    run.failure = refused;
+    return;
+  }
+  const empty = snap || skipped || allowEmpty === true || saves;
+  const picked =
+    run.setup.runCasesOnly && run.selection !== undefined ? { varying: 'runCasesOnly' } : {};
+  if (screenshots.length === 0 && !empty) {
+    const settings = { ...snapUpload, defaults: run.setup.snapDefaults };
+    warnUnsentSnapSubset(settings, picked, { remedy: SEND_WITHOUT_SCREENSHOTS }, run.logger);
+    return;
+  }
+  const joins = snap || run.parallel || snapUpload.nonce !== undefined;
+  if (run.parallel && !snap && !skipped && !saves) run.logger.warn(SNAP_OPTION_MISSING);
   const runUlid = summary?.run?.ulid;
-  await uploadSnapScreenshots({
+  const sent = await uploadSnapScreenshots({
     ...run.setup.core,
     sdk: { name: '@probara/cypress-reporter', version: VERSION },
     screenshots,
     parallel: joins,
-    ...(snapBuildName === undefined ? {} : { buildName: snapBuildName }),
-    ...(joins && snapNonce !== undefined ? { nonce: snapNonce } : {}),
+    ...snapUpload,
+    subset: resolveSnapSubset(snapUpload.subset, picked, run.logger),
+    testReport,
     ...(runUlid === undefined ? {} : { runUlid }),
   });
+  run.failure = run.setup.snapFailure(sent, true);
 }
 
 /**
@@ -487,11 +581,11 @@ export function completeRun(results?: CypressRunResults): Promise<ReportSummary 
   current.completing = current.reporter
     .complete(current.interactive ? undefined : runOutcomeOf(current.tally, results, env))
     .then(async (summary) => {
+      logRun(summary, current);
+      await uploadSnaps(current, summary, testReportOf(results));
       if (!handOver(summary.quarantine, results, env)) {
         current.logger.warn('Could not hand the quarantine decision to probara run');
       }
-      logRun(summary, current);
-      await uploadSnaps(current, summary);
       // Every line of the run is written by now, its last one (`Attached … files to results`) a
       // moment ago, and Cypress ends this process the moment this answers.
       await flushRunOutput();
@@ -499,6 +593,24 @@ export function completeRun(results?: CypressRunResults): Promise<ReportSummary 
     })
     .catch(() => undefined);
   return current.completing;
+}
+
+/** Why the run must fail after {@link completeRun}, whatever its tests did. */
+export function runFailure(): string | undefined {
+  return state?.failure;
+}
+
+/**
+ * Leaves the failure of the run to the reporter process, which sets the exit code of Cypress as it ends: a plugin
+ * that rejects would end Cypress before its final table. Answers `false` when that process does not listen.
+ */
+export async function leaveFailure(failure: string, version: string | undefined): Promise<boolean> {
+  const current = state;
+  if (current === undefined || !listensForExit(current.dir, version)) return false;
+  current.logger.error(failure);
+  await flushRunOutput();
+  closeRun();
+  return writeFailure(current.dir);
 }
 
 /** Names the run of an interactive session once: it stays open, and this is how to close it. */

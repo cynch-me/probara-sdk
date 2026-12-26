@@ -50,8 +50,8 @@ $ PROBARA_RUN_ULID=R-12 npx cypress run
 **Why.** A setting has a wrong value, or only one of the token and the project is set. Each problem
 is logged, naming the option or variable at fault (never its value), and nothing is sent. The
 reporter's own settings are named the same way: `keyIncludesFile`, `captureOutput`,
-`attachScreenshots`, `attachVideos`, `browserAsParameter`, `issueUrlTemplate` and `runCasesOnly`
-each have a problem of their own ([configuration](configuration.md#options)).
+`attachScreenshots`, `attachVideos`, `browserAsParameter`, `issueUrlTemplate`, `runCasesOnly` and
+`snapScreenshots` each have a problem of their own ([configuration](configuration.md#options)).
 
 **Solution.** Fix the setting the line names.
 
@@ -242,6 +242,7 @@ ends.
 | You see                                                                                                 | Why, and what to do                                                                                                                                                                                                                                                                                                     |
 | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `The probara.* helpers do nothing: nothing was found at Cypress.expose('probara') when the spec ran, …` | Nothing was exposed to the browser: either the config registers no plugin, and without it there is no `probara` task to carry what a helper said ([registration](configuration.md#registration)), or `setupNodeEvents` does not return the config `probaraNodeEvents` returns, so Cypress never hands it to the browser |
+| `Probara reporting is off: Cypress 12 runs a reporter in a Node that cannot send its results. …`        | The Node.js inside Cypress 12 has no `fetch`, so the plugin has to send the results: [register it](configuration.md#registration), or use Cypress 13                                                                                                                                                                    |
 | `The probara.* helpers could not send what they were told: there is no cy chain in this frame`          | A helper ran where there is no `cy` chain (a spec's top-level code, a file outside a Cypress run). Nothing is recorded                                                                                                                                                                                                  |
 | `probara.* could not send what it was told: <reason>`                                                   | The `cy.task('probara', …)` of the call was refused. The test keeps running                                                                                                                                                                                                                                             |
 | `probara.attach() takes { name, path } or { name, body }`                                               | A wrong argument to `probara.attach()`. The call is ignored and the test goes on ([attachments](attachments.md))                                                                                                                                                                                                        |

@@ -122,6 +122,26 @@ describe.each(VITEST_VERSIONS)('quarantine and repeats in $name', (vitest) => {
     TIMEOUT,
   );
 
+  it(
+    'fails a run of quarantined failures whose Snap build had to be sent, and blames nothing else',
+    async () => {
+      const result = await run(
+        { 'cart.test.js': FLAKY },
+        {
+          env: {
+            PROBARA_SNAP: 'true',
+            PROBARA_SNAP_ALLOW_EMPTY: 'true',
+            PROBARA_SNAP_FAIL_ON_UPLOAD_FAILURE: 'true',
+          },
+        },
+      );
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain('its Snap screenshots were not sent');
+      expect(result.stderr).not.toContain('coverage threshold');
+    },
+    TIMEOUT,
+  );
+
   it.each<[string, string, Record<string, string>, string?]>([
     ['another test failed', 'is broken', { 'cart.test.js': FLAKY + BROKEN }],
     ['a test that is not quarantined failed', 'is broken', { 'cart.test.js': BROKEN }],

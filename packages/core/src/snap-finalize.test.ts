@@ -23,8 +23,27 @@ function json(status: number, payload: unknown): Response {
   });
 }
 
-function setup(answer: () => Response, options: Partial<FinalizeSnapOptions> = {}) {
+/** A page of comparisons, each with the screenshot the build holds or none. */
+function comparisons(compared: readonly boolean[], nextCursor: string | null = null): Response {
+  const items = compared.map((held, index) => ({
+    ulid: `diff-${index}`,
+    status: held ? 'added' : 'removed',
+    base: null,
+    compare: held ? { ulid: `shot-${index}` } : null,
+  }));
+  return json(200, { items, nextCursor });
+}
+
+function setup(
+  answer: () => Response,
+  options: Partial<FinalizeSnapOptions> = {},
+  builds: readonly object[] = [],
+  unlisted = false,
+) {
   const requests: { method: string; url: string; body: unknown; key: string | null }[] = [];
+  const lists: string[] = [];
+  let pages: Response[] = [];
+  const listed: string[] = [];
   const lines: string[] = [];
   const logger: Logger = {
     debug: (message) => lines.push(`debug: ${message}`),
@@ -33,9 +52,23 @@ function setup(answer: () => Response, options: Partial<FinalizeSnapOptions> = {
     error: (message) => lines.push(`error: ${message}`),
   };
   const fetchImpl: typeof fetch = (input, init = {}) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (new URL(url).pathname.endsWith('/diffs')) {
+      lists.push(new URL(url).searchParams.get('cursor') ?? '');
+      return Promise.resolve(pages.shift() ?? comparisons([true, true, true]));
+    }
+    if (init.method === 'GET' && new URL(url).pathname.endsWith('/snap/builds')) {
+      const { search, searchParams } = new URL(url);
+      listed.push(search);
+      if (unlisted)
+        return Promise.resolve(json(403, { error: { code: 'forbidden', message: 'no' } }));
+      const page = Number(searchParams.get('page') ?? '1');
+      const items = builds.slice((page - 1) * 200, page * 200);
+      return Promise.resolve(json(200, { items, page, pageSize: 200, total: builds.length }));
+    }
     requests.push({
       method: init.method ?? 'GET',
-      url: typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
+      url,
       body: JSON.parse(init.body as string) as unknown,
       key: new Headers(init.headers).get('idempotency-key'),
     });
@@ -53,6 +86,11 @@ function setup(answer: () => Response, options: Partial<FinalizeSnapOptions> = {
   return {
     finalize,
     requests,
+    lists,
+    listed,
+    answerLists: (...answers: Response[]) => {
+      pages = answers;
+    },
     lines: { all: lines, loud: () => lines.filter((line) => !line.startsWith('debug: ')) },
   };
 }
@@ -76,6 +114,63 @@ describe('finalizeSnapBuildByNonce', () => {
     ]);
   });
 
+  it('counts every screenshot of the build, the ones Probara does not charge too, and none it lost', async () => {
+    const { finalize, lines, lists, answerLists } = setup(
+      () => json(200, { ...BUILD, screenshotCount: 1 }),
+      { nonce: 'run-42' },
+    );
+    answerLists(comparisons([true, false, true], 'next'), comparisons([true]));
+
+    await finalize();
+    await finalize();
+
+    expect(lists).toEqual(['', 'next', '']);
+    expect(lines.loud()).toEqual([
+      `info: Finalized the Snap build #4 (3 screenshots): ${BUILD_URL}`,
+      `info: Finalized the Snap build #4 (3 screenshots): ${BUILD_URL}`,
+    ]);
+  });
+
+  it('goes past the first page of builds', async () => {
+    const many = Array.from({ length: 201 }, (_, index) => ({
+      ...BUILD,
+      number: 201 - index,
+      name: `b${201 - index}`,
+      shardTotal: null,
+    }));
+    const { finalize, listed } = setup(() => json(200, BUILD), { nonce: 'run-42' }, many);
+    expect((await finalize()).builds).toHaveLength(201);
+    expect(listed).toHaveLength(2);
+  });
+
+  it('fails when it cannot list the builds of the nonce, and finalizes none', async () => {
+    const { finalize, lines, requests } = setup(
+      () => json(200, BUILD),
+      { nonce: 'run-42' },
+      [],
+      true,
+    );
+    expect(await finalize()).toMatchObject({
+      status: 'failed',
+      error: { code: 'forbidden', status: 403 },
+    });
+    expect(requests).toEqual([]);
+    expect(lines.loud()).toEqual([
+      expect.stringMatching(
+        /^error: Could not finalize the Snap build: the builds of the nonce could not be listed, and any of them would stay open \(give the name of one to finalize it alone\): /,
+      ),
+    ]);
+  });
+
+  it('is finalized without a count when the screenshots cannot be listed', async () => {
+    const { finalize, lines, answerLists } = setup(() => json(200, BUILD), { nonce: 'run-42' });
+    answerLists(json(403, { error: { code: 'forbidden', message: 'no' } }));
+
+    await expect(finalize()).resolves.toMatchObject({ status: 'finalized' });
+
+    expect(lines.loud()).toEqual([`info: Finalized the Snap build #4: ${BUILD_URL}`]);
+  });
+
   it('names the build, and takes the nonce the CI gives when none is set', async () => {
     const env = { ...ENV, GITLAB_CI: 'true', CI_PIPELINE_ID: '4521' };
     const { finalize, requests } = setup(() => json(200, BUILD), { env, buildName: 'mobile' });
@@ -83,6 +178,53 @@ describe('finalizeSnapBuildByNonce', () => {
     await finalize();
 
     expect(requests.map(({ body }) => body)).toEqual([{ name: 'mobile', ciNonce: '4521' }]);
+
+    const variables = { PROBARA_SNAP_BUILD_NAME: 'desktop', PROBARA_SNAP_NONCE: 'nightly-7' };
+    const named = setup(() => json(200, BUILD), { env: { ...env, ...variables } });
+    await named.finalize();
+    expect(named.requests.map(({ body }) => body)).toEqual([
+      { name: 'desktop', ciNonce: 'nightly-7' },
+    ]);
+  });
+
+  it('finalizes every open build of the nonce without a name, the oldest first', async () => {
+    const answers = [
+      json(200, { ...BUILD, number: 5 }),
+      json(409, { error: { code: 'conflict', message: 'finalize at least one shard' } }),
+    ];
+    const open = { ...BUILD, jobStatus: 'pending', shardTotal: null };
+    const { finalize, requests, listed, lines } = setup(
+      () => answers.shift() ?? json(500, {}),
+      { nonce: 'run-42' },
+      [
+        { ...open, name: 'ui', number: 7 },
+        { ...open, name: 'e2e', number: 6, shardTotal: 3 },
+        { ...open, name: 'web', number: 5 },
+        { ...open, name: 'default', number: 4, jobStatus: 'progress' },
+      ],
+    );
+
+    const summary = await finalize();
+
+    expect(listed).toEqual(['?ciNonce=run-42&pageSize=200']);
+    expect(requests.map(({ body }) => body)).toEqual([
+      { name: 'web', ciNonce: 'run-42' },
+      { name: 'ui', ciNonce: 'run-42' },
+    ]);
+    expect(summary).toMatchObject({
+      status: 'failed',
+      build: { number: 4 },
+      builds: [
+        { name: 'default', number: 4 },
+        { name: 'web', number: 5 },
+      ],
+      error: { status: 409 },
+    });
+    expect(lines.loud()).toEqual([
+      `info: The Snap build #4 was already finalized: ${BUILD_URL}`,
+      `info: Finalized the Snap build #5 "web" (3 screenshots): ${BUILD_URL}`,
+      expect.stringMatching(/^error: Could not finalize the Snap build #7 "ui": .*one shard/),
+    ]);
   });
 
   it('sends nothing without a nonce, saying how to set one', async () => {

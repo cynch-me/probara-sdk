@@ -5,9 +5,17 @@
  */
 export const FILES_KEY = 'probaraFilesDir' as const;
 
+/**
+ * The provided key of the capture defaults of the run, as JSON (`snapDefaults`): the setup file of a browser project
+ * leaves them for `probaraSnap`.
+ */
+export const SNAP_DEFAULTS_KEY = 'probaraSnapDefaults' as const;
+
 declare module 'vitest' {
   interface ProvidedContext {
     /** The folder the worker copies `probara.attach()` files into (see `attachment-files.ts`). */
     probaraFilesDir: string;
+    /** The capture defaults of the run, as JSON. */
+    probaraSnapDefaults: string;
   }
 }

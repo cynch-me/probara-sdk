@@ -494,6 +494,7 @@ describe('the replay an SDK watches as it is recorded', () => {
       capture.subscribe((record) => records.push(record));
       button.click();
       await fetch('https://api.test/orders', { method: 'POST', body: 'question' });
+      await sleep(50);
       await fetch('https://api.test/other', { method: 'POST', body: 'question' });
       await sleep(50);
       const click = records.find((record) => record.stream === 'events');

@@ -2,12 +2,26 @@
  * The setups behind `scenario: <id>` in output and sent blocks. The command comes from the block;
  * a scenario only says what the environment and the fake Probara look like.
  */
+import { execFileSync } from 'node:child_process';
 import type { FakeProbara } from '@probara/test-support/fake-probara';
 
 export interface Scenario {
   /** Merged over the configured job's environment; `undefined` removes a variable. */
   env?: Record<string, string | undefined>;
   setup?: (fake: FakeProbara) => void;
+  /** The job runs in a git checkout, whose commit it builds. */
+  checkout?: boolean;
+}
+
+/** The variables of the job of `scenario` in `dir`, which becomes its checkout when it has one. */
+export function scenarioEnv(scenario: Scenario | undefined, dir: string): Scenario['env'] {
+  if (scenario?.checkout !== true) return scenario?.env;
+  const git = (...args: string[]) =>
+    execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
+  const identity = ['-c', 'user.name=Probara', '-c', 'user.email=docs@probara.test'];
+  git('init', '--quiet', '--initial-branch=main');
+  git(...identity, 'commit', '--quiet', '--allow-empty', '--no-gpg-sign', '-m', 'docs');
+  return { ...scenario.env, GITHUB_SHA: git('rev-parse', 'HEAD') };
 }
 
 /**
@@ -20,7 +34,6 @@ function probaraError(code: string) {
 
 const GITHUB_JOB = {
   GITHUB_ACTIONS: 'true',
-  GITHUB_SHA: '3f2a9c1d5e7b8a6f4c0d2e1b9a8f7c6d5e4b3a21',
   GITHUB_REF_NAME: 'main',
   GITHUB_RUN_ID: '9876',
   GITHUB_RUN_ATTEMPT: '1',
@@ -59,10 +72,11 @@ export const SCENARIOS: Readonly<Record<string, Scenario>> = {
     },
   },
   /** A GitHub Actions job: the commit, the branch and the run the Snap build is created from. */
-  snap: { env: GITHUB_JOB },
+  snap: { env: GITHUB_JOB, checkout: true },
   /** The same job, once the plan's monthly Snap screenshots are used up. */
   'snap-limit': {
     env: GITHUB_JOB,
+    checkout: true,
     setup: (fake) => {
       fake.fail('snapFinalizeShard', {
         status: 409,

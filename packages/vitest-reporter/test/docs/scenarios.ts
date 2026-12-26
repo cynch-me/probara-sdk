@@ -2,6 +2,7 @@
  * The setups behind `scenario: <id>` in output, sent and files blocks. The command comes from the block; a scenario
  * only says what the environment and the fake Probara look like.
  */
+import { execFileSync } from 'node:child_process';
 import {
   startFakeProbara,
   type FakeProbara,
@@ -15,11 +16,24 @@ export interface Scenario {
   /** How the fake Probara starts, such as the members `assignFailedTo` may name. */
   fake?: FakeProbaraOptions;
   setup?: (fake: FakeProbara) => void;
+  /** The job runs in a git checkout, whose commit it builds. */
+  checkout?: boolean;
   /**
    * A `vitest --watch` session: how many runs it makes (2 by default: the first and one re-run), and what happens to
    * Probara between two of them.
    */
   watch?: { runs?: number; between?: (fake: FakeProbara, ended: number) => void };
+}
+
+/** The variables of the job of `scenario` in `dir`, which becomes its checkout when it has one. */
+export function scenarioEnv(scenario: Scenario, dir: string): Scenario['env'] {
+  if (scenario.checkout !== true) return scenario.env;
+  const git = (...args: string[]) =>
+    execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
+  const identity = ['-c', 'user.name=Probara', '-c', 'user.email=docs@probara.test'];
+  git('init', '--quiet', '--initial-branch=main');
+  git(...identity, 'commit', '--quiet', '--allow-empty', '--no-gpg-sign', '-m', 'docs');
+  return { ...scenario.env, GITHUB_SHA: git('rev-parse', 'HEAD') };
 }
 
 /**
@@ -69,6 +83,16 @@ function seedRunWithCases(fake: FakeProbara): void {
 export const SCENARIOS: Readonly<Record<string, Scenario>> = {
   /** A configured job and a Probara that records everything. */
   '': {},
+  /** A GitHub Actions job: the commit, the branch and the run the Snap build is created from. */
+  snap: {
+    checkout: true,
+    env: {
+      GITHUB_ACTIONS: 'true',
+      GITHUB_REF_NAME: 'main',
+      GITHUB_RUN_ID: '9876',
+      GITHUB_RUN_ATTEMPT: '1',
+    },
+  },
   /** A `vitest --watch` session: its first run, and one re-run after a test file is saved. */
   watch: { watch: { runs: 2 } },
   /**

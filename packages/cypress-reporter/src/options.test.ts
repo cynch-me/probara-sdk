@@ -12,6 +12,7 @@ const BOOLEANS = [
   { option: 'keyIncludesFile', variable: 'PROBARA_KEY_INCLUDES_FILE', fallback: true },
   { option: 'captureOutput', variable: 'PROBARA_CAPTURE_OUTPUT', fallback: false },
   { option: 'attachScreenshots', variable: 'PROBARA_ATTACH_SCREENSHOTS', fallback: true },
+  { option: 'snapScreenshots', variable: 'PROBARA_SNAP_SCREENSHOTS', fallback: false },
   { option: 'attachVideos', variable: 'PROBARA_ATTACH_VIDEOS', fallback: false },
   { option: 'browserAsParameter', variable: 'PROBARA_BROWSER_AS_PARAMETER', fallback: true },
   { option: 'runCasesOnly', variable: 'PROBARA_RUN_CASES_ONLY', fallback: false },

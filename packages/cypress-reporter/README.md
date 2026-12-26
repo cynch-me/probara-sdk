@@ -12,7 +12,7 @@
   <a href="https://github.com/cynch-me/probara-sdk/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/cynch-me/probara-sdk/release.yml?branch=main&style=flat-square&label=CI&logo=githubactions&logoColor=white" alt="CI status"></a>
   <a href="https://github.com/cynch-me/probara-sdk/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-5b3fd6?style=flat-square" alt="License: Apache-2.0"></a>
   <img src="https://img.shields.io/badge/node-%3E%3D22.12-5b3fd6?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js 22.12 or later">
-  <img src="https://img.shields.io/badge/cypress-%3E%3D15.10.0-5b3fd6?style=flat-square&logo=cypress&logoColor=white" alt="Cypress 15.10.0 or later">
+  <img src="https://img.shields.io/badge/cypress-%3E%3D12.0.0-5b3fd6?style=flat-square&logo=cypress&logoColor=white" alt="Cypress 12 or later">
 </p>
 
 <p align="center">
@@ -91,8 +91,7 @@ a case owner, masked parameters, categories and known issues, and defects or pub
 ## Requirements
 
 - Node.js 22.12 or later.
-- Cypress 15.10.0 or later: the first version with `Cypress.expose()`, which carries the
-  plugin's settings to the browser ([Cypress versions](docs/upgrade.md#cypress-and-nodejs-versions)).
+- Cypress 12 or later ([Cypress versions](docs/upgrade.md#cypress-and-nodejs-versions)).
 - A Probara app token, created from the **Cypress** card in **Integrations**
   ([get a token](docs/configuration.md#get-a-token)), and the code of the project to report into
   (such as `SHOP`). Reporting from CI needs a paid plan.
@@ -255,7 +254,7 @@ nothing is added and no test fails.
 | [Metadata](docs/metadata.md)                                    | Title, suite, comment, tags, fields, parameters, ignoring an attempt; where helpers work        |
 | [Steps](docs/steps.md)                                          | `probara.step()`: nesting, status, errors, Cypress commands, the steps of a new case            |
 | [Attachments](docs/attachments.md)                              | `probara.attach()`, files of steps, screenshots, video, console output, limits                  |
-| [Probara Snap](docs/snap.md)                                    | `cy.probaraSnap()`: screenshots compared between commits, masking, split specs                  |
+| [Probara Snap](docs/snap.md)                                    | `cy.probaraSnap()`: screenshots compared between commits, masking, viewports, split specs       |
 | [Links](docs/links.md)                                          | `probara.link()`, `probara.issue()` and `issueUrlTemplate`                                      |
 | [Statuses](docs/statuses.md)                                    | How attempts become statuses; `it.skip`, hooks, specs that fail; mapping and filter             |
 | [Specs](docs/specs.md)                                          | `--spec`, `it.only`, retries, specs that cannot run, the spec as a suite                        |

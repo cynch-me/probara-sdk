@@ -1,5 +1,5 @@
 /**
- * Regenerates the committed OpenAPI subset and the API types of `@probara/core`.
+ * Regenerates the committed OpenAPI subset, the API types and the limits of `@probara/core`.
  *
  * Usage: `pnpm --filter @probara/core generate:api [source] [--check]`
  *
@@ -22,6 +22,7 @@ const DEFAULT_SOURCE = 'https://docs.probara.net/openapi/v1.json';
 const OUTPUT_FILES: Record<ApiOutputName, string> = {
   spec: fileURLToPath(new URL('../openapi/probara-api.json', import.meta.url)),
   types: fileURLToPath(new URL('../src/generated/api.ts', import.meta.url)),
+  limits: fileURLToPath(new URL('../src/generated/limits.ts', import.meta.url)),
 };
 
 async function readIfPresent(path: string): Promise<string | undefined> {
@@ -45,6 +46,7 @@ async function main(argv: readonly string[]): Promise<number> {
     const drifted = findDrift(outputs, {
       spec: await readIfPresent(OUTPUT_FILES.spec),
       types: await readIfPresent(OUTPUT_FILES.types),
+      limits: await readIfPresent(OUTPUT_FILES.limits),
     });
     if (drifted.length > 0) {
       const files = drifted.map((name) => `  ${OUTPUT_FILES[name]}`).join('\n');

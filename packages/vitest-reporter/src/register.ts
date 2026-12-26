@@ -7,7 +7,8 @@
  * no Vitest run. A project that cannot be changed degrades with a warning; the run goes on.
  */
 import { extname } from 'node:path';
-import { FILES_KEY } from './files-key.js';
+import type { SnapCaptureDefaults } from '@probara/core';
+import { FILES_KEY, SNAP_DEFAULTS_KEY } from './files-key.js';
 import { CUSTOM_RUNNER_KEY } from './runner-key.js';
 
 /** The part of a Vitest project the registration reads and writes. */
@@ -18,7 +19,10 @@ export interface ProjectLike {
     runner?: string | undefined;
     readonly browser: { readonly enabled: boolean; commands?: Record<string, unknown> | undefined };
   };
-  provide(key: 'probaraCustomRunner' | 'probaraFilesDir', value: string): void;
+  provide(
+    key: 'probaraCustomRunner' | 'probaraFilesDir' | 'probaraSnapDefaults',
+    value: string,
+  ): void;
 }
 
 /** Where the reporter's built files are, and whether this Node imports a TypeScript file as it is. */
@@ -35,6 +39,8 @@ export interface RegistrationOptions {
   browserSetup?: string | undefined;
   /** The browser commands the reporter adds to each browser project, by name (V10: `probaraAttach`). */
   browserCommands?: Record<string, unknown> | undefined;
+  /** The capture options of every `probaraSnap` of the run, provided to the browser projects. */
+  snapDefaults?: SnapCaptureDefaults | undefined;
 }
 
 /** What the registration of one project did. */
@@ -136,6 +142,15 @@ function registerBrowserProject(project: ProjectLike, options: RegistrationOptio
     } catch (error) {
       warnings.push(
         `could not give project "${name}" its attachments folder (${messageOf(error)}): its files are not attached`,
+      );
+    }
+  }
+  if (setup && options.snapDefaults !== undefined) {
+    try {
+      project.provide(SNAP_DEFAULTS_KEY, JSON.stringify(options.snapDefaults));
+    } catch (error) {
+      warnings.push(
+        `could not give project "${name}" the snapDefaults of the run (${messageOf(error)}): its screenshots are taken without them`,
       );
     }
   }

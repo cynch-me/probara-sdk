@@ -6,4 +6,5 @@ export default defineConfig({
   testDir: './tests',
   workers: 1,
   reporter: [['@probara/playwright-reporter']],
+  use: { launchOptions: { args: ['--disable-lcd-text', '--font-render-hinting=none'] } },
 });

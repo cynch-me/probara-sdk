@@ -26,7 +26,10 @@ interface Operation {
 
 const document = JSON.parse(
   readFileSync(new URL('../openapi/probara-api.json', import.meta.url), 'utf8'),
-) as { components: { schemas: Record<string, Schema> } };
+) as {
+  paths: Record<string, Record<string, Operation>>;
+  components: { schemas: Record<string, Schema> };
+};
 
 /** `value` with every reference to a named schema replaced by the schema, a recursive one cut. */
 function resolved(value: unknown, inside: readonly string[] = []): unknown {

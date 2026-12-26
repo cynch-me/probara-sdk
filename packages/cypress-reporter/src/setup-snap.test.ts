@@ -474,7 +474,7 @@ describe('the plugin of a run whose tests call cy.probaraSnap', () => {
       const events = plugin(options);
       const env = reporterEnv(events);
       env.PROBARA_RUN_VERDICT_FILE = file;
-      delete env.PROBARA_COMMIT;
+      fake.fail('snapCreateBuild', { status: 422 });
       const results = [resultOf('Cart pays', 'failed', snapped('cart', 1))];
       const ended = { totalDuration: 1, totalFailed: 1 };
       await expect(run(events, results, undefined, ended)).rejects.toThrow(failure);

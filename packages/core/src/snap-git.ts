@@ -93,13 +93,21 @@ async function askOrigin(context: Context, args: readonly string[]): Promise<str
   return context.git(args, context.cwd, left);
 }
 
-/** Fetches `refs` from origin; retries while another git process holds a `.git/*.lock`. */
+/**
+ * Fetches `refs` from origin; retries while another git process holds a `.git/*.lock`. No fetch
+ * leaves a cleanup of git behind, which would hold the lock the next one needs.
+ */
 async function fetchFromOrigin(
   context: Context,
   options: readonly string[],
   refs: readonly string[],
 ): Promise<boolean> {
-  const args = ['fetch', '--quiet', '--no-tags', ...options, '--end-of-options', 'origin', ...refs];
+  const args = ['fetch', '--quiet', '--no-tags', '--no-auto-gc'].concat(
+    options,
+    '--end-of-options',
+    'origin',
+    refs,
+  );
   for (let attempt = 0; ; attempt += 1) {
     try {
       await askOrigin(context, args);

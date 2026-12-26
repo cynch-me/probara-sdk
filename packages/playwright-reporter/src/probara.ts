@@ -9,6 +9,7 @@ import {
   CASE_ANNOTATION,
   METADATA_CONTENT_TYPE,
   METADATA_NAME,
+  STATUS_ANNOTATION,
   stepTitle,
   type MetadataMessage,
 } from './metadata.js';
@@ -31,6 +32,11 @@ export interface Probara {
   suite(path: string | readonly string[]): Probara;
   /** A comment, written first in the notes of the result, before the error. */
   comment(comment: string): Probara;
+  /**
+   * The status the result is sent with, by its slug in the organization (`'known_issue'`), whatever
+   * the test does: it wins over `statusMapping`. The last call wins.
+   */
+  status(slug: string): Probara;
   /** Leaves this attempt out: it is not reported. */
   ignore(): Probara;
   /**
@@ -92,14 +98,16 @@ export function createProbara(testInfo: () => TestInfo, warn: Warn): Probara {
   }
 
   /**
-   * Hands one message to the reporter: case ids as a `probara_case` annotation (the JUnit import
-   * reads them too), the rest as metadata attachments.
+   * Hands one message to the reporter: case ids as a `probara_case` annotation and the status as a
+   * `probara_status` one (the JUnit import reads them too), the rest as metadata attachments.
    */
   function send(message: MetadataMessage): void {
     const info = current(message.type);
     if (info === undefined) return;
     if (message.type === 'id') {
       info.annotations.push({ type: CASE_ANNOTATION, description: message.value.join(', ') });
+    } else if (message.type === 'status') {
+      info.annotations.push({ type: STATUS_ANNOTATION, description: message.value });
     } else {
       attachMessage(info, message);
     }
@@ -122,6 +130,10 @@ export function createProbara(testInfo: () => TestInfo, warn: Warn): Probara {
     },
     comment(comment) {
       recorder.comment(comment);
+      return probara;
+    },
+    status(slug) {
+      recorder.status(slug);
       return probara;
     },
     ignore() {

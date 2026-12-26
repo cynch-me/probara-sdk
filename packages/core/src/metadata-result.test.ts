@@ -99,6 +99,11 @@ describe('metadataResultFields', () => {
     expect(Object.getPrototypeOf(fields.parameters)).toBe(Object.prototype);
   });
 
+  it('gives the status the test set as its own', () => {
+    const { metadata } = readMetadataMessages([{ type: 'status', value: 'known_issue' }]);
+    expect(metadataResultFields(metadata)).toEqual({ ownStatus: 'known_issue' });
+  });
+
   it('links one case with caseDisplayId, and leaves out what the metadata does not say', () => {
     const { metadata } = readMetadataMessages([]);
     expect(metadataResultFields(metadata, { caseIds: ['PRB-7'] })).toEqual({

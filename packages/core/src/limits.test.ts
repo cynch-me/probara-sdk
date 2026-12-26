@@ -204,6 +204,16 @@ describe('contract limits', () => {
     expect(limits.MAX_CONFIGURATION_NAME_LENGTH).toBe(at(configurations.items, 'name').maxLength);
   });
 
+  it('match the slug of a result status', () => {
+    const catalog =
+      spec.paths['/api/v1/projects/{projectId}/result-statuses']?.['get']?.responses['200']
+        ?.content?.['application/json']?.schema;
+    const slug = at(at(catalog, 'items').items, 'slug');
+    expect(limits.RESULT_STATUS_PATTERN.source).toBe(slug.pattern);
+    expect(limits.MAX_RESULT_STATUS_LENGTH).toBe(slug.maxLength);
+    expect(limits.MAX_RESULT_STATUS_LENGTH).toBe(at(entry, 'status').maxLength);
+  });
+
   it('match every ULID pattern of the published OpenAPI', () => {
     const ulidPatterns = [
       at(reuseRun, 'ulid').pattern,

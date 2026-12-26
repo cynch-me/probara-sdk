@@ -19,7 +19,7 @@ records.
 
 The reporter never sends `blocked` on its own: map a status to it (below) when you need it.
 
-The four statuses are `passed`, `failed`, `skipped` and `blocked`. A result carries the status, the
+A result carries the status, the
 duration and start time Cypress reported, and the error of a failed attempt in its notes, with its
 message and stack and without the terminal's colors.
 
@@ -68,7 +68,8 @@ Probara fail without failing the job ([quarantine](quarantine.md)).
 ## Status mapping and filter
 
 `statusMapping` sends a status as another; `statusFilter` sends no result with the given statuses,
-**after** the mapping. Both take `passed`, `failed`, `skipped` and `blocked`.
+**after** the mapping. Both take the slugs of the statuses of the organization: `passed`, `failed`,
+`skipped`, `blocked`, `invalid`, and [its own](#your-organizations-statuses).
 
 ```json
 { "statusMapping": { "failed": "blocked" }, "statusFilter": ["failed"] }
@@ -105,7 +106,7 @@ Both count in the line the plugin writes once, when the run ends
 `statusFilter` on, the command above still ends with `1`.
 
 As variables: `PROBARA_STATUS_MAPPING=failed=blocked,skipped=passed` and
-`PROBARA_STATUS_FILTER=skipped,blocked`. A value that is not a status, or a status mapped twice, is
+`PROBARA_STATUS_FILTER=skipped,blocked`. A value that cannot be a slug, or a status mapped twice, is
 a configuration problem that turns reporting off
 ([configuration](configuration.md#status-mapping-and-filter)).
 
@@ -118,6 +119,40 @@ Two things to decide with a filter on:
 - **`blocked` is how a failure that is not the test's own looks.** A `beforeEach` that fails is a
   failed result named as a hook; map `failed` to `blocked` to tell those apart from the failures of
   the tests themselves.
+
+## Your organization's statuses
+
+Besides `passed`, `failed`, `skipped`, `blocked` and `invalid`, an organization can have result
+statuses of its own. Each has a slug (`known_issue`) and an outcome: a success, a failure or neither.
+Use the slug wherever a status goes.
+
+**With `statusMapping`**, for every test: `{ failed: 'known_issue' }`, or
+`PROBARA_STATUS_MAPPING=failed=known_issue`. The status on the left can also be Cypress's own, in any
+case, which wins over the one it becomes. With `{ failed: 'blocked', retry: 'flaky' }`, a result
+Cypress calls `retry` is sent as `flaky`. These are the ones it has:
+
+- `pending`: an `it.skip` or a `this.skip()`, or a test that never ran.
+- `retry`: an attempt Cypress is about to run again.
+
+**From a test**, for its own result, whatever Cypress says: it wins over the mapping.
+`probara.status()` sets it:
+
+```js
+it('pays with an expired card', () => {
+  probara.status('known_issue');
+  cy.get('.receipt').should('be.visible');
+});
+```
+
+- The reporter asks Probara for the statuses once per report, and only to send one that is not built
+  in. A slug the organization does not have is named in one warning, with the ones it has, and its
+  results keep their original status.
+- A hidden status is recorded, with a warning.
+- When the statuses cannot be read (a pull request from a fork cannot read them), the results keep
+  their original status, with one warning.
+- What a status means is its outcome, never its name: a result sent as a success, or as neither, has
+  no error in its notes. The exit code does not change, and a quarantined test is excused only when
+  its failure is recorded as a failure.
 
 ## See also
 

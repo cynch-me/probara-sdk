@@ -6,6 +6,7 @@
  */
 import { parseCaseIdList } from './case-ids.js';
 import type { ResultLink } from './links.js';
+import { isStatusSlug } from './result-statuses.js';
 
 /**
  * The annotation (Playwright) or JUnit property that links a test to cases:
@@ -15,6 +16,12 @@ export const CASE_ANNOTATION = 'probara_case';
 
 /** The Playwright annotation of a test that is never repeated: `{ type: 'probara_no_repeat' }`. */
 export const NO_REPEAT_ANNOTATION = 'probara_no_repeat';
+
+/**
+ * The annotation (Playwright), JUnit property or tag (`@probara_status:known_issue`) with the slug of
+ * the status a test sets itself: `{ type: 'probara_status', description: 'known_issue' }`.
+ */
+export const STATUS_ANNOTATION = 'probara_status';
 
 /** A step of a case the report creates, declared with `probara.step()`. */
 export interface CaseStep {
@@ -35,6 +42,7 @@ export type MetadataMessage =
   | { type: 'title'; value: string }
   | { type: 'suite'; value: string[] }
   | { type: 'comment'; value: string }
+  | { type: 'status'; value: string }
   | { type: 'ignore' }
   | { type: 'noRepeat' }
   | { type: 'parameters'; value: Record<string, string> }
@@ -54,6 +62,8 @@ export interface AttemptMetadata {
   suitePath?: string[];
   /** `probara.comment()`: the last call wins. */
   comment?: string;
+  /** `probara.status()`: the slug of the status of the result; the last call wins. */
+  status?: string;
   /** `probara.ignore()`: the attempt is not reported. */
   ignored: boolean;
   /** `probara.noRepeat()`: the test runs once, even when the project does not know it yet. */
@@ -144,6 +154,12 @@ export function applyMetadataMessage(metadata: AttemptMetadata, message: unknown
       const levels = texts(value);
       if (levels === undefined) return false;
       if (levels.length > 0) metadata.suitePath = levels;
+      return true;
+    }
+    case 'status': {
+      const slug = text(value);
+      if (!isStatusSlug(slug)) return false;
+      metadata.status = slug;
       return true;
     }
     case 'ignore':

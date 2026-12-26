@@ -5,8 +5,10 @@ import {
   endOfOutput,
   extractTitlePathCaseIds,
   hasFileExtension,
+  isStatusSlug,
   linkedCaseIds,
   metadataResultFields,
+  nativeStatusField,
   nativeTagsOf,
   type AttachmentInput,
   type RepeatableTest,
@@ -20,6 +22,7 @@ import {
   isMetadataAttachment,
   NO_REPEAT_ANNOTATION,
   readMetadata,
+  STATUS_ANNOTATION,
 } from './metadata.js';
 import { isSnapAttachment } from './snap.js';
 import { translateSteps } from './steps.js';
@@ -78,6 +81,22 @@ function skipNoteOf(annotations: Annotations, status: ResultStatus): string | un
     .map((annotation) => nonBlank(annotation.description))
     .find((description) => description !== undefined);
   return reason === undefined ? undefined : `Skipped: ${reason}`;
+}
+
+/** The status the last `probara_status` annotation sets (`probara.status()` adds one). */
+function ownStatusOf(annotations: Annotations, problems: string[]): string | undefined {
+  let status: string | undefined;
+  for (const { type, description } of annotations) {
+    if (type !== STATUS_ANNOTATION) continue;
+    const slug = nonBlank(description);
+    if (isStatusSlug(slug)) status = slug;
+    else {
+      problems.push(
+        `ignored a ${STATUS_ANNOTATION} annotation that does not hold the slug of a result status, such as known_issue`,
+      );
+    }
+  }
+  return status;
 }
 
 function errorsOf(result: TestResult): TestError[] {
@@ -230,6 +249,7 @@ export function toAttempt(
   const annotations = annotationsOf(test, result);
   const status = statusOf(test, result);
   const { metadata, problems } = readMetadata(result.attachments);
+  const ownStatus = ownStatusOf(annotations, problems);
   const ids = linkedCaseIds(
     [
       ...annotations
@@ -254,11 +274,13 @@ export function toAttempt(
   const input: TestResultInput = {
     identity: titled.identity,
     status,
+    ...(status === 'passed' ? {} : nativeStatusField(result.status)),
     ...metadataResultFields(metadata, {
       caseIds: ids,
       caseSteps,
       nativeTags: nativeTagsOf(tagsOf(test), context.projectCodes),
     }),
+    ...(ownStatus === undefined ? {} : { ownStatus }),
     // The copies of `repeatEach` are more attempts of the same test.
     attempt: (test.repeatEachIndex || 0) * (test.retries + 1) + result.retry + 1,
     file: test.location.file,

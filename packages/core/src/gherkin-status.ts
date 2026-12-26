@@ -4,6 +4,8 @@
  * names) alike.
  */
 import type { ResultStatus } from './api.js';
+import { STATUS_ANNOTATION } from './metadata.js';
+import { isStatusSlug } from './result-statuses.js';
 
 const PASSED: ReadonlySet<unknown> = new Set(['passed', 'PASSED']);
 const FAILED: ReadonlySet<unknown> = new Set(['failed', 'FAILED', 'ambiguous', 'AMBIGUOUS']);
@@ -26,4 +28,41 @@ export function scenarioStatus(statuses: readonly ResultStatus[]): ResultStatus 
   if (statuses.includes('failed')) return 'failed';
   if (statuses.includes('skipped')) return 'skipped';
   return 'passed';
+}
+
+/**
+ * Cucumber's own name of the status of a scenario, in lowercase (`undefined`, `pending`,
+ * `ambiguous`): that of its first step or hook that ended like the scenario; `undefined` when none
+ * has a name.
+ */
+export function nativeScenarioStatus(statuses: readonly unknown[]): string | undefined {
+  const ended = scenarioStatus(statuses.map(cucumberStepStatus));
+  const first = statuses.find((status) => cucumberStepStatus(status) === ended);
+  return typeof first === 'string' ? first.toLowerCase() : undefined;
+}
+
+/**
+ * The status a scenario sets for itself with a `@probara_status:known_issue` tag, among the tags of
+ * the scenario and of what holds it, outermost first: the last one wins. A tag without a slug is a
+ * problem.
+ */
+export function ownStatusOfTags(tags: readonly string[]): {
+  ownStatus?: string;
+  problems: string[];
+} {
+  const prefix = `${STATUS_ANNOTATION}:`;
+  const problems: string[] = [];
+  let ownStatus: string | undefined;
+  for (const tag of tags) {
+    const name = tag.replace(/^@/, '');
+    if (!name.startsWith(prefix)) continue;
+    const slug = name.slice(prefix.length).trim();
+    if (isStatusSlug(slug)) ownStatus = slug;
+    else {
+      problems.push(
+        `ignored the tag "${tag}": it does not name the slug of a result status, such as known_issue`,
+      );
+    }
+  }
+  return { ...(ownStatus === undefined ? {} : { ownStatus }), problems };
 }

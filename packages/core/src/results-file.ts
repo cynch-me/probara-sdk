@@ -39,7 +39,6 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import type { ResultStatus } from './api.js';
 import type { AttachmentInput } from './attachments.js';
 import type {
   ProbaraOptions,
@@ -91,7 +90,7 @@ export interface ResultsFileHeader {
   createMissingCases?: boolean;
   suiteUlid?: string;
   statusMapping?: StatusMapping;
-  statusFilter?: ResultStatus[];
+  statusFilter?: string[];
   assignFailedTo?: string[];
 }
 

@@ -3,7 +3,10 @@ import {
   endOfOutput,
   extractTitlePathCaseIds,
   fanOutByCase,
+  isStatusSlug,
+  nativeStatusField,
   parseCaseIdList,
+  STATUS_ANNOTATION,
   type AttachmentInput,
   type ResultStatus,
   type TestResultInput,
@@ -108,6 +111,7 @@ function failureOf(outcome: JUnitOutcome, context: Context): Execution {
   const output = printedBy(outcome);
   return {
     status: isError ? (context.options.errorStatus ?? 'failed') : 'failed',
+    nativeStatus: isError ? 'error' : 'failure',
     ...(error === undefined ? {} : { error }),
     ...(output === undefined ? {} : { output }),
   };
@@ -140,7 +144,7 @@ function executionsOf(testcase: JUnitTestCase, context: Context): [...Execution[
     ];
   }
   if (outcomes.length === 0 && NOT_RUN.test(testcase.status?.trim() ?? '')) {
-    return [{ status: 'skipped' }];
+    return [{ status: 'skipped', ...nativeStatusField(testcase.status?.trim().toLowerCase()) }];
   }
   const flaky = outcomes.filter(({ kind }) => FLAKY.has(kind));
   return [...flaky.map((outcome) => failureOf(outcome, context)), { status: 'passed' }];
@@ -163,6 +167,22 @@ function attachmentsOf(
   return context.options.attachOutput === true
     ? [...attachments, ...outputAttachments(testcase)]
     : attachments;
+}
+
+/** The status the last `probara_status` property of a testcase sets. */
+function ownStatusOf(testcase: JUnitTestCase, label: string, context: Context): string | undefined {
+  let status: string | undefined;
+  for (const { name, value } of testcase.properties) {
+    if (name !== STATUS_ANNOTATION) continue;
+    const slug = value.trim();
+    if (isStatusSlug(slug)) status = slug;
+    else {
+      context.warnings.push(
+        `${context.options.filePath}: ignored the ${STATUS_ANNOTATION} property of "${label}": it is not the slug of a result status, such as known_issue`,
+      );
+    }
+  }
+  return status;
 }
 
 /** Whether core drops the segment: nothing but whitespace and control characters. */
@@ -214,6 +234,7 @@ function convertTestCase(
 
   const label = [...(parts.file === undefined ? [] : [parts.file]), ...titlePath].join(' > ');
   const attachments = attachmentsOf(testcase, label, context);
+  const ownStatus = ownStatusOf(testcase, label, context);
   const startedAt = startedAtOf(context.mapping, testcase, suite, context.document);
   const file = [testcase.file, suite.attributes.file].find((path) => path?.trim());
   const line =
@@ -236,6 +257,8 @@ function convertTestCase(
       identity,
       ...(printed === undefined || index !== main ? {} : { output: printed }),
       ...execution,
+      // The test said it of how it ended, not of a run that failed before.
+      ...(ownStatus === undefined || index !== executions.length - 1 ? {} : { ownStatus }),
       ...(executions.length === 1 ? {} : { attempt: index + 1 }),
       ...(file === undefined || parts.file !== undefined ? {} : { file: file.trim() }),
       ...(line === undefined ? {} : { line }),

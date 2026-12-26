@@ -22,6 +22,7 @@ import {
   MAX_STEP_TEXT_LENGTH,
   MAX_STEPS_PER_RESULT,
 } from './limits.js';
+import { isResultStatus } from './result-statuses.js';
 import { stripAnsi, toMultiline, toSingleLine, truncate } from './text.js';
 
 /** An error of a test: a message, or a message and a stack (the stack usually repeats it). */
@@ -202,7 +203,7 @@ export interface StepConversion {
 }
 
 const INVALID_STEP =
-  'Dropped a step without an action or a status (passed, failed, skipped, blocked), and its sub-steps';
+  'Dropped a step without an action or a status (passed, failed, skipped, blocked, invalid), and its sub-steps';
 const STEP_KEYWORDS: ReadonlySet<string> = new Set(['Given', 'When', 'Then', 'And', 'But', '*']);
 const INVALID_KEYWORD = 'Ignored a step keyword that is not Given, When, Then, And, But or *';
 
@@ -235,7 +236,7 @@ export function toSteps(raw: unknown, warnings: string[]): StepConversion {
       const action =
         isRecord(item) && typeof item.action === 'string' ? toMultiline(item.action).trim() : '';
       const status = isRecord(item) ? item.status : undefined;
-      if (!isRecord(item) || action === '' || !isStatus(status)) {
+      if (!isRecord(item) || action === '' || !isResultStatus(status)) {
         warnOnce(warnings, INVALID_STEP);
         orphan(item);
         continue;
@@ -294,10 +295,6 @@ export function toSteps(raw: unknown, warnings: string[]): StepConversion {
 
   const steps = visit(raw, 1);
   return steps.length === 0 ? { stepAttachments } : { steps, stepAttachments };
-}
-
-function isStatus(value: unknown): value is ResultStatus {
-  return value === 'passed' || value === 'failed' || value === 'skipped' || value === 'blocked';
 }
 
 function caseTags(raw: unknown, warnings: string[]): string[] | undefined {

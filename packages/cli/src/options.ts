@@ -674,7 +674,8 @@ export const OPTIONS: readonly OptionSpec[] = [
     value: '<from=to>',
     core: 'statusMapping',
     env: 'PROBARA_STATUS_MAPPING',
-    description: 'Send the results of one status with another, such as failed=blocked',
+    description:
+      'Send the results of a status, or of a word of the report such as error, with the slug of another, such as failed=known_issue',
     commands: IMPORTS,
   },
   {
@@ -683,7 +684,7 @@ export const OPTIONS: readonly OptionSpec[] = [
     value: '<status>',
     core: 'statusFilter',
     env: 'PROBARA_STATUS_FILTER',
-    description: 'Send no result with this status, after --status-mapping',
+    description: 'Send no result with this status (its slug), after --status-mapping',
     commands: IMPORTS,
   },
   {
@@ -1533,8 +1534,8 @@ export function stringOf(
 }
 
 /**
- * `--status-mapping` pairs (`failed=blocked`) as core's status mapping, in any case. Unknown
- * statuses are left to core, which reports them like the variable's.
+ * `--status-mapping` pairs (`failed=known_issue`) as core's status mapping, in any case. What is no
+ * status is left to core, which reports them like the variable's.
  *
  * @throws UsageError on a value that is not a pair, or a status mapped twice.
  */
@@ -1546,7 +1547,7 @@ function statusMappingOf(pairs: readonly string[], command: CommandName): Record
     const [from, to] = parts;
     if (parts.length !== 2 || from === undefined || to === undefined || from === '' || to === '') {
       throw new UsageError(
-        '--status-mapping takes <status>=<status> pairs, such as failed=blocked',
+        '--status-mapping takes <status>=<slug> pairs, such as failed=known_issue',
         `probara ${command}`,
       );
     }

@@ -8,7 +8,10 @@ import { isAbsolute, relative, resolve, sep } from 'node:path';
 import {
   cucumberStepStatus,
   isStepKeyword,
+  nativeScenarioStatus,
+  nativeStatusField,
   nativeTagsOf,
+  ownStatusOfTags,
   parseCaseDisplayId,
   scenarioStatus,
   tableText,
@@ -345,6 +348,8 @@ export function toAttempt(attempt: CucumberAttempt, context: AttemptContext): At
   const pickleSteps = new Map(pickle.steps.map((step) => [step.id, step]));
   const converted: ConvertedStep[] = [];
   const hookErrors: string[] = [];
+  /** Cucumber's statuses of the steps and of the failed hooks: what the scenario's comes from. */
+  const nativeStatuses: string[] = [];
   let hookNanoseconds = 0;
   const resultAttachments: AttachmentInput[] = [];
 
@@ -359,6 +364,7 @@ export function toAttempt(attempt: CucumberAttempt, context: AttemptContext): At
       resultAttachments.push(...attachments.map(fileOf));
       if (cucumberStepStatus(result.status) === 'failed') {
         hookErrors.push(errorOf(result, 'failed') ?? HOOK_FAILED);
+        nativeStatuses.push(result.status);
       }
       continue;
     }
@@ -367,6 +373,7 @@ export function toAttempt(attempt: CucumberAttempt, context: AttemptContext): At
     const gherkinId = pickleStep.astNodeIds[0] ?? '';
     const keyword = steps.get(gherkinId)?.keyword.trim() ?? '';
     const status = cucumberStepStatus(result.status);
+    nativeStatuses.push(result.status);
     const error = errorOf(result, status);
     const data = dataOf(pickleStep.argument);
     const nanoseconds = nanosecondsOf(result.duration);
@@ -412,16 +419,18 @@ export function toAttempt(attempt: CucumberAttempt, context: AttemptContext): At
 
   const caseIds = caseIdsOf(scenario, problems);
   const [onlyCaseId] = caseIds;
-  const tags = nativeTagsOf(
-    (pickle.tags ?? []).map((tag) => tag.name),
-    context.projectCodes ?? [],
-  );
+  const pickleTags = (pickle.tags ?? []).map((tag) => tag.name);
+  const tags = nativeTagsOf(pickleTags, context.projectCodes ?? []);
+  const { ownStatus, problems: tagProblems } = ownStatusOfTags(pickleTags);
+  problems.push(...tagProblems);
   const parameters = parametersOf(scenario, pickle.astNodeIds[1]);
   const ruleName = rule?.name.trim() ?? '';
   return {
     input: {
       identity: { file: path, titlePath: [featureName, name] },
       status,
+      ...nativeStatusField(nativeScenarioStatus(nativeStatuses)),
+      ...(ownStatus === undefined ? {} : { ownStatus }),
       title: name,
       suitePath: [
         ...path.split('/').slice(0, -1),

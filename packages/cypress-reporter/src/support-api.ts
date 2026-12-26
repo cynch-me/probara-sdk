@@ -136,6 +136,11 @@ export interface Probara {
   suite(path: string | readonly string[]): Probara;
   /** A comment, written first in the notes of the result, before the error. */
   comment(comment: string): Probara;
+  /**
+   * The status the result is sent with, by its slug in the organization (`'known_issue'`), whatever
+   * the test does: it wins over `statusMapping`. The last call wins.
+   */
+  status(slug: string): Probara;
   /** Leaves this attempt out: it is not reported. */
   ignore(): Probara;
   /**
@@ -473,6 +478,12 @@ export function createProbara(
     comment(comment) {
       guarded('comment', () => {
         recorder.comment(comment);
+      });
+      return probara;
+    },
+    status(slug) {
+      guarded('status', () => {
+        recorder.status(slug);
       });
       return probara;
     },

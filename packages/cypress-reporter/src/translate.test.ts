@@ -235,3 +235,21 @@ describe('testIdOf', () => {
     expect(testIdOf(FILE, attempt({ suiteTitles: ['Checkout'] }))).not.toBe(first);
   });
 });
+
+describe('toResultInput with the statuses of an organization', () => {
+  it("names Cypress's own status of a pending test and of a retried attempt, for statusMapping", () => {
+    const nativeOf = (outcome: CypressAttempt['outcome']) =>
+      toResultInput(FILE, attempt({ outcome }), withFile).nativeStatus;
+    expect(nativeOf('pending')).toBe('pending');
+    expect(nativeOf('retry')).toBe('retry');
+    expect(nativeOf('pass')).toBeUndefined();
+    expect(nativeOf('fail')).toBeUndefined();
+  });
+
+  it('takes the status of probara.status(), and keeps how Cypress ended the test', () => {
+    const details = detailsOfMessages([{ type: 'status', value: 'known_issue' }]);
+    expect(
+      toResultInput(FILE, attempt({ outcome: 'fail' }), withFile, undefined, details),
+    ).toMatchObject({ status: 'failed', ownStatus: 'known_issue' });
+  });
+});

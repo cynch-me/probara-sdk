@@ -1165,36 +1165,62 @@ describe('resolveConfig', () => {
       const problem = (variable: string, value: string) =>
         problemsOf({}, { ...credentials, [variable]: value });
       const mapping =
-        'PROBARA_STATUS_MAPPING must be a comma-separated list of <status>=<status> (statuses: passed, failed, skipped, blocked)';
-      for (const value of ['failed', 'failed=', 'failed=nope', 'timedOut=failed', 'a=b=c']) {
+        'PROBARA_STATUS_MAPPING must be a comma-separated list of <status>=<slug>, each slug one of a result status, such as failed=known_issue';
+      for (const value of ['failed', 'failed=', 'failed=known issue', '1st=failed', 'a=b=c']) {
         expect(problem('PROBARA_STATUS_MAPPING', value)).toEqual([mapping]);
       }
       expect(problem('PROBARA_STATUS_MAPPING', 'failed=blocked, FAILED=passed')).toEqual([
         'PROBARA_STATUS_MAPPING maps a status twice',
       ]);
-      expect(problem('PROBARA_STATUS_FILTER', 'passed, flaky')).toEqual([
-        'PROBARA_STATUS_FILTER holds a value that is not a status (passed, failed, skipped, blocked)',
+      expect(problem('PROBARA_STATUS_FILTER', 'passed, known issue')).toEqual([
+        'PROBARA_STATUS_FILTER holds a value that is not the slug of a result status, such as skipped or known_issue',
       ]);
-      expect(problem('PROBARA_STATUS_FILTER', `passed,${TOKEN}`).join()).not.toContain(TOKEN);
+      expect(problem('PROBARA_STATUS_FILTER', `passed,${TOKEN}!`).join()).not.toContain(TOKEN);
     });
 
     it('reports status mapping and filter options of the wrong shape instead of throwing', () => {
       const wrong = (options: unknown) => problemsOf(options as ProbaraOptions);
       const mapping =
-        'statusMapping must map statuses to statuses (passed, failed, skipped, blocked)';
-      const filter = 'statusFilter must be a list of statuses (passed, failed, skipped, blocked)';
+        "statusMapping must map statuses to the slugs of result statuses, such as { failed: 'known_issue' }";
+      const filter =
+        "statusFilter must be a list of slugs of result statuses, such as ['skipped', 'known_issue']";
       for (const statusMapping of [
         'failed=blocked',
         ['failed'],
         null,
-        { failed: 'nope' },
-        { timedOut: 'failed' },
+        { failed: 'Known issue' },
+        { failed: 'BLOCKED' },
+        { failed: 'a'.repeat(41) },
+        { failed: 1 },
+        { 'timed out': 'failed' },
       ]) {
         expect(wrong({ statusMapping })).toEqual([mapping]);
       }
-      for (const statusFilter of ['passed', [1], ['flaky'], null]) {
+      expect(wrong({ statusMapping: { timedOut: 'failed', timedout: 'blocked' } })).toEqual([
+        'statusMapping maps a status twice',
+      ]);
+      for (const statusFilter of ['passed', [1], ['Known issue'], null]) {
         expect(wrong({ statusFilter })).toEqual([filter]);
       }
+    });
+
+    it('takes any slug, and the native statuses of a framework in any case', () => {
+      const env = {
+        ...credentials,
+        PROBARA_STATUS_MAPPING: 'timedOut=timeout,invalid=known-issue',
+        PROBARA_STATUS_FILTER: 'known-issue',
+      };
+      const resolved = {
+        statusMapping: { timedout: 'timeout', invalid: 'known-issue' },
+        statusFilter: ['known-issue'],
+      };
+      expect(configOf({}, env)).toMatchObject(resolved);
+      expect(
+        configOf({
+          statusMapping: { timedOut: 'timeout', invalid: 'known-issue' },
+          statusFilter: ['known-issue'],
+        }),
+      ).toMatchObject(resolved);
     });
 
     it('never echoes the token in a reason, problem or warning', () => {
@@ -1369,6 +1395,19 @@ describe('applyStatusRules', () => {
     expect(applyStatusRules('skipped', rules)).toEqual({ status: 'passed', filtered: true });
     expect(applyStatusRules('passed', rules)).toEqual({ status: 'passed', filtered: true });
     expect(applyStatusRules('blocked', rules)).toEqual({ status: 'blocked', filtered: false });
+  });
+
+  it('takes the status of the test, else the mapping of the native status, else of the generic one', () => {
+    const mapping = { failed: 'blocked', timedout: 'timeout', passed: 'verified' };
+    const of = (native: { nativeStatus?: string; ownStatus?: string }) =>
+      applyStatusRules('failed', { statusMapping: mapping, statusFilter: ['timeout'] }, native);
+    expect(of({ nativeStatus: 'timedOut' })).toEqual({ status: 'timeout', filtered: true });
+    expect(of({ nativeStatus: 'crashed' })).toEqual({ status: 'blocked', filtered: false });
+    expect(of({ nativeStatus: 'passed' })).toEqual({ status: 'blocked', filtered: false });
+    expect(of({ nativeStatus: 'timedOut', ownStatus: 'known_issue' })).toEqual({
+      status: 'known_issue',
+      filtered: false,
+    });
   });
 
   it('keeps every status as it is without rules', () => {

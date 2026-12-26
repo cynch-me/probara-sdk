@@ -73,10 +73,8 @@ const FAILED_KEYS = [
   `${THROWS} > An uncaught error was detected outside of a test`,
 ];
 
-type Status = 'passed' | 'failed' | 'skipped' | 'blocked';
-
 /** `<automation key> | <case display id or ->` → the status of each attempt, in the order sent. */
-export type Entries = Record<string, Status[]>;
+export type Entries = Record<string, string[]>;
 
 /** The entries of every report, grouped by key and case, attempts in the order they were sent. */
 function entriesOf(fake: FakeProbara): Entries {

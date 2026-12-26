@@ -137,7 +137,7 @@ describe('toReportEntry steps', () => {
     });
     expect(entry.steps).toEqual([{ action: 'kept', status: 'passed' }]);
     expect(warnings).toEqual([
-      'Dropped a step without an action or a status (passed, failed, skipped, blocked), and its sub-steps',
+      'Dropped a step without an action or a status (passed, failed, skipped, blocked, invalid), and its sub-steps',
       'Ignored a step durationMs that is not a finite number',
     ]);
   });

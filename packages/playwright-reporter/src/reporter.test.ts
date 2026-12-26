@@ -373,6 +373,34 @@ describe('ProbaraPlaywrightReporter reporting a run', () => {
     );
   });
 
+  it("maps Playwright's own statuses, and lets the status of the test win", async () => {
+    await fake.close();
+    fake = await startFakeProbara({
+      token: TOKEN,
+      statuses: [
+        { slug: 'environment', outcome: 'none' },
+        { slug: 'known_issue', outcome: 'none' },
+      ],
+    });
+    const { reporter } = start({ statusMapping: { timedOut: 'environment', failed: 'blocked' } });
+    const fails = (title: string, result: Parameters<typeof fakeResult>[0]) => {
+      reporter.onTestEnd(fakeTest({ titles: [title] }), fakeResult(result));
+    };
+    fails('times out', { status: 'timedOut' });
+    fails('fails', { status: 'failed' });
+    fails('is known', {
+      status: 'timedOut',
+      annotations: [{ type: 'probara_status', description: 'known_issue' }],
+    });
+    await reporter.onEnd();
+
+    expect(fake.reports()[0]?.results.map((entry) => entry.status)).toEqual([
+      'environment',
+      'blocked',
+      'known_issue',
+    ]);
+  });
+
   it('logs the counts of what it handed over, then core logs the run link', async () => {
     const { reporter, log } = start();
     const flaky = fakeTest({ titles: ['is flaky'] });

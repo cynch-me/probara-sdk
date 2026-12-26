@@ -37,6 +37,7 @@ export {
   CASE_ANNOTATION,
   emptyMetadata,
   readMetadataMessages,
+  STATUS_ANNOTATION,
   type AttemptMetadata,
   type CaseStep,
   type MetadataLink,

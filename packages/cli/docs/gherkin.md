@@ -160,6 +160,8 @@ These rules say what a result shows:
   or undefined did not run: `skipped`.
 - A scenario fails when a step or a `Before` or `After` hook failed; it is skipped when a step did
   not run; otherwise it passes.
+- A `@probara_status:known_issue` tag on the scenario, or on what holds it, sends its result with that
+  status of your organization ([status mapping](configuration.md#status-mapping-and-filter)).
 - The error of a failed step is sent with the result. An ambiguous step has no message in Cucumber's
   report, so it says that more than one step definition matches it.
 - Durations come in nanoseconds in the report and are sent in milliseconds.

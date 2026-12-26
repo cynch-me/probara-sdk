@@ -3,7 +3,6 @@
  * what it hands to core for its `Sending N results` line, warning once per problem, and logging its
  * own errors without the token.
  */
-import type { ResultStatus } from './api.js';
 import { parseCaseDisplayId } from './case-ids.js';
 import {
   applyStatusRules,
@@ -146,13 +145,13 @@ export interface AdapterSession {
   countIgnored(): void;
   /**
    * Counts a result handed to `addResult` as core sends it: mapped by `statusMapping`, left out by
-   * `statusFilter`, or dropped as linked only to cases of unlisted projects. `test` identifies its
+   * `statusFilter` (a slug the organization does not have counts as asked for), or dropped as linked only to cases of unlisted projects. `test` identifies its
    * test, so the attempts of one test count as one test.
    */
   count(input: TestResultInput, test: unknown): void;
   /**
-   * `Sending 3 results of 2 tests (1 passed, 1 failed, 1 skipped, 0 blocked)`, then what was left
-   * out; `undefined` when nothing was counted. Log it at info before `complete()`, and only while
+   * `Sending 3 results of 2 tests (1 passed, 1 failed, 1 skipped, 0 blocked)`, any other status
+   * after them, then what was left out; `undefined` when nothing was counted. Log it at info before `complete()`, and only while
    * the reporter is `enabled` (core logs the results file it writes instead).
    */
   summaryLine(): string | undefined;
@@ -168,7 +167,12 @@ export function createAdapterSession(options: AdapterSessionOptions = {}): Adapt
   const projectCodes = options.projectCodes ?? [];
   const warned = new Set<string>();
   const tests = new Set<unknown>();
-  const counts: Record<ResultStatus, number> = { passed: 0, failed: 0, skipped: 0, blocked: 0 };
+  const counts = new Map([
+    ['passed', 0],
+    ['failed', 0],
+    ['skipped', 0],
+    ['blocked', 0],
+  ]);
   let filtered = 0;
   let ignored = 0;
   let dropped = 0;
@@ -186,24 +190,24 @@ export function createAdapterSession(options: AdapterSessionOptions = {}): Adapt
       ignored += 1;
     },
     count(input, test) {
-      const { status, filtered: left } = applyStatusRules(input.status, rules);
+      const { status, filtered: left } = applyStatusRules(input.status, rules, input);
       if (left) filtered += 1;
       else if (linksOnlyUnlistedProjects(input, projectCodes)) dropped += 1;
       else {
         tests.add(test);
-        counts[status] += 1;
+        counts.set(status, (counts.get(status) ?? 0) + 1);
       }
     },
     summaryLine() {
-      const { passed, failed, skipped, blocked } = counts;
-      const results = passed + failed + skipped + blocked;
+      const results = [...counts.values()].reduce((total, count) => total + count, 0);
+      const statuses = [...counts].map(([status, count]) => `${count} ${status}`).join(', ');
       if (results + filtered + ignored + dropped === 0) return undefined;
       const left = [
         ...(filtered === 0 ? [] : [`; ${filtered} left out by statusFilter`]),
         ...(ignored === 0 ? [] : [`; ${ignored} ignored with probara.ignore()`]),
         ...(dropped === 0 ? [] : [`; ${dropped} linked only to cases of unlisted projects`]),
       ].join('');
-      return `Sending ${plural(results, 'result')} of ${plural(tests.size, 'test')} (${passed} passed, ${failed} failed, ${skipped} skipped, ${blocked} blocked)${left}`;
+      return `Sending ${plural(results, 'result')} of ${plural(tests.size, 'test')} (${statuses})${left}`;
     },
   };
 }

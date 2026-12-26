@@ -9,6 +9,9 @@ import { isAbsolute, posix, relative, sep } from 'node:path';
 import {
   cucumberStepStatus,
   isStepKeyword,
+  nativeScenarioStatus,
+  nativeStatusField,
+  ownStatusOfTags,
   scenarioStatus,
   tableText,
   type ResultStatus,
@@ -197,6 +200,11 @@ function convertStep(step: Json): ConvertedStep {
   };
 }
 
+/** The status of a step or hook, as Cucumber names it. */
+function ownNameOfStatus({ result }: Json): unknown {
+  return isRecord(result) ? result.status : undefined;
+}
+
 /** The hooks of a scenario: its hidden steps, then its `before` and `after` hooks. */
 function hooksOf(element: Json): Json[] {
   const steps = recordsOf(element.steps);
@@ -339,6 +347,14 @@ export async function resultsOfCucumber(
         ...[...background, ...own].map((converted) => converted.status),
         ...Array.from({ length: hookFailures }, (): ResultStatus => 'failed'),
       ]);
+      const native = nativeScenarioStatus([
+        ...scenarioSteps.filter((step) => step.hidden !== true).map(ownNameOfStatus),
+        ...hooks.map(ownNameOfStatus).filter((one) => cucumberStepStatus(one) === 'failed'),
+      ]);
+      const { ownStatus, problems } = ownStatusOfTags(
+        recordsOf(element.tags).flatMap(({ name }) => (typeof name === 'string' ? [name] : [])),
+      );
+      reading.warnings.push(...problems);
       const nanoseconds =
         [...background, ...own].reduce((sum, converted) => sum + converted.nanoseconds, 0) +
         hooks.reduce(
@@ -356,6 +372,8 @@ export async function resultsOfCucumber(
           titlePath: [featureTitle, match === undefined ? elementName : match.scenario.name],
         },
         status,
+        ...nativeStatusField(native),
+        ...(ownStatus === undefined ? {} : { ownStatus }),
         ...(line === undefined ? {} : { line }),
         title: match === undefined ? elementName : match.scenario.name,
         suitePath: [

@@ -142,6 +142,21 @@ describe('createAdapterSession', () => {
     );
   });
 
+  it('counts the other statuses after the usual ones, by their slug', () => {
+    const session = createAdapterSession({
+      statusRules: { statusMapping: { skipped: 'invalid', timedout: 'timeout' }, statusFilter: [] },
+    });
+    session.count(result('failed'), 1);
+    session.count(result('skipped'), 2);
+    session.count({ ...result('failed'), nativeStatus: 'timedOut' }, 3);
+    session.count({ ...result('failed'), ownStatus: 'known_issue' }, 4);
+    session.count({ ...result('passed'), ownStatus: 'known_issue' }, 5);
+
+    expect(session.summaryLine()).toBe(
+      'Sending 5 results of 5 tests (0 passed, 1 failed, 0 skipped, 0 blocked, 1 invalid, 1 timeout, 2 known_issue)',
+    );
+  });
+
   it('writes one result and one test in the singular, and nothing when nothing was counted', () => {
     const session = createAdapterSession();
     expect(session.summaryLine()).toBeUndefined();

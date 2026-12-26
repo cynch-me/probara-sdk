@@ -517,3 +517,53 @@ describe('toAttempt: attachments and case links', () => {
     expect(input?.caseDisplayIds).toBeUndefined();
   });
 });
+
+describe('toAttempt with the statuses of an organization', () => {
+  /** An attempt whose pickle has these tags: its own, its Rule's and its Feature's. */
+  function taggedAttempt(spec: Spec, tags: string[]): CucumberAttempt {
+    const attempt = attemptOf(spec);
+    return { ...attempt, pickle: { ...attempt.pickle, tags: tags.map((name) => ({ name })) } };
+  }
+
+  it("names Cucumber's own status of a scenario, for statusMapping", () => {
+    const nativeOf = (...statuses: string[]) =>
+      toAttempt(
+        attemptOf({ steps: statuses.map((status) => ({ text: 'a step', status })) }),
+        context,
+      ).input?.nativeStatus;
+    expect(nativeOf('PASSED', 'UNDEFINED', 'SKIPPED')).toBe('undefined');
+    expect(nativeOf('PENDING', 'SKIPPED')).toBe('pending');
+    expect(nativeOf('AMBIGUOUS', 'SKIPPED')).toBe('ambiguous');
+    expect(nativeOf('PASSED')).toBeUndefined();
+    expect(nativeOf('FAILED')).toBeUndefined();
+    expect(nativeOf('SKIPPED')).toBeUndefined();
+  });
+
+  it('takes the status of a @probara_status tag: the closest to the scenario wins', () => {
+    const { input, problems } = toAttempt(
+      taggedAttempt({ steps: [{ text: 'a step', status: 'FAILED' }] }, [
+        '@probara_status:flaky',
+        '@smoke',
+        '@probara_status:known_issue',
+      ]),
+      context,
+    );
+    expect(input).toMatchObject({
+      status: 'failed',
+      ownStatus: 'known_issue',
+      case: { tags: ['smoke'] },
+    });
+    expect(problems).toEqual([]);
+  });
+
+  it('ignores a @probara_status tag without a slug, and says so', () => {
+    const { input, problems } = toAttempt(
+      taggedAttempt({ steps: [{ text: 'a step' }] }, ['@probara_status:Known']),
+      context,
+    );
+    expect(input).not.toHaveProperty('ownStatus');
+    expect(problems).toEqual([
+      'ignored the tag "@probara_status:Known": it does not name the slug of a result status, such as known_issue',
+    ]);
+  });
+});

@@ -1297,6 +1297,45 @@ describe('Vis recording links', () => {
   });
 });
 
+describe('listResultStatuses', () => {
+  const items = [
+    {
+      slug: 'known_issue',
+      name: 'Known issue',
+      outcome: 'none',
+      icon: 'bug',
+      color: 'amber',
+      visible: true,
+      builtIn: false,
+    },
+  ];
+  const read = async (body: unknown) => {
+    const urls: string[] = [];
+    const client = createClient({
+      baseUrl: 'https://app.probara.test',
+      apiToken: 'probara_live_x',
+      maxRetries: 0,
+      fetch: (url, init) => {
+        urls.push(`${init?.method ?? 'GET'} ${url as string}`);
+        return Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+      },
+    });
+    return { urls, catalog: await client.listResultStatuses('SHOP') };
+  };
+
+  it('reads the statuses of the organization of a project', async () => {
+    const { urls, catalog } = await read({ items });
+    expect(urls).toEqual(['GET https://app.probara.test/api/v1/projects/SHOP/result-statuses']);
+    expect(catalog.items).toEqual(items);
+  });
+
+  it('rejects an answer whose statuses have no outcome it knows', async () => {
+    await expect(read({ items: [{ ...items[0], outcome: 'maybe' }] })).rejects.toMatchObject({
+      code: 'invalid_response',
+    });
+  });
+});
+
 describe('createIdempotencyKey', () => {
   it('returns a fresh valid key on each call', () => {
     const first = createIdempotencyKey();

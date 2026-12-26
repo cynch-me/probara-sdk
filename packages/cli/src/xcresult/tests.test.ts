@@ -73,6 +73,21 @@ describe('readXcresultTests', () => {
     expect(outsideFailures).toEqual([]);
   });
 
+  it("names Xcode's own result of a test, for the status mapping", () => {
+    const { results } = read('Failed', [
+      suite('CartTests', 'Failed', [
+        testCase('testKnown()', 'Expected Failure'),
+        testCase('testOdd()', 'unknown'),
+        testCase('testPays()', 'Failed'),
+      ]),
+    ]);
+    expect(results.map(({ status, nativeStatus }) => [status, nativeStatus])).toEqual([
+      ['passed', 'expected_failure'],
+      ['blocked', 'unknown'],
+      ['failed', undefined],
+    ]);
+  });
+
   it('reports each repetition, and counts the last one', () => {
     const { results, finals } = read('Passed', [
       suite('CartTests', 'Passed', [

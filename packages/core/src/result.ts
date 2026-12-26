@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import type { ReportResultEntry, ResultStatus } from './api.js';
+import type { ReportResultEntry, ResultStatus, StatusOutcome } from './api.js';
 import type { AttachmentInput } from './attachments.js';
 import type { OwnersOf } from './codeowners.js';
 import {
@@ -21,6 +21,7 @@ import {
   MAX_SUITE_SEGMENT_LENGTH,
   MAX_TITLE_LENGTH,
 } from './limits.js';
+import { isResultStatus, isStatusSlug, outcomeOf } from './result-statuses.js';
 import {
   errorParts,
   toCase,
@@ -47,7 +48,15 @@ export {
 /** One finished test, as an adapter hands it to core. */
 export interface TestResultInput {
   identity: TestIdentity;
+  /** How the test ended, before `statusMapping`: what it is sent with when nothing else applies. */
   status: ResultStatus;
+  /**
+   * The framework's own name of the status, when it is another one (`timedOut`): `statusMapping`
+   * looks it up, ignoring case, before `status` (see `nativeStatusField`).
+   */
+  nativeStatus?: string;
+  /** The slug the test set itself (`probara.status()`): it wins over `statusMapping`. */
+  ownStatus?: string;
   /** Explicit case link such as `PRB-12`; authoritative on the server. */
   caseDisplayId?: string;
   /**
@@ -74,8 +83,8 @@ export interface TestResultInput {
    */
   error?: TestError | readonly TestError[] | null;
   /**
-   * What the test printed. Sent only for a failed or blocked result, and only its last 16,000
-   * characters.
+   * What the test printed. Sent only for a result whose status is a failure, and only its last
+   * 16,000 characters.
    */
   output?: string;
   /**
@@ -137,6 +146,12 @@ export interface ReportEntryContext {
   repositoryRoot?: string;
   /** The code owners of a file of the repository; none by default. */
   ownersOf?: OwnersOf;
+  /**
+   * The status to send instead of the result's own (see `applyStatusRules`). Its outcome decides
+   * whether the error and the output are sent; it can be left out while it is not known, and is
+   * then that of a built-in status, else that of the result's own.
+   */
+  sentAs?: { readonly status: string; readonly outcome?: StatusOutcome | undefined };
 }
 
 export interface ReportEntryConversion {
@@ -151,14 +166,8 @@ export interface ReportEntryConversion {
   stepAttachments?: StepAttachments[];
 }
 
-/** Every status a result can have, in the order messages list them. */
-export const RESULT_STATUSES: readonly ResultStatus[] = ['passed', 'failed', 'skipped', 'blocked'];
 const SUITE_LEVEL_SEPARATOR = ' > ';
 const NOTES_TRUNCATION_MARKER = '\n…[truncated]';
-
-export function isResultStatus(status: unknown): status is ResultStatus {
-  return typeof status === 'string' && (RESULT_STATUSES as readonly string[]).includes(status);
-}
 
 function toSuitePath(segments: readonly string[]): string[] | undefined {
   const levels = segments
@@ -279,7 +288,6 @@ const ERROR_TYPE = /^(?:Uncaught )?([A-Za-z_$][\w$.]*(?:Error|Exception|Failure)
 
 /** What made an execution fail, as Probara groups failures: the first error of the test. */
 function toEntryError(input: TestResultInput): ReportResultEntry['error'] {
-  if (input.status !== 'failed' && input.status !== 'blocked') return undefined;
   const { error } = input;
   const first =
     error === undefined || error === null ? undefined : isErrorList(error) ? error[0] : error;
@@ -315,7 +323,13 @@ export function toReportEntry(
   }
 
   const rootDir = context.rootDir ?? process.cwd();
-  const entry: ReportResultEntry = { status: input.status };
+  const status = context.sentAs?.status ?? input.status;
+  const outcome =
+    context.sentAs?.outcome ?? outcomeOf(isResultStatus(status) ? status : input.status);
+  const entry: ReportResultEntry = { status };
+  if (input.ownStatus !== undefined && !isStatusSlug(input.ownStatus)) {
+    warnings.push('Ignored an ownStatus that is not the slug of a result status');
+  }
 
   const linked = linkedCaseIds(input, warnings);
   if (linked.length > 1) {
@@ -387,9 +401,9 @@ export function toReportEntry(
     } else warnings.push(`Ignored an attempt that is not an integer from 1 to ${MAX_ATTEMPT}`);
   }
   if (input.repeat !== undefined) entry.repeat = input.repeat;
-  const error = toEntryError(input);
+  const error = outcome === 'failure' ? toEntryError(input) : undefined;
   if (error !== undefined) entry.error = error;
-  if (input.output !== undefined && (input.status === 'failed' || input.status === 'blocked')) {
+  if (input.output !== undefined && outcome === 'failure') {
     const output = endOfOutput([input.output]);
     if (output !== undefined) entry.output = output;
   }

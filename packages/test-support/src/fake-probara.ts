@@ -21,7 +21,9 @@
  * the 409 `missingFiles` of a file it does not hold and the screenshot allowance). It answers the
  * stability policy and the known tests each project was given (`stability`), a page at a time; a
  * project without any does not use quarantine and knows no test. With `members`, it assigns the failed results of a report to the members its
- * `options.assignFailedTo` names, in turn, and counts the others in a warning, like the server.
+ * `options.assignFailedTo` names, in turn, and counts the others in a warning, like the server. It
+ * lists the built-in result statuses and those of `statuses`, refuses with 422 a report with any
+ * other, and warns about a hidden one.
  */
 import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -34,6 +36,7 @@ import type {
   GherkinSyncResponse,
   ReportRequest,
   ReportResponse,
+  ResultStatusEntry,
   StabilityKnownTest,
   StabilityPolicyPage,
   StabilityPolicyRequest,
@@ -51,6 +54,7 @@ export type FakeRoute =
   | 'gherkinSync'
   | 'stabilityPolicy'
   | 'knownTests'
+  | 'resultStatuses'
   | 'forkCredential'
   | 'snapCreateBuild'
   | 'snapGetBuild'
@@ -316,7 +320,29 @@ const REPEAT_DEFAULTS: StabilityPolicyPage['repeatNewTests'] = {
   faultyPercent: 30,
 };
 
+/** A result status the organization added, as {@link FakeProbaraOptions.statuses} takes it. */
+export type FakeResultStatus = Pick<ResultStatusEntry, 'slug' | 'outcome'> &
+  Partial<ResultStatusEntry>;
+
+const BUILT_IN_STATUSES: readonly FakeResultStatus[] = [
+  { slug: 'passed', outcome: 'success', builtIn: true },
+  { slug: 'failed', outcome: 'failure', builtIn: true },
+  { slug: 'skipped', outcome: 'none', builtIn: true },
+  { slug: 'blocked', outcome: 'failure', builtIn: true },
+  { slug: 'invalid', outcome: 'failure', builtIn: true },
+];
+
+/** The statuses of the entries of a report and of their steps, at every level. */
+function statusesOf(items: readonly { status: string; steps?: unknown }[]): string[] {
+  return items.flatMap(({ status, steps }) => [
+    status,
+    ...statusesOf((steps ?? []) as { status: string; steps?: unknown }[]),
+  ]);
+}
+
 export interface FakeProbaraOptions {
+  /** The result statuses of the organization besides the built-in ones; visible unless they say. */
+  statuses?: readonly FakeResultStatus[];
   /** The token every request must carry as `Authorization: Bearer <token>` (401 otherwise). */
   token?: string;
   /** Custom field titles a created case may set by name, besides the system fields. */
@@ -918,9 +944,25 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
     return { status: 200, body: { items: page, nextCursor } };
   }
 
+  const catalog: ResultStatusEntry[] = [...BUILT_IN_STATUSES, ...(options.statuses ?? [])].map(
+    (status) => ({
+      name: status.slug,
+      icon: 'circle',
+      color: 'gray',
+      visible: true,
+      builtIn: false,
+      ...status,
+    }),
+  );
+
   function report(projectId: string, body: ReportRequest): FakeReply {
     const [issue] = reportIssues(body);
     if (issue !== undefined) return { status: 422, body: errorBody(422, issue) };
+    const used = [...new Set(statusesOf(body.results))];
+    const unknown = used.find((slug) => !catalog.some((status) => status.slug === slug));
+    if (unknown !== undefined) {
+      return { status: 422, body: errorBody(422, `Unknown result status "${unknown}"`) };
+    }
     let run: FakeRun;
     if ('ulid' in body.run) {
       const existing = runs.get(body.run.ulid);
@@ -950,7 +992,9 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
     }
     run.state = 'open';
     closedByReport.delete(run.ulid);
-    const warnings: string[] = [];
+    const warnings = catalog
+      .filter(({ slug, visible }) => !visible && used.includes(slug))
+      .map(({ slug }) => `The result status "${slug}" is hidden`);
     const keys = cases.get(projectId) ?? new Set<string>();
     cases.set(projectId, keys);
     const createMissing = body.options?.createMissingCases !== false;
@@ -1286,6 +1330,7 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
     const caseKeysPath = match(/^\/api\/v1\/runs\/([^/]+)\/case-keys$/);
     const policyPath = match(/^\/api\/v1\/projects\/([^/]+)\/stability\/ci-policy$/);
     const knownTestsPath = match(/^\/api\/v1\/projects\/([^/]+)\/stability\/ci-known-tests$/);
+    const statusesPath = match(/^\/api\/v1\/projects\/([^/]+)\/result-statuses$/);
     const gherkinSyncPath = match(/^\/api\/v1\/projects\/([^/]+)\/gherkin-sync$/);
     const snapBuildsPath = match(/^\/api\/v1\/projects\/([^/]+)\/snap\/builds$/);
     const snapBuildPath = match(/^\/api\/v1\/projects\/([^/]+)\/snap\/builds\/([^/:]+)$/);
@@ -1346,6 +1391,15 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
         headers,
         body: undefined,
         projectId: knownTestsPath[1],
+      };
+    } else if (method === 'GET' && statusesPath !== null) {
+      entry = {
+        route: 'resultStatuses',
+        method,
+        path,
+        headers,
+        body: undefined,
+        projectId: statusesPath[1],
       };
     } else if (method === 'POST' && gherkinSyncPath !== null) {
       entry = {
@@ -1527,6 +1581,9 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
       }
       case 'knownTests':
         send(response, knownTests(entry.projectId ?? '', url.searchParams));
+        return;
+      case 'resultStatuses':
+        send(response, { status: 200, body: { items: catalog } });
         return;
       case 'snapCreateBuild':
         send(response, createSnapBuild(entry.projectId ?? '', entry.body));

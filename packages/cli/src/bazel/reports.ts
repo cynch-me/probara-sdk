@@ -1,7 +1,7 @@
 /** The test results of a Bazel build: the `test.xml` of every attempt its build events name. */
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import type { TestResultInput } from '@probara/core';
+import { nativeStatusField, type TestResultInput } from '@probara/core';
 import type { JUnitDialect } from '../junit/dialects.js';
 import { junitToResults, type JUnitConversion } from '../junit/to-results.js';
 import type { BazelAttempt, BazelBuild } from './events.js';
@@ -77,6 +77,7 @@ function targetResult(attempt: BazelAttempt): TestResultInput {
     identity: { file: targetFile(attempt.label), titlePath: [attempt.label] },
     ...(ownersPath === undefined ? {} : { ownersPath }),
     status: passed ? 'passed' : 'failed',
+    ...(passed ? {} : nativeStatusField(status.toLowerCase())),
     ...(passed ? {} : { error: { message: `Bazel says the target ended ${status}` } }),
     ...(status === 'TIMEOUT' ? { timedOut: true } : {}),
     ...(attempt.durationMs === undefined ? {} : { durationMs: attempt.durationMs }),

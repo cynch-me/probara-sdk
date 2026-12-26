@@ -24,21 +24,22 @@ describe('Cart', () => {
 });
 ```
 
-| Helper                                   | What it says about the test                                                                   |
-| ---------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `probara.id(ids)`                        | The cases it is linked to (`'SHOP-12'`, or a list of them). Never part of the automation key. |
-| `probara.title(title)`                   | The title of the case the report creates.                                                     |
-| `probara.suite(path)`                    | The suite path of the case the report creates.                                                |
-| `probara.comment(text)`                  | A comment, written first in the notes of the result, before the error.                        |
-| `probara.ignore()`                       | Leaves this attempt out of the report.                                                        |
-| `probara.noRepeat()`                     | Runs the test once, even when it is [new](quarantine.md#repeat-new-tests).                    |
-| `probara.parameters(values)`             | Parameters shown with the result, merged by name.                                             |
-| `probara.tags(...tags)`                  | Tags of the case, accumulated ([tags](#tags)).                                                |
-| `probara.fields(values)`                 | Fields of the case the report creates (`severity`, `priority`, ...).                          |
-| `probara.link(url, name?)`               | A link shown with the result.                                                                 |
-| `probara.issue(id)`                      | An issue of the result, linked with [`issueUrlTemplate`](configuration.md).                   |
-| `probara.attach({ name, path \| body })` | A file or a body attached to the attempt. See [attachments](attachments.md).                  |
-| `probara.step(title, body?, options?)`   | A step of the attempt. See [steps](steps.md).                                                 |
+| Helper                                   | What it says about the test                                                                                           |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `probara.id(ids)`                        | The cases it is linked to (`'SHOP-12'`, or a list of them). Never part of the automation key.                         |
+| `probara.title(title)`                   | The title of the case the report creates.                                                                             |
+| `probara.suite(path)`                    | The suite path of the case the report creates.                                                                        |
+| `probara.comment(text)`                  | A comment, written first in the notes of the result, before the error.                                                |
+| `probara.status(slug)`                   | The status it is sent with, by its slug, such as `known_issue` ([statuses](statuses.md#your-organizations-statuses)). |
+| `probara.ignore()`                       | Leaves this attempt out of the report.                                                                                |
+| `probara.noRepeat()`                     | Runs the test once, even when it is [new](quarantine.md#repeat-new-tests).                                            |
+| `probara.parameters(values)`             | Parameters shown with the result, merged by name.                                                                     |
+| `probara.tags(...tags)`                  | Tags of the case, accumulated ([tags](#tags)).                                                                        |
+| `probara.fields(values)`                 | Fields of the case the report creates (`severity`, `priority`, ...).                                                  |
+| `probara.link(url, name?)`               | A link shown with the result.                                                                                         |
+| `probara.issue(id)`                      | An issue of the result, linked with [`issueUrlTemplate`](configuration.md).                                           |
+| `probara.attach({ name, path \| body })` | A file or a body attached to the attempt. See [attachments](attachments.md).                                          |
+| `probara.step(title, body?, options?)`   | A step of the attempt. See [steps](steps.md).                                                                         |
 
 The metadata helpers return the helpers, so calls chain. `probara.attach()` returns the chain of
 its `cy.task()` when it attaches a `path` (see [attachments](attachments.md)); `probara.step()` returns

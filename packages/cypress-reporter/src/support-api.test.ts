@@ -808,3 +808,20 @@ describe('the helpers of a browser', () => {
 function probaraStep(fake: FakeBrowser, title: string): void {
   fake.helpers().step(title);
 }
+
+describe('probara.status()', () => {
+  it('sends the status of the running test, and warns about a value that is not a slug', () => {
+    const fake = browser();
+    installSupport(fake.context);
+    fake.beforeEach();
+
+    fake.helpers().status('known_issue').status('Known issue');
+
+    expect(linesOf(fake, 'message').map(({ message }) => message)).toEqual([
+      { type: 'status', value: 'known_issue' },
+    ]);
+    expect(linesOf(fake, 'warning').map(({ message }) => message)).toEqual([
+      'probara.status() takes the slug of a result status, such as known_issue',
+    ]);
+  });
+});

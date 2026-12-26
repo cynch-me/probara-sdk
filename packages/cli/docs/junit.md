@@ -14,18 +14,19 @@ shows how each part of a report is read, then how each framework should write it
 
 ## From JUnit elements to results
 
-| JUnit                                          | Probara                                                           |
-| ---------------------------------------------- | ----------------------------------------------------------------- |
-| `<testsuites>` or a single root `<testsuite>`  | One import. Every file of the command goes into the same run.     |
-| `<testsuite>`, nested ones included            | A group of testcases. Its `timestamp` is when they ran.           |
-| `<testcase>`                                   | One result, or one per case it links to ([linking](linking.md)).  |
-| `classname`, `name` (and `file`)               | The title path, file and automation key, per [dialect](#dialects) |
-| `time` (seconds)                               | The duration, in milliseconds (rounded)                           |
-| `<failure>`, `<error>`, `<skipped>`, none      | The status (see below)                                            |
-| `message` and text of the outcome element      | The notes: the message, then the stack or output                  |
-| `<system-out>`, `<system-err>` of the testcase | Its end is the output of a failed result ([output](#output))      |
-| `<property name="probara_case">`               | Case ids ([linking](linking.md#the-probara_case-property))        |
-| `<property name="probara_attachment">`         | A file to attach ([attachments](attachments.md))                  |
+| JUnit                                          | Probara                                                                            |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `<testsuites>` or a single root `<testsuite>`  | One import. Every file of the command goes into the same run.                      |
+| `<testsuite>`, nested ones included            | A group of testcases. Its `timestamp` is when they ran.                            |
+| `<testcase>`                                   | One result, or one per case it links to ([linking](linking.md)).                   |
+| `classname`, `name` (and `file`)               | The title path, file and automation key, per [dialect](#dialects)                  |
+| `time` (seconds)                               | The duration, in milliseconds (rounded)                                            |
+| `<failure>`, `<error>`, `<skipped>`, none      | The status (see below)                                                             |
+| `message` and text of the outcome element      | The notes: the message, then the stack or output                                   |
+| `<system-out>`, `<system-err>` of the testcase | Its end is the output of a failed result ([output](#output))                       |
+| `<property name="probara_case">`               | Case ids ([linking](linking.md#the-probara_case-property))                         |
+| `<property name="probara_status">`             | The slug of the status the test sets for itself ([below](#the-status-a-test-sets)) |
+| `<property name="probara_attachment">`         | A file to attach ([attachments](attachments.md))                                   |
 
 Other properties, suite-level output and the counts on `<testsuite>` are not read. A testcase
 without a `name`, or whose name holds no title (a Playwright name of only `›`), is skipped with a
@@ -41,6 +42,14 @@ warning that names the file.
 gotestsum with `--rerun-fails` writes the testcase again for each run: those are attempts too.
 
 Without those options, most tools write only the final attempt: a flaky test is a plain pass.
+
+### The status a test sets
+
+A `<property name="probara_status" value="known_issue"/>` on the testcase sends its result with that
+status of your organization, by its slug, whatever the test did and whatever `--status-mapping` says.
+With pytest that is `record_property("probara_status", "known_issue")`; with Playwright, an annotation
+`{ type: 'probara_status', description: 'known_issue' }`. The earlier attempts of a test that ended
+passing keep theirs. A value that cannot be a slug is ignored with a warning.
 
 ### Durations and timestamps
 

@@ -22,7 +22,7 @@ import {
   ULID_PATTERN,
 } from './limits.js';
 import { isIssueUrlTemplate } from './links.js';
-import { isResultStatus, RESULT_STATUSES } from './result.js';
+import { isResultStatus, isStatusSlug } from './result-statuses.js';
 import { sanitizeRunSource, type CiSource, type RunSource } from './source.js';
 import { forkJobOf, isPullRequestJob, type ForkJob } from './fork-credential.js';
 import { toMultiline, toSingleLine, truncate } from './text.js';
@@ -159,15 +159,16 @@ export interface ProbaraOptions {
   /** Results whose attachments upload at the same time, 1..8. Defaults to 2. */
   attachmentConcurrency?: number | undefined;
   /**
-   * `PROBARA_STATUS_MAPPING` (`failed=blocked,skipped=passed`): the status each result is sent
-   * with instead of its own. Applied before `statusFilter`.
+   * `PROBARA_STATUS_MAPPING` (`failed=blocked,timedOut=timeout`): the status each result is sent
+   * with instead of its own, by its status or by the name its framework gives it, which wins.
+   * Applied before `statusFilter`; a status the test sets itself wins over it.
    */
   statusMapping?: StatusMapping | undefined;
   /**
-   * `PROBARA_STATUS_FILTER` (`skipped,blocked`): results with these statuses (after
+   * `PROBARA_STATUS_FILTER` (`skipped,known_issue`): results with these statuses (after
    * `statusMapping`) are not sent.
    */
-  statusFilter?: readonly ResultStatus[] | undefined;
+  statusFilter?: readonly string[] | undefined;
   /**
    * `PROBARA_PROJECTS` (`WEB,API`): the codes of the other projects results may be reported to. A
    * result linked to a case of one of them (`WEB-3`) goes into a run of that project; one linked
@@ -189,8 +190,11 @@ export interface ProbaraOptions {
   assignFailedTo?: readonly string[] | undefined;
 }
 
-/** Which status a result is sent with, by its own status. */
-export type StatusMapping = Readonly<Partial<Record<ResultStatus, ResultStatus>>>;
+/**
+ * Which status a result is sent with (the slug of any status of the organization), by its own status
+ * or by the name its framework gives it (`timedOut`), ignoring case.
+ */
+export type StatusMapping = Readonly<Record<string, string>>;
 
 export type ResolvedRun =
   | { readonly ulid: string }
@@ -260,8 +264,9 @@ export interface ResolvedConfig {
   readonly maxRetries: number;
   readonly uploadAttachments: boolean;
   readonly attachmentConcurrency: number;
+  /** By lowercase name. */
   readonly statusMapping: StatusMapping;
-  readonly statusFilter: readonly ResultStatus[];
+  readonly statusFilter: readonly string[];
   /** The other projects results may be reported to (`projects`), in order; empty by default. */
   readonly projects: readonly ResolvedProject[];
   /** The absolute path of `resultsFile`, when set. */
@@ -976,61 +981,86 @@ function resolveQuarantine(settings: Settings, option: unknown): QuarantineMode 
 
 /** The status rules of a configuration: `statusMapping`, then `statusFilter`. */
 export interface StatusRules {
+  /** By lowercase name, as `resolveConfig` gives it. */
   readonly statusMapping: StatusMapping;
-  readonly statusFilter: readonly ResultStatus[];
+  readonly statusFilter: readonly string[];
 }
 
 /**
- * The status a result is sent with (after `statusMapping`), and whether `statusFilter` leaves it
- * out. The reporter applies it to every result; an adapter that prints what is sent can too.
+ * The status a result is sent with, and whether `statusFilter` leaves it out: the one its test set,
+ * else what `statusMapping` gives its native status, else its own status, else that status itself.
+ * The reporter applies it to every result, then replaces a slug the organization does not have by
+ * `status`; an adapter that prints what is sent can apply it too.
  */
 export function applyStatusRules(
   status: ResultStatus,
   rules: StatusRules,
-): { status: ResultStatus; filtered: boolean } {
-  const mapped = rules.statusMapping[status] ?? status;
-  return { status: mapped, filtered: rules.statusFilter.includes(mapped) };
+  { nativeStatus, ownStatus }: { nativeStatus?: string; ownStatus?: string } = {},
+): { status: string; filtered: boolean } {
+  const mappingOf = (name: string): string | undefined =>
+    Object.hasOwn(rules.statusMapping, name) ? rules.statusMapping[name] : undefined;
+  const native = typeof nativeStatus === 'string' ? nativeStatus.toLowerCase() : undefined;
+  const sent =
+    (isStatusSlug(ownStatus) ? ownStatus : undefined) ??
+    (native === undefined || isResultStatus(native) ? undefined : mappingOf(native)) ??
+    mappingOf(status) ??
+    status;
+  return { status: sent, filtered: rules.statusFilter.includes(sent) };
 }
 
-const STATUS_NAMES = RESULT_STATUSES.join(', ');
+/** The mapping of `entries` by lowercase name, or why there is none. */
+function statusMappingOf(
+  entries: readonly (readonly [unknown, unknown])[],
+): StatusMapping | 'invalid' | 'repeated' {
+  const mapping: Record<string, string> = {};
+  for (const [from, to] of entries) {
+    const name = typeof from === 'string' ? from.toLowerCase() : from;
+    if (!isStatusSlug(name) || !isStatusSlug(to)) return 'invalid';
+    if (Object.hasOwn(mapping, name)) return 'repeated';
+    mapping[name] = to;
+  }
+  return mapping;
+}
 
 function resolveStatusMapping(settings: Settings, option: unknown): StatusMapping {
   if (option !== undefined) {
-    const valid =
-      typeof option === 'object' &&
-      option !== null &&
-      !Array.isArray(option) &&
-      Object.entries(option).every(([from, to]) => isResultStatus(from) && isResultStatus(to));
-    if (valid) return { ...(option as StatusMapping) };
-    settings.problems.push(`statusMapping must map statuses to statuses (${STATUS_NAMES})`);
+    const mapping =
+      typeof option === 'object' && option !== null && !Array.isArray(option)
+        ? statusMappingOf(Object.entries(option))
+        : 'invalid';
+    if (typeof mapping === 'object') return mapping;
+    settings.problems.push(
+      mapping === 'repeated'
+        ? 'statusMapping maps a status twice'
+        : "statusMapping must map statuses to the slugs of result statuses, such as { failed: 'known_issue' }",
+    );
     return {};
   }
   const variable = 'PROBARA_STATUS_MAPPING';
   const text = settings.read(variable);
   if (text === undefined) return {};
-  const mapping: Partial<Record<ResultStatus, ResultStatus>> = {};
-  for (const entry of listOf(text)) {
-    if (entry.trim() === '') continue;
-    const [from, to, ...rest] = entry.split('=').map((part) => part.trim().toLowerCase());
-    if (!isResultStatus(from) || !isResultStatus(to) || rest.length > 0) {
-      settings.problems.push(
-        `${variable} must be a comma-separated list of <status>=<status> (statuses: ${STATUS_NAMES})`,
-      );
-      return {};
-    }
-    if (from in mapping) {
-      settings.problems.push(`${variable} maps a status twice`);
-      return {};
-    }
-    mapping[from] = to;
-  }
-  return mapping;
+  const entries = listOf(text)
+    .filter((entry) => entry.trim() !== '')
+    .map((entry): [unknown, unknown] => {
+      const [from, to, ...rest] = entry.split('=').map((part) => part.trim().toLowerCase());
+      return [from, rest.length === 0 ? to : undefined];
+    });
+  const mapping = statusMappingOf(entries);
+  if (typeof mapping === 'object') return mapping;
+  settings.problems.push(
+    mapping === 'repeated'
+      ? `${variable} maps a status twice`
+      : `${variable} must be a comma-separated list of <status>=<slug>, each slug one of a result status, such as failed=known_issue`,
+  );
+  return {};
 }
 
-function resolveStatusFilter(settings: Settings, option: unknown): ResultStatus[] {
+function resolveStatusFilter(settings: Settings, option: unknown): string[] {
   if (option !== undefined) {
-    if (Array.isArray(option) && option.every(isResultStatus)) return [...new Set(option)];
-    settings.problems.push(`statusFilter must be a list of statuses (${STATUS_NAMES})`);
+    if (Array.isArray(option) && option.every(isStatusSlug)) return [...new Set(option)];
+    settings.problems.push(
+      "statusFilter must be a list of slugs of result statuses, such as ['skipped', 'known_issue']",
+    );
     return [];
   }
   const variable = 'PROBARA_STATUS_FILTER';
@@ -1039,8 +1069,10 @@ function resolveStatusFilter(settings: Settings, option: unknown): ResultStatus[
   const statuses = listOf(text)
     .map((status) => status.trim().toLowerCase())
     .filter((status) => status !== '');
-  if (!statuses.every(isResultStatus)) {
-    settings.problems.push(`${variable} holds a value that is not a status (${STATUS_NAMES})`);
+  if (!statuses.every(isStatusSlug)) {
+    settings.problems.push(
+      `${variable} holds a value that is not the slug of a result status, such as skipped or known_issue`,
+    );
     return [];
   }
   return [...new Set(statuses)];

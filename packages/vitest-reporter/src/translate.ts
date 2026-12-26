@@ -67,7 +67,8 @@ export interface ReportedTest {
   /** How many times Vitest may retry the test, when it says. */
   retries?: number | undefined;
   /** The annotations of the test, of every try, as a Probara Snap screenshot shows them. */
-  annotations?: readonly { type: string; description?: string }[] | undefined;
+  annotations?:
+    readonly { type: string; description?: string; file?: string; line?: number }[] | undefined;
   /** The Vitest project the test ran in: its name, empty when unnamed. It is a `project` parameter, never in the key (V-D13). */
   project?: string | undefined;
   /** The folder the files of the test's `probara.attach()` calls were copied into (V-D66); the run's when absent. */

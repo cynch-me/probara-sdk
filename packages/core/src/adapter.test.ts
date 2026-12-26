@@ -1,4 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createAdapterSession,
   linksOnlyUnlistedProjects,
@@ -6,7 +9,10 @@ import {
   resolveAdapterSetup,
 } from './adapter.js';
 import type { Logger } from './logger.js';
+import { createReporter } from './reporter.js';
 import type { TestResultInput } from './result.js';
+import { readRunVerdicts } from './run-verdict.js';
+import type { SnapSummary } from './snap.js';
 
 const TOKEN = 'probara_app_secret-token';
 
@@ -29,6 +35,11 @@ function result(status: TestResultInput['status'], ids: string[] = []): TestResu
     ...(ids.length > 1 ? { caseDisplayIds: ids } : {}),
   };
 }
+
+const scratch = mkdtempSync(join(tmpdir(), 'probara-core-adapter-'));
+afterAll(() => {
+  rmSync(scratch, { recursive: true, force: true });
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -93,6 +104,154 @@ describe('resolveAdapterSetup', () => {
     const stderr = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     setup.core.logger?.debug('shown');
     expect(stderr.mock.calls).toEqual([['[probara] shown']]);
+  });
+
+  it('lets a job without a token that can sign in to Snap send its screenshots, and only them', async () => {
+    const { lines, logger } = recordingLogger();
+    const env = {
+      GITHUB_ACTIONS: 'true',
+      GITHUB_EVENT_NAME: 'push',
+      ACTIONS_ID_TOKEN_REQUEST_URL: 'https://pipelines.actions.test/oidc',
+      ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'gh-request-token',
+      PROBARA_PROJECT: 'SHOP',
+    };
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    const setup = resolveAdapterSetup({ env, logger, fetch }, { ...context, snap: true });
+
+    expect(setup.snapOnly).toBe(true);
+    const reporter = createReporter(setup.core);
+    expect(reporter).toMatchObject({ enabled: false, acceptsResults: true });
+    reporter.addResult(result('passed'));
+    expect(await reporter.complete()).toMatchObject({ status: 'disabled', errors: [] });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(lines).toEqual([
+      'info: The API token is not set: this job sends only its Snap screenshots, not its test results',
+    ]);
+
+    const snapless = resolveAdapterSetup({ env, logger }, context);
+    expect(snapless.snapOnly).toBe(false);
+    expect(createReporter(snapless.core).enabled).toBe(false);
+    expect(lines.at(-1)).toContain('error: Probara reporting is off: The API token is not set');
+    for (const change of [{ PROBARA_API_TOKEN: TOKEN }, { PROBARA_ENABLED: 'false' }]) {
+      const other = { env: { ...env, ...change }, logger };
+      expect(resolveAdapterSetup(other, { ...context, snap: true }).snapOnly).toBe(false);
+    }
+    const faulty = { ...context, snap: true, adapterProblems: ['snapMode must be ci'] };
+    expect(resolveAdapterSetup({ env, logger }, faulty).snapOnly).toBe(false);
+  });
+
+  it('reports the results of a fork that has a GitHub token, although it could also only sign in to Snap', () => {
+    const eventPath = join(scratch, 'event.json');
+    writeFileSync(
+      eventPath,
+      JSON.stringify({ pull_request: { head: { repo: { full_name: 'octocat/shop' } } } }),
+    );
+    const env = {
+      GITHUB_ACTIONS: 'true',
+      GITHUB_EVENT_NAME: 'pull_request',
+      GITHUB_RUN_ID: '9876',
+      GITHUB_REPOSITORY: 'acme/shop',
+      GITHUB_EVENT_PATH: eventPath,
+      ACTIONS_ID_TOKEN_REQUEST_URL: 'https://pipelines.actions.test/oidc',
+      ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'gh-request-token',
+      PROBARA_PROJECT: 'SHOP',
+    };
+    const { logger } = recordingLogger();
+    const setupOf = (more: Record<string, string>) =>
+      resolveAdapterSetup({ env: { ...env, ...more }, logger }, { ...context, snap: true });
+
+    const reporting = setupOf({ GITHUB_TOKEN: 'ghs_job_token' });
+    expect(reporting.snapOnly).toBe(false);
+    expect(createReporter(reporting.core).enabled).toBe(true);
+    expect(setupOf({}).snapOnly).toBe(true);
+  });
+
+  it('lets a run without a connection take its screenshots when it saves them or must fail', async () => {
+    const { lines, logger } = recordingLogger();
+    const offline = { ...context, snap: true, snapOffline: true };
+    for (const env of [{}, { PROBARA_PROJECT: 'SHOP' }]) {
+      const setup = resolveAdapterSetup({ env, logger }, offline);
+      expect(setup.snapOnly).toBe(true);
+      const reporter = createReporter(setup.core);
+      reporter.addResult(result('passed'));
+      expect(await reporter.complete()).toMatchObject({ status: 'disabled', errors: [] });
+      expect(lines.at(-1)).toMatch(/^info: This job sends no test results: .*token/i);
+    }
+    for (const env of [
+      { PROBARA_ENABLED: 'false' },
+      { PROBARA_API_TOKEN: TOKEN, PROBARA_PROJECT: 'SHOP' },
+    ]) {
+      expect(resolveAdapterSetup({ env, logger }, offline).snapOnly).toBe(false);
+    }
+    expect(resolveAdapterSetup({ env: {}, logger }, { ...offline, snap: false }).snapOnly).toBe(
+      false,
+    );
+  });
+
+  it('says why a run that must send its screenshots fails', () => {
+    const failed = { status: 'failed', screenshots: 0, files: 0, error: { message: 'HTTP 500' } };
+    const failureOf = (env: Record<string, string>, extra = {}, status = 'failed') =>
+      resolveAdapterSetup(
+        { env, logger: recordingLogger().logger },
+        { ...context, snap: true, snapOffline: true, ...extra },
+      ).snapFailure({ ...failed, status } as SnapSummary, true);
+    const required = { snapRequired: true };
+
+    expect(failureOf({}, required)).toBe(
+      'The run fails because its Snap screenshots were not sent (snapFailOnUploadFailure): HTTP 500',
+    );
+    expect(failureOf({})).toBeUndefined();
+    expect(failureOf({ PROBARA_ENABLED: 'false' }, required)).toBeUndefined();
+    for (const status of ['uploaded', 'empty', 'disabled', 'saved']) {
+      expect(failureOf({}, required, status)).toBeUndefined();
+    }
+    const wrong = { ...required, snapProblems: ['snapMode must be ci or monitoring'] };
+    expect(failureOf({}, wrong, 'empty')).toContain('snapMode must be ci or monitoring');
+  });
+
+  it('tells probara run of a run that must fail, so quarantine never excuses it', () => {
+    const file = join(scratch, 'verdicts.jsonl');
+    const setup = resolveAdapterSetup(
+      { env: { PROBARA_RUN_VERDICT_FILE: file }, logger: recordingLogger().logger },
+      { ...context, snap: true, snapOffline: true, snapRequired: true },
+    );
+    const summaryOf = (status: string) => ({ status, error: { message: 'x' } }) as SnapSummary;
+    setup.snapFailure(summaryOf('uploaded'), true);
+    expect(existsSync(file)).toBe(false);
+    setup.snapFailure(summaryOf('failed'), true);
+    expect(readRunVerdicts(file)).toEqual([
+      { client: context.clientName, status: 'snap_failed', exitCodes: [] },
+    ]);
+  });
+
+  it('fails a run on a wrong Snap option only when it takes part, and never on another option', () => {
+    const { logger } = recordingLogger();
+    const required = { ...context, snap: true, snapOffline: true, snapRequired: true };
+    const snapProblems = ['snapMode must be ci or monitoring'];
+    const adapterProblems = ['captureOutput must be true or false'];
+    const configured = { PROBARA_API_TOKEN: 'prb_x', PROBARA_PROJECT: 'SHOP' };
+
+    const wrong = resolveAdapterSetup({ env: configured, logger }, { ...required, snapProblems });
+    expect(wrong.snapFailure(undefined, false)).toBeUndefined();
+    expect(wrong.snapFailure(undefined, true)).toContain(snapProblems[0]);
+    expect(wrong.snapOnly).toBe(true);
+    expect(wrong.core.adapterProblems).toEqual(snapProblems);
+
+    const other = resolveAdapterSetup(
+      { env: configured, logger },
+      { ...required, adapterProblems },
+    );
+    expect(other.snapFailure(undefined, true)).toBeUndefined();
+    expect(other.snapOnly).toBe(true);
+    const lines = recordingLogger();
+    createReporter({ ...other.core, logger: lines.logger });
+    expect(lines.lines).toEqual([
+      'error: This job sends no test results: captureOutput must be true or false',
+    ]);
+    expect(
+      resolveAdapterSetup({ env: configured, logger }, { ...context, snap: true, adapterProblems })
+        .snapOnly,
+    ).toBe(false);
   });
 
   it('still reads the project codes while reporting is off, for the results file', () => {

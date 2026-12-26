@@ -3,6 +3,7 @@ import { basename, extname } from 'node:path';
 import type { TestCase, TestResult } from '@playwright/test/reporter';
 import {
   endOfOutput,
+  isSnapAttachment,
   extractTitlePathCaseIds,
   hasFileExtension,
   linkedCaseIds,
@@ -21,7 +22,6 @@ import {
   NO_REPEAT_ANNOTATION,
   readMetadata,
 } from './metadata.js';
-import { isSnapAttachment } from './snap.js';
 import { translateSteps } from './steps.js';
 
 export interface TranslationContext {

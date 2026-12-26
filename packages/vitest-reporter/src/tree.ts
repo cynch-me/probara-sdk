@@ -144,11 +144,12 @@ function retriesOf(test: TestCase): number {
   return configured ?? 0;
 }
 
-/** The annotations of a test as Probara Snap shows them: each type, and its message as the description. */
-function snapAnnotationsOf(test: TestCase): { type: string; description?: string }[] {
-  return test.annotations().map(({ type, message }) => ({
+/** The annotations of a test as Probara Snap shows them: each type, its message as the description, and where it is made. */
+function snapAnnotationsOf(test: TestCase): NonNullable<ReportedTest['annotations']> {
+  return test.annotations().map(({ type, message, location }) => ({
     type,
     ...(typeof message === 'string' && message !== '' ? { description: message } : {}),
+    ...(location === undefined ? {} : { file: location.file, line: location.line }),
   }));
 }
 

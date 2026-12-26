@@ -16,7 +16,11 @@ import {
 import { createConsoleLogger, redact, type Logger } from './logger.js';
 import type { TestResultInput } from './result.js';
 import type { ReporterOptions } from './reporter.js';
-import { isOptionsObject, secretsOf, type RuntimeOptions } from './runtime.js';
+import { isOptionsObject, secretsOf, SNAP_ONLY, type RuntimeOptions } from './runtime.js';
+import { verdictFileOf, writeRunVerdict } from './run-verdict.js';
+import { resolveSnapConnection } from './snap-credentials.js';
+import { snapUploadFailure } from './snap-settings.js';
+import type { SnapSummary } from './snap.js';
 import type { UploadOptions } from './upload.js';
 
 type Env = NonNullable<RuntimeOptions['env']>;
@@ -27,8 +31,19 @@ export interface AdapterSetupContext {
   rootDir: string;
   /** The adapter and its version, sent in the User-Agent (`probara-jest-reporter/0.1.0`). */
   clientName: string;
-  /** Problems of the adapter's own settings: they turn reporting off like core's. */
+  /** Problems of the adapter's own settings, its Snap options aside: they turn reporting off like core's. */
   adapterProblems?: readonly string[] | undefined;
+  /** The run takes part in Probara Snap. */
+  snap?: boolean | undefined;
+  /**
+   * The screenshots are taken even without a connection to Probara: the run saves them in a folder, or
+   * must fail when they cannot be sent (see `snapSetupOf`).
+   */
+  snapOffline?: boolean | undefined;
+  /** The run fails when its screenshots are not sent (`snapFailOnUploadFailure`). */
+  snapRequired?: boolean | undefined;
+  /** Problems of the Snap options: they turn reporting off too. */
+  snapProblems?: readonly string[] | undefined;
   /**
    * The stream the console logger writes every level to: stderr unless the adapter says otherwise
    * (Cypress relays its plugin's stderr in a way that can drop the last lines of a run).
@@ -57,6 +72,21 @@ export interface AdapterSetup {
    * `projects`. Read even while reporting is off, for the results file.
    */
   projectCodes: string[];
+  /**
+   * Without an API token, the job can still sign in to Snap (see `uploadSnapScreenshots`), or takes its screenshots
+   * offline: the reporter of `core` sends no results, and the adapter collects and uploads the screenshots all the same.
+   */
+  snapOnly: boolean;
+  /**
+   * Why the run must fail: a Snap option that cannot be used, when the run `takesPart` in Snap (the `snap` option, or a
+   * screenshot it took), and then nothing can be sent; else what its upload answered (`undefined` before it). Only
+   * with `snapRequired`, and never while reporting is turned off. By default nothing changes the outcome of the tests.
+   * `probara run` hears of a run that must fail, so quarantine never excuses it.
+   */
+  snapFailure: (
+    summary: Pick<SnapSummary, 'status' | 'error'> | undefined,
+    takesPart: boolean,
+  ) => string | undefined;
   /** Core's `statusMapping` and `statusFilter`, once reporting can be on. */
   statusRules: StatusRules | undefined;
 }
@@ -73,6 +103,49 @@ function projectCodesOf(resolution: ConfigResolution, options: ProbaraOptions, e
       : resolveConfig({ ...options, enabled: true, apiToken: 'PROBARA-TITLE-IDS' }, env);
   if (!probe.ok) return [];
   return [probe.config.projectId, ...probe.config.projects.map((project) => project.projectId)];
+}
+
+function canSignInToSnap(options: ProbaraOptions, env: Env): boolean {
+  const { resolution, login } = resolveSnapConnection(options, env);
+  return login !== undefined && resolution.ok;
+}
+
+function isTurnedOff(resolution: ConfigResolution): boolean {
+  return !resolution.ok && resolution.disabled && resolution.cause === 'disabled';
+}
+
+/** Tells `probara run`, when it started the tests, that quarantine must not excuse this run. */
+function objectToExcuse(env: Env, client: string, logger: Logger): void {
+  const file = verdictFileOf(env);
+  if (
+    file === undefined ||
+    writeRunVerdict(file, { client, status: 'snap_failed', exitCodes: [] })
+  ) {
+    return;
+  }
+  logger.warn('Could not tell probara run that this run must fail');
+}
+
+/** Why the job sends its screenshots alone, or `undefined` when it does not. */
+function snapOnlyReason(
+  options: ProbaraOptions,
+  env: Env,
+  resolution: ConfigResolution,
+  { offline, problems }: { offline: boolean; problems: readonly string[] },
+): string | undefined {
+  if (!resolution.ok && problems.length === 0 && canSignInToSnap(options, env)) {
+    return 'The API token is not set: this job sends only its Snap screenshots, not its test results';
+  }
+  if (!offline || isTurnedOff(resolution) || (resolution.ok && problems.length === 0)) {
+    return undefined;
+  }
+  const reasons = resolution.ok
+    ? problems
+    : resolution.disabled
+      ? [resolution.reason]
+      : [...resolution.problems, ...problems];
+  const reason = reasons.join('; ');
+  return `This job sends no test results: ${reason}`;
 }
 
 /**
@@ -98,13 +171,31 @@ export function resolveAdapterSetup(
     : (resolveBooleanSetting(options.debug, 'debug', 'PROBARA_DEBUG', env).value ?? false);
   const logger: Logger =
     options.logger ?? adapterConsoleLogger(debug, context.logStream ?? 'stderr');
-  const adapterProblems = context.adapterProblems ?? [];
+  const snapProblems = context.snapProblems ?? [];
+  const adapterProblems = [...(context.adapterProblems ?? []), ...snapProblems];
+  const required = context.snapRequired === true;
+  // A run that must send its screenshots takes them all the same, to know whether it took any.
+  const snapOnly =
+    context.snap === true && (snapProblems.length === 0 || required)
+      ? snapOnlyReason(resolved, env, resolution, {
+          offline: context.snapOffline === true,
+          problems: adapterProblems,
+        })
+      : undefined;
   return {
     core: {
       ...resolved,
       logger,
       ...(context.upload === undefined ? {} : { upload: context.upload }),
-      ...(adapterProblems.length === 0 ? {} : { adapterProblems: [...adapterProblems] }),
+      ...(adapterProblems.length === 0 ? {} : { adapterProblems }),
+      ...(snapOnly === undefined ? {} : { [SNAP_ONLY]: snapOnly }),
+    },
+    snapOnly: snapOnly !== undefined,
+    snapFailure: (summary, takesPart) => {
+      if (!required || isTurnedOff(resolution)) return undefined;
+      const failure = snapUploadFailure(takesPart ? snapProblems : [], summary);
+      if (failure !== undefined) objectToExcuse(env, context.clientName, logger);
+      return failure;
     },
     projectCodes: projectCodesOf(resolution, resolved, env),
     statusRules: resolution.ok ? resolution.config : undefined,

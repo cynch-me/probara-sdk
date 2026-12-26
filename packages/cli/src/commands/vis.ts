@@ -4,7 +4,6 @@
  * (`vis-create.ts`) shares the setup and the client of this file.
  */
 import {
-  createClient,
   createIdempotencyKey,
   ProbaraApiError,
   ProbaraNetworkError,
@@ -27,6 +26,7 @@ import {
   type CommandName,
   type ParsedCommandLine,
 } from '../options.js';
+import { clientFor } from './client.js';
 import type { CommandContext } from './context.js';
 import { plural } from './reporting.js';
 
@@ -56,10 +56,11 @@ export type Prepared = { ready: true; session: VisSession } | { ready: false; ex
 export async function prepareVis(
   command: CommandName,
   { values }: ParsedCommandLine,
-  { io, logger, output }: CommandContext,
+  context: CommandContext,
   clientName: string,
   check: () => Promise<number | undefined> = () => Promise.resolve(undefined),
 ): Promise<Prepared> {
+  const { io, logger, output } = context;
   const options: ProbaraOptions = { ...toCoreOptions(command, values, io.cwd), clientName };
   const setup = resolveSetup(options, io.env, {
     requireCredentials: true,
@@ -81,21 +82,14 @@ export async function prepareVis(
     return { ready: false, exitCode: EXIT_OK };
   }
   const { config } = setup;
-  const clientWith = (maxRetries: number) =>
-    createClient({
-      baseUrl: config.baseUrl,
-      apiToken: config.apiToken,
-      timeoutMs: config.timeoutMs,
-      maxRetries,
-      clientName,
-      logger,
-      ...(io.fetch === undefined ? {} : { fetch: io.fetch }),
-      ...(io.sleep === undefined ? {} : { sleep: io.sleep }),
-      ...(io.now === undefined ? {} : { now: () => io.now?.().getTime() ?? Date.now() }),
-    });
   return {
     ready: true,
-    session: { config, client: clientWith(config.maxRetries), once: clientWith(0), json },
+    session: {
+      config,
+      client: clientFor(config, context, clientName),
+      once: clientFor(config, context, clientName, 0),
+      json,
+    },
   };
 }
 

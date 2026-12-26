@@ -52,7 +52,7 @@ export interface paths {
         put?: never;
         /**
          * Create a run
-         * @description `caseUlids` is required unless `planUlid` or `plan` is supplied or `automated` is `true`. When present, `caseUlids` holds 1–5000 case ULIDs; an empty array is rejected. With `planUlid` (or `plan`) and no `caseUlids`, the run's cases are seeded from the plan's current selection. Each reference takes one form: `environmentId` or `environment`, `milestoneId` or `milestone`, `planUlid` or `plan`, `configurationUlids` or `configurations`; both forms of one reference is a 422. The name forms serve CI tools whose app token cannot look ULIDs up: `milestone` and `plan` take a display id (`M-<n>`, `PLAN-<n>`) or an exact name, `configurations` takes `{ group, name }` pairs, all among the live rows of the project; an unknown one is a 422 (`validation_failed`, `details.field` naming it, `details.code` `unknown_reference`) and nothing is written. `automated: true` allows creating the run without cases, so CI tools can create one run up front and report every shard into it (`POST /api/v1/projects/{projectId}/reports` with `run.ulid`); it never removes cases: cases from `caseUlids` or `planUlid` are still added. `automated` is request-only: it is not stored and the run response does not carry it. `source` records where a CI run came from: `branch` (1–255 characters, no control characters), `commit` (1–64 printable characters, no spaces) and `buildUrl` (an http(s) URL of at most 2048 characters), plus `provider` (`github_actions` or `other`), `repository` (`owner/name`), `commitAuthor`, `pullRequestNumber`, `workflow`, `ciRunId`, `ciRunAttempt` and `ciJob`; with `provider: github_actions` the commit is a 7–40 character hex SHA. Each is optional and trimmed. `null`, `{}` or all-null fields store no source. It is write-once: `PATCH /runs/{runUlid}` does not accept it; only a CI report may fill a run that has none. Every run response carries `source`, `null` when unset, every key present otherwise. A GitHub Actions source with `repository` and `ciRunId` names one CI run attempt (`ciRunAttempt`, 1 when omitted); a project holds at most one run per attempt, so a second is refused with 409 `conflict` (`details.runUlid` names the run that holds it). When the project lets only approved test cases into runs (`onlyApprovedInRuns` in the review settings, Scale plan, review enabled), `caseUlids` naming a case that is not approved (a ULID that is not a test case of the project counts as not approved) is refused with 422 (`details.reason` `cases_not_approved`, `details.notApprovedCaseUlids` lists them), and a plan's selection keeps only its approved cases: `notApprovedSkippedCount` in the answer says how many were left out (422 `empty_selection` when none is approved).
+         * @description `caseUlids` is required unless `planUlid` or `plan` is supplied or `automated` is `true`. When present, `caseUlids` holds 1–5000 case ULIDs; an empty array is rejected. With `planUlid` (or `plan`) and no `caseUlids`, the run's cases are seeded from the plan's current selection. Each reference takes one form: `environmentId` or `environment`, `milestoneId` or `milestone`, `planUlid` or `plan`, `configurationUlids` or `configurations`; both forms of one reference is a 422. The name forms serve CI tools whose app token cannot look ULIDs up: `milestone` and `plan` take a display id (`M-<n>`, `PLAN-<n>`) or an exact name, `configurations` takes `{ group, name }` pairs, all among the live rows of the project; an unknown one is a 422 (`validation_failed`, `details.field` naming it, `details.code` `unknown_reference`) and nothing is written. `automated: true` allows creating the run without cases, so CI tools can create one run up front and report every shard into it (`POST /api/v1/projects/{projectId}/reports` with `run.ulid`); it never removes cases: cases from `caseUlids` or `planUlid` are still added. `automated` is request-only: it is not stored and the run response does not carry it. `source` records where a CI run came from: `branch` (1–255 characters, no control characters), `commit` (1–64 printable characters, no spaces) and `buildUrl` (an http(s) URL of at most 2048 characters), plus `provider` (`github_actions` or `other`), `repository` (`owner/name`), `commitAuthor`, `pullRequestNumber`, `workflow`, `ciRunId`, `ciRunAttempt` and `ciJob`; with `provider: github_actions` the commit is a 7–64 character hex SHA. Each is optional and trimmed. `null`, `{}` or all-null fields store no source. It is write-once: `PATCH /runs/{runUlid}` does not accept it; only a CI report may fill a run that has none. Every run response carries `source`, `null` when unset, every key present otherwise. A GitHub Actions source with `repository` and `ciRunId` names one CI run attempt (`ciRunAttempt`, 1 when omitted); a project holds at most one run per attempt, so a second is refused with 409 `conflict` (`details.runUlid` names the run that holds it). When the project lets only approved test cases into runs (`onlyApprovedInRuns` in the review settings, Scale plan, review enabled), `caseUlids` naming a case that is not approved (a ULID that is not a test case of the project counts as not approved) is refused with 422 (`details.reason` `cases_not_approved`, `details.notApprovedCaseUlids` lists them), and a plan's selection keeps only its approved cases: `notApprovedSkippedCount` in the answer says how many were left out (422 `empty_selection` when none is approved).
          */
         post: operations["createRun"];
         delete?: never;
@@ -70,13 +70,13 @@ export interface paths {
         };
         /**
          * List Snap builds
-         * @description The builds of the project, newest first, each in the shape of `GET …/builds/{buildUlid}`. Search with `q` and filter by `type`, `status`, `review`, `branch` and build `name`; `needsReview=true` keeps only complete builds with changes detected that nobody has accepted or rejected yet, leaving out reference builds. Ask for a page with `page` (from 1) and `pageSize`; the response carries `total`. Readable by whoever can read the project.
+         * @description The builds of the project, newest first, each in the shape of `GET …/builds/{buildUlid}`. Search with `q` and filter by `type`, `mode`, `subset`, `tokenless`, `status`, `review`, `branch` and build `name`; `needsReview=true` keeps only complete builds with changes detected that nobody has accepted or rejected yet, leaving out reference builds. Ask for a page with `page` (from 1) and `pageSize`; the response carries `total`. Readable by whoever can read the project.
          */
         get: operations["listSnapBuilds"];
         put?: never;
         /**
          * Create a Snap build or join one
-         * @description Starts an upload of screenshots for a commit and answers the build, the `shardUlid` this upload finalizes and `missingFiles`: the declared digests (up to 5000) Probara does not hold yet. Upload each missing file, then finalize the shard. Without `ciNonce` every call creates a build, numbered per project. With `ciNonce` (the CI run id and attempt) the calls that share the build `name` and nonce join one build: parallel jobs send `shard: { index, total }`, and a repeated call for a shard that is still pending answers the same `shardUlid`. On a GitHub `pull_request` event send the pull request head commit as `commit`, not the merge commit. `runUlid` links a run of the same project. A build still `pending` 24 hours after it was created becomes `expired`. Creating a build records `snap_build.created`. Requires `runs.execute` and `test-cases.write`.
+         * @description Starts an upload of screenshots for a commit and answers the build, the `shardUlid` this upload finalizes and `missingFiles`: the declared digests (up to 5000) to upload, those no build of a project the caller can open holds yet. Upload each missing file, then finalize the shard. Without `ciNonce` every call creates a build, numbered per project. With `ciNonce` (the CI run id and attempt) the calls that share the build `name` and nonce join one build: parallel jobs send `shard: { index, total }`, and a repeated call for a shard that is still pending answers the same `shardUlid`. On a GitHub `pull_request` event the checkout is a merge commit: send it as `commit` and the pull request head commit as `headCommit`, so the commit status reaches the pull request. The calls that join a build send the same `commit`, `headCommit`, `mode`, `subset`, `skipped`, `referenceBranch`, `referenceCommit`, `mergeQueuePullRequestNumbers` and `shard.total`; `commitDetails`, `ciRunId` and `ciRunAttempt` keep the values of the first call. With `skipped: true` the build is finalized at once: `shardUlid` is null and there is nothing to upload. `runUlid` links a run of the same project. A build still `pending` 24 hours after it was created becomes `expired`. Creating a build records `snap_build.created`, and a skipped one `snap_build.completed` too. Requires `runs.execute` and `test-cases.write`.
          */
         post: operations["createSnapBuild"];
         delete?: never;
@@ -94,9 +94,49 @@ export interface paths {
         };
         /**
          * Get a Snap build
-         * @description One build with its job status (`pending` while shards upload, `progress` once finalized, `error` with an `errorCode`, `expired`), how many shards are finalized, how many screenshots it holds and `url`, its page in the Probara app. Readable by whoever can read the project.
+         * @description One build with its job status (`pending` while shards upload, `progress` once finalized, `error` with an `errorCode`, `expired`), how many shards are finalized, how many screenshots it holds, the options it was created with, `baselineVerdict` (`waiting` or `rejected` when the build it was compared with is, which fails this one too), `baselineEligibility` (whether later builds can compare with it, and why not), `commentCount` (on the build and its screenshots), `ignoredCount`, `pullRequest` (its title, state, author and branches in GitHub), `newerBuild` (the latest build of the newest code with the same name, branch and pull request), `buildsOnCommit` (the other builds of the same commit, also in the other projects the caller can open), `pullRequestStack` (the open pull requests below and above it) and `url`, its page in the Probara app. Readable by whoever can read the project.
          */
         get: operations["getSnapBuild"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/snap/builds/{buildUlid}/diffs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the screenshot comparisons of a build
+         * @description One item per screenshot pair of the build: its `status` (`added`, `removed`, `unchanged`, `changed`, `pending`, `error`, `skipped`, a baseline screenshot a subset build did not send, and `failure` or `retried-failure`, the image of a failed test, with a later attempt of it or not), `score`, `comparedWith` (the diff settings used and whether the screenshot or the project set them), `retryPassed` (whether a later attempt of the failed test passed), review status, whether a diff mask can be downloaded, the change `fingerprint` and `layoutShift` (its `alignment` lists the vertical bands of each image and the row each one goes to when both are lined up), and the baseline and compared screenshots with their stored size, capture metadata and the test the reporter linked. Without `status`, every comparison in review order: `error`, `failure`, `changed`, `added`, `removed`, `pending`, `unchanged`, `retried-failure`, `skipped`, then the highest score first, then by name; with `status`, those comparisons in comparison order. `needsReview=true` keeps only the screenshots waiting for a decision and gives each its `insights`: how often the same change was seen and how flaky the screenshot is. `comments=any` keeps the screenshots with comments and `comments=open` those with a thread nobody resolved. `decisions` says what the active review of each member decided. `limit` goes up to 500. Pass the returned `nextCursor` as `cursor` for the next page. Read the image of each screenshot under its own `buildUlid`: a baseline screenshot belongs to the base build or, in a merge queue build, to the pull request build that approved it. Readable by whoever can read the project.
+         */
+        get: operations["listSnapBuildDiffs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/snap/builds/{buildUlid}/diffs/{diffUlid}/mask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the diff mask of a changed screenshot
+         * @description Streams the PNG mask of the changed pixels of a comparison whose `maskAvailable` is true. The response carries `X-Content-Type-Options: nosniff` and a `Content-Security-Policy` that runs nothing. A single byte range (`Range: bytes=start-end`, with `If-Range`) answers `206`; a range past the end answers `416`. Readable by whoever can read the project.
+         */
+        get: operations["getSnapDiffMask"];
         put?: never;
         post?: never;
         delete?: never;
@@ -114,10 +154,50 @@ export interface paths {
         };
         get?: never;
         /**
-         * Upload a screenshot file
-         * @description Stores the raw request body, a PNG image, under its SHA-256. `Content-Type: image/png` and `Content-Length` are required. The body must hash to `sha256`, start with a PNG header, weigh at most 33554432 bytes and measure at most 20000 pixels per side and 40000000 pixels in total. A digest the organization already holds answers `stored: false` and keeps the first copy. Files do not count against the organization storage. A file no screenshot references is deleted after 24 hours. Binary uploads are HTTP only, not MCP operations. Requires `runs.execute` and `test-cases.write`.
+         * Upload a file of a screenshot
+         * @description Stores the raw request body under its SHA-256: an image (PNG, JPEG, WebP, AVIF or GIF, whose first frame is compared), a text (`text/plain`, `application/json`, `application/yaml`, `text/yaml`, `application/xml`, `text/xml`, `text/html`, `text/markdown`, `text/css`, `application/javascript`, `text/javascript`) or a ZIP trace. `Content-Length` is required. Images and traces are told by their content, whatever `Content-Type` says; a text needs its `Content-Type` and must be UTF-8. The body must hash to `sha256` and weigh at most 52428800 bytes. SVG is refused. A digest a build of a project the caller can open already holds answers `stored: false`; the organization keeps one copy of each file. A file a pending build declared is kept until that build ends. Files do not count against the organization storage. A file no screenshot references is deleted after 24 hours. Binary uploads are HTTP only, not MCP operations. Requires `runs.execute` and `test-cases.write`.
          */
         put: operations["uploadSnapFile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/snap/builds/{buildUlid}/screenshots/{screenshotUlid}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download the file of a screenshot
+         * @description Streams the whole file of a screenshot as an attachment: an image in its own type, and any text, HTML too, as `text/plain`. The response carries `X-Content-Type-Options: nosniff` and a `Content-Security-Policy` that runs nothing. A single byte range (`Range: bytes=start-end`, with `If-Range`) answers `206`; a range past the end answers `416`. Readable by whoever can read the project.
+         */
+        get: operations["downloadSnapScreenshotFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/snap/builds/{buildUlid}/screenshots/{screenshotUlid}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the image of a screenshot
+         * @description Streams the image of a screenshot of this build, in the type it was uploaded. The response carries `X-Content-Type-Options: nosniff` and a `Content-Security-Policy` that runs nothing. A single byte range (`Range: bytes=start-end`, with `If-Range`) answers `206`; a range past the end answers `416`. Readable by whoever can read the project.
+         */
+        get: operations["getSnapScreenshotImage"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -136,7 +216,7 @@ export interface paths {
         put?: never;
         /**
          * Finalize a shard
-         * @description Records the screenshots of the shard, up to 5000, each naming an uploaded file by `sha256`. A build holds one screenshot per test (`test.automationKey`), `name`, `browser`, `viewport` and `colorMode`; without a test the other four identify it. A shard with no screenshots is finalized too: it charges nothing and counts toward the shard total. The whole shard is charged against the plan’s monthly Snap screenshot allowance (calendar month, UTC): it is stored entirely or not at all. A build without a nonce is finalized by its single shard; a build with a shard total, once that many shards are finalized; a build with a nonce and no total, only by `POST …/builds/{buildUlid}:finalize`. Finalizing a shard again answers the build unchanged and charges nothing. Records `snap_build.finalized` when the build is finalized and `snap_build.limit_reached` when the allowance refuses it. Requires `runs.execute` and `test-cases.write`.
+         * @description Records the screenshots of the shard, up to 5000, each naming an uploaded file by `sha256`. `trace` names an uploaded ZIP file the same way. A build holds one screenshot per test (`test.automationKey`), `name`, `kind`, `browser`, `viewport`, `colorMode` and `repeat`; without a test the others identify it. Each repeat is compared with repeat 0 of the baseline. `kind` says what the file is: an `image`; a `text` or an `aria` snapshot, compared by digest; or a `failure`, the image of a failed test (one per `test.retry`), which is stored but never compared. `diff` says how the image is compared, over the setting of the project: a preset (`strict`, `sensitive`, `standard`, `tolerant` or `relaxed`, from the one that reports most to the one that reports least) or an object with 1 to 8 `detectors` and an `antialiasing` mode. Each detector counts the pixels whose color differs by more than `colorThreshold` and reports a change when they cover `minDiffArea` or more. An `aria` snapshot whose `parentName` names an image of the same test, browser, viewport, color mode and repeat in the same request hangs from it and is not charged; every other screenshot is. A shard with no screenshots is finalized too: it charges nothing and counts toward the shard total. `testReport` says how the tests of the shard ended: a build whose tests did not pass is still compared, but is never a baseline. The whole shard is charged against the plan’s monthly Snap screenshot allowance (calendar month, UTC): it is stored entirely or not at all. A build without a nonce is finalized by its single shard; a build with a shard total, once that many shards are finalized; a build with a nonce and no total, only by `POST …/builds/{buildUlid}:finalize`. Finalizing a shard again with the same screenshots and test report answers the build unchanged and charges nothing. Records `snap_build.finalized` when the build is finalized and `snap_build.limit_reached` when the allowance refuses it. Requires `runs.execute` and `test-cases.write`.
          */
         post: operations["finalizeSnapShard"];
         delete?: never;
@@ -179,6 +259,46 @@ export interface paths {
          * @description Finalizes the build with this `name` (default `default`) and `ciNonce`, for a final CI job that does not know the build ULID: the parallel jobs joined the build with the nonce and no shard total. The rules of `POST …/builds/{buildUlid}:finalize` apply. Records `snap_build.finalized`. Requires `runs.execute` and `test-cases.write`.
          */
         post: operations["finalizeSnapBuildByNonce"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/snap/reference-build": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the build the next one is compared with
+         * @description The build that the next push to a branch is compared with, chosen as for a real one: complete, with passing tests and readable screenshots, not a subset, approved unless the push makes a reference build, and closest in the history of the branch. `branch` is a branch or a pattern, which looks in its 10 branches with the newest builds, and the base branch of the project without it; the merge queue builds that landed on the branch count as its own. `mode=monitoring` reads the scheduled builds: with `branch`, the answer is 404 when the baseline is of another branch. Builds of a fork without a secret never count. Readable by whoever can read the project.
+         */
+        get: operations["getSnapReferenceBuild"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/snap/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the Snap settings of a project
+         * @description The default base branch and the auto-approved branches of the project as stored (null when not set), whether auto-approval is on, which keyless uploads the project accepts, `ignoreEnabled` and `autoIgnoreOccurrences`, how the project ignores changes, and `effective`, the values Probara uses: an unset `defaultBaseBranch` follows the default branch of the linked GitHub repository, or `main`, and unset `autoApprovedBranches` follow the default base branch. `diff` is how the images of the project are compared, null for `standard`. `badgeUrl` is the public SVG badge, null while `badgeEnabled` is false, and `gitlabRepository.lastError` says why GitLab refused the last status. Readable by whoever can read the project, and by a CI app token.
+         */
+        get: operations["getSnapSettings"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -325,12 +445,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/snap/ci-tokens/github-oidc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Exchange a GitHub Actions ID token for an upload token
+         * @description Answers a token of 10 minutes for the project that uses the repository as its default one and has `githubOidcEnabled`. Ask GitHub for the ID token with the origin of Probara as audience. The token makes and reads Snap builds and reads the Snap settings; it only uploads to builds of the commit, branch, pull request and run of the ID token. `commit` is `GITHUB_SHA`; on a `pull_request` event, `headCommit` is the head commit of the pull request. An event that names no branch (`deployment`, `deployment_status`, `release`, `create` or a tag) takes the branch and pull request of its commit from GitHub, and `repository_dispatch` those of any commit of a branch of the repository; the answer names both, and the builds send them. `token` goes as `Authorization: Bearer` in the upload calls of the project `projectCode` until `expiresAt`. Turning the setting off revokes it. Send no credential here.
+         */
+        post: operations["createSnapGithubOidcToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/snap/ci-tokens/github-tokenless": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get an upload token for the pull request of a fork
+         * @description For a `pull_request` run of a fork, which GitHub gives no secret and no ID token. Probara asks GitHub whether the run is in progress in `owner`/`repository` for that commit, branch and open pull request, and answers a token of 10 minutes. It only creates, uploads and finalizes builds of that commit, and those calls answer with the build: its status, conclusion and counts. A fork controls its workflow, so its build passes when it is skipped or leaves screenshots out: whoever reviews the pull request checks the workflow and the build. Its builds become a baseline only once a person accepts them, never replace in the commit status or the comment a build of the same commit and name uploaded with a credential, and use at most a quarter of the monthly screenshots. Its calls have their own request limit. `commit` is the head commit of the pull request, and the `ciNonce` of its builds starts with the run id and a hyphen. Needs `tokenlessEnabled` and the repository as the default one of the project. `token` goes as `Authorization: Bearer` in the upload calls of the project `projectCode` until `expiresAt`. Turning the setting off revokes it. Send no credential here.
+         */
+        post: operations["createSnapTokenlessToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /** @enum {string} */
-        ApiErrorCode: "validation_failed" | "invalid_json" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "service_unavailable" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "payload_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "tracker_token_rejected" | "tracker_permission_denied" | "tracker_issue_not_found" | "tracker_rate_limited" | "tracker_unavailable" | "tracker_address_refused" | "tracker_rejected" | "tracker_issue_already_linked" | "tracker_issue_creation_in_progress" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "slack_app_not_configured" | "slack_install_state_invalid" | "slack_install_rejected" | "slack_unavailable" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "image_processing_unavailable" | "waitlist_required" | "password_login_disabled" | "linear_integration_not_found" | "gitlab_integration_not_found" | "bitbucket_integration_not_found" | "azure_devops_integration_not_found" | "linear_issue_creation_in_progress" | "gitlab_issue_creation_in_progress" | "bitbucket_issue_creation_in_progress" | "azure_devops_work_item_creation_in_progress" | "linear_unreachable" | "gitlab_unreachable" | "bitbucket_unreachable" | "azure_devops_unreachable" | "linear_issue_rejected" | "gitlab_token_rejected" | "gitlab_project_not_found" | "gitlab_issue_not_found" | "bitbucket_token_rejected" | "bitbucket_repository_outside_workspace" | "bitbucket_repository_not_found" | "bitbucket_issue_tracker_disabled" | "bitbucket_issue_not_found" | "azure_devops_token_rejected" | "azure_devops_project_not_found" | "azure_devops_work_item_rejected" | "azure_devops_work_item_not_found" | "custom_integration_issue_creation_in_progress" | "custom_integration_rejected" | "custom_integration_answer_invalid" | "custom_integration_unreachable" | "scm_integration_disabled" | "gitlab_unavailable" | "azure_devops_unavailable" | "bitbucket_unavailable" | "github_repository_not_linked" | "github_commit_not_found" | "no_code_mapping" | "codeowners_not_found" | "invalid_reporter" | "reporter_required";
+        ApiErrorCode: "validation_failed" | "invalid_json" | "not_found" | "conflict" | "last_owner" | "unauthorized" | "forbidden" | "email_not_verified" | "email_send_failed" | "turnstile_failed" | "too_many_requests" | "unsupported_media_type" | "internal_error" | "service_unavailable" | "immutable_field" | "system_field" | "system_field_readonly" | "field_has_values" | "not_system_field" | "storage_quota_exceeded" | "staging_already_committed" | "file_too_large" | "payload_too_large" | "too_many_cases" | "too_many_attachments" | "too_many_suites" | "parse_failed" | "empty_import" | "organization_suspended" | "seat_limit_exceeded" | "project_limit_exceeded" | "api_result_limit_exceeded" | "project_archived" | "billing_provider_unavailable" | "organization_plan_required" | "run_case_assignee_locked" | "project_locked" | "session_required" | "reauthentication_required" | "account_deletion_blocked" | "staff_account_not_deletable" | "organization_subscription_active" | "organization_deletion_already_scheduled" | "organization_pending_deletion" | "sso_not_found" | "scim_not_enabled" | "organization_deletion_in_progress" | "organization_has_no_owner" | "restore_disarm_failed" | "jira_connection_stale" | "jira_project_not_allowed" | "jira_project_mismatch" | "jira_not_found" | "jira_permission_denied" | "jira_rate_limited" | "jira_unavailable" | "jira_project_not_mapped" | "jira_required_fields_missing" | "jira_issue_rejected" | "jira_issue_not_found" | "jira_issue_already_linked" | "jira_issue_creation_in_progress" | "jira_issue_created_for_deleted_defect" | "jira_issue_creation_unconfirmed" | "pql_invalid" | "pql_unsupported" | "traceability_project_not_allowed" | "traceability_version_in_progress" | "traceability_version_not_ready" | "github_app_not_configured" | "github_install_state_invalid" | "github_installation_not_visible" | "github_installation_suspended" | "github_installation_already_connected" | "github_connection_stale" | "github_unavailable" | "github_repository_not_visible" | "github_repository_not_mapped" | "github_issue_not_found" | "github_issue_is_pull_request" | "github_issue_already_linked" | "tracker_token_rejected" | "tracker_permission_denied" | "tracker_issue_not_found" | "tracker_rate_limited" | "tracker_unavailable" | "tracker_address_refused" | "tracker_rejected" | "tracker_issue_already_linked" | "tracker_issue_creation_in_progress" | "github_issues_disabled" | "github_issue_rejected" | "github_issue_creation_in_progress" | "github_issue_creation_unconfirmed" | "ci_run_closed" | "github_workflow_not_found" | "github_workflow_not_dispatchable" | "github_ref_not_found" | "github_workflow_missing_run_input" | "github_workflow_dispatch_failed" | "slack_app_not_configured" | "slack_install_state_invalid" | "slack_install_rejected" | "slack_unavailable" | "two_factor_invalid" | "two_factor_challenge_expired" | "two_factor_already_enabled" | "password_required" | "two_factor_not_pending" | "two_factor_not_enabled" | "two_factor_required" | "organization_two_factor_required" | "test_case_synced_read_only" | "vis_recording_link_limit_exceeded" | "snap_screenshot_limit_reached" | "snap_oidc_token_invalid" | "snap_oidc_event_unsupported" | "snap_oidc_not_enabled" | "snap_tokenless_unavailable" | "snap_github_run_not_found" | "snap_github_run_not_active" | "snap_commit_mismatch" | "snap_branch_mismatch" | "snap_branch_unresolved" | "snap_pull_request_mismatch" | "snap_project_ambiguous" | "snap_ci_token_mismatch" | "github_app_not_installed" | "image_processing_unavailable" | "waitlist_required" | "password_login_disabled" | "linear_integration_not_found" | "gitlab_integration_not_found" | "bitbucket_integration_not_found" | "azure_devops_integration_not_found" | "linear_issue_creation_in_progress" | "gitlab_issue_creation_in_progress" | "bitbucket_issue_creation_in_progress" | "azure_devops_work_item_creation_in_progress" | "linear_unreachable" | "gitlab_unreachable" | "bitbucket_unreachable" | "azure_devops_unreachable" | "linear_issue_rejected" | "gitlab_token_rejected" | "gitlab_project_not_found" | "gitlab_issue_not_found" | "bitbucket_token_rejected" | "bitbucket_repository_outside_workspace" | "bitbucket_repository_not_found" | "bitbucket_issue_tracker_disabled" | "bitbucket_issue_not_found" | "azure_devops_token_rejected" | "azure_devops_project_not_found" | "azure_devops_work_item_rejected" | "azure_devops_work_item_not_found" | "custom_integration_issue_creation_in_progress" | "custom_integration_rejected" | "custom_integration_answer_invalid" | "custom_integration_unreachable" | "scm_integration_disabled" | "gitlab_unavailable" | "azure_devops_unavailable" | "bitbucket_unavailable" | "github_repository_not_linked" | "github_commit_not_found" | "no_code_mapping" | "codeowners_not_found" | "invalid_reporter" | "reporter_required";
         ApiTokenUserRef: {
             /** @enum {string} */
             kind: "api_token";
@@ -385,7 +545,7 @@ export interface components {
                 group: string;
                 name: string;
             }[];
-            /** @description Where the run came from, every field optional. `repository` is `owner/name`, with nested groups when the host has them; with `provider: github_actions` it is exactly `owner/name` and the commit is a 7–40 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only. */
+            /** @description Where the run came from, every field optional. `repository` is `owner/name`, with nested groups when the host has them; with `provider: github_actions` it is exactly `owner/name` and the commit is a 7–64 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only. */
             source?: {
                 /** @enum {string|null} */
                 provider?: "github_actions" | "gitlab_ci" | "circleci" | "azure_pipelines" | "jenkins" | "bitbucket_pipelines" | "buildkite" | "travis_ci" | "teamcity" | "aws_codebuild" | "google_cloud_build" | "drone" | "semaphore" | "bamboo" | "evergreen" | "other" | null;
@@ -407,15 +567,65 @@ export interface components {
         CreateSnapBuildRequest: {
             /** @default default */
             name?: string;
+            /** @description The commit the screenshots were taken of. */
             commit: string;
+            /** @description The head commit of the pull request, when commit is its merge commit. The commit status goes to it. */
+            headCommit?: string;
+            /** @description The first line of the commit message and the name of its author. */
+            commitDetails?: {
+                title: string;
+                authorName: string;
+            };
             branch: string;
+            /** @description The branch the pull request merges into. Without it Probara takes the base branch of pullRequestNumber from GitHub. referenceBranch goes before it. */
             baseBranch?: string;
+            /** @description The branch to compare with instead of the base branch of the pull request or the project. It is recorded on the build; send its history as parentCommits. */
+            referenceBranch?: string;
+            /** @description The commit to compare with. The latest build of that commit is the baseline without an approval; when the commit has no usable build, or is the commit of this build, Probara reads parentCommits. */
+            referenceCommit?: string;
+            /** @description The pull request of the build. A shard that cannot read it leaves it out. */
             pullRequestNumber?: number;
+            /** @description The pull requests a merge queue build tests together. Their approved changes are part of its baseline. A build of a gh-readonly-queue/ branch that sends none uses pullRequestNumber. */
+            mergeQueuePullRequestNumbers?: number[];
             ciProvider?: string;
+            /** @description Joins the shards of one build: a request with the same name and nonce adds a shard to it. Every shard sends the same options, or the join is refused with 409 and the field that differs. A shard that leaves out pullRequestNumber, baseBranch or parentCommits joins and keeps the values of the build; a shard that brings one the build does not have adds it while the build is pending. */
             ciNonce?: string;
+            /** @description The run in the CI provider. */
+            ciRunId?: string;
+            ciRunAttempt?: number;
+            /**
+             * @description ci compares with the git history. monitoring compares with the latest accepted monitoring build of the same name, whatever its commit, and is never approved without a review.
+             * @default ci
+             * @enum {string}
+             */
+            mode?: "ci" | "monitoring";
+            /** @description How every image of the build is compared: a preset or detectors. The diff of a screenshot goes before it, and it goes before the setting of the project. */
+            diff?: ("strict" | "sensitive" | "standard" | "tolerant" | "relaxed") | {
+                detectors: {
+                    /** @description How much the color of a pixel must change to count, from 0 (any change) to 1. */
+                    colorThreshold: number;
+                    /** @description How much of the image must change: pixels (20px), a share (0.5%), or the smaller of both (min(20px, 0.02%)). A change of exactly this size is reported. */
+                    minDiffArea: string;
+                }[];
+                /**
+                 * @description classic (default) leaves out the pixels that differ by anti-aliasing; subpixel also leaves out text drawn again less than a pixel away, but reports recolored edges; off counts every pixel.
+                 * @enum {string}
+                 */
+                antialiasing?: "classic" | "subpixel" | "off";
+            };
+            /**
+             * @description True when only part of the tests ran. The baseline screenshots the build does not send are listed as skipped, not removed, and the build is never a baseline.
+             * @default false
+             */
+            subset?: boolean;
+            /**
+             * @description True for a run that takes no screenshots. The build is finalized at once with type skipped and a passing status, compares nothing and is never a baseline. Send no files.
+             * @default false
+             */
+            skipped?: boolean;
             shard?: components["schemas"]["SnapShardDeclaration"];
             runUlid?: string;
-            /** @description The merge base of the head commit and its base branch, then its ancestors, closest first. Probara picks the baseline build among them. */
+            /** @description The merge base of the head commit and its base branch, then its ancestors, closest first. Probara picks the baseline build among them. A build uploaded without a secret cannot choose its baseline: Probara ignores its parentCommits, referenceCommit, referenceBranch and baseBranch, and reads the history from GitHub. */
             parentCommits?: string[];
             files: {
                 sha256: string;
@@ -423,10 +633,43 @@ export interface components {
         };
         CreateSnapBuildResponse: {
             build: components["schemas"]["SnapBuildResponse"];
-            /** @description The shard this upload finalizes. */
-            shardUlid: string;
-            /** @description Digests Probara does not hold yet; upload each before finalizing the shard. */
+            /** @description The shard this upload finalizes; null for a skipped build, which is already done. */
+            shardUlid: string | null;
+            /** @description Digests that no build of a project you can open holds yet; upload each before finalizing the shard. */
             missingFiles: string[];
+        };
+        CreateSnapGithubOidcTokenRequest: {
+            /** @description The GitHub Actions ID token, requested with the origin of Probara as audience. */
+            token: string;
+            /** @description The commit of the build: GITHUB_SHA, or on repository_dispatch any commit of a branch of the repository. */
+            commit: string;
+            /** @description The branch of the commit, for a run whose event does not name one (deployment, deployment_status, release, create, repository_dispatch or a tag). Probara checks with GitHub that it holds the commit; without it, it takes the only branch whose head is the commit. On deployment and deployment_status, deployment/ and the environment of the ID token, such as deployment/production, is taken without asking GitHub. */
+            branch?: string;
+            /** @description The head commit of the pull request, when commit is its merge commit. */
+            headCommit?: string;
+            /** @description The open pull request of a pushed commit. A pull_request or merge_group run already names it. */
+            pullRequestNumber?: number;
+            /** @description The project code. Needed when several projects use the repository. */
+            project?: string;
+        };
+        CreateSnapTokenlessTokenRequest: {
+            /** @description The owner of the repository of the run. */
+            owner: string;
+            /** @description The name, without the owner. */
+            repository: string;
+            /** @description GITHUB_RUN_ID. */
+            runId: number;
+            /** @description GITHUB_RUN_ATTEMPT. */
+            runAttempt: number;
+            /** @description GITHUB_JOB. */
+            job: string;
+            /** @description The head commit of the pull request, not its merge commit. */
+            commit: string;
+            /** @description The head branch of the pull request in the fork. */
+            branch: string;
+            pullRequestNumber: number;
+            /** @description The project code. Needed when several projects use the repository. */
+            project?: string;
         };
         CreateStabilityForkCredentialInput: {
             /** @description The code of the project, such as `SHOP`. */
@@ -450,6 +693,13 @@ export interface components {
         };
         FinalizeSnapShardRequest: {
             screenshots: components["schemas"]["SnapScreenshotInput"][];
+            /** @description How the tests of this shard ended, their start and their duration in milliseconds. */
+            testReport?: {
+                /** @enum {string} */
+                status: "passed" | "failed" | "timedout" | "interrupted";
+                startedAt?: number;
+                durationMs?: number;
+            };
         };
         GherkinSyncCaseOutcome: {
             /** @enum {string} */
@@ -931,48 +1181,128 @@ export interface components {
             untested: number;
             retested?: number;
         };
-        /** @enum {string} */
-        SnapBuildJobStatus: "pending" | "progress" | "complete" | "error" | "expired";
-        SnapBuildPage: {
-            items: components["schemas"]["SnapBuildResponse"][];
-            page: number;
-            pageSize: number;
-            total: number;
-        };
-        SnapBuildResponse: {
+        SnapBuildDetail: {
             ulid: string;
             number: number;
             name: string;
             commit: string;
+            /** @description The head commit of the pull request, when commit is its merge commit. */
+            headCommit: string | null;
+            /** @description The title of the commit and its author, as the upload sent them or as the linked GitHub or GitLab repository has them; null until one of the two tells. */
+            commitDetails: {
+                title: string;
+                authorName: string;
+            } | null;
             branch: string;
+            /** @description The branch the build is compared against. */
             baseBranch: string | null;
+            /**
+             * @description Where baseBranch comes from: option (referenceBranch), pull-request (baseBranch, or GitHub when the build sent none) or project (the default base branch of the Snap settings). Both are null for a monitoring build and for a build with only a referenceCommit.
+             * @enum {string|null}
+             */
+            baseBranchOrigin: "option" | "pull-request" | "project" | null;
+            referenceBranch: string | null;
+            referenceCommit: string | null;
             pullRequestNumber: number | null;
+            /** @description The pull request as GitHub last described it. Null when the build has none, when no GitHub repository is the default one of the project, or while GitHub has not answered. */
+            pullRequest: {
+                number: number;
+                title: string;
+                /** @enum {string} */
+                state: "open" | "draft" | "closed" | "merged";
+                /** @description The GitHub login or the GitLab username; null for a deleted account. */
+                author: string | null;
+                baseBranch: string;
+                headBranch: string;
+                /** @description Set when the pull request is merged. */
+                mergeCommit: string | null;
+                url: string;
+            } | null;
+            mergeQueuePullRequestNumbers: number[];
+            /** @description The approved builds of the pull requests of a merge queue build. Their approved changes are applied over base, oldest first, to make its baseline. */
+            mergeQueueBaseBuildUlids: string[];
+            mode: components["schemas"]["SnapBuildMode"];
+            /** @description The comparison settings sent for the whole build; null when none were. */
+            diff: ("strict" | "sensitive" | "standard" | "tolerant" | "relaxed") | {
+                detectors: {
+                    /** @description How much the color of a pixel must change to count, from 0 (any change) to 1. */
+                    colorThreshold: number;
+                    /** @description How much of the image must change: pixels (20px), a share (0.5%), or the smaller of both (min(20px, 0.02%)). A change of exactly this size is reported. */
+                    minDiffArea: string;
+                }[];
+                /**
+                 * @description classic (default) leaves out the pixels that differ by anti-aliasing; subpixel also leaves out text drawn again less than a pixel away, but reports recolored edges; off counts every pixel.
+                 * @enum {string}
+                 */
+                antialiasing?: "classic" | "subpixel" | "off";
+            } | null;
+            /** @description True when only part of the tests ran. */
+            subset: boolean;
+            /** @description True when a pull request of a fork uploaded the build without a secret. Its workflow is the one of the fork, so only a review approves it, never the merge of its pull request. */
+            tokenless: boolean;
+            ciProvider: string | null;
+            ciRunId: string | null;
+            ciRunAttempt: number | null;
             /** @description The CI nonce the build was created with; its shards and finalize share it. */
             ciNonce: string | null;
             jobStatus: components["schemas"]["SnapBuildJobStatus"];
-            /** @enum {string|null} */
-            errorCode: "screenshot_limit_reached" | "diff_failed" | null;
             /**
-             * @description Set when the build is finalized: reference (pushed to the default branch), check (compared with a baseline) or orphan (no baseline found).
+             * @description Why the build failed: screenshot_limit_reached (the plan has no screenshots left this month), tokenless_screenshot_limit_reached (the builds uploaded without a secret used their quarter of the month) or diff_failed.
              * @enum {string|null}
              */
-            type: "reference" | "check" | "orphan" | null;
+            errorCode: "screenshot_limit_reached" | "tokenless_screenshot_limit_reached" | "diff_failed" | null;
+            /**
+             * @description Set when the build is finalized: reference (pushed to an auto-approved branch without an open pull request), check (compared with a baseline), orphan (no baseline found) or skipped (a run without screenshots).
+             * @enum {string|null}
+             */
+            type: "reference" | "check" | "orphan" | "skipped" | null;
             /**
              * @description Set when every comparison is done: no-changes or changes-detected.
              * @enum {string|null}
              */
             conclusion: "no-changes" | "changes-detected" | null;
             /**
-             * @description rejected when any changed, added or removed screenshot is rejected, accepted when every one of them is accepted, otherwise null.
+             * @description rejected when any changed, added, removed or unreadable screenshot is rejected, accepted when every one of them is accepted, otherwise null. An ARIA snapshot with a parent takes no part.
              * @enum {string|null}
              */
             reviewStatus: "accepted" | "rejected" | null;
-            /** @description The baseline build this build is compared with. */
-            baseBuildUlid: string | null;
+            /** @description The baseline build this build is compared with; null when it has none or that build is gone. */
+            base: {
+                ulid: string;
+                number: number;
+                commit: string;
+                branch: string;
+            } | null;
+            /**
+             * @description Why a check build does not pass even with no changes, or with every change accepted: the build it was compared with, or one before it in the chain, is waiting for review or was rejected. It changes with that review; null when nothing holds the build back.
+             * @enum {string|null}
+             */
+            baselineVerdict: "waiting" | "rejected" | null;
+            /** @description Whether later builds can compare with this one. reasons says why not: incomplete, tests-failed (its tests or its test run did not pass), subset, skipped, rejected (it or the build it was compared with), not-approved or screenshots-failed (it has screenshots, but only of failed tests or images nobody could read). A reference build and a build that names it in referenceCommit can still use a not-approved one. */
+            baselineEligibility: {
+                eligible: boolean;
+                reasons: ("incomplete" | "tests-failed" | "subset" | "skipped" | "rejected" | "not-approved" | "screenshots-failed")[];
+                /** @description Set for an orphan build nobody reviewed that was pushed to a branch: only builds with this base branch, on another commit, compare with it. */
+                onlyForBaseBranch: string | null;
+            };
+            /** @description How the tests that took the screenshots ended. With several shards the status is passed only when every one passed, otherwise failed; durations add up and startedAt is the earliest. A build whose tests did not pass is never a baseline. */
+            testReport: {
+                /** @enum {string} */
+                status: "passed" | "failed" | "timedout" | "interrupted";
+                startedAt: number | null;
+                durationMs: number | null;
+            } | null;
+            /** @description Comments on the build and on its screenshots, replies included. */
+            commentCount: number;
+            /** @description Changed screenshots marked ignored; diffCounts still counts them as changed. */
+            ignoredCount: number;
             shardTotal: number | null;
             shardsFinalized: number;
+            /** @description The finalized shards that did not run in this attempt of the GitHub Actions run and come from an earlier attempt. They are not charged. */
+            reusedShards: number;
+            /** @description The charged screenshots: images, texts, failure screenshots, and ARIA snapshots without a parent. */
             screenshotCount: number;
-            /** @description Screenshots of the build by comparison status. */
+            /** @description Screenshots of the build by comparison status, without the ARIA snapshots that hang from an image. failure and retried-failure count the screenshots of failed tests, which are no changes. In a complete build, error counts the images that could not be read. */
             diffCounts: {
                 pending: number;
                 added: number;
@@ -980,6 +1310,9 @@ export interface components {
                 unchanged: number;
                 changed: number;
                 error: number;
+                skipped: number;
+                failure: number;
+                "retried-failure": number;
             };
             runUlid: string | null;
             /** @description The test run the build belongs to. A run with status failed, or an aborted run, keeps the build from being a baseline. */
@@ -991,8 +1324,326 @@ export interface components {
             } | null;
             /** @description The build page in the Probara app. */
             url: string;
-            /** @description Links to the GitHub repository linked to the project; null when none is linked. */
+            /** @description Links to the GitHub or GitLab repository of the build; null when the project has none linked. */
             repository: {
+                /** @enum {string} */
+                provider: "github" | "gitlab";
+                url: string;
+                commitUrl: string;
+                pullRequestUrl: string | null;
+            } | null;
+            createdAt: number;
+            finalizedAt: number | null;
+            /** @description The latest build of the newest code with the same name, branch and pull request. Commits are ordered by their first build, so another run of an old commit is not newer. Null when this is that build, and for reference, monitoring and merge queue builds. */
+            newerBuild: {
+                ulid: string;
+                number: number;
+                jobStatus: components["schemas"]["SnapBuildJobStatus"];
+                /**
+                 * @description Set when the build is finalized: reference (pushed to an auto-approved branch without an open pull request), check (compared with a baseline), orphan (no baseline found) or skipped (a run without screenshots).
+                 * @enum {string|null}
+                 */
+                type: "reference" | "check" | "orphan" | "skipped" | null;
+                /**
+                 * @description Set when every comparison is done: no-changes or changes-detected.
+                 * @enum {string|null}
+                 */
+                conclusion: "no-changes" | "changes-detected" | null;
+                /**
+                 * @description rejected when any changed, added, removed or unreadable screenshot is rejected, accepted when every one of them is accepted, otherwise null. An ARIA snapshot with a parent takes no part.
+                 * @enum {string|null}
+                 */
+                reviewStatus: "accepted" | "rejected" | null;
+                /**
+                 * @description Why a check build does not pass even with no changes, or with every change accepted: the build it was compared with, or one before it in the chain, is waiting for review or was rejected. It changes with that review; null when nothing holds the build back.
+                 * @enum {string|null}
+                 */
+                baselineVerdict: "waiting" | "rejected" | null;
+                /** @description The build page in the Probara app. */
+                url: string;
+            } | null;
+            /** @description The other builds of the same commit and branch: the latest of each name, in this project first and then in the other projects you can open. The first with needsReview is the next one to review. */
+            buildsOnCommit: {
+                ulid: string;
+                number: number;
+                jobStatus: components["schemas"]["SnapBuildJobStatus"];
+                /**
+                 * @description Set when the build is finalized: reference (pushed to an auto-approved branch without an open pull request), check (compared with a baseline), orphan (no baseline found) or skipped (a run without screenshots).
+                 * @enum {string|null}
+                 */
+                type: "reference" | "check" | "orphan" | "skipped" | null;
+                /**
+                 * @description Set when every comparison is done: no-changes or changes-detected.
+                 * @enum {string|null}
+                 */
+                conclusion: "no-changes" | "changes-detected" | null;
+                /**
+                 * @description rejected when any changed, added, removed or unreadable screenshot is rejected, accepted when every one of them is accepted, otherwise null. An ARIA snapshot with a parent takes no part.
+                 * @enum {string|null}
+                 */
+                reviewStatus: "accepted" | "rejected" | null;
+                /**
+                 * @description Why a check build does not pass even with no changes, or with every change accepted: the build it was compared with, or one before it in the chain, is waiting for review or was rejected. It changes with that review; null when nothing holds the build back.
+                 * @enum {string|null}
+                 */
+                baselineVerdict: "waiting" | "rejected" | null;
+                /** @description The build page in the Probara app. */
+                url: string;
+                name: string;
+                mode: components["schemas"]["SnapBuildMode"];
+                project: {
+                    ulid: string;
+                    id: string;
+                    name: string;
+                };
+                /** @description Whether its changes wait for a review. */
+                needsReview: boolean;
+            }[];
+            /** @description The stack of an open pull request whose base branch is the branch of another one, or the reverse; null outside a stack. It ends at a fork and where two pull requests share a base. */
+            pullRequestStack: {
+                /** @description The open pull requests this one is based on, nearest first. */
+                below: {
+                    number: number;
+                    title: string;
+                    /** @enum {string} */
+                    state: "open" | "draft" | "closed" | "merged";
+                    /** @description The GitHub login or the GitLab username; null for a deleted account. */
+                    author: string | null;
+                    baseBranch: string;
+                    headBranch: string;
+                    /** @description Set when the pull request is merged. */
+                    mergeCommit: string | null;
+                    url: string;
+                    /** @description The latest build of the pull request with the same build name. */
+                    latestBuild: {
+                        ulid: string;
+                        number: number;
+                        jobStatus: components["schemas"]["SnapBuildJobStatus"];
+                        /**
+                         * @description Set when the build is finalized: reference (pushed to an auto-approved branch without an open pull request), check (compared with a baseline), orphan (no baseline found) or skipped (a run without screenshots).
+                         * @enum {string|null}
+                         */
+                        type: "reference" | "check" | "orphan" | "skipped" | null;
+                        /**
+                         * @description Set when every comparison is done: no-changes or changes-detected.
+                         * @enum {string|null}
+                         */
+                        conclusion: "no-changes" | "changes-detected" | null;
+                        /**
+                         * @description rejected when any changed, added, removed or unreadable screenshot is rejected, accepted when every one of them is accepted, otherwise null. An ARIA snapshot with a parent takes no part.
+                         * @enum {string|null}
+                         */
+                        reviewStatus: "accepted" | "rejected" | null;
+                        /**
+                         * @description Why a check build does not pass even with no changes, or with every change accepted: the build it was compared with, or one before it in the chain, is waiting for review or was rejected. It changes with that review; null when nothing holds the build back.
+                         * @enum {string|null}
+                         */
+                        baselineVerdict: "waiting" | "rejected" | null;
+                        /** @description The build page in the Probara app. */
+                        url: string;
+                    } | null;
+                }[];
+                /** @description The open pull requests based on this one, nearest first. */
+                above: {
+                    number: number;
+                    title: string;
+                    /** @enum {string} */
+                    state: "open" | "draft" | "closed" | "merged";
+                    /** @description The GitHub login or the GitLab username; null for a deleted account. */
+                    author: string | null;
+                    baseBranch: string;
+                    headBranch: string;
+                    /** @description Set when the pull request is merged. */
+                    mergeCommit: string | null;
+                    url: string;
+                    /** @description The latest build of the pull request with the same build name. */
+                    latestBuild: {
+                        ulid: string;
+                        number: number;
+                        jobStatus: components["schemas"]["SnapBuildJobStatus"];
+                        /**
+                         * @description Set when the build is finalized: reference (pushed to an auto-approved branch without an open pull request), check (compared with a baseline), orphan (no baseline found) or skipped (a run without screenshots).
+                         * @enum {string|null}
+                         */
+                        type: "reference" | "check" | "orphan" | "skipped" | null;
+                        /**
+                         * @description Set when every comparison is done: no-changes or changes-detected.
+                         * @enum {string|null}
+                         */
+                        conclusion: "no-changes" | "changes-detected" | null;
+                        /**
+                         * @description rejected when any changed, added, removed or unreadable screenshot is rejected, accepted when every one of them is accepted, otherwise null. An ARIA snapshot with a parent takes no part.
+                         * @enum {string|null}
+                         */
+                        reviewStatus: "accepted" | "rejected" | null;
+                        /**
+                         * @description Why a check build does not pass even with no changes, or with every change accepted: the build it was compared with, or one before it in the chain, is waiting for review or was rejected. It changes with that review; null when nothing holds the build back.
+                         * @enum {string|null}
+                         */
+                        baselineVerdict: "waiting" | "rejected" | null;
+                        /** @description The build page in the Probara app. */
+                        url: string;
+                    } | null;
+                }[];
+            } | null;
+        };
+        /** @enum {string} */
+        SnapBuildJobStatus: "pending" | "progress" | "complete" | "error" | "expired";
+        /** @enum {string} */
+        SnapBuildMode: "ci" | "monitoring";
+        SnapBuildPage: {
+            items: components["schemas"]["SnapBuildResponse"][];
+            page: number;
+            pageSize: number;
+            total: number;
+        };
+        SnapBuildResponse: {
+            ulid: string;
+            number: number;
+            name: string;
+            commit: string;
+            /** @description The head commit of the pull request, when commit is its merge commit. */
+            headCommit: string | null;
+            /** @description The title of the commit and its author, as the upload sent them or as the linked GitHub or GitLab repository has them; null until one of the two tells. */
+            commitDetails: {
+                title: string;
+                authorName: string;
+            } | null;
+            branch: string;
+            /** @description The branch the build is compared against. */
+            baseBranch: string | null;
+            /**
+             * @description Where baseBranch comes from: option (referenceBranch), pull-request (baseBranch, or GitHub when the build sent none) or project (the default base branch of the Snap settings). Both are null for a monitoring build and for a build with only a referenceCommit.
+             * @enum {string|null}
+             */
+            baseBranchOrigin: "option" | "pull-request" | "project" | null;
+            referenceBranch: string | null;
+            referenceCommit: string | null;
+            pullRequestNumber: number | null;
+            /** @description The pull request as GitHub last described it. Null when the build has none, when no GitHub repository is the default one of the project, or while GitHub has not answered. */
+            pullRequest: {
+                number: number;
+                title: string;
+                /** @enum {string} */
+                state: "open" | "draft" | "closed" | "merged";
+                /** @description The GitHub login or the GitLab username; null for a deleted account. */
+                author: string | null;
+                baseBranch: string;
+                headBranch: string;
+                /** @description Set when the pull request is merged. */
+                mergeCommit: string | null;
+                url: string;
+            } | null;
+            mergeQueuePullRequestNumbers: number[];
+            /** @description The approved builds of the pull requests of a merge queue build. Their approved changes are applied over base, oldest first, to make its baseline. */
+            mergeQueueBaseBuildUlids: string[];
+            mode: components["schemas"]["SnapBuildMode"];
+            /** @description The comparison settings sent for the whole build; null when none were. */
+            diff: ("strict" | "sensitive" | "standard" | "tolerant" | "relaxed") | {
+                detectors: {
+                    /** @description How much the color of a pixel must change to count, from 0 (any change) to 1. */
+                    colorThreshold: number;
+                    /** @description How much of the image must change: pixels (20px), a share (0.5%), or the smaller of both (min(20px, 0.02%)). A change of exactly this size is reported. */
+                    minDiffArea: string;
+                }[];
+                /**
+                 * @description classic (default) leaves out the pixels that differ by anti-aliasing; subpixel also leaves out text drawn again less than a pixel away, but reports recolored edges; off counts every pixel.
+                 * @enum {string}
+                 */
+                antialiasing?: "classic" | "subpixel" | "off";
+            } | null;
+            /** @description True when only part of the tests ran. */
+            subset: boolean;
+            /** @description True when a pull request of a fork uploaded the build without a secret. Its workflow is the one of the fork, so only a review approves it, never the merge of its pull request. */
+            tokenless: boolean;
+            ciProvider: string | null;
+            ciRunId: string | null;
+            ciRunAttempt: number | null;
+            /** @description The CI nonce the build was created with; its shards and finalize share it. */
+            ciNonce: string | null;
+            jobStatus: components["schemas"]["SnapBuildJobStatus"];
+            /**
+             * @description Why the build failed: screenshot_limit_reached (the plan has no screenshots left this month), tokenless_screenshot_limit_reached (the builds uploaded without a secret used their quarter of the month) or diff_failed.
+             * @enum {string|null}
+             */
+            errorCode: "screenshot_limit_reached" | "tokenless_screenshot_limit_reached" | "diff_failed" | null;
+            /**
+             * @description Set when the build is finalized: reference (pushed to an auto-approved branch without an open pull request), check (compared with a baseline), orphan (no baseline found) or skipped (a run without screenshots).
+             * @enum {string|null}
+             */
+            type: "reference" | "check" | "orphan" | "skipped" | null;
+            /**
+             * @description Set when every comparison is done: no-changes or changes-detected.
+             * @enum {string|null}
+             */
+            conclusion: "no-changes" | "changes-detected" | null;
+            /**
+             * @description rejected when any changed, added, removed or unreadable screenshot is rejected, accepted when every one of them is accepted, otherwise null. An ARIA snapshot with a parent takes no part.
+             * @enum {string|null}
+             */
+            reviewStatus: "accepted" | "rejected" | null;
+            /** @description The baseline build this build is compared with; null when it has none or that build is gone. */
+            base: {
+                ulid: string;
+                number: number;
+                commit: string;
+                branch: string;
+            } | null;
+            /**
+             * @description Why a check build does not pass even with no changes, or with every change accepted: the build it was compared with, or one before it in the chain, is waiting for review or was rejected. It changes with that review; null when nothing holds the build back.
+             * @enum {string|null}
+             */
+            baselineVerdict: "waiting" | "rejected" | null;
+            /** @description Whether later builds can compare with this one. reasons says why not: incomplete, tests-failed (its tests or its test run did not pass), subset, skipped, rejected (it or the build it was compared with), not-approved or screenshots-failed (it has screenshots, but only of failed tests or images nobody could read). A reference build and a build that names it in referenceCommit can still use a not-approved one. */
+            baselineEligibility: {
+                eligible: boolean;
+                reasons: ("incomplete" | "tests-failed" | "subset" | "skipped" | "rejected" | "not-approved" | "screenshots-failed")[];
+                /** @description Set for an orphan build nobody reviewed that was pushed to a branch: only builds with this base branch, on another commit, compare with it. */
+                onlyForBaseBranch: string | null;
+            };
+            /** @description How the tests that took the screenshots ended. With several shards the status is passed only when every one passed, otherwise failed; durations add up and startedAt is the earliest. A build whose tests did not pass is never a baseline. */
+            testReport: {
+                /** @enum {string} */
+                status: "passed" | "failed" | "timedout" | "interrupted";
+                startedAt: number | null;
+                durationMs: number | null;
+            } | null;
+            /** @description Comments on the build and on its screenshots, replies included. */
+            commentCount: number;
+            /** @description Changed screenshots marked ignored; diffCounts still counts them as changed. */
+            ignoredCount: number;
+            shardTotal: number | null;
+            shardsFinalized: number;
+            /** @description The finalized shards that did not run in this attempt of the GitHub Actions run and come from an earlier attempt. They are not charged. */
+            reusedShards: number;
+            /** @description The charged screenshots: images, texts, failure screenshots, and ARIA snapshots without a parent. */
+            screenshotCount: number;
+            /** @description Screenshots of the build by comparison status, without the ARIA snapshots that hang from an image. failure and retried-failure count the screenshots of failed tests, which are no changes. In a complete build, error counts the images that could not be read. */
+            diffCounts: {
+                pending: number;
+                added: number;
+                removed: number;
+                unchanged: number;
+                changed: number;
+                error: number;
+                skipped: number;
+                failure: number;
+                "retried-failure": number;
+            };
+            runUlid: string | null;
+            /** @description The test run the build belongs to. A run with status failed, or an aborted run, keeps the build from being a baseline. */
+            run: {
+                ulid: string;
+                displayId: string;
+                name: string;
+                status: components["schemas"]["TestOutcomeStatus"];
+            } | null;
+            /** @description The build page in the Probara app. */
+            url: string;
+            /** @description Links to the GitHub or GitLab repository of the build; null when the project has none linked. */
+            repository: {
+                /** @enum {string} */
+                provider: "github" | "gitlab";
                 url: string;
                 commitUrl: string;
                 pullRequestUrl: string | null;
@@ -1000,25 +1651,450 @@ export interface components {
             createdAt: number;
             finalizedAt: number | null;
         };
+        SnapCiTokenResponse: {
+            /** @description The bearer token, valid for 10 minutes. */
+            token: string;
+            expiresAt: number;
+            projectCode: string;
+            /** @description The branch the builds of this token have to send. */
+            branch: string;
+            /** @description The pull request the builds of this token have to send; null when they send none. */
+            pullRequestNumber: number | null;
+        };
         /** @enum {string} */
         SnapColorMode: "light" | "dark";
+        /** @description How screenshots are compared: a preset, from the most sensitive to the least (strict, sensitive, standard, tolerant, relaxed), or 1 to 8 detectors. The screenshot changed when any detector finds a change. */
+        SnapDiffConfig: ("strict" | "sensitive" | "standard" | "tolerant" | "relaxed") | {
+            detectors: {
+                /** @description How much the color of a pixel must change to count, from 0 (any change) to 1. */
+                colorThreshold: number;
+                /** @description How much of the image must change: pixels (20px), a share (0.5%), or the smaller of both (min(20px, 0.02%)). A change of exactly this size is reported. */
+                minDiffArea: string;
+            }[];
+            /**
+             * @description classic (default) leaves out the pixels that differ by anti-aliasing; subpixel also leaves out text drawn again less than a pixel away, but reports recolored edges; off counts every pixel.
+             * @enum {string}
+             */
+            antialiasing?: "classic" | "subpixel" | "off";
+        };
+        SnapDiffItem: {
+            ulid: string;
+            status: components["schemas"]["SnapDiffStatus"];
+            /**
+             * @description Why status is error: unreadable-image (one of the two images cannot be read; the build goes on, the screenshot waits for a review and stays out of the baseline until somebody accepts it) or comparison-failed (the comparison did not end, which fails the build).
+             * @enum {string|null}
+             */
+            errorCode: "comparison-failed" | "unreadable-image" | null;
+            /** @description True when the change can be ignored: a changed image with a fingerprint, by which later builds recognize it. */
+            canBeIgnored: boolean;
+            /** @description Share of changed pixels, from 0 to 1, once compared. */
+            score: number | null;
+            /**
+             * @description ignored when the change matches an ignored change of the project; an ignored diff counts as unchanged for the build conclusion and review.
+             * @enum {string|null}
+             */
+            reviewStatus: "accepted" | "rejected" | "ignored" | null;
+            reviewedAt: number | null;
+            /** @description What the active review of each member says about the screenshot, oldest first. reviewStatus is rejected while any of them rejects it, else accepted while any accepts it. */
+            decisions: {
+                reviewUlid: string;
+                reviewer: {
+                    ulid: string;
+                    name: string;
+                } | null;
+                decision: components["schemas"]["SnapReviewStatus"];
+                decidedAt: number;
+            }[];
+            /** @description Comments on the screenshot, replies included. */
+            commentCount: number;
+            /** @description True when the approval was carried forward from the latest earlier diff of this screenshot with the same status, branch and build name, accepted either with the same image or, for a changed one, with a change of the same fingerprint, place, size and new pixels. It follows the decision on that earlier diff until someone reviews this one. */
+            carriedForward: boolean;
+            /** @description The latest earlier build of the same name, on the same branch or pull request, where somebody accepted a change of this screenshot with the same fingerprint but other pixels or another place. It is a hint and accepts nothing. Null when the latest build with a verdict on such a change rejected it, in any repetition, when the approval was carried forward, and for a change without a fingerprint. */
+            approvedBefore: {
+                diffUlid: string;
+                buildUlid: string;
+                buildNumber: number;
+                reviewer: {
+                    ulid: string;
+                    name: string;
+                } | null;
+                approvedAt: number | null;
+            } | null;
+            /** @description True when the diff mask of a changed screenshot can be downloaded. A changed text, or a pair of images too large even to reduce, has none. */
+            maskAvailable: boolean;
+            /** @description True when the mask of layoutShift.alignment can be downloaded. */
+            alignedMaskAvailable: boolean;
+            /** @description The factor by which two images too large for a comparison pixel by pixel were reduced to compare them, such as 0.6; null when they were not. score, the mask and the fingerprint then come from the reduced images, a change of a few pixels can be missed, and layoutShift is null. The mask keeps the size of the screenshots. */
+            comparedScale: number | null;
+            /** @description Identifies the change of a changed screenshot; changes that look alike share it. */
+            fingerprint: string | null;
+            /** @description With needsReview, how the screenshot behaved in the reference builds of the last 7 days; otherwise null. */
+            insights: {
+                /** @description Comparisons of the period with the same fingerprint; null without a fingerprint. */
+                occurrences: number | null;
+                metrics: {
+                    /** @description Comparisons of this screenshot in reference builds of the period. */
+                    total: number;
+                    /** @description Those comparisons that found a change. */
+                    changes: number;
+                    /** @description Change fingerprints that exactly one build found. */
+                    uniqueChanges: number;
+                    /** @description 1 - changes / total; 1 without changes. */
+                    stability: number;
+                    /** @description uniqueChanges / changes; 1 without changes. */
+                    consistency: number;
+                    /** @description 1 - (stability + consistency) / 2. */
+                    flakiness: number;
+                };
+            } | null;
+            /** @description The settings that compared the two images, and whether the screenshot, the build or the project set them; null when no pixels were compared. */
+            comparedWith: {
+                diff: components["schemas"]["SnapDiffConfig"];
+                /** @enum {string} */
+                source: "screenshot" | "build" | "project";
+            } | null;
+            /** @description For the screenshot of a failure: true when the last allowed attempt of its test sent no failure. Null for any other. */
+            retryPassed: boolean | null;
+            /** @description Content that moved rather than changed, in image pixels; null when nothing moved. */
+            layoutShift: {
+                moves: {
+                    x: number;
+                    width: number;
+                    baseY: number;
+                    headY: number;
+                    height: number;
+                    dx: number;
+                    dy: number;
+                }[];
+                /** @description Areas of the mask that differ only because content moved. */
+                hidden: {
+                    x: number;
+                    y: number;
+                    width: number;
+                    height: number;
+                }[];
+                /** @description Both images lined up: each is cut where the other has rows it lacks, and the rows it does not fill are blank. Its mask is the aligned mask of the comparison. Null when whole rows cannot line them up. */
+                alignment: {
+                    /** @description Rows of the aligned view. */
+                    height: number;
+                    base: {
+                        /** @description First of the rows in the image. */
+                        sourceY: number;
+                        /** @description First of the rows in the aligned view. */
+                        y: number;
+                        height: number;
+                    }[];
+                    head: {
+                        /** @description First of the rows in the image. */
+                        sourceY: number;
+                        /** @description First of the rows in the aligned view. */
+                        y: number;
+                        height: number;
+                    }[];
+                } | null;
+            } | null;
+            /** @description The name among the baseName values of the screenshot that found the baseline; null when none was sent or found. */
+            baseName: string | null;
+            /** @description The baseline screenshot; null when added. */
+            base: {
+                ulid: string;
+                /** @enum {string} */
+                kind: "image" | "text" | "aria" | "failure";
+                /**
+                 * @description The type of the file: read from its content, or for a text the type it was sent as.
+                 * @enum {string}
+                 */
+                contentType: "image/png" | "image/jpeg" | "image/webp" | "image/avif" | "image/gif" | "text/plain" | "application/json" | "application/yaml" | "text/yaml" | "application/xml" | "text/xml" | "text/html" | "text/markdown" | "text/css" | "application/javascript" | "text/javascript" | "application/zip";
+                /** @description The image an ARIA snapshot was taken with; null for any other. */
+                parent: {
+                    ulid: string;
+                    name: string;
+                } | null;
+                repeat: number;
+                /** @description The build that took the screenshot; read its image under this build. A merge queue build compares with screenshots of several builds. */
+                buildUlid: string;
+                name: string;
+                browser: string | null;
+                viewport: {
+                    width: number;
+                    height: number;
+                } | null;
+                /** @enum {string|null} */
+                colorMode: "light" | "dark" | null;
+                /** @description Width of the stored image in pixels; null for a text. */
+                width: number | null;
+                /** @description Height of the stored image in pixels; null for a text. */
+                height: number | null;
+                /** @description How the reporter asked to compare it; null when it follows the project. */
+                diff: ("strict" | "sensitive" | "standard" | "tolerant" | "relaxed") | {
+                    detectors: {
+                        /** @description How much the color of a pixel must change to count, from 0 (any change) to 1. */
+                        colorThreshold: number;
+                        /** @description How much of the image must change: pixels (20px), a share (0.5%), or the smaller of both (min(20px, 0.02%)). A change of exactly this size is reported. */
+                        minDiffArea: string;
+                    }[];
+                    /**
+                     * @description classic (default) leaves out the pixels that differ by anti-aliasing; subpixel also leaves out text drawn again less than a pixel away, but reports recolored edges; off counts every pixel.
+                     * @enum {string}
+                     */
+                    antialiasing?: "classic" | "subpixel" | "off";
+                } | null;
+                /** @description True when the trace of its attempt can be downloaded. */
+                traceAvailable: boolean;
+                description: string | null;
+                tags: string[];
+                locale: string | null;
+                /** @enum {string|null} */
+                mediaType: "screen" | "print" | null;
+                document: {
+                    width: number;
+                    height: number;
+                } | null;
+                story: {
+                    id: string;
+                    title: string | null;
+                    name: string | null;
+                    componentFile: string | null;
+                    tags: string[];
+                    play: boolean | null;
+                    mode: string | null;
+                } | null;
+                browserVersion: string | null;
+                /** @description The page the screenshot was taken of. */
+                url: string | null;
+                sdk: {
+                    name: string;
+                    version: string;
+                } | null;
+                automationLibrary: {
+                    name: string;
+                    version: string;
+                } | null;
+                /** @description The test that took the screenshot, as the reporter sent it. */
+                test: {
+                    automationKey: string | null;
+                    /** @description The project of the test runner that ran it. */
+                    project: string | null;
+                    caseDisplayIds: string[] | null;
+                    titlePath: string[] | null;
+                    file: string | null;
+                    line: number | null;
+                    column: number | null;
+                    retry: number | null;
+                    retries: number | null;
+                    captureIndex: number | null;
+                    annotations: {
+                        type: string;
+                        description: string | null;
+                        file: string | null;
+                        line: number | null;
+                    }[];
+                    tags: string[];
+                } | null;
+                /** @description The test case of the project the screenshot is linked to: the first of test.caseDisplayIds naming a case, else the case with test.automationKey. */
+                testCase: {
+                    ulid: string;
+                    displayId: string;
+                    title: string;
+                } | null;
+                /** @description The run case of the build run that took the screenshot, when the linked case has exactly one in that run. */
+                runCaseUlid: string | null;
+            } | null;
+            /** @description The screenshot of this build; null when removed or skipped (a baseline screenshot a subset build did not send). */
+            compare: {
+                ulid: string;
+                /** @enum {string} */
+                kind: "image" | "text" | "aria" | "failure";
+                /**
+                 * @description The type of the file: read from its content, or for a text the type it was sent as.
+                 * @enum {string}
+                 */
+                contentType: "image/png" | "image/jpeg" | "image/webp" | "image/avif" | "image/gif" | "text/plain" | "application/json" | "application/yaml" | "text/yaml" | "application/xml" | "text/xml" | "text/html" | "text/markdown" | "text/css" | "application/javascript" | "text/javascript" | "application/zip";
+                /** @description The image an ARIA snapshot was taken with; null for any other. */
+                parent: {
+                    ulid: string;
+                    name: string;
+                } | null;
+                repeat: number;
+                /** @description The build that took the screenshot; read its image under this build. A merge queue build compares with screenshots of several builds. */
+                buildUlid: string;
+                name: string;
+                browser: string | null;
+                viewport: {
+                    width: number;
+                    height: number;
+                } | null;
+                /** @enum {string|null} */
+                colorMode: "light" | "dark" | null;
+                /** @description Width of the stored image in pixels; null for a text. */
+                width: number | null;
+                /** @description Height of the stored image in pixels; null for a text. */
+                height: number | null;
+                /** @description How the reporter asked to compare it; null when it follows the project. */
+                diff: ("strict" | "sensitive" | "standard" | "tolerant" | "relaxed") | {
+                    detectors: {
+                        /** @description How much the color of a pixel must change to count, from 0 (any change) to 1. */
+                        colorThreshold: number;
+                        /** @description How much of the image must change: pixels (20px), a share (0.5%), or the smaller of both (min(20px, 0.02%)). A change of exactly this size is reported. */
+                        minDiffArea: string;
+                    }[];
+                    /**
+                     * @description classic (default) leaves out the pixels that differ by anti-aliasing; subpixel also leaves out text drawn again less than a pixel away, but reports recolored edges; off counts every pixel.
+                     * @enum {string}
+                     */
+                    antialiasing?: "classic" | "subpixel" | "off";
+                } | null;
+                /** @description True when the trace of its attempt can be downloaded. */
+                traceAvailable: boolean;
+                description: string | null;
+                tags: string[];
+                locale: string | null;
+                /** @enum {string|null} */
+                mediaType: "screen" | "print" | null;
+                document: {
+                    width: number;
+                    height: number;
+                } | null;
+                story: {
+                    id: string;
+                    title: string | null;
+                    name: string | null;
+                    componentFile: string | null;
+                    tags: string[];
+                    play: boolean | null;
+                    mode: string | null;
+                } | null;
+                browserVersion: string | null;
+                /** @description The page the screenshot was taken of. */
+                url: string | null;
+                sdk: {
+                    name: string;
+                    version: string;
+                } | null;
+                automationLibrary: {
+                    name: string;
+                    version: string;
+                } | null;
+                /** @description The test that took the screenshot, as the reporter sent it. */
+                test: {
+                    automationKey: string | null;
+                    /** @description The project of the test runner that ran it. */
+                    project: string | null;
+                    caseDisplayIds: string[] | null;
+                    titlePath: string[] | null;
+                    file: string | null;
+                    line: number | null;
+                    column: number | null;
+                    retry: number | null;
+                    retries: number | null;
+                    captureIndex: number | null;
+                    annotations: {
+                        type: string;
+                        description: string | null;
+                        file: string | null;
+                        line: number | null;
+                    }[];
+                    tags: string[];
+                } | null;
+                /** @description The test case of the project the screenshot is linked to: the first of test.caseDisplayIds naming a case, else the case with test.automationKey. */
+                testCase: {
+                    ulid: string;
+                    displayId: string;
+                    title: string;
+                } | null;
+                /** @description The run case of the build run that took the screenshot, when the linked case has exactly one in that run. */
+                runCaseUlid: string | null;
+            } | null;
+        };
+        SnapDiffPage: {
+            items: components["schemas"]["SnapDiffItem"][];
+            nextCursor: string | null;
+        };
+        /** @enum {string} */
+        SnapDiffStatus: "pending" | "added" | "removed" | "unchanged" | "changed" | "error" | "skipped" | "failure" | "retried-failure";
         SnapFileUploadResponse: {
             sha256: string;
-            /** @description False when Probara already held this digest and the body was not stored again. */
+            /** @description False when a build of a project you can open already held this digest and the body was not read. */
             stored: boolean;
         };
+        /** @enum {string} */
+        SnapReviewStatus: "accepted" | "rejected";
         SnapScreenshotInput: {
             name: string;
+            /**
+             * @description image; text (a text file, compared by its digest); aria (an ARIA snapshot, compared by its digest); failure (the screenshot of a failed test: stored and shown, never compared, reviewed or a baseline).
+             * @default image
+             * @enum {string}
+             */
+            kind?: "image" | "text" | "aria" | "failure";
+            /** @description For an ARIA snapshot: the name of the image of the same request, test, browser, viewport, color mode and repeat it was taken with. An ARIA snapshot with a parent is not charged. */
+            parentName?: string;
+            /**
+             * @description Which repetition of the test took the screenshot, from 0. Every repetition compares with repetition 0 of the baseline and shares the history of the test; only repetition 0 is a baseline.
+             * @default 0
+             */
+            repeat?: number;
+            /** @description The name, or the names in order, to look for in the baseline instead of name. The first one the baseline holds with the same browser, viewport, color mode and test is compared. Include name in the list to look for it too. */
+            baseName?: string | string[];
             sha256: string;
+            /**
+             * @description For a text or an ARIA snapshot: its type, when the same bytes were stored before under another one. Defaults to the type its file was uploaded with. The same text under another type is a change.
+             * @enum {string}
+             */
+            contentType?: "text/plain" | "application/json" | "application/yaml" | "text/yaml" | "application/xml" | "text/xml" | "text/html" | "text/markdown" | "text/css" | "application/javascript" | "text/javascript";
+            /** @description The digest of the Playwright trace (a ZIP file) of the attempt that took the screenshot. Declare and upload it like a screenshot file; it is not charged. */
+            trace?: string;
             browser?: string;
             viewport?: {
                 width: number;
                 height: number;
             };
             colorMode?: components["schemas"]["SnapColorMode"];
-            threshold?: number;
+            /** @description How this image is compared, instead of the settings of the build and of the project: a preset or detectors. */
+            diff?: ("strict" | "sensitive" | "standard" | "tolerant" | "relaxed") | {
+                detectors: {
+                    /** @description How much the color of a pixel must change to count, from 0 (any change) to 1. */
+                    colorThreshold: number;
+                    /** @description How much of the image must change: pixels (20px), a share (0.5%), or the smaller of both (min(20px, 0.02%)). A change of exactly this size is reported. */
+                    minDiffArea: string;
+                }[];
+                /**
+                 * @description classic (default) leaves out the pixels that differ by anti-aliasing; subpixel also leaves out text drawn again less than a pixel away, but reports recolored edges; off counts every pixel.
+                 * @enum {string}
+                 */
+                antialiasing?: "classic" | "subpixel" | "off";
+            };
+            description?: string;
+            /** @description Tags of the screenshot; those of its test go in test. */
+            tags?: string[];
+            /** @description The language of the page. */
+            locale?: string;
+            /**
+             * @description The CSS media type the page was drawn for.
+             * @enum {string}
+             */
+            mediaType?: "screen" | "print";
+            /** @description The size of the whole page in CSS pixels. */
+            document?: {
+                width: number;
+                height: number;
+            };
+            /** @description The Storybook story the screenshot shows. */
+            story?: {
+                id: string;
+                title?: string;
+                name?: string;
+                componentFile?: string;
+                tags?: string[];
+                /** @description Whether the story has a play function. */
+                play?: boolean;
+                /** @description The mode the story was rendered in. */
+                mode?: string;
+            };
             test?: {
                 automationKey?: string;
+                /** @description The project of the test runner that ran the test, when that project has a name. It is part of the identity of the screenshot. */
+                project?: string;
                 caseDisplayIds?: string[];
                 titlePath?: string[];
                 file?: string;
@@ -1031,6 +2107,9 @@ export interface components {
                 annotations?: {
                     type: string;
                     description?: string;
+                    /** @description The file that declares the annotation. */
+                    file?: string;
+                    line?: number;
                 }[];
                 tags?: string[];
                 runCaseUlid?: string;
@@ -1047,6 +2126,72 @@ export interface components {
             automationLibrary?: {
                 name: string;
                 version: string;
+            };
+        };
+        SnapSettings: {
+            /** @description The stored branch; null when not set. */
+            defaultBaseBranch: string | null;
+            /** @description The stored patterns; null when not set. */
+            autoApprovedBranches: string[] | null;
+            autoApprovalEnabled: boolean;
+            githubOidcEnabled: boolean;
+            tokenlessEnabled: boolean;
+            /** @description The stored diff settings; null when not set. */
+            diff: ("strict" | "sensitive" | "standard" | "tolerant" | "relaxed") | {
+                detectors: {
+                    /** @description How much the color of a pixel must change to count, from 0 (any change) to 1. */
+                    colorThreshold: number;
+                    /** @description How much of the image must change: pixels (20px), a share (0.5%), or the smaller of both (min(20px, 0.02%)). A change of exactly this size is reported. */
+                    minDiffArea: string;
+                }[];
+                /**
+                 * @description classic (default) leaves out the pixels that differ by anti-aliasing; subpixel also leaves out text drawn again less than a pixel away, but reports recolored edges; off counts every pixel.
+                 * @enum {string}
+                 */
+                antialiasing?: "classic" | "subpixel" | "off";
+            } | null;
+            /**
+             * @description The commit status of a build while it waits for a review: failure or pending. Without a required check, pending does not block a merge. A build of a merge queue always gets failure.
+             * @enum {string}
+             */
+            awaitingReviewStatus: "failure" | "pending";
+            /**
+             * @description One status for all the builds of a commit, named Probara Snap summary: auto posts it when the commit has builds of two or more names, always for every commit, never for none. Monitoring builds do not count. A status that was posted stays on its commit.
+             * @enum {string}
+             */
+            summaryStatus: "auto" | "always" | "never";
+            /** @description false stops the comment with the builds on GitHub pull requests. */
+            pullRequestComments: boolean;
+            /** @description true gives the project a public badge with the state of its latest reference build. Turning it off ends its URL; turning it on again makes a new one. */
+            badgeEnabled: boolean;
+            /** @description The public SVG badge; null while badgeEnabled is false. Whoever has it can see it. */
+            badgeUrl: string | null;
+            gitlabRepository: {
+                integrationUlid: string;
+                fullName: string;
+                url: string;
+                defaultBranch: string | null;
+                /** @description Why GitLab refused the last delivery of this integration; null when it worked. */
+                lastError: string | null;
+                lastErrorAt: number | null;
+            } | null;
+            /** @description Why GitHub or GitLab has refused the commit statuses of the project since then; null while they are accepted. */
+            statusRefusal: {
+                /** @enum {string} */
+                provider: "github" | "gitlab";
+                /** @enum {string} */
+                reason: "token_rejected" | "permission_missing" | "ip_not_allowed" | "repository_not_found" | "connection_removed" | "connection_suspended";
+                since: number;
+                /** @description The branches whose statuses GitLab refuses, the last refused ones. Empty when the refusal is not of a branch. */
+                branches: string[];
+            } | null;
+            ignoreEnabled: boolean;
+            autoIgnoreOccurrences: number | null;
+            /** @description The values Probara uses, with the unset ones resolved. autoApprovedBranches is null when auto-approval is off. */
+            effective: {
+                defaultBaseBranch: string;
+                autoApprovedBranches: string[] | null;
+                diff: components["schemas"]["SnapDiffConfig"];
             };
         };
         SnapShardDeclaration: {
@@ -1139,7 +2284,7 @@ export interface components {
             /** @description The run to record into: `{ ulid }` of an open run of the project, or a new run. A new run whose `source` has `provider: github_actions`, a `repository` and a `ciRunId` groups parallel CI jobs: the report appends to the project's run of that repository, CI run id and attempt (`ciRunAttempt`, 1 when omitted) and creates it only when there is none, so every job of one workflow run reports into ONE run. `options.close: true` closes it, and a later report with results or an `upload` opens it again; a job reporting after the run close endpoint closed it or it was aborted is refused with 409 `ci_run_closed` and nothing is written. Another attempt (a re-run) starts its own run. */
             run: {
                 ulid: string;
-                /** @description Where the run came from, every field optional. `repository` is `owner/name`, with nested groups when the host has them; with `provider: github_actions` it is exactly `owner/name` and the commit is a 7–40 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only. */
+                /** @description Where the run came from, every field optional. `repository` is `owner/name`, with nested groups when the host has them; with `provider: github_actions` it is exactly `owner/name` and the commit is a 7–64 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only. */
                 source?: {
                     /** @enum {string|null} */
                     provider?: "github_actions" | "gitlab_ci" | "circleci" | "azure_pipelines" | "jenkins" | "bitbucket_pipelines" | "buildkite" | "travis_ci" | "teamcity" | "aws_codebuild" | "google_cloud_build" | "drone" | "semaphore" | "bamboo" | "evergreen" | "other" | null;
@@ -1174,7 +2319,7 @@ export interface components {
                     name: string;
                 }[];
                 tags?: string[] | null;
-                /** @description Where the run came from, every field optional. `repository` is `owner/name`, with nested groups when the host has them; with `provider: github_actions` it is exactly `owner/name` and the commit is a 7–40 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only. */
+                /** @description Where the run came from, every field optional. `repository` is `owner/name`, with nested groups when the host has them; with `provider: github_actions` it is exactly `owner/name` and the commit is a 7–64 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only. */
                 source?: {
                     /** @enum {string|null} */
                     provider?: "github_actions" | "gitlab_ci" | "circleci" | "azure_pipelines" | "jenkins" | "bitbucket_pipelines" | "buildkite" | "travis_ci" | "teamcity" | "aws_codebuild" | "google_cloud_build" | "drone" | "semaphore" | "bamboo" | "evergreen" | "other" | null;
@@ -1487,20 +2632,28 @@ export interface operations {
             query?: {
                 page?: number;
                 pageSize?: number;
-                /** @description Only the builds whose branch or build name contains this text, or whose commit starts with it; case-insensitive. */
+                /** @description Only the builds whose branch or build name contains this text, or whose commit or head commit starts with it; case-insensitive. */
                 q?: string;
-                /** @description Only the builds of these comma-separated types: reference, check, orphan. */
+                /** @description Only the builds of these comma-separated types: reference, check, orphan, skipped. */
                 type?: string;
+                /** @description Only the ci or only the monitoring builds. */
+                mode?: "ci" | "monitoring";
+                /** @description true keeps only the builds that ran part of the tests, false only the others. */
+                subset?: "true" | "false";
+                /** @description true keeps only the builds that forks uploaded without a secret, false only the others. */
+                tokenless?: "true" | "false";
                 /** @description Only the builds in these comma-separated statuses: pending (uploading), progress (comparing), no-changes, changes-detected, error, expired. */
                 status?: string;
-                /** @description Only the builds in these comma-separated review states: accepted, rejected, auto-approved (a complete reference build nobody reviewed) and unreviewed (any other build nobody reviewed). */
+                /** @description Only the builds in these comma-separated review states: accepted, rejected, auto-approved (a complete reference build nobody reviewed) and unreviewed (any other build nobody reviewed, leaving out skipped builds). */
                 review?: string;
                 branch?: string;
                 name?: string;
                 /** @description Only the builds of this test run. */
                 runUlid?: string;
-                /** @description Only the builds of this full commit SHA. */
+                /** @description Only the builds of this full commit SHA, as their commit or their head commit. */
                 commit?: string;
+                /** @description Only the builds of the pull request with this number. */
+                pullRequestNumber?: number;
                 /** @description Only the builds that share this CI nonce, one per build name. */
                 ciNonce?: string;
                 /** @description Only complete builds with changes detected that nobody has accepted or rejected yet, leaving out reference builds. */
@@ -1618,7 +2771,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description The build is no longer `pending` (finalized, failed or expired) and takes no more uploads (`conflict`); the shard index is already finalized; or the build with this name and nonce has another commit or shard total (`conflict`) */
+            /** @description The build is no longer `pending` (finalized, failed or expired) and takes no more uploads (`conflict`); the shard index is already finalized; or the build with this name and nonce has another value for an option every job must share (`conflict`, `details.field` names it) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1658,7 +2811,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SnapBuildResponse"];
+                    "application/json": components["schemas"]["SnapBuildDetail"];
                 };
             };
             /** @description Unauthorized */
@@ -1700,6 +2853,154 @@ export interface operations {
             429: components["responses"]["TooManyRequests"];
         };
     };
+    listSnapBuildDiffs: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string;
+                /** @description true keeps only the screenshots waiting for a decision (changed, added, removed or unreadable, neither accepted, rejected nor ignored; none in a reference build) and gives each its insights. */
+                needsReview?: "true" | "false";
+                /** @description true keeps only the changes waiting for a decision whose look was approved before: those with approvedBefore. */
+                approvedBefore?: "true" | "false";
+                /** @description any keeps only the screenshots with comments, and open only those with a thread nobody resolved. */
+                comments?: "any" | "open";
+                /** @description Only the diffs with this status. Without it, every diff of the build in review order: error, failure, changed, added, removed, pending, unchanged, retried-failure, skipped, then the highest score first, then by name. */
+                status?: "pending" | "added" | "removed" | "unchanged" | "changed" | "error" | "skipped" | "failure" | "retried-failure";
+            };
+            header?: never;
+            path: {
+                /** @description The project code, for example `SHOP`. */
+                projectId: string;
+                buildUlid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of comparisons */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapDiffPage"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The caller cannot access the project (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No project with this code, or no build with this ULID in it (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    getSnapDiffMask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project code, for example `SHOP`. */
+                projectId: string;
+                buildUlid: string;
+                diffUlid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The mask */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                };
+            };
+            /** @description The requested byte range (`Content-Range`) */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The caller cannot access the project (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No project with this code, or no build with this ULID in it (`not_found`); or no comparison with this ULID in the build, or it has no mask */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The range selects no byte; `Content-Range: bytes *\/<size>` */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
     uploadSnapFile: {
         parameters: {
             query?: never;
@@ -1719,6 +3020,22 @@ export interface operations {
         requestBody: {
             content: {
                 "image/png": string;
+                "image/jpeg": string;
+                "image/webp": string;
+                "image/avif": string;
+                "image/gif": string;
+                "text/plain": string;
+                "application/json": string;
+                "application/yaml": string;
+                "text/yaml": string;
+                "application/xml": string;
+                "text/xml": string;
+                "text/html": string;
+                "text/markdown": string;
+                "text/css": string;
+                "application/javascript": string;
+                "text/javascript": string;
+                "application/zip": string;
             };
         };
         responses: {
@@ -1767,7 +3084,168 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description The body is not the PNG the path names (`validation_failed`); `details.reason` is one of `content_type_not_png`, `content_length_required`, `file_too_large`, `content_signature_mismatch`, `image_side_too_large`, `image_too_many_pixels`, `content_length_mismatch`, `sha256_mismatch` */
+            /** @description The body is not a file Snap takes, or not the one the path names (`validation_failed`); `details.reason` is one of `content_length_required`, `file_too_large`, `content_signature_mismatch`, `image_empty`, `content_length_mismatch`, `sha256_mismatch` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    downloadSnapScreenshotFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project code, for example `SHOP`. */
+                projectId: string;
+                buildUlid: string;
+                screenshotUlid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/jpeg": string;
+                    "image/webp": string;
+                    "image/avif": string;
+                    "image/gif": string;
+                    "text/plain": string;
+                };
+            };
+            /** @description The requested byte range (`Content-Range`) */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The caller cannot access the project (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No project with this code, or no build with this ULID in it (`not_found`); or no screenshot with this ULID in the build */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The range selects no byte; `Content-Range: bytes *\/<size>` */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    getSnapScreenshotImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project code, for example `SHOP`. */
+                projectId: string;
+                buildUlid: string;
+                screenshotUlid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/jpeg": string;
+                    "image/webp": string;
+                    "image/avif": string;
+                    "image/gif": string;
+                };
+            };
+            /** @description The requested byte range (`Content-Range`) */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The caller cannot access the project (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No project with this code, or no build with this ULID in it (`not_found`); or no screenshot with this ULID in the build, or it is a text */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The range selects no byte; `Content-Range: bytes *\/<size>` */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation failed */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -1836,7 +3314,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description A screenshot names a file Probara does not hold (`conflict`, `details.missingFiles` lists the digests to upload); The build is no longer `pending` (finalized, failed or expired) and takes no more uploads (`conflict`); or the shard does not fit in what is left of the plan’s monthly Snap screenshot allowance (`snap_screenshot_limit_reached`): nothing from the shard is stored and the build becomes `error` with `errorCode: screenshot_limit_reached` */
+            /** @description A screenshot names a file that was not uploaded and that no build of a project the caller can open holds (`conflict`, `details.missingFiles` lists the digests to upload); The build is no longer `pending` (finalized, failed or expired) and takes no more uploads (`conflict`); or the shard does not fit in what is left of the plan’s monthly Snap screenshot allowance, or of the quarter of it that builds uploaded without a secret can use (`snap_screenshot_limit_reached`): nothing from the shard is stored and the build becomes `error` with `errorCode` `screenshot_limit_reached`, or `tokenless_screenshot_limit_reached` past that quarter */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1845,7 +3323,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description A field is invalid, or two screenshots of the build share one test, name, browser, viewport and color mode (`validation_failed`) */
+            /** @description A field is invalid, a file is not what its `kind` or `trace` takes, or two screenshots of the build share one test, name, kind, browser, viewport, color mode and repeat (`validation_failed`) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -1995,6 +3473,133 @@ export interface operations {
                 };
             };
             /** @description A field is invalid, or the build is finalized by its shards because it has a shard total (`validation_failed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    getSnapReferenceBuild: {
+        parameters: {
+            query?: {
+                /** @description The build name. */
+                name?: string;
+                /** @description The branch of the next push, or a pattern such as release/*. Without it, the base branch of the project in ci mode, and any branch in monitoring mode. */
+                branch?: string;
+                /** @description ci, or monitoring for the scheduled builds. */
+                mode?: "ci" | "monitoring";
+            };
+            header?: never;
+            path: {
+                /** @description The project code, for example `SHOP`. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The build */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapBuildResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The caller cannot access the project (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No project with this code, or no build can be the baseline there; when a pattern has more branches than the 10 tried, the message says so and asks for one branch (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    getSnapSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project code, for example `SHOP`. */
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Snap settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapSettings"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The caller cannot access the project (`forbidden`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No project with this code (`not_found`) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation failed */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2520,6 +4125,168 @@ export interface operations {
             };
             429: components["responses"]["TooManyRequests"];
             /** @description The image service could not process an uploaded image (`image_processing_unavailable`); retry the upload later. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createSnapGithubOidcToken: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional. Makes this request safely retryable: identical retries within the 24-hour retention window replay the original response (with an `Idempotency-Replayed: true` response header) instead of re-executing the mutation. A duplicate received while the first request is still in flight responds `409` with a `Retry-After` header. A retry of a request whose response could not be recorded (neither JSON nor UTF-8 text, or a body over 64 KB) responds `409` without `Retry-After`: the request never runs again. Reusing the key with a different request (different method, path, or body) responds `422`. The value must be non-empty and no longer than 255 visible ASCII characters, or the request responds `400`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSnapGithubOidcTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description The upload token */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapCiTokenResponse"];
+                };
+            };
+            /** @description GitHub did not sign the ID token for Probara, or it expired (`snap_oidc_token_invalid`) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The owner of the repository has no connected GitHub App (`github_app_not_installed`), no project uses the repository (`github_repository_not_linked`), the setting is off (`snap_oidc_not_enabled`), or the ID token is of another commit, branch or pull request (`snap_commit_mismatch`, `snap_branch_mismatch`, `snap_pull_request_mismatch`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Several projects use the repository and accept these uploads: send the code of one as `project` (`snap_project_ambiguous`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The body is not valid (`validation_failed`), the workflow event proves no commit of the repository (`snap_oidc_event_unsupported`), or the branch of the commit has to be sent (`snap_branch_unresolved`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests from this address, or too many failed lookups for this repository owner; `Retry-After` tells when to try again (`too_many_requests`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description GitHub did not answer (`github_unavailable`), or this environment has no GitHub App (`github_app_not_configured`) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createSnapTokenlessToken: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional. Makes this request safely retryable: identical retries within the 24-hour retention window replay the original response (with an `Idempotency-Replayed: true` response header) instead of re-executing the mutation. A duplicate received while the first request is still in flight responds `409` with a `Retry-After` header. A retry of a request whose response could not be recorded (neither JSON nor UTF-8 text, or a body over 64 KB) responds `409` without `Retry-After`: the request never runs again. Reusing the key with a different request (different method, path, or body) responds `422`. The value must be non-empty and no longer than 255 visible ASCII characters, or the request responds `400`. */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSnapTokenlessTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description The upload token */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapCiTokenResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not available for this repository, without telling why (`snap_tokenless_unavailable`), or GitHub says otherwise: `snap_github_run_not_found`, `snap_github_run_not_active`, `snap_commit_mismatch`, `snap_branch_mismatch` or `snap_pull_request_mismatch` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Several projects use the repository and accept these uploads: send the code of one as `project` (`snap_project_ambiguous`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description The body is not valid (`validation_failed`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests from this address, or too many failed lookups for this repository owner; `Retry-After` tells when to try again (`too_many_requests`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description GitHub did not answer (`github_unavailable`), or this environment has no GitHub App (`github_app_not_configured`) */
             503: {
                 headers: {
                     [name: string]: unknown;

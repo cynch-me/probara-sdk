@@ -1047,7 +1047,8 @@ staged refs to the result at positions `0..n-1`.
 | `attachmentsFolderOf(path)`                      | The `<name>-attachments/` folder of a results file, where its in-memory bodies are                                                                                           |
 | `hasFileExtension(name)`                         | Whether a file name has an extension core keeps ([attachments](#attachments))                                                                                                |
 | `detectCiSource(env)`                            | The CI provider, branch, commit and build URL                                                                                                                                |
-| `detectSnapCiSource(env)`                        | The same, plus what a Snap build needs: the head commit, the base branch and the nonce of the CI run ([Probara Snap](#probara-snap))                                         |
+| `detectSnapCiSource(env)`                        | The same for a Snap build, on more providers: the head commit, the branches, the pull request and the nonce ([Probara Snap](#probara-snap))                                  |
+| `resolveSnapSource(options)`                     | The commit, the branches and the pull request of a Snap build, from the options, the variables, the CI and git ([Probara Snap](#probara-snap))                               |
 | `uploadSnapScreenshots(options)`                 | Sends the screenshots of one job as a shard of a Snap build ([Probara Snap](#probara-snap)). Never rejects.                                                                  |
 | `finalizeSnapBuildByNonce(options)`              | Completes the Snap build that machines joined without a shard total ([Probara Snap](#machines-that-join-without-a-total)). Never rejects.                                    |
 | `waitForSnapBuild(options)`                      | Waits until Probara has compared a Snap build, and says whether it has changes its review did not accept ([Probara Snap](#waiting-for-a-build)). Never rejects.              |
@@ -1076,7 +1077,7 @@ A disabled `resolveConfig` result (`{ ok: false, disabled: true }`) says why in 
 
 ## Probara Snap
 
-`uploadSnapScreenshots(options)` sends the screenshots an adapter took (PNG bytes or files) to
+`uploadSnapScreenshots(options)` sends the screenshots an adapter took (images, texts and ARIA snapshots, in memory or in files) to
 Probara Snap, which compares them between commits. It is the one implementation every adapter's
 `probaraSnap` uploads through:
 
@@ -1108,60 +1109,143 @@ const summary = await uploadSnapScreenshots({
 4. It logs the build's page: `Sent 2 screenshots to the Snap build #4 (1 new file): <url>`.
 
 Probara picks the baseline build among the `parentCommits` the create request sends: the merge
-base of the commit and its `baseBranch`, then its ancestors, closest first, at most 300 (without a
-base branch, the commit and its ancestors). Core reads them with git in `cwd` (no shell, every
-branch after `--end-of-options`), fetching more history from `origin` into `refs/probara/snap/*`
-when the clone is shallow (200 commits, then 400... up to 1000), so a CI checkout needs no
-`fetch-depth: 0`. When git is missing, `cwd` is no repository, a fetch fails or there is no merge
-base, the build is sent without them (a debug line says why).
+base of the commit and its base branch, then its ancestors, closest first, as many as Probara takes. The base
+branch is `baseBranch`, else the default branch of the repository (what the CI says, else
+`origin/HEAD`, asked of the remote when the clone lacks it). On that branch, outside a pull request,
+the list starts at the commit itself; a build of another branch never lists its own commits. In a
+checkout of the test merge of a pull request, the list starts at the first parent of the merge.
 
-| Option        | What it is                                                                                                                                                                   |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `screenshots` | Each with a `name`, a `body` or a `path`, and its `browser`, `browserVersion`, `viewport`, `colorMode`, `threshold`, `url`, `automationLibrary`, `sdk` and `test` when known |
-| `buildName`   | The build name, when one run uploads several builds; Probara's `default` when unset                                                                                          |
-| `nonce`       | What the jobs of one CI run share; defaults to the `snapNonce` of `detectSnapCiSource`                                                                                       |
-| `shard`       | `{ index, total }` of a sharded run (`index` from 0); the shards join one build by the nonce, which they then need                                                           |
-| `parallel`    | `true` for a machine of a run split without a total: see [below](#machines-that-join-without-a-total)                                                                        |
-| `runUlid`     | The run the build belongs to                                                                                                                                                 |
-| `sdk`         | `{ name, version }` of the package that uploads, shown on the build page; `@probara/core` and its version by default                                                         |
-| `concurrency` | Files uploaded at a time                                                                                                                                                     |
-| `cwd`         | The git checkout the `parentCommits` are read from; the current directory by default                                                                                         |
+Core reads them with git in `cwd` (no shell, every branch after `--end-of-options`), fetching more
+history from `origin` into `refs/probara/snap/*` when the clone is shallow (200 commits, then 400...
+up to 1000), so a CI checkout needs no `fetch-depth: 0`. When git is missing, `cwd` is no
+repository, no default branch is known or there is no merge base, the build is sent without them and
+one warning says why.
+
+| Option        | What it is                                                                                                                                                                                                                                                                                                                                               |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `screenshots` | Each with a `name`, a `body` or a `path`, and its `kind` (`image`, `text`, `aria` or `failure`), `parentName` (the image an ARIA snapshot was taken with), `browser`, `browserVersion`, `viewport`, `colorMode`, `repeat`, `diff`, `description`, `tags`, `locale`, `trace` (the path of a ZIP), `url`, `automationLibrary`, `sdk` and `test` when known |
+| `buildName`   | The build name, when one run uploads several builds; `PROBARA_SNAP_BUILD_NAME`, else Probara's `default` when unset                                                                                                                                                                                                                                      |
+| `nonce`       | What the jobs of one CI run share; `PROBARA_SNAP_NONCE` when unset, else for a sharded or parallel run the `snapNonce` of `detectSnapCiSource`. Set without a `shard`, the build waits for a [finalize](#machines-that-join-without-a-total)                                                                                                             |
+| `commit`      | The commit the screenshots are of, a full SHA; `PROBARA_COMMIT`, else what the CI or git says, when unset                                                                                                                                                                                                                                                |
+| `branch`      | The branch the screenshots are of; `PROBARA_BRANCH`, else what the CI or git says, when unset                                                                                                                                                                                                                                                            |
+| `baseBranch`  | The branch the build is compared with; `PROBARA_SNAP_BASE_BRANCH`, else the base of the pull request, else the one of the Snap settings of the project, else the default branch, when unset                                                                                                                                                              |
+| `pullRequest` | The number of the pull or merge request, or `false` for none; `PROBARA_SNAP_PULL_REQUEST`, else what the CI says, when unset                                                                                                                                                                                                                             |
+| `shard`       | `{ index, total }` of a sharded run (`index` from 0); the shards join one build by the nonce, which they then need                                                                                                                                                                                                                                       |
+| `parallel`    | `true` for a machine of a run split without a total: see [below](#machines-that-join-without-a-total)                                                                                                                                                                                                                                                    |
+| `runUlid`     | The run the build belongs to                                                                                                                                                                                                                                                                                                                             |
+| `sdk`         | `{ name, version }` of the package that uploads, shown on the build page; `@probara/core` and its version by default                                                                                                                                                                                                                                     |
+| `concurrency` | Files uploaded at a time; 4 unless it is a whole number from 1                                                                                                                                                                                                                                                                                           |
+| `cwd`         | The git checkout the `parentCommits` are read from; the current directory by default                                                                                                                                                                                                                                                                     |
 
 The connection options (`apiToken`, `projectId`, `baseUrl`, `timeoutMs`, `maxRetries`...) and the
 seams (`logger`, `env`, `fetch`) are those of `createReporter`. The summary's `status` is
 `uploaded`, `empty` (no screenshot in a run without shards: nothing is sent or logged; a shard of
 a sharded run is finalized without screenshots instead, so its build does not wait for it),
-`disabled` (reporting is off or
+`skipped` (a build without screenshots was created and passed), `dry-run`, `disabled` (reporting is off or
 not configured) or `failed`, with the `error`: its `code` is `snap_screenshot_limit_reached` once
 the plan's monthly screenshots are used up, and nothing of the job is stored then.
 
 Probara's build page shows what each screenshot carries: the `sdk` and `automationLibrary`
 (`{ name, version }`), the `browserVersion`, the page `url` (http or https only, checked by
 `snapPageUrl`; it is sent with its query string) and, in `test`, the `line` and `column` of the test,
-its `retry` and `retries`, its `annotations` (`{ type, description? }`) and `tags`. Core trims or
+its `retry` and `retries`, its `annotations` (`{ type, description?, file?, line? }`) and `tags`. Core trims or
 drops a value Probara would refuse, so one bad value never fails the upload.
 
-Two screenshots of a build cannot share a name, browser, viewport and color mode. The build needs
-the full 40-character commit SHA and a branch; `detectSnapCiSource(env)` reads them, with:
+Two screenshots of a build cannot share a name, browser, viewport, color mode, `kind` and `repeat`. The build needs
+the full commit SHA and a branch; `detectSnapCiSource(env)` reads them, with:
 
-| Field        | From                                                                                                                                                                                                    |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `headCommit` | `PROBARA_COMMIT`, else on a GitHub Actions `pull_request` event the `pull_request.head.sha` of the payload at `GITHUB_EVENT_PATH` (`GITHUB_SHA` is the merge commit there), else the detected commit    |
-| `baseBranch` | `GITHUB_BASE_REF`, `CI_MERGE_REQUEST_TARGET_BRANCH_NAME`, `SYSTEM_PULLREQUEST_TARGETBRANCH`, `CHANGE_TARGET`, `BITBUCKET_PR_DESTINATION_BRANCH`, `BUILDKITE_PULL_REQUEST_BASE_BRANCH`; none on CircleCI |
-| `snapNonce`  | `GITHUB_RUN_ID` and `GITHUB_RUN_ATTEMPT` (`9876-2`), `CI_PIPELINE_ID`, `CIRCLE_WORKFLOW_ID`, `BUILD_BUILDID`, `BUILD_TAG`, `BITBUCKET_PIPELINE_UUID`, `BUILDKITE_BUILD_ID`                              |
+| Field                    | From                                                                                                                                                                                                                                                                                                                                            |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `headCommit`             | `PROBARA_COMMIT`, else the head of the pull request where the CI builds a test merge or another commit: the payload at `GITHUB_EVENT_PATH` (`pull_request`, `pull_request_target`, `workflow_run`, `check_run`), `CI_MERGE_REQUEST_SOURCE_BRANCH_SHA`, `SYSTEM_PULLREQUEST_SOURCECOMMITID`, `TRAVIS_PULL_REQUEST_SHA`; else the detected commit |
+| `pullRequestNumber`      | `PROBARA_SNAP_PULL_REQUEST` (a number, or `false` for none), else the GitHub payload, `GITHUB_REF`, `CI_MERGE_REQUEST_IID`, `CI_OPEN_MERGE_REQUESTS`, `CIRCLE_PULL_REQUEST`, `SYSTEM_PULLREQUEST_PULLREQUESTNUMBER`, `CHANGE_ID`, `BITBUCKET_PR_ID`, `BUILDKITE_PULL_REQUEST`, `TRAVIS_PULL_REQUEST`, `BITRISE_PULL_REQUEST`                    |
+| `baseBranch`             | `PROBARA_SNAP_BASE_BRANCH`, else the GitHub payload, `GITHUB_BASE_REF`, `CI_MERGE_REQUEST_TARGET_BRANCH_NAME`, `SYSTEM_PULLREQUEST_TARGETBRANCH`, `CHANGE_TARGET`, `BITBUCKET_PR_DESTINATION_BRANCH`, `BUILDKITE_PULL_REQUEST_BASE_BRANCH`, `TRAVIS_BRANCH` of a pull request, `BITRISEIO_GIT_BRANCH_DEST`; none on CircleCI and Heroku CI      |
+| `defaultBranch`          | `repository.default_branch` of the GitHub payload, `CI_DEFAULT_BRANCH`, `BUILDKITE_PIPELINE_DEFAULT_BRANCH`                                                                                                                                                                                                                                     |
+| `commitDetails`          | The title and the author of the commit, from the GitHub `head_commit` payload, `CI_COMMIT_TITLE` and `CI_COMMIT_AUTHOR` when they are of that commit; an upload asks git otherwise                                                                                                                                                              |
+| `runId`, `runAttempt`    | `GITHUB_RUN_ID` and `GITHUB_RUN_ATTEMPT`; on another CI, the id of its pipeline and no attempt                                                                                                                                                                                                                                                  |
+| `mergeQueuePullRequests` | The pull request of the GitHub merge queue branch                                                                                                                                                                                                                                                                                               |
+| `snapNonce`              | `GITHUB_RUN_ID` and `GITHUB_RUN_ATTEMPT` (`9876-2`), `CI_PIPELINE_ID`, `CIRCLE_WORKFLOW_ID`, `BUILD_BUILDID`, `BUILD_TAG`, `BITBUCKET_PIPELINE_UUID`, `BUILDKITE_BUILD_ID`, `TRAVIS_BUILD_ID`, `BITRISEIO_PIPELINE_ID`, `HEROKU_TEST_RUN_ID`                                                                                                    |
 
 A GitHub Actions merge queue run (`GITHUB_EVENT_NAME=merge_group`) builds the branch
 `gh-readonly-queue/<base>/pr-<n>-<sha>`: the branch is sent as it is, `baseBranch` is `<base>` and
 `pullRequestNumber` is `<n>`.
 
-`detectCiSource` reports what it always did: the run source is unchanged.
+`detectSnapCiSource` also knows Travis CI (`TRAVIS=true`), Bitrise (`BITRISE_IO=true`) and Heroku CI
+(`HEROKU_TEST_RUN_ID`), and on a Jenkins change build takes `CHANGE_BRANCH` as the branch. On a
+`workflow_run` or `check_run` event the branch comes from the payload, after its owner
+(`octocat:main`) when it is of a fork. A `repository_dispatch` run is of the commit and the branch of its
+`client_payload.git` (`sha`, `ref`), and has no branch without a `ref`: the one checked out is of another commit. The branch
+of a `deployment` or `deployment_status` run is always `deployment/<environment>`. `detectCiSource`, which names the source of a run, reads none
+of this.
+
+`resolveSnapSource(options)` is what an upload and a wait resolve their build with: the option, else
+its variable, else `detectSnapCiSource`, else git (the commit and the branch checked out in `cwd`,
+and the repository of `origin`). With `findPullRequest: true`, as an upload does, it asks the GitHub
+API for the open pull request of a GitHub Actions commit no event names one for (a push, a deployment, a dispatch), when
+`GITHUB_TOKEN` is set, for at most 10 seconds and without a word when it fails. It never asks on the
+default branch, whose builds are references. It never rejects: `problems` names the values it cannot
+use.
+
+```ts
+import { resolveSnapSource } from '@probara/core';
+
+const { commit, branch, baseBranch, pullRequestNumber } = await resolveSnapSource();
+```
+
+### An integration of your own
+
+`uploadSnapScreenshots` is what every reporter and `probara snap upload` run, so a tool without one can
+send its screenshots with it:
+
+```ts
+import { readdir } from 'node:fs/promises';
+import { uploadSnapScreenshots } from '@probara/core';
+
+const files = await readdir('screenshots');
+const summary = await uploadSnapScreenshots({
+  screenshots: files.map((file) => ({
+    name: file.replace(/\.png$/, ''),
+    path: `screenshots/${file}`,
+    browser: 'chromium',
+    viewport: { width: 1280, height: 720 },
+  })),
+  subset: process.argv.includes('--changed'),
+  testReport: { status: 'passed' },
+  sdk: { name: 'my-screenshots', version: '1.0.0' },
+});
+if (summary.status === 'failed') console.error(summary.error?.message);
+```
+
+| Option                   | What it says of the build                                                                                                             | Variable                                 |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `mode`                   | `ci` compares with the git history, `monitoring` with the latest accepted monitoring build of the name                                | `PROBARA_SNAP_MODE`                      |
+| `subset`                 | Only a part of the tests ran: the screenshots it does not hold are skipped, not removed, and it is never a baseline                   | `PROBARA_SNAP_SUBSET`                    |
+| `skipped`                | The run takes no screenshots: the build passes at once, and `screenshots` is ignored                                                  | `PROBARA_SNAP_SKIPPED`                   |
+| `referenceBranch`        | The branch to compare with instead of the base branch                                                                                 | `PROBARA_SNAP_REFERENCE_BRANCH`          |
+| `referenceCommit`        | The commit to compare with, a full SHA                                                                                                | `PROBARA_SNAP_REFERENCE_COMMIT`          |
+| `diff`                   | How the images are compared, a preset or `{ detectors }` (JSON in the variable). The `diff` of a screenshot wins                      | `PROBARA_SNAP_DIFF`                      |
+| `allowEmpty`             | Send the build when there is no screenshot, in which every one of the baseline is removed                                             | `PROBARA_SNAP_ALLOW_EMPTY`               |
+| `mergeQueuePullRequests` | The pull requests a merge queue runs together; the one the queue branch of GitHub names by default                                    | `PROBARA_SNAP_MERGE_QUEUE_PULL_REQUESTS` |
+| `testReport`             | `{ status, startedAt?, durationMs? }` of the tests of this job, in milliseconds. A build whose tests did not pass is never a baseline |                                          |
+| `output`                 | Save the screenshots in this folder instead of sending them, for `probara snap upload <folder>`. It needs no token                    |                                          |
+| `required`               | A setting that turns the upload off, such as a missing token, is a `failed` summary instead of a `disabled` one                       |                                          |
+| `dryRun`                 | Sends nothing, and answers the build and the screenshots in `dryRun`                                                                  |                                          |
+
+Core adds what it knows: the title and the author of the commit (never the email), the commit the CI built
+when it is the merge of a pull request, the CI, its run and its attempt. Every job of a build must send the
+same commit, total, mode, subset, reference and merge queue, or Probara refuses the job, and the `error`
+names what differs. The defaults are the same in every job of one CI run.
+
+On GitHub Actions, **Re-run failed jobs** makes a build with the screenshots of the shards that did not
+run again. It needs a `shard` with its total and a nonce that changes with the attempt, as the default
+one does.
 
 ### Machines that join without a total
 
 A `--shard` run carries its total, and its last shard completes the build. The machines of a Cypress
 run have no total: with `parallel: true`, a job joins the build of the nonce without one (the nonce
-defaults to the CI's, as for a sharded run), without screenshots too, and the build waits until
-`finalizeSnapBuildByNonce` completes it, which is what `probara snap finalize` runs:
+defaults to the CI's, as for a sharded run), without screenshots too. So does a job with a `nonce`
+(`PROBARA_SNAP_NONCE`) and no `shard`: nothing says how many jobs share it, and the first one must not
+complete the build of all. The build waits until `finalizeSnapBuildByNonce` completes it, which is what `probara snap finalize` runs:
 
 ```ts
 import { finalizeSnapBuildByNonce } from '@probara/core';
@@ -1171,16 +1255,50 @@ const summary = await finalizeSnapBuildByNonce({ buildName: 'mobile', nonce: 'ni
 
 It takes the connection options and seams of `uploadSnapScreenshots`, and never rejects. The
 summary's `status` is `finalized` (also for a build that already was), `disabled` or `failed`, with
-the `error`: Probara answers 404 when no build has the name and the nonce, 409 while no job has
+the `error`. Without a `buildName` it finalizes every build of the nonce, and `builds` lists the finalized ones with their
+`name`. Probara answers 404 when no build has the name and the nonce, 409 while no job has
 finalized its screenshots or when the build failed, and 422 for a build with a shard total.
 
-`resolveSnapSettings(options, env)` resolves the `snap`, `snapBuildName` and `snapNonce` options of
-an adapter (`PROBARA_SNAP`, `PROBARA_SNAP_BUILD_NAME`, `PROBARA_SNAP_NONCE`), and
-`snapNonceOf(nonce, env)` is that nonce, else the CI's: the jobs and the finalize name the same
-build because they share both. An adapter's `probaraSnap` and its reporter share `snapsOf` (the
-screenshots of a result's attachments), the `SNAP_*` constants, `checkSnapName`,
-`checkSnapThreshold`, `duplicateSnapName` and `snapStabilizingCss`; all but `snapsOf` are in
-`@probara/core/browser` too.
+`resolveSnapSettings(options, env)` resolves the `snap`, `snapBuildName`, `snapNonce`,
+`snapBaseBranch` and `snapPullRequest` options of an adapter and the ones of `SnapAdapterOptions`, each
+over its variable. `snapUploadSettings(settings)` is what `uploadSnapScreenshots` takes of them, and
+`resolveSnapSubset(chosen, { varying, fixed }, logger)` says whether the run is a subset from how its
+command picks the tests. And `snapNonceOf(nonce, env)` is that nonce, else the CI's: the jobs and the finalize name the same
+build because they share both.
+
+### Taking screenshots in an adapter
+
+An adapter's `probaraSnap` and its reporter share these. All but the readers (`snapsOf`, `snapCapturesOf`,
+`snapTestOf` and `isSnapAttachment`, which find the screenshots of a test in its attachments) are in
+`@probara/core/browser` too:
+
+- `createSnapPage(window)` is the page side of a capture. `hold(context)` applies the stabilization, `pending()`
+  says what the page still waits for, `fix()` ends the preparation, `cover(targets, color)` paints the masks,
+  `look(element)` says how an element shows (`itself`, `content` when only what it holds does, or nothing), `frame(target)` answers
+  an element over the area to capture, `facts()` describes the page, and `restore()`
+  gives it back as it was. The function reaches nothing outside of itself, so `snapPageScript()` gives it as
+  text to a driver that runs code in the page.
+- `settleSnapPage(page, timeoutMs)` holds the page and waits until nothing is pending, or restores it and
+  throws what is. `waitForSnapLook(look, timeoutMs)` waits for an element to show.
+- `checkSnapName`, `checkSnapOptions` and `duplicateSnapName` refuse a wrong call, and `snapViewportsOf`,
+  `snapPaddingOf` and `snapPaddedArea` resolve the options. `SNAP_VIEWPORTS` lists the devices.
+- `snapFactsOf(options, facts)` describes a screenshot, and the `SNAP_*` constants name its two attachments.
+
+`uploadSnapScreenshots` cuts or leaves out what is over a limit of Probara Snap, with a warning: a file over 50 MiB,
+an empty text or one with a NUL byte, a name over 255 characters (its end becomes a digest, so two long names stay
+two), a `browser` over 64, a `description` over 2,000, more than 50 `tags` or one over 128. A job sends at most 5,000
+screenshots and 5,000 files: past that, the last ARIA snapshots and the last traces are left out, and more than
+5,000 images are an error.
+
+### Credentials
+
+Without an `apiToken` (`PROBARA_API_TOKEN`), an upload, a wait and a finalize sign in with what the CI job is:
+the identity of a GitHub Actions job with the permission `id-token: write`, else the pull request of a fork.
+`snapCiLogin(env)` says which of the two a job has, if any, and `projectId` is then optional. The token lasts 10
+minutes and is renewed during a long upload. An identity Probara refuses is an error, and never tries the other
+way. The [CI page](https://github.com/cynch-me/probara-sdk/blob/main/packages/cli/docs/ci/snap.md#credentials) has the workflows.
+
+The `apiToken` of `createClient` can also be a function, called before each request.
 
 ### Waiting for a build
 
@@ -1196,9 +1314,12 @@ const summary = await waitForSnapBuild({ buildName: 'mobile', nonce: 'nightly-7'
 if (summary.status === 'complete' && summary.unacceptedChanges === true) process.exitCode = 4;
 ```
 
-The build is the one of `buildUlid`; else the newest of the build name and `nonce`; else the newest
-of the build name and the nonce of the CI, then of the build name and the commit of the CI
-(`PROBARA_COMMIT` wins), for a build sent without a nonce. A build no lookup finds fails at once.
+The build is the one of `buildUlid`; else the newest of the build name and `nonce`
+(`PROBARA_SNAP_NONCE`); else the newest of the build name and the nonce of the CI, then of the build
+name and `commit` (`PROBARA_COMMIT`, else what the CI or git says), for a build sent without a nonce.
+`findSnapBuild(client, projectId, lookup, env)` is that lookup alone.
+A build no lookup finds fails at once. It only lists builds and reads the one it found, which an app
+token with the **Test reporting** scope may do; a 403 says so.
 The summary's `status` is `complete` (with `unacceptedChanges`: changes not reviewed yet, or
 rejected), `error`, `expired`, `timeout`, `disabled` or `failed`, with the `build` as Probara last
 answered it.
@@ -1206,6 +1327,8 @@ answered it.
 The client has the requests behind it: `createSnapBuild`, `uploadSnapFile`,
 `finalizeSnapShard`, `finalizeSnapBuild` and `finalizeSnapBuildByNonce` (for a build created with a
 nonce and no shard total, by its ULID or by its name and nonce), `getSnapBuild` and
+`getSnapSettings` for the Snap settings of a project, `listSnapBuildDiffs`, `getSnapScreenshotImage`, `getSnapScreenshotFile` (texts too) and
+`getSnapDiffMask` for the comparisons and their files (a personal token only: an app token gets 403), and
 `listSnapBuilds` (newest first, a page at a time with `page` and `pageSize` and the `total`; by `q`,
 `type`, `status`, `review`, `name`, `branch`, `commit`, `ciNonce` or `runUlid`).
 
@@ -1268,7 +1391,7 @@ the workflow run ([one run per workflow run](#github-actions-one-run-per-workflo
 | `ciRunAttempt`      | `GITHUB_RUN_ATTEMPT`, a positive integer (else left out: 1) |
 | `ciJob`             | `GITHUB_JOB`                                                |
 
-With `provider: github_actions` the commit must be a 7 to 40 character hex SHA. Every provider sends what it
+With `provider: github_actions` the commit must be a 7 to 64 character hex SHA. Every provider sends what it
 knows of these fields, plus the pull request's page, the job's page, the shard and the `machine` (what
 identifies this execution of the job: Probara compares two reports of one CI attempt only when it is the
 same). The `source` option overrides them one by one, and so does each variable:

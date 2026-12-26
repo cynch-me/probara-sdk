@@ -152,6 +152,22 @@ export type CreateSnapBuildResponse =
 /** A Probara Snap build; `url` is its page in Probara. */
 export type SnapBuild = CreateSnapBuildResponse['build'];
 
+type SnapCiTokens = '/api/v1/snap/ci-tokens';
+
+/** The body of `POST /api/v1/snap/ci-tokens/github-oidc`: the identity GitHub signed, and the commit of the build. */
+export type CreateSnapGithubOidcTokenRequest = NonNullable<
+  paths[`${SnapCiTokens}/github-oidc`]['post']['requestBody']
+>['content']['application/json'];
+
+/** The body of `POST /api/v1/snap/ci-tokens/github-tokenless`: the running job of a pull request of a fork. */
+export type CreateSnapTokenlessTokenRequest = NonNullable<
+  paths[`${SnapCiTokens}/github-tokenless`]['post']['requestBody']
+>['content']['application/json'];
+
+/** The temporary token of a CI job for its Snap builds, and the project it is for. */
+export type SnapCiTokenResponse =
+  paths[`${SnapCiTokens}/github-oidc`]['post']['responses'][201]['content']['application/json'];
+
 type UploadSnapFile = paths[`${SnapBuilds}/{buildUlid}/files/{sha256}`]['put'];
 
 /** The `200` body of a Snap file upload; `stored` is `false` when Probara already held the digest. */
@@ -170,11 +186,18 @@ export type FinalizeSnapBuildByNonceRequest = NonNullable<
   paths[`${SnapBuilds}:finalize`]['post']['requestBody']
 >['content']['application/json'];
 
-/** One screenshot of a shard: its identity, its file and the test that took it. */
-export type SnapScreenshotEntry = FinalizeSnapShardRequest['screenshots'][number];
+type GeneratedSnapScreenshot = FinalizeSnapShardRequest['screenshots'][number];
 
 /** The test a Snap screenshot was taken in. */
-export type SnapScreenshotTest = NonNullable<SnapScreenshotEntry['test']>;
+export type SnapScreenshotTest = NonNullable<GeneratedSnapScreenshot['test']> & {
+  /** The project of the runner the test ran in, when its config has several: part of what tells two screenshots apart. */
+  project?: string | undefined;
+};
+
+/** One screenshot of a shard: its identity, its file and the test that took it. */
+export type SnapScreenshotEntry = Omit<GeneratedSnapScreenshot, 'test'> & {
+  test?: SnapScreenshotTest;
+};
 
 type ListSnapBuilds = paths[SnapBuilds]['get'];
 
@@ -184,6 +207,28 @@ export type ListSnapBuildsQuery = NonNullable<ListSnapBuilds['parameters']['quer
 /** A page of Snap builds, each with the `ciNonce` it was created with. */
 export type SnapBuildPage = ListSnapBuilds['responses'][200]['content']['application/json'];
 
+type GetSnapReferenceBuild = paths['/api/v1/projects/{projectId}/snap/reference-build']['get'];
+
+/**
+ * What `GET /api/v1/projects/{projectId}/snap/reference-build` takes: the build name (`default` when unset), the branch
+ * or a pattern (the base branch of the project when unset, any branch in `monitoring` mode) and the mode (`ci`).
+ */
+export type SnapReferenceBuildQuery = NonNullable<GetSnapReferenceBuild['parameters']['query']>;
+
+/** The Snap settings of a project: the values somebody set, and the `effective` ones Probara uses. */
+export type SnapSettingsResponse =
+  paths['/api/v1/projects/{projectId}/snap/settings']['get']['responses'][200]['content']['application/json'];
+
+type ListSnapBuildDiffs = paths[`${SnapBuilds}/{buildUlid}/diffs`]['get'];
+
+/** The filters and the page of the comparisons of a build. */
+export type ListSnapBuildDiffsQuery = NonNullable<ListSnapBuildDiffs['parameters']['query']>;
+
+/** A page of the comparisons of a build, with the `nextCursor` of the next one. */
+export type SnapDiffPage = ListSnapBuildDiffs['responses'][200]['content']['application/json'];
+
+/** The comparison of one screenshot with its baseline. */
+export type SnapDiffItem = SnapDiffPage['items'][number];
 type ReadStabilityPolicy = paths['/api/v1/projects/{projectId}/stability/ci-policy']['post'];
 
 /** The body of `POST /api/v1/projects/{projectId}/stability/ci-policy`: where the results belong. */

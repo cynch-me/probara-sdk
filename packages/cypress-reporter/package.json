@@ -41,12 +41,15 @@
   "files": [
     "dist",
     "docs",
+    "support",
+    "test-context",
     "CHANGELOG.md",
     "LICENSE"
   ],
   "sideEffects": [
     "./dist/support.js",
-    "./dist/test-context.js"
+    "./dist/test-context.js",
+    "./dist/webpack4/*.js"
   ],
   "engines": {
     "node": ">=22.12"
@@ -69,7 +72,7 @@
   "scripts": {
     "sync-version": "node --experimental-strip-types scripts/sync-version.mts",
     "prebuild": "pnpm run sync-version",
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && tsdown",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
   },
@@ -77,12 +80,13 @@
     "@probara/core": "workspace:*"
   },
   "peerDependencies": {
-    "cypress": ">=15.10.0"
+    "cypress": ">=12.0.0"
   },
   "devDependencies": {
     "@probara/cli": "workspace:*",
     "@probara/test-support": "workspace:*",
     "cypress": "^16.1.1",
+    "tsdown": "^0.23.7",
     "typescript": "~5.9.3"
   }
 }

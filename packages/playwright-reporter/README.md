@@ -162,27 +162,27 @@ fails.
 
 ## Documentation
 
-| Page                                               | What it covers                                                                |
-| -------------------------------------------------- | ----------------------------------------------------------------------------- |
-| [Configuration](docs/configuration.md)             | Every option, its variable, type and default; precedence; getting a token     |
-| [Linking tests to cases](docs/linking.md)          | Annotations, case ids in titles, `probara.id()`, automation keys              |
-| [Metadata](docs/metadata.md)                       | Title, suite, comment, tags, fields, parameters, ignoring an attempt          |
-| [Steps](docs/steps.md)                             | `test.step`, hooks, nesting, `probara.step()` and the steps of a new case     |
-| [Attachments](docs/attachments.md)                 | Screenshots, videos, traces, `probara.attach()`, test output, limits          |
-| [Probara Snap](docs/snap.md)                       | `probaraSnap()`: screenshots compared between commits, masking, shards        |
-| [Statuses](docs/statuses.md)                       | How attempts become statuses; `test.fail()`, skips; status mapping and filter |
-| [Retries and flaky tests](docs/retries.md)         | Every attempt is a result                                                     |
-| [Quarantine and new tests](docs/quarantine.md)     | Failures that no longer fail the job, repeats of new tests, matrix jobs       |
-| [Run options](docs/runs.md)                        | Name, description, environment, milestone, plan, configurations, tags, source |
-| [Sharding and CI](docs/ci/sharding.md)             | One run for every shard; `merge-reports`                                      |
-| [Several projects](docs/multi-project.md)          | Results that go to other Probara projects, each into its own run              |
-| [Results file](docs/results-file.md)               | Keep what could not be sent, send it later                                    |
-| [Migrating from Qase](docs/migrating-from-qase.md) | Option by option and API by API, and what is different                        |
-| [Troubleshooting](docs/troubleshooting.md)         | Problems and their solutions                                                  |
-| [Debugging](docs/debugging.md)                     | `PROBARA_DEBUG`, the logs, checking what would be sent                        |
-| [Network](docs/network.md)                         | Timeouts, retries, rate limits, proxies and certificates                      |
-| [Upgrading](docs/upgrade.md)                       | Versioning policy and the automation key contract                             |
-| [Changelog](CHANGELOG.md)                          | What changed in each version                                                  |
+| Page                                               | What it covers                                                                    |
+| -------------------------------------------------- | --------------------------------------------------------------------------------- |
+| [Configuration](docs/configuration.md)             | Every option, its variable, type and default; precedence; getting a token         |
+| [Linking tests to cases](docs/linking.md)          | Annotations, case ids in titles, `probara.id()`, automation keys                  |
+| [Metadata](docs/metadata.md)                       | Title, suite, comment, tags, fields, parameters, ignoring an attempt              |
+| [Steps](docs/steps.md)                             | `test.step`, hooks, nesting, `probara.step()` and the steps of a new case         |
+| [Attachments](docs/attachments.md)                 | Screenshots, videos, traces, `probara.attach()`, test output, limits              |
+| [Probara Snap](docs/snap.md)                       | `probaraSnap()`: screenshots compared between commits, masking, viewports, shards |
+| [Statuses](docs/statuses.md)                       | How attempts become statuses; `test.fail()`, skips; status mapping and filter     |
+| [Retries and flaky tests](docs/retries.md)         | Every attempt is a result                                                         |
+| [Quarantine and new tests](docs/quarantine.md)     | Failures that no longer fail the job, repeats of new tests, matrix jobs           |
+| [Run options](docs/runs.md)                        | Name, description, environment, milestone, plan, configurations, tags, source     |
+| [Sharding and CI](docs/ci/sharding.md)             | One run for every shard; `merge-reports`                                          |
+| [Several projects](docs/multi-project.md)          | Results that go to other Probara projects, each into its own run                  |
+| [Results file](docs/results-file.md)               | Keep what could not be sent, send it later                                        |
+| [Migrating from Qase](docs/migrating-from-qase.md) | Option by option and API by API, and what is different                            |
+| [Troubleshooting](docs/troubleshooting.md)         | Problems and their solutions                                                      |
+| [Debugging](docs/debugging.md)                     | `PROBARA_DEBUG`, the logs, checking what would be sent                            |
+| [Network](docs/network.md)                         | Timeouts, retries, rate limits, proxies and certificates                          |
+| [Upgrading](docs/upgrade.md)                       | Versioning policy and the automation key contract                                 |
+| [Changelog](CHANGELOG.md)                          | What changed in each version                                                      |
 
 CI guides: [GitHub Actions](docs/ci/github-actions.md), [GitLab CI](docs/ci/gitlab.md),
 [CircleCI](docs/ci/circleci.md), [Azure Pipelines](docs/ci/azure-pipelines.md),

@@ -460,7 +460,7 @@ describe('Snap', { retries: 0 }, () => {
       cy.probaraSnap('cart');
       cy.probaraSnap('cart-whole', {
         fullPage: true,
-        threshold: 0.1,
+        diff: 'sensitive',
         mask: ['.total'],
         hide: ['.clock'],
         remove: ['.banner'],
@@ -489,6 +489,41 @@ describe('Snap', { retries: 0 }, () => {
     cy.probaraSnap(attempts === 1 ? 'first-only' : 'second-only').then(() => {
       expect(attempts).to.equal(2);
     });
+  });
+
+  it('captures what its options say', () => {
+    cy.get('h1').probaraSnap('heading', { padding: 10, mask: ['h1'], maskColor: 'rgb(1, 2, 3)' });
+    cy.probaraSnap('clip', { clip: { x: 0, y: 0, width: 50, height: 30 } });
+    cy.probaraSnap('sizes', { viewports: [{ width: 300, height: 400 }, 'iphone-16'] });
+    cy.probaraSnap('phone-whole', { fullPage: true, viewports: ['iphone-16'] });
+    cy.window().then((page) => {
+      expect([page.innerWidth, page.innerHeight]).to.deep.equal([800, 600]);
+      expect(page.document.documentElement.className).to.equal('');
+      expect(page.document.querySelector('[data-probara-snap-layer]')).to.equal(null);
+    });
+    cy.screenshot('plain', { capture: 'viewport' });
+  });
+
+  it('captures what a box lets see of an element, scrolled into view', () => {
+    cy.document().then((page) => {
+      page.body.insertAdjacentHTML(
+        'beforeend',
+        '<div id="list" style="width: 50px; height: 40px; overflow: hidden"><div style="height: 300px"></div>' +
+          '<p id="row" style="margin: 0; width: 200px; height: 20px; background: blue"></p><div style="height: 300px"></div></div>',
+      );
+    });
+    cy.get('#row').probaraSnap('row');
+    cy.get('#list').should('have.prop', 'scrollTop', 0);
+  });
+
+  it('refuses an element nobody sees', () => {
+    cy.document().then((page) => {
+      page.body.insertAdjacentHTML('beforeend', '<b class="empty" style="display: block; height: 0"></b>');
+    });
+    cy.on('fail', (error) => {
+      expect(error.message).to.contain('the element ".empty" is hidden or has no size');
+    });
+    cy.get('.empty').probaraSnap('empty', { padding: 4 });
   });
 
   it('fails after its screenshot', () => {

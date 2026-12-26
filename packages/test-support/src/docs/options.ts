@@ -64,14 +64,14 @@ function docType(type: TypeScript.Type, checker: TypeScript.TypeChecker): string
 }
 
 /**
- * Every option of the interface `name` exported by `<packageDir>/src/options.ts`, in declaration
+ * Every option of the interface `name` exported by `<packageDir>/src/<file>`, in declaration
  * order, compiled with the package's `tsconfig.json`.
  */
-export function optionsOf(packageDir: string, name: string): OptionEntry[] {
+export function optionsOf(packageDir: string, name: string, file = 'options.ts'): OptionEntry[] {
   const configPath = join(packageDir, 'tsconfig.json');
   const config = ts.readConfigFile(configPath, (path) => ts.sys.readFile(path));
   const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, packageDir);
-  const entry = join(packageDir, 'src', 'options.ts');
+  const entry = join(packageDir, 'src', file);
   const program = ts.createProgram([entry], parsed.options);
   const checker = program.getTypeChecker();
   const source = program.getSourceFile(entry);

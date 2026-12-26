@@ -15,13 +15,21 @@
  * is one line naming what is missing and the two commands that fix it, whichever of them the
  * machine can use.
  */
+import { realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { runNode } from './workspace.js';
 
 const require = createRequire(__filename);
-/** Where the `cypress` dependency this package is developed against is installed. */
-export const CYPRESS_DIR = dirname(require.resolve('cypress/package.json'));
+/**
+ * Where the `cypress` dependency this package is developed against is installed, or the other version of
+ * `PROBARA_TEST_CYPRESS_INSTALL`: see "Another version of Cypress" in CONTRIBUTING.md.
+ */
+export const CYPRESS_DIR = realpathSync(
+  process.env.PROBARA_TEST_CYPRESS_INSTALL === undefined
+    ? dirname(require.resolve('cypress/package.json'))
+    : join(process.env.PROBARA_TEST_CYPRESS_INSTALL, 'node_modules', 'cypress'),
+);
 /** The command a user runs, and the one these tests run. */
 export const CYPRESS_BIN = join(CYPRESS_DIR, 'bin', 'cypress');
 

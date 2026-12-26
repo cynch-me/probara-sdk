@@ -22,6 +22,7 @@ import {
   MAX_OUTPUT_BYTES,
   type MetadataMessage,
   type MetadataValues,
+  type SnapPage,
   type StreamOutput,
 } from '@probara/core/browser';
 import {
@@ -32,7 +33,7 @@ import {
   type ProbaraSettings,
 } from './browser-message.js';
 import { installNewTests, type NewTestRepeats, type RunnerSuite } from './support-new-tests.js';
-import { installSnapCommand } from './support-snap.js';
+import { installSnapCommand, type SnapScreenshotHooks } from './support-snap.js';
 
 /** A file for `probara.attach()`: a file on disk, or content in memory. */
 export type ProbaraAttachment =
@@ -56,18 +57,29 @@ type AttachmentDraft = Omit<BrowserAttachment['line'], 'body' | 'source'>;
 /** `false` keeps a command out of the Cypress log; every command of a helper is `{ log: false }`. */
 export interface ChainOptions {
   log?: boolean;
+  /** How long the command may take, in milliseconds. */
+  timeout?: number;
 }
 
-/** The part of the `cy` chain the helpers use: `task` and `then`. */
+/** The part of the `cy` chain the helpers and `cy.probaraSnap` use. */
 export interface CypressChain {
   task(name: string, payload: unknown, options?: ChainOptions): CypressChain;
-  then<R>(callback: (subject: unknown) => R, options?: ChainOptions): CypressChain;
   /** What Cypress holds of the run, such as the `runnable` that is running. */
   state?(key: string): unknown;
-  /** The document of the page under test: what `cy.probaraSnap` holds still. */
-  document?(options?: ChainOptions): CypressChain;
+  /** The options come first: Cypress ignores them after the callback. */
+  then<R>(options: ChainOptions, callback: (subject: unknown) => R): CypressChain;
+  then<R>(callback: (subject: unknown) => R): CypressChain;
+  /** The window of the page under test: what `cy.probaraSnap` holds still. */
+  window(options?: ChainOptions): CypressChain;
+  /** Makes the elements to capture the subject again. */
+  wrap(subject: unknown, options?: ChainOptions): CypressChain;
+  viewport(width: number, height: number, options?: ChainOptions): CypressChain;
+  /** What a file of the project holds. */
+  readFile(path: string, options?: ChainOptions): CypressChain;
+  /** Checks what the command before yields, which may then be nothing. */
+  should(callback: (subject: unknown) => void): CypressChain;
   /** Cypress's own screenshot, which `cy.probaraSnap` takes its capture with. */
-  screenshot?(name: string, options?: Record<string, unknown>): CypressChain;
+  screenshot(name: string, options?: Record<string, unknown>): CypressChain;
 }
 
 /** What the helpers read of the `Cypress` object of the browser. */
@@ -76,6 +88,8 @@ export interface CypressBrowser {
   currentTest?: { titlePath?: readonly string[] } | undefined;
   /** Reads one key back of what the plugin exposed (`config.expose`). */
   expose?: ((key: string) => unknown) | undefined;
+  /** Reads one key of `config.env`: what a Cypress without `expose` has instead (before 15.10). */
+  env?: ((key: string) => unknown) | undefined;
   /** The attempt of the test that runs, from 0. */
   currentRetry?: number | undefined;
   /** Reads one key of the resolved Cypress config, such as `viewportWidth`. */
@@ -87,7 +101,17 @@ export interface CypressBrowser {
   /** The Mocha of the spec. */
   mocha?: { getRootSuite(): RunnerSuite | undefined } | undefined;
   /** Where a support file adds its commands. */
-  Commands?: { add(name: string, command: (...args: unknown[]) => unknown): void } | undefined;
+  Commands?:
+    | {
+        add(
+          name: string,
+          options: { prevSubject: 'optional' },
+          command: (...args: unknown[]) => unknown,
+        ): void;
+      }
+    | undefined;
+  /** The defaults of `cy.screenshot`, as `Cypress.Screenshot.defaults()` set them. */
+  Screenshot?: { getConfig?(): SnapScreenshotHooks } | undefined;
 }
 
 /** The root hooks of a spec: the globals of the support file. */
@@ -120,6 +144,10 @@ export interface SupportContext {
   warn(message: string): void;
   /** Milliseconds on one clock, for how long a step took. */
   now(): number;
+  /** The page side of a new capture of `cy.probaraSnap`, of the window of the application. */
+  snapPage(window: unknown): SnapPage;
+  /** The size of the browser window Cypress takes its pictures of, or `undefined` when the frame cannot tell. */
+  windowSize(): { width: number; height: number } | undefined;
   /** A name for a step: a uuid, never a path. */
   uuid(): string;
   /** Where the helpers go: the global a spec's `probara.title()` reaches. */
@@ -304,9 +332,10 @@ export function uuidOf(): string {
  */
 export function readSettings(context: SupportContext): ProbaraSettings | undefined {
   const cypress = context.cypress();
-  if (cypress?.expose === undefined) return undefined;
   try {
-    return parseSettings(cypress.expose('probara'));
+    return parseSettings(
+      cypress?.expose === undefined ? cypress?.env?.('probara') : cypress.expose('probara'),
+    );
   } catch {
     // A Cypress whose `expose` refuses: no plugin, and every helper a no-op.
     return undefined;
@@ -610,12 +639,9 @@ export function createProbara(
         return;
       }
       try {
-        cy.then(
-          () => {
-            endStep(ended, 'passed');
-          },
-          { log: false },
-        );
+        cy.then({ log: false }, () => {
+          endStep(ended, 'passed');
+        });
       } catch {
         endStep(ended, 'passed');
       }

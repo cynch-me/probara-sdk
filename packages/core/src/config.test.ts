@@ -996,7 +996,7 @@ describe('resolveConfig', () => {
       expect(resolution).toMatchObject({ ok: true, config: { source: { branch: 'main' } } });
       expect(resolution.ok && resolution.config.source).not.toHaveProperty('commit');
       expect(resolution.warnings).toEqual([
-        'Ignored a source commit that is not a 7 to 40 character hex SHA (provider github_actions)',
+        'Ignored a source commit that is not a 7 to 64 character hex SHA (provider github_actions)',
       ]);
       const elsewhere = resolveWith({ source: { commit: 'not a sha' } });
       expect(elsewhere.warnings).toEqual([

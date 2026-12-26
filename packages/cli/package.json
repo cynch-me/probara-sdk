@@ -10,6 +10,7 @@
   "files": [
     "dist",
     "docs",
+    "schemas",
     "CHANGELOG.md",
     "LICENSE"
   ],

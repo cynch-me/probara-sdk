@@ -9,7 +9,13 @@
  *
  * Node-free: it is loaded in the spec frame and in the plugin process alike.
  */
-import type { MetadataMessage, RepeatPlan, StepError } from '@probara/core/browser';
+import {
+  parseSnapDefaults,
+  type MetadataMessage,
+  type RepeatPlan,
+  type SnapCaptureDefaults,
+  type StepError,
+} from '@probara/core/browser';
 
 /**
  * What the browser side of a run needs, as `Cypress.expose('probara')` reads it back.
@@ -28,6 +34,8 @@ export interface ProbaraSettings {
   runCasesOnly: boolean;
   /** Whether `cy.probaraSnap` captures: a `cypress run`, which sends a Probara Snap build at its end. */
   snap: boolean;
+  /** The capture options of every `cy.probaraSnap` of the run. */
+  snapDefaults?: SnapCaptureDefaults | undefined;
   /** Ask the plugin, once per spec, which of its tests are new. */
   repeatNewTests: boolean;
 }
@@ -43,14 +51,22 @@ export function parseSettings(value: unknown): ProbaraSettings | undefined {
     unknown
   >;
   if (typeof version !== 'string' || version === '') return undefined;
+  const snapDefaults = parseSnapDefaults((value as Record<string, unknown>).snapDefaults);
   return {
     version,
     captureOutput: captureOutput === true,
     runCasesOnly: runCasesOnly === true,
     snap: snap === true,
+    ...(snapDefaults === undefined ? {} : { snapDefaults }),
     repeatNewTests: repeatNewTests === true,
   };
 }
+
+/**
+ * The file in the project that says, in a run without the plugin, that a variable turned the reports or Snap off: the
+ * browser sees no variable, and Cypress 16 runs no command for it.
+ */
+export const SNAP_OFF_FILE = 'node_modules/.cache/probara-cypress-reporter/snap-off';
 
 /** The identity every message of the browser carries: the spec, and the test that is running. */
 export interface BrowserIdentity {

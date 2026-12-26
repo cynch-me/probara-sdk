@@ -10,6 +10,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -33,6 +34,21 @@ beforeAll(() => {
   copyFileSync(MANIFEST, join(packageDir, 'package.json'));
   buildPackage(join(packageDir, 'dist'));
 }, 180_000);
+
+it('ships no source map without its sources', () => {
+  const files = readdirSync(join(packageDir, 'dist'), { recursive: true, encoding: 'utf8' });
+  expect(files.filter((file) => file.endsWith('.map'))).toEqual([]);
+  expect(readFileSync(join(packageDir, 'dist', 'index.js'), 'utf8')).not.toContain(
+    'sourceMappingURL',
+  );
+});
+
+it('ships the notices of the code it carries', () => {
+  const { files } = JSON.parse(readFileSync(MANIFEST, 'utf8')) as { files: string[] };
+  const notices = readFileSync(join(MANIFEST, '..', 'THIRD_PARTY_NOTICES.md'), 'utf8');
+  expect(files).toContain('THIRD_PARTY_NOTICES.md');
+  expect(notices).toContain('Copyright 2022 Smooth Code');
+});
 
 afterAll(() => {
   if (workspace !== '') rmSync(workspace, { recursive: true, force: true });

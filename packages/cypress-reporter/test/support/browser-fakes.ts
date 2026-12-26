@@ -8,6 +8,7 @@
  * `cy.then(…)` queues a callback that {@link FakeBrowser.flush} runs, in order, like Cypress
  * runs the commands of a test.
  */
+import type { SnapPage } from '@probara/core/browser';
 import type {
   BrowserConsole,
   CypressBrowser,
@@ -69,10 +70,14 @@ export interface FakeBrowser {
   currentTest(): readonly string[] | undefined;
   /** A command the support file added with `Cypress.Commands.add`, as `cy.<name>` calls it. */
   command(name: string): (...args: unknown[]) => unknown;
-  /** Every `cy.screenshot` of the frame, with what its document held while Cypress captured it. */
+  /** Runs what the commands queued as {@link flush} does, waiting for the promises a `cy.then` answers. */
+  run(): Promise<void>;
+  /** Every `cy.screenshot` of the frame. */
   screenshots: FakeCapture[];
-  /** The style elements the document of the application holds now. */
-  styles(): string[];
+  /** What was asked of the page, of its viewport and of Cypress's camera, in order. */
+  asked: unknown[][];
+  /** What the page says it waits for, instead of having settled. */
+  waitFor(pending: string[]): void;
   /** Makes the test that runs a retry: `Cypress.currentRetry`. */
   retry(attempt: number): void;
 }
@@ -81,9 +86,18 @@ export interface FakeBrowser {
 export interface FakeCapture {
   name: string;
   options: Record<string, unknown>;
-  /** The text of each style element in the document during the capture. */
-  styles: string[];
+  /** The element it is of, or `undefined` for the page. */
+  subject: unknown;
 }
+
+/** The element `frame` answers: the area around an element, with its padding. */
+export const FRAME = 'the frame around the element';
+
+/** An element nobody sees, as `cy.get('.hidden')` yields it. */
+export const HIDDEN = { 0: { nodeType: 1 }, length: 1, selector: '.hidden' };
+
+/** An element seen only by its content, such as absolute children. */
+export const ABSOLUTE = { 0: { nodeType: 1 }, length: 1, selector: '.absolute' };
 
 /** What a fake browser knows of its page, its Cypress and its browser. */
 export interface FakeBrowserFacts {
@@ -91,6 +105,12 @@ export interface FakeBrowserFacts {
   version?: string;
   browser?: unknown;
   retries?: unknown;
+  /** Other keys of the Cypress config. */
+  config?: Record<string, unknown>;
+  /** What `Cypress.Screenshot.defaults()` set. */
+  screenshot?: Record<string, unknown>;
+  /** What the file `cy.readFile` reads holds, when it exists. */
+  file?: string | undefined;
 }
 
 /** What the plugin exposes to a run that has one. */
@@ -128,32 +148,32 @@ export function fakeBrowser({
   };
   const commands = new Map<string, (...args: unknown[]) => unknown>();
   const screenshots: FakeCapture[] = [];
-  /** The style elements attached to the document of the application, by their text. */
-  const attached = new Set<{ textContent: string | null }>();
-  const document_ = {
-    fonts: { ready: Promise.resolve() },
-    head: {
-      append: (node: { textContent: string | null }) => {
-        attached.add(node);
-      },
+  const asked: unknown[][] = [];
+  let pending: string[] = [];
+  let viewport = { width: 800, height: 600 };
+  /** The page side of a capture (`createSnapPage`), which its own tests run in real browsers. */
+  const held: SnapPage = {
+    hold: (context) => asked.push(['hold', context]),
+    pending: () => pending,
+    fix: () => asked.push(['fix']),
+    conceal: () => undefined,
+    cover: (targets, color) => asked.push(['cover', targets, color]),
+    frame: (target) => {
+      asked.push(['frame', target]);
+      return FRAME;
     },
-    defaultView: {
-      innerWidth: 800,
-      innerHeight: 600,
-      matchMedia: () => ({ matches: false }),
-      ...(facts.href === undefined ? {} : { location: { href: facts.href } }),
-    },
-    createElement: () => {
-      const element = {
-        textContent: null as string | null,
-        remove: () => {
-          attached.delete(element);
-        },
-      };
-      return element;
-    },
+    look: (element) =>
+      element === HIDDEN[0] ? undefined : element === ABSOLUTE[0] ? 'content' : 'itself',
+    facts: () => ({
+      viewport,
+      document: { width: 800, height: 1600 },
+      colorMode: 'light',
+      mediaType: 'screen',
+      userAgent: 'Mozilla/5.0',
+      url: facts.href ?? 'about:blank',
+    }),
+    restore: () => asked.push(['restore']),
   };
-  const styles = (): string[] => [...attached].map((style) => style.textContent ?? '');
   const browser: CypressBrowser = {
     spec: { relative: 'cypress/e2e/cart.cy.js' },
     currentTest: undefined,
@@ -165,14 +185,15 @@ export function fakeBrowser({
           ? 660
           : key === 'retries'
             ? facts.retries
-            : undefined,
+            : facts.config?.[key],
     ...(facts.version === undefined ? {} : { version: facts.version }),
     ...(facts.browser === undefined ? {} : { browser: facts.browser as CypressBrowser['browser'] }),
     Commands: {
-      add: (name, command) => {
+      add: (name, _options, command) => {
         commands.set(name, command);
       },
     },
+    Screenshot: { getConfig: () => facts.screenshot ?? {} },
     expose: (key: string) =>
       key === 'probara' ? (revealed ? (revealLater ?? settings) : settings) : undefined,
   };
@@ -187,6 +208,8 @@ export function fakeBrowser({
   const queued: (() => void)[] = [];
   /** The subject the last command resolved with, like Cypress's chain. */
   let subject: unknown;
+  /** The element `cy.wrap` gave the next command. */
+  let wrapped: unknown;
   let published: Probara | undefined;
   let clock = 1_000;
   let forgetAfterEach = false;
@@ -199,28 +222,61 @@ export function fakeBrowser({
       });
       return chain;
     },
-    then(callback) {
+    then(...given: unknown[]) {
+      const callback = given.at(-1) as (subject: unknown) => unknown;
+      if (typeof callback !== 'function') throw new TypeError('the callback comes last');
       queued.push(() => {
+        // What a callback queues runs before what the test queued after it.
+        const later = queued.splice(0);
         subject = callback(subject);
+        queued.push(...later);
       });
       return chain;
     },
-    document() {
+    window() {
       queued.push(() => {
-        subject = document_;
+        subject = {};
+      });
+      return chain;
+    },
+    readFile() {
+      queued.push(() => {
+        subject = facts.file ?? null;
+      });
+      return chain;
+    },
+    should(callback) {
+      queued.push(() => {
+        callback(subject);
+      });
+      return chain;
+    },
+    wrap(value) {
+      queued.push(() => {
+        subject = value;
+        wrapped = value;
+      });
+      return chain;
+    },
+    viewport(width, height) {
+      queued.push(() => {
+        viewport = { width, height };
+        asked.push(['viewport', width, height]);
       });
       return chain;
     },
     screenshot(name, options = {}) {
       queued.push(() => {
         const { onBeforeScreenshot, onAfterScreenshot } = options as {
-          onBeforeScreenshot?: () => void;
+          onBeforeScreenshot?: (element: unknown) => void;
           onAfterScreenshot?: (element: unknown, props: { path: string }) => void;
         };
-        onBeforeScreenshot?.();
-        screenshots.push({ name, options, styles: styles() });
-        onAfterScreenshot?.(undefined, { path: `/work/app/cypress/screenshots/${name}.png` });
+        onBeforeScreenshot?.(wrapped);
+        asked.push(['screenshot']);
+        screenshots.push({ name, options, subject: wrapped });
+        onAfterScreenshot?.(wrapped, { path: `/work/app/cypress/screenshots/${name}.png` });
         subject = undefined;
+        wrapped = undefined;
       });
       return chain;
     },
@@ -237,6 +293,8 @@ export function fakeBrowser({
     console: () => console_,
     warn: (message) => warnings.push(message),
     now: () => (clock += 5),
+    snapPage: () => held,
+    windowSize: () => ({ width: 1280, height: 720 }),
     uuid: () => `step-${String(clock)}`,
     publish: (given) => {
       published = given;
@@ -289,8 +347,17 @@ export function fakeBrowser({
       if (command === undefined) throw new Error(`the support file added no cy.${name}`);
       return command;
     },
+    run: async () => {
+      while (queued.length > 0) {
+        (queued.shift() as () => void)();
+        subject = await subject;
+      }
+    },
     screenshots,
-    styles,
+    asked,
+    waitFor: (what) => {
+      pending = what;
+    },
     retry: (attempt) => {
       browser.currentRetry = attempt;
     },

@@ -31,12 +31,16 @@ export type {
   StabilityPolicyRequest,
   ResultStatus,
   RunCaseKey,
+  ListSnapBuildDiffsQuery,
   ListSnapBuildsQuery,
   RunCaseKeysPage,
   SnapBuild,
   SnapBuildPage,
+  SnapDiffItem,
+  SnapDiffPage,
   SnapScreenshotEntry,
   SnapScreenshotTest,
+  SnapSettingsResponse,
   StageAttachmentsResponse,
   StagedAttachment,
   StepKeyword,
@@ -49,36 +53,127 @@ export {
   uploadSnapScreenshots,
   type SnapScreenshotInput,
   type SnapSummary,
+  type SnapTestReport,
   type UploadSnapOptions,
 } from './snap.js';
+export {
+  resolveSnapBuildOptions,
+  SNAP_BUILD_VARIABLES,
+  type SnapBuildOptions,
+  type SnapBuildOptionsResolution,
+} from './snap-build-options.js';
 export {
   finalizeSnapBuildByNonce,
   type FinalizeSnapOptions,
   type SnapFinalizeSummary,
 } from './snap-finalize.js';
-export { snapsOf, type SnapExecution } from './snap-collect.js';
-export { waitForSnapBuild, type SnapWaitSummary, type WaitSnapOptions } from './snap-wait.js';
+export {
+  SNAP_BUILD_FOLDER,
+  SNAP_LIST,
+  SNAP_SIDECAR,
+  saveSnapCaptures,
+  type SavedSnapBuild,
+  type SavedSnapList,
+} from './snap-folder.js';
+export { snapComparisonsOf } from './snap-comparisons.js';
+export {
+  isSnapAttachment,
+  keepLastTaken,
+  snapCapturesOf,
+  snapsOf,
+  snapTestOf,
+  type SnapExecution,
+} from './snap-collect.js';
+export {
+  resolveSnapSource,
+  type ResolveSnapSourceOptions,
+  type SnapSource,
+  type SnapSourceOptions,
+} from './snap-source.js';
+export {
+  findSnapBuild,
+  findSnapReferenceBuild,
+  SnapBuildNotFound,
+  waitForSnapBuild,
+  type SnapBuildLookup,
+  type SnapReferenceLookup,
+  type SnapWaitSummary,
+  type WaitSnapOptions,
+} from './snap-wait.js';
 export {
   checkSnapName,
-  checkSnapThreshold,
   duplicateSnapName,
+  hiddenSnapElement,
   SNAP_CONTENT_TYPE,
-  SNAP_HIDE_ATTRIBUTE,
   SNAP_IMAGE_CONTENT_TYPE,
-  SNAP_MASK_ATTRIBUTE,
   SNAP_MASK_COLOR,
+  SNAP_MASK_SELECTORS,
   SNAP_NAME,
+  SNAP_TEXT_CONTENT_TYPE,
+  snapFactsOf,
   snapPageUrl,
-  snapStabilizingCss,
   type ProbaraSnapOptions,
+  type SnapCommonOptions,
   type SnapDescription,
-  type SnapTool,
+  type SnapFacts,
 } from './snap-transport.js';
 export {
+  checkSnapOptions,
+  SNAP_VIEWPORTS,
+  snapPaddedArea,
+  snapPaddingOf,
+  snapViewportsOf,
+  type SnapArea,
+  type SnapDetails,
+  type SnapDiff,
+  type SnapDiffDetector,
+  isSnapDiff,
+  type SnapImageFormat,
+  type SnapHookTools,
+  type SnapOrigin,
+  type SnapPadding,
+  type SnapSettling,
+  type SnapSides,
+  type SnapSize,
+  type SnapStabilize,
+  type SnapStabilizeSteps,
+  type SnapStory,
+  type SnapTool,
+  type SnapViewport,
+  type SnapViewportPreset,
+} from './snap-options.js';
+export {
+  parseSnapDefaults,
+  snapDefaultsOf,
+  withSnapDefaults,
+  type SnapCaptureDefaults,
+} from './snap-defaults.js';
+export {
+  createSnapPage,
+  settleSnapPage,
+  snapPageScript,
+  waitForSnapLook,
+  type SettlingPage,
+  type SnapCanvas,
+  type SnapLook,
+  type SnapPage,
+  type SnapPageContext,
+  type SnapPageFacts,
+} from './snap-page.js';
+export {
+  resolvePullRequestSetting,
   resolveSnapSettings,
+  resolveSnapSubset,
   snapNonceOf,
+  snapSetupOf,
+  snapUploadSettings,
+  splitSnapOptions,
+  warnUnsentSnapSubset,
+  type PullRequestSettingResolution,
+  type SnapAdapterOptions,
   type SnapSettings,
   type SnapSettingsInput,
+  type SnapTestSelection,
 } from './snap-settings.js';
 export {
   createAdapterSession,
@@ -118,14 +213,11 @@ export {
   type StepError,
 } from './channel.js';
 export { detailsOf, type AttemptDetails } from './channel-details.js';
+export { detectCiSource, type CiInfo, type ReadTextFile } from './ci.js';
 export { endOfOutput, endOfOutputFiles } from './test-output.js';
-export {
-  detectCiSource,
-  detectSnapCiSource,
-  type CiInfo,
-  type ReadTextFile,
-  type SnapCiInfo,
-} from './ci.js';
+export { detectSnapCiSource, type SnapCiInfo, type SnapCommitDetails } from './snap-ci.js';
+export { isFullCommit } from './snap-contract.js';
+export { snapCiLogin, snapFindsBranch, type SnapLogin } from './snap-credentials.js';
 export { detectCiContext, type CiContext } from './ci-context.js';
 export type { GitFacts, GitReader } from './git.js';
 export type { FailedTest } from './failed-tests.js';

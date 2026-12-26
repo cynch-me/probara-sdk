@@ -31,10 +31,12 @@ const SET_BY_THE_REPORTER = new Set([
   'PROBARA_RUN_DRY_RUN',
   'PROBARA_RUN_VERDICT_FILE',
 ]);
+/** Set by one job of a merge queue, never in a configuration file: `docs/snap.md` names it. */
+const WITHOUT_AN_OPTION = new Set(['PROBARA_SNAP_MERGE_QUEUE_PULL_REQUESTS']);
 
 /** Every `PROBARA_*` variable the source of core and of the reporter reads, for the user to set. */
 export function variablesInSource(): string[] {
   return variablesIn([join(PACKAGE_DIR, 'src'), join(PACKAGE_DIR, '..', 'core', 'src')]).filter(
-    (variable) => !SET_BY_THE_REPORTER.has(variable),
+    (variable) => !SET_BY_THE_REPORTER.has(variable) && !WITHOUT_AN_OPTION.has(variable),
   );
 }

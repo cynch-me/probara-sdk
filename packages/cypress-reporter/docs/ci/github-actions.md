@@ -149,7 +149,7 @@ sets them:
 
 On `pull_request` events the commit is the branch's last one, read from the event
 (`GITHUB_EVENT_PATH`): `GITHUB_SHA` is the merge commit GitHub made.
-In GitHub Actions the commit must be a 7 to 40 character hex SHA; another value is left out
+In GitHub Actions the commit must be a 7 to 64 character hex SHA; another value is left out
 with a warning.
 
 ## Fork pull requests

@@ -114,6 +114,16 @@ export interface CypressBeforeRun {
   specs?: readonly { relative: string }[] | undefined;
 }
 
+/** What `after:run` hands the plugin: the totals of the run, or `status: 'failed'` when Cypress could not finish it. */
+export interface CypressRunResults {
+  status?: string | undefined;
+  totalFailed?: number | undefined;
+  /** Milliseconds. */
+  totalDuration?: number | undefined;
+  /** An ISO date. */
+  startedTestsAt?: string | undefined;
+}
+
 /** The statistics of one spec, from `after:spec`. */
 export interface CypressSpecStats {
   tests?: number | undefined;
@@ -160,6 +170,8 @@ export interface CypressPluginConfig {
   projectName?: string | undefined;
   /** `cypress open`: one session, whose run stays open. */
   isInteractive?: boolean | undefined;
+  /** `cypress run`. An older Cypress says `isInteractive` there too. */
+  isTextTerminal?: boolean | undefined;
   /** `reporterOptions` of the Cypress config, as the user wrote it. */
   reporterOptions?: unknown;
   /** What the plugin and the support file expose to the browser (`Cypress.expose`). */

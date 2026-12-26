@@ -52,6 +52,16 @@ describe('registerProject', () => {
     expect(byName.config.setupFiles).toEqual(['@probara/vitest-reporter/setup/browser']);
   });
 
+  it('gives a browser project the capture defaults of the run', () => {
+    const project = projectOf({ browser: { enabled: true } });
+    registerProject(project, {
+      ...OPTIONS,
+      browserSetup: '/reporter/dist/setup-browser.js',
+      snapDefaults: { hide: ['.clock'] },
+    });
+    expect(project.provided).toEqual({ probaraSnapDefaults: '{"hide":[".clock"]}' });
+  });
+
   it('hands the user runner to the reporter runner, which wraps it', () => {
     const project = projectOf({ runner: '/app/my-runner.mjs' });
     registerProject(project, OPTIONS);

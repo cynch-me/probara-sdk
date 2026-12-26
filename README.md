@@ -229,6 +229,7 @@ cases.
 | [`@probara/cypress-reporter`](packages/cypress-reporter/README.md)       | [![cypress][cypress-v]][cypress-n]                      | A Cypress reporter that sends every attempt of a run to Probara             |
 | [`@probara/cucumber-reporter`](packages/cucumber-reporter/README.md)     | [![cucumber][cucumber-v]][cucumber-n]                   | A Cucumber formatter that sends every scenario and step of a run to Probara |
 | [`@probara/vitest-reporter`](packages/vitest-reporter/README.md)         | [![vitest][vitest-v]][vitest-n]                         | A Vitest reporter that sends every attempt of a run to Probara              |
+| [`@probara/storybook`](packages/storybook/README.md)                     | [![storybook][storybook-v]][storybook-n]                | Probara Snap for Storybook: a screenshot of every story, in every mode      |
 | [`@probara/core`](packages/core/README.md)                               | [![core][core-v]][core-n]                               | Config, automation keys, input limits, HTTP with retries, report session    |
 | [`@probara/vis-capture`](packages/vis-capture/README.md)                 | [![vis][vis-v]][vis-n]                                  | The browser capture engine of Probara Vis: console, redaction, sanitizers   |
 | [`@probara/vis`](packages/vis/README.md)                                 | [![vis-sdk][vis-sdk-v]][vis-sdk-n]                      | The Probara Vis browser SDK: in-page recorder, auto-blur, custom metadata   |
@@ -288,6 +289,8 @@ before you upgrade.
 [cypress-n]: https://www.npmjs.com/package/@probara/cypress-reporter
 [vitest-v]: https://img.shields.io/npm/v/@probara/vitest-reporter?style=flat-square&color=5b3fd6&label=npm
 [vitest-n]: https://www.npmjs.com/package/@probara/vitest-reporter
+[storybook-v]: https://img.shields.io/npm/v/@probara/storybook?style=flat-square&color=5b3fd6&label=npm
+[storybook-n]: https://www.npmjs.com/package/@probara/storybook
 [core-v]: https://img.shields.io/npm/v/@probara/core?style=flat-square&color=5b3fd6&label=npm
 [core-n]: https://www.npmjs.com/package/@probara/core
 
@@ -305,6 +308,25 @@ A complete job for every CI, per package:
 | Buildkite           | [Guide](packages/cli/docs/ci/buildkite.md)       | [Guide](packages/playwright-reporter/docs/ci/buildkite.md)       | [Guide](packages/jest-reporter/docs/ci/buildkite.md)       | [Guide](packages/vitest-reporter/docs/ci/buildkite.md)       |
 | Jenkins             | [Guide](packages/cli/docs/ci/jenkins.md)         | [Guide](packages/playwright-reporter/docs/ci/jenkins.md)         | [Guide](packages/jest-reporter/docs/ci/jenkins.md)         | [Guide](packages/vitest-reporter/docs/ci/jenkins.md)         |
 | **Sharded runs**    | [Guide](packages/cli/docs/ci/sharding.md)        | [Guide](packages/playwright-reporter/docs/ci/sharding.md)        | [Guide](packages/jest-reporter/docs/ci/sharding.md)        | [Guide](packages/vitest-reporter/docs/ci/sharding.md)        |
+
+## Agent skills
+
+Skills teach a coding agent, such as Claude Code, Codex or Cursor, to work with
+[Probara Snap](packages/cli/docs/ci/snap.md). Install them in your project:
+
+```sh
+npx skills add cynch-me/probara-sdk
+```
+
+| Skill                                                                  | What the agent does with it                                                                   |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| [`probara-snap-setup`](skills/probara-snap-setup/SKILL.md)             | Adds visual tests to a project: package, stable captures, CI credentials, shards              |
+| [`probara-snap-review`](skills/probara-snap-review/SKILL.md)           | Reviews the build of a pull request: looks at each change, comments, submits one review       |
+| [`probara-snap-flaky`](skills/probara-snap-flaky/SKILL.md)             | Finds the unstable tests, and fixes, stabilizes, ignores or resolves each one                 |
+| [`probara-snap-automations`](skills/probara-snap-automations/SKILL.md) | Builds a rule that posts, emails or asks for a review after a build, tests it and turns it on |
+
+All but the first need the [MCP server of Probara](https://docs.probara.net/en/developers/mcp/) connected to the agent. Then ask
+for it: _Review the visual changes of this pull request with probara-snap-review. I decide._
 
 ## Contributing
 

@@ -11,28 +11,38 @@ import type {
 } from '@playwright/test/reporter';
 import { resolve } from 'node:path';
 import {
-  buildAutomationKey,
   createAdapterSession,
   createRepeatRules,
   createReporter,
+  keepLastTaken,
   loadRepeatPlan,
   logAdapterError,
   openRunEarly,
   resolveConfig,
+  resolveSnapSubset,
+  warnUnsentSnapSubset,
   uploadSnapScreenshots,
   type AdapterSession,
   type Logger,
   type ProbaraReporter,
+  type QuarantineSummary,
   type ReporterOptions,
   type SnapScreenshotInput,
   type TestResultInput,
 } from '@probara/core';
-import { repeatNewTestsRequest, resolveSetup, type ProbaraPlaywrightOptions } from './options.js';
-import { CASE_ANNOTATION, NO_REPEAT_ANNOTATION, readMetadata } from './metadata.js';
-import { runOutcomeOf } from './outcome.js';
+import {
+  repeatNewTestsRequest,
+  resolveSetup,
+  type ProbaraPlaywrightOptions,
+  type Setup,
+} from './options.js';
+import { NO_REPEAT_ANNOTATION, readMetadata } from './metadata.js';
+import { FAIL_ON_FLAKY, runOutcomeOf } from './outcome.js';
 import { LEFT_OUT_ANNOTATION, RepeatLimits } from './repeat-limits.js';
 import { placeOf, selectRepeats } from './repeats.js';
-import { readSnapScreenshots } from './snap.js';
+import { snapsOfAttempt } from './snap-attempt.js';
+import { textRenderingWarning } from './snap-text-rendering.js';
+import { testSelectionOf } from './test-selection.js';
 import {
   createTestContextFile,
   removeTestContextFile,
@@ -43,13 +53,10 @@ import {
 import { annotationsOf, declaredTestOf, toAttempt, type TranslationContext } from './translate.js';
 import { VERSION } from './version.js';
 
-/** The most a screenshot says about its test: the limits of the Snap API. */
-const MAX_SNAP_TITLE_SEGMENTS = 50;
-const MAX_SNAP_TEXT_LENGTH = 1024;
-const MAX_SNAP_CASE_IDS = 20;
-
 const SNAP_OPTION_MISSING =
   'This sharded run sends Probara Snap screenshots without the snap option: set snap: true (PROBARA_SNAP=true) in every shard, or the build will not complete when a shard takes no screenshot';
+
+const SEND_WITHOUT_SCREENSHOTS = 'set snap: true (PROBARA_SNAP=true)';
 
 /**
  * `config.shard` as Probara Snap counts it, the index from 0: none for a run without shards, a
@@ -64,50 +71,8 @@ function snapShardOf(config: {
     : { index: shard.current - 1, total: shard.total };
 }
 
+const SNAP_DEFAULTS_ENV = 'PROBARA_SNAP_DEFAULTS';
 const SNAP_SDK = { name: '@probara/playwright-reporter', version: VERSION };
-
-/** What a screenshot says of its test beyond the result: where it is declared, its retries, annotations and tags. */
-function snapTestFactsOf(
-  test: TestCase,
-  result: TestResult,
-): Partial<NonNullable<SnapScreenshotInput['test']>> {
-  const { line, column } = test.location;
-  const annotations = annotationsOf(test, result)
-    .filter(({ type }) => type !== CASE_ANNOTATION)
-    .map(({ type, description }) => (description === undefined ? { type } : { type, description }));
-  const tags = (test as { tags?: readonly string[] }).tags ?? [];
-  return {
-    line,
-    column,
-    retries: test.retries,
-    ...(annotations.length === 0 ? {} : { annotations }),
-    ...(tags.length === 0 ? {} : { tags: [...tags] }),
-  };
-}
-
-/** The test of a screenshot: its key and cases as the report sends them, and the attempt. */
-function snapTestOf(
-  input: TestResultInput,
-  retry: number,
-  rootDir: string | undefined,
-): NonNullable<SnapScreenshotInput['test']> {
-  const { identity } = input;
-  const ids = [
-    ...(input.caseDisplayId === undefined ? [] : [input.caseDisplayId]),
-    ...(input.caseDisplayIds ?? []),
-  ].slice(0, MAX_SNAP_CASE_IDS);
-  const automationKey =
-    input.automationKey ?? buildAutomationKey(identity, rootDir === undefined ? {} : { rootDir });
-  return {
-    automationKey,
-    ...(ids.length === 0 ? {} : { caseDisplayIds: ids }),
-    titlePath: identity.titlePath
-      .slice(0, MAX_SNAP_TITLE_SEGMENTS)
-      .map((segment) => segment.slice(0, MAX_SNAP_TEXT_LENGTH)),
-    ...(identity.file === undefined ? {} : { file: identity.file.slice(0, MAX_SNAP_TEXT_LENGTH) }),
-    retry,
-  };
-}
 
 const REPEAT_EACH_MISSING =
   'repeatNewTests needs the copies of repeatEach: set repeatEach: 11 in playwright.config, and only the new tests use them';
@@ -156,11 +121,19 @@ function titleOf(test: TestCase): string {
   }
 }
 
+/** A screenshot of a copy the reporter made, as one of the test itself. */
+function withoutRepeat(capture: SnapScreenshotInput): SnapScreenshotInput {
+  const once = { ...capture };
+  delete once.repeat;
+  return once;
+}
+
 /**
  * Sends every test result of a Playwright run to Probara. Register it in `playwright.config`:
  * `reporter: [['list'], ['@probara/playwright-reporter']]`. It never throws into Playwright, and
- * reporting failures are logged on stderr. It changes Playwright's exit code in one case only: every
- * failure is a test quarantined in Probara, or a new test that passed when repeated.
+ * reporting failures are logged on stderr. It changes Playwright's exit code in two cases only:
+ * every failure is a test quarantined in Probara, or a new test that passed when repeated; or, with
+ * `snapFailOnUploadFailure`, the screenshots could not be sent.
  */
 export default class ProbaraPlaywrightReporter implements Reporter {
   private readonly options: ProbaraPlaywrightOptions;
@@ -171,16 +144,38 @@ export default class ProbaraPlaywrightReporter implements Reporter {
   private session: AdapterSession = createAdapterSession();
   /** Core's options once the run began: the connection the Snap upload shares with the reports. */
   private core: ReporterOptions | undefined;
-  /** The Snap build name and nonce of the options, when set. */
-  private snapBuild: { buildName?: string; nonce?: string } = {};
+  /** The Snap options that were set, the build name aside. */
+  private snapBuild: Setup['snapUpload'] = {};
+  /** The names of the Snap builds, and the one of each test when it depends on it. */
+  private snapBuildNames: readonly string[] = [];
+  private snapBuildNameOf: Setup['snapBuildNameOf'];
+  /** What to say of the browsers of the run, once it took a screenshot. */
+  private textRendering: string | undefined;
   /** The `snap` option: a shard of a sharded run is sent even without screenshots. */
   private snap = false;
+  /** The job has no API token and signs in to Snap alone. */
+  private snapOnly = false;
+  /** Whether the screenshots Playwright takes by itself go to Snap too. */
+  private snapScreenshots = false;
+  private snapDefaults: Setup['snapDefaults'];
+  private snapFailure: Setup['snapFailure'] = () => undefined;
   /** The Playwright of the run, as the automation library of each screenshot. */
   private automationLibrary: SnapScreenshotInput['automationLibrary'];
   /** `config.shard` as Probara Snap counts it: the index from 0. */
   private shard: { index: number; total: number } | undefined;
-  /** The Snap screenshots of the last attempt of each test, by test, in the order they ended. */
-  private readonly snaps = new Map<string, SnapScreenshotInput[]>();
+  /** The Snap screenshots of each test, each of the last attempt that took it, in the order they ended, with their build. */
+  private readonly snaps = new Map<
+    string,
+    {
+      buildName?: string;
+      captures: SnapScreenshotInput[];
+      /** Which copy of a new test it is, when the reporter repeats it. */
+      copyOf?: { place: string; index: number };
+    }
+  >();
+  /** The screenshots of the failures, of every attempt. */
+  private readonly snapFailures: { buildName?: string; captures: SnapScreenshotInput[] }[] = [];
+  private takeDefaultsBack: () => void = () => undefined;
   /** The run of the test context being opened: results wait for it, in the order they ended. */
   private opening: Promise<void> | undefined;
   private readonly waiting: [TestCase, TestResult][] = [];
@@ -299,11 +294,16 @@ export default class ProbaraPlaywrightReporter implements Reporter {
       if (!this.copiesChosen && repeatNewTestsRequest(this.options) === 'asked') {
         setup.core.logger?.warn(PREPROCESS_MISSING);
       }
-      this.snapBuild = {
-        ...(setup.snapBuildName === undefined ? {} : { buildName: setup.snapBuildName }),
-        ...(setup.snapNonce === undefined ? {} : { nonce: setup.snapNonce }),
-      };
+      this.snapBuild = setup.snapUpload;
+      this.snapBuildNames = setup.snapBuildNames;
+      this.snapBuildNameOf = setup.snapBuildNameOf;
+      this.textRendering = textRenderingWarning(config.projects);
       this.snap = setup.snap;
+      this.snapOnly = setup.snapOnly;
+      this.snapScreenshots = setup.snapScreenshots;
+      this.snapDefaults = setup.snapDefaults;
+      this.snapFailure = setup.snapFailure;
+      this.handDefaults(setup);
       this.shard = snapShardOf(config);
       this.automationLibrary =
         typeof config.version === 'string' && config.version !== ''
@@ -431,20 +431,47 @@ export default class ProbaraPlaywrightReporter implements Reporter {
     try {
       await this.opening;
       this.closeTestContext();
+      this.takeDefaultsBack();
       this.logResults();
       const outcome = this.outcome(result);
-      const summary = await this.probara?.complete(outcome);
-      await this.uploadSnaps(summary?.run?.ulid);
       const onlyLeftOutFailed = result?.status === 'failed' && outcome?.originalExitCode === 0;
-      return onlyLeftOutFailed || summary?.quarantine?.status === 'excused'
-        ? { status: 'passed' }
-        : undefined;
+      const summary = await this.probara?.complete(outcome);
+      this.logFlaky(summary?.quarantine);
+      const [failure] = await this.uploadSnaps(
+        summary?.run?.ulid,
+        onlyLeftOutFailed ? { ...result, status: 'passed' } : result,
+      );
+      if (failure === undefined) {
+        return onlyLeftOutFailed || summary?.quarantine?.status === 'excused'
+          ? { status: 'passed' }
+          : undefined;
+      }
+      this.logError(failure);
+      // external: `playwright merge-reports` ends with exit 0 whatever status a reporter answers.
+      if (process.argv.includes('merge-reports')) {
+        process.once('exit', () => {
+          process.exitCode ||= 1;
+        });
+      }
+      return { status: 'failed' };
     } catch (error) {
       // `complete()` never rejects; this only guards the reporter's own code.
       this.logError(`Could not finish reporting: ${messageOf(error)}`);
       return undefined;
     } finally {
       this.closeLimits();
+    }
+  }
+
+  /** Core lists what fails a run next to its quarantined failures; a flaky test alone leaves none to list. */
+  private logFlaky(quarantine: QuarantineSummary | undefined): void {
+    if (quarantine?.status !== 'blocked') return;
+    if (quarantine.quarantined.length + quarantine.flakyNewTests.length > 0) return;
+    const flaky = quarantine.otherFailures.find((line) => line.startsWith(FAIL_ON_FLAKY));
+    if (flaky !== undefined) {
+      this.logger?.warn(
+        `${flaky}. Quarantine does not excuse a test that failed and passed on a retry`,
+      );
     }
   }
 
@@ -509,6 +536,17 @@ export default class ProbaraPlaywrightReporter implements Reporter {
       });
   }
 
+  /** The workers Playwright forks next inherit the capture defaults in their variable. */
+  private handDefaults({ snapDefaults }: Setup): void {
+    if (snapDefaults === undefined) return;
+    const before = process.env[SNAP_DEFAULTS_ENV];
+    process.env[SNAP_DEFAULTS_ENV] = JSON.stringify(snapDefaults);
+    this.takeDefaultsBack = () => {
+      if (before === undefined) Reflect.deleteProperty(process.env, SNAP_DEFAULTS_ENV);
+      else process.env[SNAP_DEFAULTS_ENV] = before;
+    };
+  }
+
   /** The workers are done: the file of the test context goes. */
   private closeTestContext(): void {
     const file = this.testContextFile;
@@ -524,51 +562,146 @@ export default class ProbaraPlaywrightReporter implements Reporter {
   }
 
   /**
-   * Keeps the Snap screenshots of this attempt as those of its test: a retry takes them again, so
-   * the last attempt replaces the ones before. Nothing is kept while reporting is off.
+   * Keeps the Snap screenshots of this attempt as those of its test, with the ones only an earlier attempt took. Nothing
+   * is kept while reporting is off.
    */
   private collectSnaps(test: TestCase, result: TestResult, input: TestResultInput): void {
-    if (this.probara?.enabled !== true) return;
-    const screenshots = readSnapScreenshots(result.attachments);
+    if (this.probara?.enabled !== true && !this.snapOnly) return;
+    const { captures, failures } = snapsOfAttempt(test, result, input, {
+      rootDir: this.core?.rootDir,
+      automationLibrary: this.automationLibrary,
+      project: test.parent.project()?.name,
+      automatic: this.snapScreenshots,
+    });
     const key = (test as { id?: string }).id ?? JSON.stringify(test.titlePath());
-    if (screenshots.length === 0) {
+    if (captures.length === 0 && failures.length === 0) return;
+    const buildName = this.snapBuildNameOf?.(test) ?? this.snapBuildNames[0];
+    const build = buildName === undefined ? {} : { buildName };
+    if (captures.length > 0) {
+      const place = placeOf(test);
+      const isRepeated = this.repeated.has(place);
+      const taken = isRepeated ? captures.map(withoutRepeat) : captures;
+      const earlier = this.snaps.get(key)?.captures ?? [];
       this.snaps.delete(key);
-      return;
+      this.snaps.set(key, {
+        ...build,
+        captures: keepLastTaken(earlier, taken),
+        ...(isRepeated ? { copyOf: { place, index: test.repeatEachIndex } } : {}),
+      });
     }
-    const taken = {
-      ...snapTestOf(input, result.retry, this.core?.rootDir),
-      ...snapTestFactsOf(test, result),
-    };
-    const automationLibrary = this.automationLibrary;
-    this.snaps.delete(key);
-    this.snaps.set(
-      key,
-      screenshots.map((screenshot, captureIndex) => ({
-        ...screenshot,
-        ...(automationLibrary === undefined ? {} : { automationLibrary }),
-        test: { ...taken, captureIndex },
-      })),
+    if (failures.length > 0) this.snapFailures.push({ ...build, captures: failures });
+  }
+
+  /** Leaves one of each screenshot of a repeated new test: of the first of its copies that took it. */
+  private joinCopies(): void {
+    const copies = [...this.snaps].flatMap(([key, { copyOf, ...taken }]) =>
+      copyOf === undefined ? [] : [{ key, copyOf, build: taken }],
     );
+    copies.sort((one, other) => other.copyOf.index - one.copyOf.index);
+    for (const { key, copyOf, build } of copies) {
+      const later = this.snaps.get(copyOf.place)?.captures ?? [];
+      this.snaps.delete(key);
+      this.snaps.set(copyOf.place, { ...build, captures: keepLastTaken(later, build.captures) });
+    }
   }
 
   /**
-   * Sends the screenshots as one shard of a Snap build; core logs the build or the failure. With
+   * Sends the screenshots as one shard of each Snap build; core logs the build or the failure. With
    * the `snap` option, a shard of a sharded run is sent without screenshots too: its build waits
-   * for every shard. Without it, a run that took none sends and logs nothing.
+   * for every shard, and so are a job that joins a build by a nonce that was set and a subset.
+   * Without it, a run that took none sends nothing, and warns when it ran a part of the visual tests. A skipped run always sends its build, and one that
+   * saves its screenshots always writes its list. Answers why the run must fail, if it must.
    */
-  private async uploadSnaps(runUlid: string | undefined): Promise<void> {
-    const screenshots = [...this.snaps.values()].flat();
+  private async uploadSnaps(
+    runUlid: string | undefined,
+    result: FullResult | undefined,
+  ): Promise<string[]> {
+    const { core } = this;
+    if (core === undefined) return [];
+    this.joinCopies();
+    const builds = new Map<string | undefined, SnapScreenshotInput[]>(
+      (this.snapBuildNames.length === 0 ? [undefined] : this.snapBuildNames).map((name) => [
+        name,
+        [],
+      ]),
+    );
+    // A run that takes no part in Snap makes no build of its failures.
+    const failures =
+      this.snap || this.snapScreenshots || this.snaps.size > 0 ? this.snapFailures : [];
+    const reasons: (string | undefined)[] = [];
+    const unlisted = new Set<string>();
+    for (const { buildName, captures } of [...this.snaps.values(), ...failures]) {
+      const build = builds.get(buildName);
+      if (build === undefined) unlisted.add(String(buildName));
+      else build.push(...captures);
+    }
+    for (const name of unlisted) {
+      const message = `Could not send the Snap screenshots of the build "${name}": the values of snapBuildName do not list it`;
+      this.logError(message);
+      reasons.push(this.snapFailure({ status: 'failed', error: { message } }, true));
+    }
     const sharded = this.shard !== undefined && this.shard.total > 1;
-    if (this.core === undefined || (screenshots.length === 0 && !(sharded && this.snap))) return;
-    if (sharded && !this.snap) this.logger?.warn(SNAP_OPTION_MISSING);
-    await uploadSnapScreenshots({
-      ...this.core,
-      ...this.snapBuild,
-      sdk: SNAP_SDK,
-      screenshots,
-      ...(this.shard === undefined ? {} : { shard: this.shard }),
-      ...(runUlid === undefined ? {} : { runUlid }),
-    });
+    const joins = sharded || (this.shard === undefined && this.snapBuild.nonce !== undefined);
+    const skipped = this.snapBuild.skipped === true;
+    const takesPart = this.snaps.size > 0 || failures.length > 0 || this.snap;
+    const subset = takesPart
+      ? resolveSnapSubset(this.snapBuild.subset, testSelectionOf(process.argv), this.logger)
+      : undefined;
+    const { output, allowEmpty } = this.snapBuild;
+    const alone =
+      skipped ||
+      output !== undefined ||
+      (this.snap && (joins || subset === true || allowEmpty === true));
+    const refused = this.snapFailure(undefined, takesPart || skipped || output !== undefined);
+    if (refused !== undefined) return [refused];
+    if (this.snaps.size > 0 && !skipped) {
+      if (sharded && !this.snap) this.logger?.warn(SNAP_OPTION_MISSING);
+      if (this.textRendering !== undefined) this.logger?.warn(this.textRendering);
+    }
+    const unsent = alone
+      ? []
+      : [...builds].flatMap(([name, screenshots]) => (screenshots.length === 0 ? [name] : []));
+    if (unsent.length > 0 && !this.snap) {
+      const { snapBuild, snapDefaults, snapScreenshots } = this;
+      warnUnsentSnapSubset(
+        {
+          ...snapBuild,
+          defaults: snapDefaults,
+          ...(takesPart || snapScreenshots || this.snapBuildNames.length > 0 ? { snap: true } : {}),
+        },
+        testSelectionOf(process.argv),
+        {
+          remedy: SEND_WITHOUT_SCREENSHOTS,
+          buildNames: unsent.filter((name) => name !== undefined),
+        },
+        this.logger,
+      );
+    }
+    for (const [buildName, screenshots] of builds) {
+      if (screenshots.length === 0 && !alone) continue;
+      const summary = await uploadSnapScreenshots({
+        ...core,
+        ...this.snapBuild,
+        outputBuildNames: [...builds.keys()],
+        subset,
+        ...(result === undefined
+          ? {}
+          : {
+              testReport: {
+                status: result.status,
+                startedAt: result.startTime.getTime(),
+                durationMs: result.duration,
+              },
+            }),
+        ...(buildName === undefined ? {} : { buildName }),
+        sdk: SNAP_SDK,
+        screenshots,
+        ...(this.shard === undefined ? {} : { shard: this.shard }),
+        ...(runUlid === undefined ? {} : { runUlid }),
+      });
+      reasons.push(this.snapFailure(summary, true));
+    }
+    return reasons.filter((reason) => reason !== undefined);
   }
 
   /** One error line on stderr, without the token, even before the logger is known. */

@@ -7,6 +7,7 @@
 import { join } from 'node:path';
 import { resolveConfig, type ConfigResolution } from '@probara/core';
 import { read, tableAfter } from '@probara/test-support/docs/markdown';
+import { pullRequestJobEnv } from '@probara/test-support/fake-probara';
 import { describe, expect, it } from 'vitest';
 import { resolveSetup, type ProbaraPlaywrightOptions } from '../../src/options.js';
 import { PACKAGE_DIR } from './markdown.js';
@@ -22,13 +23,7 @@ const ULID = '01J9Z3K4M5N6P7Q8R9S0T1V2W3';
 const CREDENTIALS = { PROBARA_API_TOKEN: 'prb_docs_token', PROBARA_PROJECT: 'SHOP' };
 
 /** The job of a pull request from a fork: GitHub gives it a token of its own, and no secret. */
-const FORK_JOB = {
-  PROBARA_API_TOKEN: '',
-  GITHUB_ACTIONS: 'true',
-  GITHUB_EVENT_NAME: 'pull_request',
-  GITHUB_RUN_ID: '4242',
-  GITHUB_TOKEN: 'ghs_job',
-};
+const FORK_JOB = pullRequestJobEnv();
 
 /** A cell as a reader sees it: without the backticks around code. */
 function plain(cell: string): string {
@@ -68,8 +63,10 @@ function probe(options: ProbaraPlaywrightOptions, env: Record<string, string>) {
       resolution,
       captureOutput: setup.captureOutput,
       snap: setup.snap,
-      snapBuildName: setup.snapBuildName,
-      snapNonce: setup.snapNonce,
+      snapScreenshots: setup.snapScreenshots,
+      snapBuildNames: setup.snapBuildNames,
+      snapUpload: setup.snapUpload,
+      snapDefaults: setup.snapDefaults,
       problems: setup.core.adapterProblems,
     }),
   ) as unknown;
@@ -138,7 +135,20 @@ const SAMPLES: Readonly<
   PROBARA_CAPTURE_OUTPUT: { env: 'true', option: true },
   PROBARA_SNAP: { env: 'true', option: true },
   PROBARA_SNAP_BUILD_NAME: { env: 'mobile', option: 'mobile' },
+  PROBARA_SNAP_SCREENSHOTS: { env: 'true', option: true },
   PROBARA_SNAP_NONCE: { env: 'nightly-7', option: 'nightly-7' },
+  PROBARA_SNAP_BASE_BRANCH: { env: 'develop', option: 'develop' },
+  PROBARA_SNAP_PULL_REQUEST: { env: '40', option: 40 },
+  PROBARA_SNAP_MODE: { env: 'monitoring', option: 'monitoring' },
+  PROBARA_SNAP_SUBSET: { env: 'true', option: true },
+  PROBARA_SNAP_SKIPPED: { env: 'true', option: true },
+  PROBARA_SNAP_REFERENCE_BRANCH: { env: 'release', option: 'release' },
+  PROBARA_SNAP_REFERENCE_COMMIT: { env: 'b'.repeat(40), option: 'b'.repeat(40) },
+  PROBARA_SNAP_DIFF: { env: 'tolerant', option: 'tolerant' },
+  PROBARA_SNAP_DEFAULTS: { env: '{"hide":[".clock"]}', option: { hide: ['.clock'] } },
+  PROBARA_SNAP_ALLOW_EMPTY: { env: 'true', option: true },
+  PROBARA_SNAP_OUTPUT: { env: '.probara-snap', option: '.probara-snap' },
+  PROBARA_SNAP_FAIL_ON_UPLOAD_FAILURE: { env: 'true', option: true },
   PROBARA_STATUS_MAPPING: { env: 'failed=blocked', option: { failed: 'blocked' } },
   PROBARA_STATUS_FILTER: { env: 'skipped', option: ['skipped'] },
   PROBARA_RESULTS_FILE: { env: 'probara-results.json', option: 'probara-results.json' },
@@ -208,13 +218,16 @@ describe('docs/configuration.md options table', () => {
       resolution: { config: Record<string, unknown> };
       captureOutput: boolean;
       snap: boolean;
+      snapScreenshots: boolean;
     };
     const value =
       name === 'captureOutput'
         ? resolved.captureOutput
         : name === 'snap'
           ? resolved.snap
-          : resolved.resolution.config[name];
+          : name === 'snapScreenshots'
+            ? resolved.snapScreenshots
+            : resolved.resolution.config[name];
     expect(String(value)).toBe(plain(row.defaultValue));
   });
 });

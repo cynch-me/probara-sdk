@@ -13,6 +13,10 @@
       },
       "default": "./dist/index.js"
     },
+    "./browser": {
+      "types": "./dist/browser.d.ts",
+      "default": "./dist/browser.js"
+    },
     "./setup": {
       "types": "./dist/setup.d.ts",
       "default": "./dist/setup.js"
@@ -61,7 +65,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@probara/core": "workspace:*"
+    "@probara/core": "workspace:*",
+    "@vitest/pretty-format": "^5.0.2"
   },
   "peerDependencies": {
     "vitest": "^3.2.0 || ^4.0.0 || ^5.0.0"

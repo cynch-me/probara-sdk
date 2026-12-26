@@ -60,6 +60,7 @@ warning says so and the failures fail the job as usual.
   `experimental.importDurations.failOnDanger`: Vitest still exits 1.
 - A run in watch mode, and a shard with `--reporter=blob`: the job that merges the reports
   (`--merge-reports`) decides, and it needs the reporter.
+- Probara Snap screenshots that `snapFailOnUploadFailure` requires and that were not sent.
 
 ## Turn it off, or try it first
 

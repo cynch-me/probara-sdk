@@ -123,7 +123,11 @@ async function writtenSince(
 function objectionsOf(verdicts: readonly RunVerdict[]): string[] {
   return verdicts
     .filter(({ status }) => status !== 'excused')
-    .map(({ client }) => `${client} does not excuse its run`);
+    .map(({ client, status }) =>
+      status === 'snap_failed'
+        ? `${client} could not send the Snap screenshots the run needs`
+        : `${client} does not excuse its run`,
+    );
 }
 
 interface Finished {

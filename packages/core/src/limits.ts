@@ -235,8 +235,8 @@ export const MAX_OWNERS = 20;
 /** One code owner (1..255). */
 export const MAX_OWNER_LENGTH = 255;
 
-/** The commit of a GitHub Actions source: a 7 to 40 character hex SHA. */
-export const GITHUB_COMMIT_PATTERN = /^[0-9a-fA-F]{7,40}$/;
+/** The commit of a GitHub Actions source: a 7 to 64 character hex SHA. */
+export const GITHUB_COMMIT_PATTERN = /^[0-9a-fA-F]{7,64}$/;
 
 /** CI source `ciRunId` (1..64 characters of {@link COMMIT_PATTERN}). */
 export const MAX_CI_RUN_ID_LENGTH = 64;

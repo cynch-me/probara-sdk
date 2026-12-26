@@ -1,3 +1,4 @@
+import { tmpdir } from 'node:os';
 import { uploadSnapScreenshots } from '@probara/core';
 import {
   startFakeProbara,
@@ -148,6 +149,37 @@ describe('probara snap wait', () => {
     ]);
   });
 
+  it('finds the build of --commit, over PROBARA_COMMIT', async () => {
+    const ulid = await sendBuild();
+    fake.concludeSnapBuild(ulid, NO_CHANGES);
+
+    const result = await probara(
+      ['snap', 'wait', '--commit', COMMIT],
+      env({ PROBARA_COMMIT: 'f'.repeat(40) }),
+    );
+
+    expect(result.exitCode).toBe(0);
+    expect(listQueries()).toEqual([`?name=default&commit=${COMMIT}&pageSize=1`]);
+  });
+
+  it('exits 1 and names the scope a refused token lacks', async () => {
+    fake.fail('snapListBuilds', {
+      status: 403,
+      body: {
+        error: {
+          code: 'forbidden',
+          message: 'an app token may only make the calls of its scopes',
+        },
+      },
+    });
+
+    const result = await probara(['snap', 'wait', '--nonce', 'nightly-7']);
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain('an app token needs the Test reporting scope');
+    expect(fake.requests.map(({ route }) => route)).toEqual(['snapListBuilds']);
+  });
+
   it('prints the build as JSON with --json', async () => {
     const ulid = await sendBuild();
     fake.concludeSnapBuild(ulid, NO_CHANGES);
@@ -236,14 +268,14 @@ describe('probara snap wait', () => {
   });
 
   it('is a usage error (2) when nothing names the build, on a --build that is no ULID, an argument or an unknown option: nothing is sent', async () => {
-    const nothing = await probara(['snap', 'wait']);
+    const nothing = await probara(['snap', 'wait'], env(), { cwd: tmpdir() });
     const notUlid = await probara(['snap', 'wait', '--build', 'B-1']);
     const argument = await probara(['snap', 'wait', 'now', '--nonce', 'pipeline-7']);
     const unknown = await probara(['snap', 'wait', '--nonce', 'pipeline-7', '--shard', '1/2']);
 
     expect(nothing.exitCode).toBe(2);
     expect(nothing.stderr).toContain(
-      '[probara] The build is not known: pass --build or --nonce, or set PROBARA_COMMIT to the commit it is of (this CI names neither a nonce nor a commit)',
+      '[probara] The build is not known: pass --build, --nonce or --commit (nothing here names a nonce or a commit)',
     );
     expect(notUlid.exitCode).toBe(2);
     expect(notUlid.stderr).toContain('[probara] --build must be the ULID of a build');
@@ -300,6 +332,7 @@ describe('probara snap wait', () => {
       'build',
       'max-wait',
       'fail-on-changes',
+      'commit',
       'timeout',
       'max-retries',
       'json',

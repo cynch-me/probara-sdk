@@ -17,10 +17,14 @@ import type {
   GherkinSyncResponse,
   ReportRequest,
   ReportResponse,
+  ListSnapBuildDiffsQuery,
   ListSnapBuildsQuery,
   RunCaseKeysPage,
   SnapBuild,
   SnapBuildPage,
+  SnapDiffPage,
+  SnapReferenceBuildQuery,
+  SnapSettingsResponse,
   StabilityKnownTestsPage,
   ForkCredential,
   ForkCredentialRequest,
@@ -67,8 +71,9 @@ export interface ClientOptions {
   /** Such as `https://app.probara.net`. */
   baseUrl: string;
   /**
-   * The token, or what gives the credential of a project: a pull request from a fork has one that
-   * only reads the stability of that project and sends its reports.
+   * The token, or what gives it before each attempt: a token that is renewed, or the credential of a
+   * project (a pull request from a fork has one that only reads the stability of that project and
+   * sends its reports).
    */
   apiToken: string | ((projectId: string) => Promise<string>);
   /** More text no error or log line may show. */
@@ -423,10 +428,11 @@ export interface ProbaraClient {
   ): Promise<CreateSnapBuildResponse>;
 
   /**
-   * Uploads one PNG under its SHA-256
+   * Uploads one file of a build under its SHA-256
    * (`PUT /api/v1/projects/{projectId}/snap/builds/{buildUlid}/files/{sha256}`), retried like any
-   * request: the server verifies the digest, so a repeated upload stores nothing twice. `content`
-   * is sent as `image/png` whatever its type.
+   * request: the server verifies the digest, so a repeated upload stores nothing twice. The type of
+   * `content` is sent with it: Probara tells an image and a trace (a ZIP file) by their bytes, and takes a text only
+   * with a text type, such as `text/plain`.
    */
   uploadSnapFile(
     projectId: string,
@@ -484,6 +490,61 @@ export interface ProbaraClient {
     query?: ListSnapBuildsQuery,
     options?: SignalOptions,
   ): Promise<SnapBuildPage>;
+
+  /**
+   * Reads the build the next one is compared with (`GET /api/v1/projects/{projectId}/snap/reference-build`):
+   * of a build name, on a branch or a pattern, in `ci` or `monitoring` mode; 404 when none can be the baseline.
+   */
+  getSnapReferenceBuild(
+    projectId: string,
+    query?: SnapReferenceBuildQuery,
+    options?: SignalOptions,
+  ): Promise<SnapBuild>;
+
+  /** Reads the Snap settings of a project (`GET /api/v1/projects/{projectId}/snap/settings`). */
+  getSnapSettings(projectId: string, options?: SignalOptions): Promise<SnapSettingsResponse>;
+
+  /**
+   * Lists the comparisons of a build (`GET .../snap/builds/{buildUlid}/diffs`), a page at a time.
+   */
+  listSnapBuildDiffs(
+    projectId: string,
+    buildUlid: string,
+    query?: ListSnapBuildDiffsQuery,
+    options?: SignalOptions,
+  ): Promise<SnapDiffPage>;
+
+  /**
+   * The file of a screenshot, in the type it was uploaded (`GET .../snap/builds/{buildUlid}/screenshots/{screenshotUlid}/image`).
+   */
+  getSnapScreenshotImage(
+    projectId: string,
+    buildUlid: string,
+    screenshotUlid: string,
+    options?: SignalOptions,
+  ): Promise<Uint8Array>;
+
+  /**
+   * Any screenshot of a build whole, a text or ARIA snapshot too
+   * (`GET .../snap/builds/{buildUlid}/screenshots/{screenshotUlid}/file`).
+   */
+  getSnapScreenshotFile(
+    projectId: string,
+    buildUlid: string,
+    screenshotUlid: string,
+    options?: SignalOptions,
+  ): Promise<Uint8Array>;
+
+  /**
+   * The PNG that marks what changed in a comparison
+   * (`GET .../snap/builds/{buildUlid}/diffs/{diffUlid}/mask`).
+   */
+  getSnapDiffMask(
+    projectId: string,
+    buildUlid: string,
+    diffUlid: string,
+    options?: SignalOptions,
+  ): Promise<Uint8Array>;
 
   /**
    * Deletes a recording link (`DELETE /api/v1/vis-recording-links/{linkUlid}`, `204`); the
@@ -556,7 +617,7 @@ const RETRYABLE_STATUSES: ReadonlySet<number> = new Set([408, 429, 500, 502, 503
 const HEADER_SAFE_TOKEN = /^[\x21-\x7E]+$/;
 
 type Attempt =
-  | { kind: 'response'; response: Response; text: string | undefined }
+  | { kind: 'response'; response: Response; body: string | Uint8Array | undefined }
   | { kind: 'network'; error: unknown; timedOut: boolean };
 
 /** Waits `ms`, or less when `signal` aborts first. */
@@ -580,14 +641,15 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function isRetryableStatus(response: Response): boolean {
+/** Whether Probara asks to try the request again. */
+export function isRetryableStatus(response: Response): boolean {
   if (RETRYABLE_STATUSES.has(response.status)) return true;
   // An in-flight duplicate of the same idempotency key.
   return response.status === 409 && response.headers.has('retry-after');
 }
 
 /** The `Retry-After` delay in ms (seconds or an HTTP date), capped; `undefined` when absent. */
-function retryAfterMs(response: Response, now: number): number | undefined {
+export function retryAfterMs(response: Response, now: number): number | undefined {
   const value = response.headers.get('retry-after')?.trim();
   if (value === undefined || value === '') return undefined;
   // Delta seconds, a decimal one (`1.5`) included, never reach `Date.parse`.
@@ -773,9 +835,35 @@ function isCreateSnapBuildResponse(value: unknown): value is CreateSnapBuildResp
   const { build, shardUlid, missingFiles } = value as Record<string, unknown>;
   return (
     isSnapBuild(build) &&
-    typeof shardUlid === 'string' &&
+    (shardUlid === null || typeof shardUlid === 'string') &&
     Array.isArray(missingFiles) &&
     missingFiles.every((digest) => typeof digest === 'string')
+  );
+}
+
+function isSnapSettings(value: unknown): value is SnapSettingsResponse {
+  if (typeof value !== 'object' || value === null) return false;
+  const { defaultBaseBranch, effective } = value as Record<string, unknown>;
+  return (
+    (defaultBaseBranch === null || typeof defaultBaseBranch === 'string') &&
+    typeof effective === 'object' &&
+    effective !== null &&
+    typeof (effective as Record<string, unknown>)['defaultBaseBranch'] === 'string'
+  );
+}
+
+function isSnapDiffPage(value: unknown): value is SnapDiffPage {
+  if (typeof value !== 'object' || value === null) return false;
+  const { items, nextCursor } = value as Record<string, unknown>;
+  return (
+    Array.isArray(items) &&
+    items.every(
+      (item: unknown) =>
+        typeof item === 'object' &&
+        item !== null &&
+        typeof (item as Record<string, unknown>)['ulid'] === 'string',
+    ) &&
+    (nextCursor === null || typeof nextCursor === 'string')
   );
 }
 
@@ -792,6 +880,8 @@ interface Operation<T> {
   /** What a success body is, in the `invalid_response` message. */
   readonly expected: string;
   readonly isResponse: (value: unknown) => value is T;
+  /** The success body is a file: `isResponse` gets its bytes, not a JSON value. */
+  readonly bytes?: true;
 }
 
 const COMMIT_ATTACHMENTS: Operation<CommitAttachmentsResponse> = {
@@ -890,6 +980,31 @@ function searchOf(query: object): string {
   }
   return search.size === 0 ? '' : `?${search.toString()}`;
 }
+
+const SNAP_SETTINGS: Operation<SnapSettingsResponse> = {
+  name: 'Snap settings request',
+  expected: 'the Snap settings of a project',
+  isResponse: isSnapSettings,
+};
+
+const SNAP_DIFF_PAGE: Operation<SnapDiffPage> = {
+  name: 'Snap comparison list request',
+  expected: 'a page of Snap comparisons',
+  isResponse: isSnapDiffPage,
+};
+
+const SNAP_IMAGE: Operation<Uint8Array> = {
+  name: 'Snap image download',
+  expected: 'an image',
+  isResponse: (value): value is Uint8Array => value instanceof Uint8Array && value.length > 0,
+  bytes: true,
+};
+
+const SNAP_FILE_DOWNLOAD: Operation<Uint8Array> = {
+  ...SNAP_IMAGE,
+  name: 'Snap file download',
+  expected: 'a file',
+};
 
 /** A request answered `204` with no body. */
 function noContent(name: string): Operation<void> {
@@ -1035,12 +1150,15 @@ function redactedCause(error: unknown, clean: (text: string) => string, depth = 
 /** Creates a client of the Probara report API: reports, runs and result attachments. */
 export function createClient(options: ClientOptions): ProbaraClient {
   const { apiToken } = options;
-  if (
-    typeof apiToken !== 'function' &&
-    (typeof apiToken !== 'string' || !HEADER_SAFE_TOKEN.test(apiToken))
-  ) {
-    throw new TypeError('apiToken must be visible ASCII characters without spaces');
-  }
+  const secrets = [...(options.secrets ?? [])];
+  const checkedToken = (token: unknown): string => {
+    if (typeof token !== 'string' || !HEADER_SAFE_TOKEN.test(token)) {
+      throw new TypeError('apiToken must be visible ASCII characters without spaces');
+    }
+    if (!secrets.includes(token)) secrets.push(token);
+    return token;
+  };
+  if (typeof apiToken !== 'function') checkedToken(apiToken);
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   if (!isIntegerIn(timeoutMs, 1, MAX_TIMEOUT_MS)) {
     throw new TypeError(`timeoutMs must be an integer from 1 to ${MAX_TIMEOUT_MS}`);
@@ -1057,14 +1175,13 @@ export function createClient(options: ClientOptions): ProbaraClient {
   const logger = options.logger ?? silentLogger;
   const clientName = options.clientName?.replace(/[^\x20-\x7E]/g, '').trim() ?? '';
   const userAgent = `${clientName === '' ? '' : `${clientName} `}probara-core/${VERSION} node/${process.versions.node}`;
-  const secrets = [...(options.secrets ?? []), ...(typeof apiToken === 'string' ? [apiToken] : [])];
   const clean = (text: string) => redact(text, secrets);
 
-  /** The `Authorization` of a request made with the credential of its project. */
-  async function credentialOf(
-    { projectId }: RequestSpec,
-    read: (projectId: string) => Promise<string>,
-  ): Promise<{ Authorization: string }> {
+  /** The token of one attempt, from what gives the ones of a project. */
+  async function tokenGivenBy(
+    give: (projectId: string) => Promise<string>,
+    projectId: string | undefined,
+  ): Promise<string> {
     if (projectId === undefined) {
       throw new ProbaraApiError('A pull request from a fork cannot make this request', {
         status: 403,
@@ -1072,9 +1189,7 @@ export function createClient(options: ClientOptions): ProbaraClient {
         retryable: false,
       });
     }
-    const token = await read(projectId);
-    if (!secrets.includes(token)) secrets.push(token);
-    return { Authorization: `Bearer ${token}` };
+    return checkedToken(await give(projectId));
   }
 
   function backoffMs(retry: number): number {
@@ -1087,6 +1202,7 @@ export function createClient(options: ClientOptions): ProbaraClient {
     init: RequestInit,
     callerSignal: AbortSignal | undefined,
     attemptTimeoutMs: number,
+    bytes = false,
   ): Promise<Attempt> {
     const timeout = AbortSignal.timeout(attemptTimeoutMs);
     const signal = callerSignal === undefined ? timeout : AbortSignal.any([callerSignal, timeout]);
@@ -1094,7 +1210,9 @@ export function createClient(options: ClientOptions): ProbaraClient {
       const response = await fetchImpl(url, { ...init, signal });
       // A success body is read under the same timeout: a body that fails to arrive is a network
       // failure, retried under the same idempotency key (the server replays what it stored).
-      return { kind: 'response', response, text: response.ok ? await response.text() : undefined };
+      if (!response.ok) return { kind: 'response', response, body: undefined };
+      const body = bytes ? new Uint8Array(await response.arrayBuffer()) : await response.text();
+      return { kind: 'response', response, body };
     } catch (error) {
       if (callerSignal?.aborted === true) throw callerSignal.reason;
       return { kind: 'network', error, timedOut: timeout.aborted };
@@ -1114,8 +1232,12 @@ export function createClient(options: ClientOptions): ProbaraClient {
     });
   }
 
-  function toResponse<T>(operation: Operation<T>, response: Response, text: string): T {
-    const parsed = parseJson(text);
+  function toResponse<T>(
+    operation: Operation<T>,
+    response: Response,
+    body: string | Uint8Array,
+  ): T {
+    const parsed = typeof body === 'string' ? parseJson(body) : body;
     if (operation.isResponse(parsed)) return parsed;
     throw new ProbaraApiError(
       `Probara answered ${response.status} with a body that is not ${operation.expected}`,
@@ -1156,12 +1278,6 @@ export function createClient(options: ClientOptions): ProbaraClient {
     const url = `${baseUrl}${spec.path}`;
     const attempts = maxRetries + 1;
     const title = capitalize(operation.name);
-    const authorization =
-      spec.anonymous === true
-        ? {}
-        : typeof apiToken === 'string'
-          ? { Authorization: `Bearer ${apiToken}` }
-          : await credentialOf(spec, apiToken);
     const label =
       idempotencyKey === undefined ? operation.name : `${operation.name} ${idempotencyKey}`;
 
@@ -1169,10 +1285,16 @@ export function createClient(options: ClientOptions): ProbaraClient {
       signal?.throwIfAborted();
       logger.debug(clean(`Sending ${label} (attempt ${number} of ${attempts})`));
       const { contentType, contentEncoding, body } = spec.body?.() ?? {};
+      const token =
+        typeof apiToken === 'string' || spec.anonymous === true
+          ? apiToken
+          : await tokenGivenBy(apiToken, spec.projectId);
       const init: RequestInit = {
         method: spec.method,
         headers: {
-          ...authorization,
+          ...(typeof token === 'string' && spec.anonymous !== true
+            ? { Authorization: `Bearer ${token}` }
+            : {}),
           ...(contentType === undefined ? {} : { 'Content-Type': contentType }),
           ...(contentEncoding === undefined ? {} : { 'Content-Encoding': contentEncoding }),
           Accept: 'application/json',
@@ -1182,12 +1304,12 @@ export function createClient(options: ClientOptions): ProbaraClient {
         ...(body === undefined ? {} : { body }),
         ...(spec.anonymous === true ? { redirect: 'error' as const } : {}),
       };
-      const outcome = await attempt(url, init, signal, spec.timeoutMs);
+      const outcome = await attempt(url, init, signal, spec.timeoutMs, operation.bytes);
       const last = number >= attempts;
 
       if (outcome.kind === 'response') {
-        const { response, text } = outcome;
-        if (response.ok) return toResponse(operation, response, text ?? '');
+        const { response } = outcome;
+        if (response.ok) return toResponse(operation, response, outcome.body ?? '');
         const retryable = isRetryableStatus(response);
         if (!retryable || last) throw await toApiError(response, retryable);
         const delay = retryAfterMs(response, now()) ?? backoffMs(number - 1);
@@ -1314,36 +1436,85 @@ export function createClient(options: ClientOptions): ProbaraClient {
       return send(GHERKIN_SYNC, jsonRequest('POST', path, body, options));
     },
     async createSnapBuild(projectId, body, options) {
-      return send(CREATE_SNAP_BUILD, jsonRequest('POST', snapBuildsPath(projectId), body, options));
+      return send(CREATE_SNAP_BUILD, {
+        ...jsonRequest('POST', snapBuildsPath(projectId), body, options),
+        projectId,
+      });
     },
     async uploadSnapFile(projectId, buildUlid, sha256, content, { signal } = {}) {
       return send(UPLOAD_SNAP_FILE, {
         method: 'PUT',
         path: `${snapBuildPath(projectId, buildUlid)}/files/${encodeURIComponent(sha256)}`,
-        body: () => ({ contentType: 'image/png', body: content }),
+        projectId,
+        body: () => ({ contentType: content.type, body: content }),
         signal,
         timeoutMs: Math.max(timeoutMs, MIN_UPLOAD_TIMEOUT_MS),
       });
     },
     async finalizeSnapShard(projectId, buildUlid, shardUlid, body, options) {
       const path = `${snapBuildPath(projectId, buildUlid)}/shards/${encodeURIComponent(shardUlid)}:finalize`;
-      return send(snapBuild('Snap shard finalize'), jsonRequest('POST', path, body, options));
+      return send(snapBuild('Snap shard finalize'), {
+        ...jsonRequest('POST', path, body, options),
+        projectId,
+      });
     },
     async finalizeSnapBuild(projectId, buildUlid, options) {
       const path = `${snapBuildPath(projectId, buildUlid)}:finalize`;
-      return send(snapBuild('Snap build finalize'), jsonRequest('POST', path, {}, options));
+      return send(snapBuild('Snap build finalize'), {
+        ...jsonRequest('POST', path, {}, options),
+        projectId,
+      });
     },
     async finalizeSnapBuildByNonce(projectId, body, options) {
       const path = `${snapBuildsPath(projectId)}:finalize`;
-      return send(snapBuild('Snap build finalize'), jsonRequest('POST', path, body, options));
+      return send(snapBuild('Snap build finalize'), {
+        ...jsonRequest('POST', path, body, options),
+        projectId,
+      });
     },
     async getSnapBuild(projectId, buildUlid, { signal } = {}) {
       const path = snapBuildPath(projectId, buildUlid);
-      return send(snapBuild('Snap build request'), { method: 'GET', path, signal, timeoutMs });
+      return send(snapBuild('Snap build request'), {
+        method: 'GET',
+        path,
+        projectId,
+        signal,
+        timeoutMs,
+      });
     },
     async listSnapBuilds(projectId, query = {}, { signal } = {}) {
       const path = `${snapBuildsPath(projectId)}${searchOf(query)}`;
-      return send(SNAP_BUILD_PAGE, { method: 'GET', path, signal, timeoutMs });
+      return send(SNAP_BUILD_PAGE, { method: 'GET', path, projectId, signal, timeoutMs });
+    },
+    async getSnapReferenceBuild(projectId, query = {}, { signal } = {}) {
+      const path = `/api/v1/projects/${encodeURIComponent(projectId)}/snap/reference-build${searchOf(query)}`;
+      return send(snapBuild('Snap reference build request'), {
+        method: 'GET',
+        path,
+        projectId,
+        signal,
+        timeoutMs,
+      });
+    },
+    async getSnapSettings(projectId, { signal } = {}) {
+      const path = `/api/v1/projects/${encodeURIComponent(projectId)}/snap/settings`;
+      return send(SNAP_SETTINGS, { method: 'GET', path, projectId, signal, timeoutMs });
+    },
+    async listSnapBuildDiffs(projectId, buildUlid, query = {}, { signal } = {}) {
+      const path = `${snapBuildPath(projectId, buildUlid)}/diffs${searchOf(query)}`;
+      return send(SNAP_DIFF_PAGE, { method: 'GET', path, projectId, signal, timeoutMs });
+    },
+    async getSnapScreenshotImage(projectId, buildUlid, screenshotUlid, { signal } = {}) {
+      const path = `${snapBuildPath(projectId, buildUlid)}/screenshots/${encodeURIComponent(screenshotUlid)}/image`;
+      return send(SNAP_IMAGE, { method: 'GET', path, projectId, signal, timeoutMs });
+    },
+    async getSnapScreenshotFile(projectId, buildUlid, screenshotUlid, { signal } = {}) {
+      const path = `${snapBuildPath(projectId, buildUlid)}/screenshots/${encodeURIComponent(screenshotUlid)}/file`;
+      return send(SNAP_FILE_DOWNLOAD, { method: 'GET', path, projectId, signal, timeoutMs });
+    },
+    async getSnapDiffMask(projectId, buildUlid, diffUlid, { signal } = {}) {
+      const path = `${snapBuildPath(projectId, buildUlid)}/diffs/${encodeURIComponent(diffUlid)}/mask`;
+      return send(SNAP_IMAGE, { method: 'GET', path, projectId, signal, timeoutMs });
     },
     async listVises(query = {}, { signal } = {}) {
       const path = `/api/v1/vises${searchOf(query)}`;

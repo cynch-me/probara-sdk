@@ -12,7 +12,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ReportRequest } from '@probara/core';
 import { startFakeProbara, type FakeProbara } from '@probara/test-support/fake-probara';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ProbaraCypressReporter from './index.js';
 import { resetOwnReports } from './reporter.js';
 import { session } from './session.js';
@@ -666,6 +666,32 @@ describe('a run whose Cypress config registers no plugin', () => {
     expect(fake.runs().map((created) => created.state)).toEqual(['closed']);
     expect(log.lines.filter((line) => line.includes('setupNodeEvents'))).toEqual([
       expect.stringContaining('first seen in'),
+    ]);
+  });
+
+  it('says that only the plugin can send in a Cypress whose own Node has no fetch', () => {
+    vi.stubGlobal('fetch', undefined);
+    try {
+      const runner = fakeRunner(SPEC);
+      new ProbaraCypressReporter(runner.runner, {
+        reporterOptions: {
+          projectId: 'SHOP',
+          logger: log.logger,
+          env: {
+            PROBARA_API_TOKEN: TOKEN,
+            PROBARA_PROJECT: 'SHOP',
+            PROBARA_BASE_URL: fake.baseUrl,
+          },
+        },
+      });
+      runSpec(runner, SPEC, { tests: [passes('adds an item')] }, () => undefined);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    expect(fake.reports()).toEqual([]);
+    expect(log.lines).toEqual([
+      expect.stringMatching(/^error: .*Cypress 12 .*setupNodeEvents.*probaraNodeEvents/),
     ]);
   });
 

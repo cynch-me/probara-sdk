@@ -4,10 +4,12 @@
  * package's `exports` and `typesVersions`.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import ts from 'typescript';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MOCHA_EVENTS } from '../src/cypress.js';
 import { CLIENT_NAME } from '../src/options.js';
@@ -90,21 +92,65 @@ describe('the manifest of @probara/cypress-reporter', () => {
     // A support file loads the package for its effects alone (`require('@probara/cypress-reporter/
     // support')`), which a bundler drops for a package whose files it may assume are pure: with
     // `sideEffects: false` Cypress's own preprocessor would leave the helpers out of the spec.
-    expect(MANIFEST.sideEffects).toEqual(['./dist/support.js', './dist/test-context.js']);
+    expect(MANIFEST.sideEffects).toEqual([
+      './dist/support.js',
+      './dist/test-context.js',
+      './dist/webpack4/*.js',
+    ]);
   });
 
   it('packs the build, the docs and the license, in a repository of this package', () => {
-    expect(MANIFEST.files).toEqual(['dist', 'docs', 'CHANGELOG.md', 'LICENSE']);
+    expect(MANIFEST.files).toEqual([
+      'dist',
+      'docs',
+      'support',
+      'test-context',
+      'CHANGELOG.md',
+      'LICENSE',
+    ]);
     expect(MANIFEST.repository.directory).toBe('packages/cypress-reporter');
     expect(MANIFEST.keywords).toEqual(['probara', 'test-management', 'cypress', 'reporter', 'ci']);
   });
 
-  it('takes Cypress as a peer, from the version that has Cypress.expose()', () => {
-    // A reporter loads into whatever Cypress the project has; only its own `cypress` dev
-    // dependency is pinned. The plugin hands the browser its settings through `config.expose`,
-    // read with `Cypress.expose('probara')`, which Cypress 15.10.0 introduced; it bundles
-    // Node.js 22.19, which has the `fetch` and `String#toWellFormed` core relies on.
-    expect(MANIFEST.peerDependencies).toEqual({ cypress: '>=15.10.0' });
+  it('takes Cypress 12 and later as a peer', () => {
+    expect(MANIFEST.peerDependencies).toEqual({ cypress: '>=12.0.0' });
+  });
+
+  it('gives a bundler that reads no exports, as the one of Cypress 12, files it can parse', () => {
+    const newer: string[] = [];
+    for (const entry of ['support', 'test-context']) {
+      const { main } = JSON.parse(
+        readFileSync(join(PACKAGE_DIR, entry, 'package.json'), 'utf8'),
+      ) as { main: string };
+      const file = join(PACKAGE_DIR, entry, main);
+      const source = readFileSync(file, 'utf8');
+      const used = [...source.matchAll(/require\("([^"]+)"\)/g)].map(([, name]) => name ?? '');
+      expect(used.filter((name) => !name.startsWith('./'))).toEqual([]);
+      for (const name of [file, ...used.map((name) => join(dirname(file), name))]) {
+        const visit = (node: ts.Node): void => {
+          const { kind } = node;
+          if (
+            kind === ts.SyntaxKind.QuestionDotToken ||
+            kind === ts.SyntaxKind.QuestionQuestionToken ||
+            kind === ts.SyntaxKind.PropertyDeclaration ||
+            kind === ts.SyntaxKind.PrivateIdentifier ||
+            (ts.isCatchClause(node) && node.variableDeclaration === undefined)
+          )
+            newer.push(`${name}: ${node.getText()}`);
+          ts.forEachChild(node, visit);
+        };
+        visit(
+          ts.createSourceFile(
+            name,
+            readFileSync(name, 'utf8'),
+            ts.ScriptTarget.Latest,
+            true,
+            ts.ScriptKind.JS,
+          ),
+        );
+      }
+    }
+    expect(newer).toEqual([]);
   });
 });
 

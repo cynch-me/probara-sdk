@@ -142,6 +142,8 @@ async function writeAll(images: readonly Image[], directory: string): Promise<vo
 const REFERENCE_ALONE =
   '--reference takes no --build, --nonce or --commit: --build-name, --branch and --mode pick the reference build';
 const REFERENCE_MISSING = '--branch and --mode pick a reference build: pass --reference';
+const NO_REFERENCE =
+  'Wait until a build there is compared and approved, or check --build-name, --branch and --mode, and the project';
 
 /** The branch and the mode of `--reference`, `undefined` without it, or why the flags do not go together. */
 function referenceOf(
@@ -246,6 +248,7 @@ export async function downloadSnapCommand(
     if (!isProbaraError(error) && !(error instanceof SnapBuildNotFound)) throw error;
     logger.error(`Could not download the Snap build: ${error.message}`);
     if (error instanceof ProbaraApiError && error.status === 403) logger.error(TOKEN_REFUSED);
+    if (error instanceof SnapBuildNotFound && reference !== undefined) logger.error(NO_REFERENCE);
     if (json) output.json({ status: 'failed', error: { message: error.message } });
     return EXIT_REPORTING_FAILED;
   }

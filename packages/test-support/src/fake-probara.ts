@@ -33,6 +33,7 @@ import type {
   ReportResponse,
   StagedAttachment,
 } from '@probara/core';
+import { branchMatches, branchPatternProblem } from './branch-patterns.js';
 import { caseFieldWarnings, countSteps, createRunIssues, reportIssues } from './report-contract.js';
 import {
   createSnapCiTokens,
@@ -588,17 +589,28 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
     return { status: 200, body: { items, page, pageSize, total: matching.length } };
   }
 
-  function snapReferenceBuild(projectId: string, name: string): FakeReply {
+  /** The newest build that can be the baseline of a branch: complete, not a subset, and approved. */
+  function snapReferenceBuild(projectId: string, query: URLSearchParams): FakeReply {
+    const mode = query.get('mode') ?? 'ci';
+    if (mode !== 'ci' && mode !== 'monitoring') return refusedSnap('mode: Invalid');
+    const asked = query.get('branch')?.trim();
+    const problem = asked === undefined ? undefined : branchPatternProblem(asked);
+    if (problem !== undefined) return refusedSnap(`branch: ${problem}`);
+    const baseBranch = mode === 'ci' ? (options.snapDefaultBaseBranch ?? 'main') : undefined;
+    const branch = asked ?? baseBranch;
     const build = snapBuilds.findLast(
       (candidate) =>
         candidate.projectId === projectId &&
-        candidate.name === name &&
-        candidate.type === 'reference' &&
-        candidate.options.mode === 'ci' &&
-        candidate.jobStatus === 'complete',
+        candidate.name === (query.get('name') ?? 'default') &&
+        candidate.options.mode === mode &&
+        candidate.jobStatus === 'complete' &&
+        !candidate.options.subset &&
+        candidate.reviewStatus !== 'rejected' &&
+        (candidate.type === 'reference' || candidate.reviewStatus === 'accepted') &&
+        (branch === undefined || branchMatches(branch, candidate.branch)),
     );
     return build === undefined
-      ? { status: 404, body: errorBody(404, 'the project has no reference build with this name') }
+      ? { status: 404, body: errorBody(404, 'no build of this name can be a baseline there') }
       : { status: 200, body: snapBuildReply(build) };
   }
 
@@ -1548,10 +1560,7 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
         send(response, listSnapBuilds(entry.projectId ?? '', url.searchParams));
         return;
       case 'snapReferenceBuild':
-        send(
-          response,
-          snapReferenceBuild(entry.projectId ?? '', url.searchParams.get('name') ?? 'default'),
-        );
+        send(response, snapReferenceBuild(entry.projectId ?? '', url.searchParams));
         return;
       case 'snapUploadFile':
         send(

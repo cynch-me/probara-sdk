@@ -233,45 +233,41 @@ export async function findSnapBuild(
 export interface SnapReferenceLookup {
   /** `PROBARA_SNAP_BUILD_NAME`, else `default` when unset. */
   buildName?: string | undefined;
-  /** Only the builds of this branch. */
+  /**
+   * The branch of the build, or a pattern such as `release/*`. When unset, the base branch of the
+   * project; any branch in `monitoring` mode.
+   */
   branch?: string | undefined;
   /** `ci` when unset. */
   mode?: 'ci' | 'monitoring' | undefined;
 }
 
 /**
- * Reads the last complete reference build of a name, in `ci` mode unless `mode` says another, of any
- * branch unless `branch` names one.
+ * Reads the build that the next one of a name and a branch would be compared with.
  *
- * @throws SnapBuildNotFound when there is none; the errors of the client when Probara refuses.
+ * @throws SnapBuildNotFound when no build can be the baseline there; the errors of the client when
+ * Probara refuses, such as a 422 for a pattern it does not take.
  */
 export async function findSnapReferenceBuild(
-  client: Pick<ProbaraClient, 'getSnapReferenceBuild' | 'listSnapBuilds'>,
+  client: Pick<ProbaraClient, 'getSnapReferenceBuild'>,
   projectId: string,
   { buildName, branch, mode = 'ci' }: SnapReferenceLookup = {},
   env: NonNullable<RuntimeOptions['env']> = process.env,
 ): Promise<SnapBuild> {
   const name = buildName ?? envReader(env)('PROBARA_SNAP_BUILD_NAME') ?? 'default';
-  const missing = new SnapBuildNotFound(
-    `there is no reference build named "${name}"${branch === undefined ? '' : ` on the branch ${branch}`}${mode === 'ci' ? '' : ' in monitoring mode'}`,
-  );
-  if (branch === undefined && mode === 'ci') {
-    return client.getSnapReferenceBuild(projectId, { name }).catch((error: unknown) => {
-      throw error instanceof ProbaraApiError && error.status === 404 ? missing : error;
+  try {
+    return await client.getSnapReferenceBuild(projectId, {
+      name,
+      mode,
+      ...(branch === undefined ? {} : { branch }),
     });
+  } catch (error) {
+    if (!(error instanceof ProbaraApiError) || error.status !== 404) throw error;
+    const anyOf = mode === 'monitoring' ? 'any branch' : 'the base branch of the project';
+    throw new SnapBuildNotFound(
+      `no Snap build named "${name}" can be the baseline of ${branch === undefined ? anyOf : `the branch ${branch}`} (mode ${mode})`,
+    );
   }
-  const { items } = await client.listSnapBuilds(projectId, {
-    name,
-    mode,
-    type: 'reference',
-    status: 'no-changes,changes-detected',
-    tokenless: 'false',
-    ...(branch === undefined ? {} : { branch }),
-    pageSize: 1,
-  });
-  const [build] = items;
-  if (build === undefined) throw missing;
-  return build;
 }
 
 async function wait(options: WaitSnapOptions, secrets: string[]): Promise<SnapWaitSummary> {

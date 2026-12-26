@@ -1718,14 +1718,15 @@ told apart by a number: cart (2).png.
 
 The build is found as probara snap wait finds it: the one of --build; else the newest with the name
 of --build-name and the nonce of --nonce or of the CI, then of the commit. With --reference, it is
-the latest complete reference build of the name instead, on the branch of --branch and in the mode
-of --mode: what the next build is compared with, to open it on your machine. It must be compared
-already.
+the build the next one of the name would be compared with instead, to open it on your machine: the
+newest approved one on the base branch of the project, or on the branch of --branch. With --mode
+monitoring, it is a scheduled build, of any branch without --branch. It must be compared already.
 
 Example:
   probara snap download --build 01J9Z3K4M5N6P7Q8R9S0T1V2W3
   probara snap download --diffs --output snap-diffs
-  probara snap download --reference --branch main --build-name storybook
+  probara snap download --reference --build-name storybook
+  probara snap download --reference --branch 'release/*'
 
 Options:
   --project <code>     Project code, such as SHOP
@@ -1739,7 +1740,7 @@ Options:
   --nonce <nonce>      What the machines of the run share, as they sent it
                        env: PROBARA_SNAP_NONCE
                        default: detected from the CI
-  --mode <mode>        Mode of the reference build of --reference
+  --mode <mode>        Mode of the build of --reference
                        values: ci, monitoring
                        env: PROBARA_SNAP_MODE
                        default: ci
@@ -1747,10 +1748,11 @@ Options:
                        default: probara-snap-<number of the build>
   --diffs              Write only what differs: the baseline, the screenshot and the marked changes
                        of each one
-  --reference          Take the latest complete reference build of the name, of any branch unless
-                       --branch names one
+  --reference          Take the build the next one of the name would be compared with, on the base
+                       branch of the project unless --branch names another
   --build <ulid>       ULID of the Snap build, instead of its name and nonce or commit
-  --branch <branch>    Branch of the reference build of --reference; any branch without it
+  --branch <branch>    Branch of --reference, or a quoted pattern such as 'release/*'; without it,
+                       the base branch of the project, or any branch with --mode monitoring
   --commit <sha>       Commit the Snap build is of
                        env: PROBARA_COMMIT
                        default: detected from the CI
@@ -1783,11 +1785,15 @@ Exit codes:
 ```bash
 probara snap download --output latest-screenshots
 probara snap download --diffs --output snap-diffs --json
-probara snap download --reference --branch main --build-name storybook --output reference
+probara snap download --reference --build-name storybook --output reference
+probara snap download --reference --branch 'release/*' --output release
 ```
 
-- With `--reference`, it takes the latest complete reference build of the name: what the next build is compared with.
-  `--branch` picks the ones of a branch, and `--mode monitoring` the monitoring builds. It takes no `--build`, `--nonce` or `--commit`.
+- With `--reference`, it takes the build the next one of the name would be compared with: the newest approved one on the
+  base branch of the project. `--branch` names another branch, or a pattern such as `'release/*'`: quote it, so that the
+  shell does not expand it. `--mode monitoring` takes the scheduled builds, of any branch without `--branch`. When no
+  build can be the baseline there, it exits 1 and says which name, branch and mode it asked for. It takes no `--build`,
+  `--nonce` or `--commit`.
 
 - It takes the token that uploads: an app token (one of the **Probara CLI** app needs the
   `test-reporting` scope), an upload key of the project, or the personal API token of a person with

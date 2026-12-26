@@ -305,7 +305,7 @@ export const OPTIONS: readonly OptionSpec[] = [
     default: 'ci',
     description:
       'ci compares the build with the git history, monitoring with the latest accepted monitoring build of its name',
-    commandDescriptions: { 'snap download': 'Mode of the reference build of --reference' },
+    commandDescriptions: { 'snap download': 'Mode of the build of --reference' },
     commands: ['snap upload', 'snap skip', 'snap download'],
   },
   {
@@ -405,7 +405,7 @@ export const OPTIONS: readonly OptionSpec[] = [
     name: 'reference',
     type: 'boolean',
     description:
-      'Take the latest complete reference build of the name, of any branch unless --branch names one',
+      'Take the build the next one of the name would be compared with, on the base branch of the project unless --branch names another',
     commands: ['snap download'],
   },
   {
@@ -595,7 +595,8 @@ export const OPTIONS: readonly OptionSpec[] = [
     name: 'branch',
     type: 'string',
     value: '<branch>',
-    description: 'Branch of the reference build of --reference; any branch without it',
+    description:
+      "Branch of --reference, or a quoted pattern such as 'release/*'; without it, the base branch of the project, or any branch with --mode monitoring",
     commands: ['snap download'],
   },
   {

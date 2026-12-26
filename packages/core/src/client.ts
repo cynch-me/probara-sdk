@@ -443,8 +443,8 @@ export interface ProbaraClient {
   ): Promise<SnapBuildPage>;
 
   /**
-   * Reads the last complete reference build of a build name
-   * (`GET /api/v1/projects/{projectId}/snap/reference-build`), never a monitoring one; 404 without one.
+   * Reads the build the next one is compared with (`GET /api/v1/projects/{projectId}/snap/reference-build`):
+   * of a build name, on a branch or a pattern, in `ci` or `monitoring` mode; 404 when none can be the baseline.
    */
   getSnapReferenceBuild(
     projectId: string,

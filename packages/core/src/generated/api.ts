@@ -114,7 +114,7 @@ export interface paths {
         };
         /**
          * List the screenshot comparisons of a build
-         * @description One item per screenshot pair of the build: its `status` (`added`, `removed`, `unchanged`, `changed`, `pending`, `error`, `skipped`, a baseline screenshot a subset build did not send, and `failure` or `retried-failure`, the image of a failed test, with a later attempt of it or not), `score`, `comparedWith` (the diff settings used and whether the screenshot or the project set them), `retryPassed` (whether a later attempt of the failed test passed), review status, whether a diff mask can be downloaded, the change `fingerprint` and `layoutShift` (its `alignment` lists the vertical bands of each image and the row each one goes to when both are lined up), and the baseline and compared screenshots with their stored size, capture metadata and the test the reporter linked. Without `status`, every comparison in review order: `error`, `failure`, `changed`, `added`, `removed`, `pending`, `unchanged`, `retried-failure`, `skipped`, then the highest score first, then by name; with `status`, those comparisons in comparison order. `needsReview=true` keeps only the screenshots waiting for a decision and gives each its `insights`: how often the same change was seen and how flaky the screenshot is. `decisions` says what the active review of each member decided. `limit` goes up to 500. Pass the returned `nextCursor` as `cursor` for the next page. Read the image of each screenshot under its own `buildUlid`: a baseline screenshot belongs to the base build or, in a merge queue build, to the pull request build that approved it. Readable by whoever can read the project.
+         * @description One item per screenshot pair of the build: its `status` (`added`, `removed`, `unchanged`, `changed`, `pending`, `error`, `skipped`, a baseline screenshot a subset build did not send, and `failure` or `retried-failure`, the image of a failed test, with a later attempt of it or not), `score`, `comparedWith` (the diff settings used and whether the screenshot or the project set them), `retryPassed` (whether a later attempt of the failed test passed), review status, whether a diff mask can be downloaded, the change `fingerprint` and `layoutShift` (its `alignment` lists the vertical bands of each image and the row each one goes to when both are lined up), and the baseline and compared screenshots with their stored size, capture metadata and the test the reporter linked. Without `status`, every comparison in review order: `error`, `failure`, `changed`, `added`, `removed`, `pending`, `unchanged`, `retried-failure`, `skipped`, then the highest score first, then by name; with `status`, those comparisons in comparison order. `needsReview=true` keeps only the screenshots waiting for a decision and gives each its `insights`: how often the same change was seen and how flaky the screenshot is. `comments=any` keeps the screenshots with comments and `comments=open` those with a thread nobody resolved. `decisions` says what the active review of each member decided. `limit` goes up to 500. Pass the returned `nextCursor` as `cursor` for the next page. Read the image of each screenshot under its own `buildUlid`: a baseline screenshot belongs to the base build or, in a merge queue build, to the pull request build that approved it. Readable by whoever can read the project.
          */
         get: operations["listSnapBuildDiffs"];
         put?: never;
@@ -273,8 +273,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get the latest reference build
-         * @description The last complete reference build with the build `name`: `default` unless you send another. It leaves out monitoring builds, and builds that failed or are still running. Readable by whoever can read the project.
+         * Get the build the next one is compared with
+         * @description The newest build that can be the baseline of a branch: complete, with passing tests and readable screenshots, not a subset, and approved by its branch, by a review or by a merge. `branch` is a branch or a pattern, and the base branch of the project without it; the merge queue builds that landed on the branch count as its own. `mode=monitoring` reads the scheduled builds, of any branch unless you send one. Builds of a fork without a secret never count. Readable by whoever can read the project.
          */
         get: operations["getSnapReferenceBuild"];
         put?: never;
@@ -583,7 +583,7 @@ export interface components {
             token: string;
             /** @description The commit of the build: GITHUB_SHA, or on repository_dispatch any commit of a branch of the repository. */
             commit: string;
-            /** @description The branch of the commit, for a run whose event does not name one (deployment, deployment_status, release, create, repository_dispatch or a tag). Probara checks with GitHub that it holds the commit; without it, it takes the only branch whose head is the commit. */
+            /** @description The branch of the commit, for a run whose event does not name one (deployment, deployment_status, release, create, repository_dispatch or a tag). Probara checks with GitHub that it holds the commit; without it, it takes the only branch whose head is the commit. On deployment and deployment_status, deployment/ and the environment of the ID token, such as deployment/production, is taken without asking GitHub. */
             branch?: string;
             /** @description The head commit of the pull request, when commit is its merge commit. */
             headCommit?: string;
@@ -1944,7 +1944,7 @@ export interface components {
             };
             test?: {
                 automationKey?: string;
-                /** @description The project of the test runner that ran the test, for a run with several projects. It is part of the identity of the screenshot. */
+                /** @description The project of the test runner that ran the test, when that project has a name. It is part of the identity of the screenshot. */
                 project?: string;
                 caseDisplayIds?: string[];
                 titlePath?: string[];
@@ -2033,6 +2033,8 @@ export interface components {
                 /** @enum {string} */
                 reason: "token_rejected" | "permission_missing" | "ip_not_allowed" | "repository_not_found" | "connection_removed" | "connection_suspended";
                 since: number;
+                /** @description The branches whose statuses GitLab refuses, the last refused ones. Empty when the refusal is not of a branch. */
+                branches: string[];
             } | null;
             ignoreEnabled: boolean;
             autoIgnoreOccurrences: number | null;
@@ -2640,6 +2642,8 @@ export interface operations {
                 needsReview?: "true" | "false";
                 /** @description true keeps only the changes waiting for a decision whose look was approved before: those with approvedBefore. */
                 approvedBefore?: "true" | "false";
+                /** @description any keeps only the screenshots with comments, and open only those with a thread nobody resolved. */
+                comments?: "any" | "open";
                 /** @description Only the diffs with this status. Without it, every diff of the build in review order: error, failure, changed, added, removed, pending, unchanged, retried-failure, skipped, then the highest score first, then by name. */
                 status?: "pending" | "added" | "removed" | "unchanged" | "changed" | "error" | "skipped" | "failure" | "retried-failure";
             };
@@ -3265,6 +3269,10 @@ export interface operations {
             query?: {
                 /** @description The build name. */
                 name?: string;
+                /** @description The branch the builds were made on, or a pattern such as release/*. Without it, the base branch of the project in ci mode, and any branch in monitoring mode. */
+                branch?: string;
+                /** @description ci, or monitoring for the scheduled builds. */
+                mode?: "ci" | "monitoring";
             };
             header?: never;
             path: {
@@ -3302,7 +3310,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description No project with this code, or it has no complete reference build with this name (`not_found`) */
+            /** @description No project with this code, or no build can be the baseline there (`not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;

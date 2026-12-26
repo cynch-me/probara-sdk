@@ -169,8 +169,9 @@ describe('probara snap download', () => {
     expect(filesUnder('out')).toHaveLength(130);
   });
 
-  it('downloads the latest reference build of a name with --reference', async () => {
+  it('downloads the build the next one is compared with, of the base branch, with --reference', async () => {
     const reference = await sendBuild(['home'], { type: 'reference', branch: 'main' });
+    await sendBuild(['other'], { type: 'reference', branch: 'release/1' });
     await sendBuild(['cart']);
     const result = await probara(['snap', 'download', '--reference', '--output', 'out', '--json']);
 
@@ -178,15 +179,16 @@ describe('probara snap download', () => {
     expect(filesUnder('out')).toEqual(['home.png']);
     expect(JSON.parse(result.stdout)).toMatchObject({ build: { ulid: reference } });
     expect(fake.requestsTo('snapReferenceBuild').map(({ search }) => search)).toEqual([
-      '?name=default',
+      '?name=default&mode=ci',
     ]);
+    expect(fake.requestsTo('snapListBuilds')).toEqual([]);
   });
 
   it('picks the reference build by --branch, --build-name and --mode', async () => {
     const main = await sendBuild(['main'], { type: 'reference', branch: 'main' });
-    const release = await sendBuild(['release'], { type: 'reference', branch: 'release' });
+    const release = await sendBuild(['release'], { type: 'reference', branch: 'release/2' });
     const live = await sendBuild(['live'], {
-      ...{ type: 'reference', branch: 'main' },
+      ...{ type: 'reference', branch: 'nightly' },
       ...{ buildName: 'live', mode: 'monitoring' },
     });
     await sendBuild(['later'], { type: 'reference', branch: 'main', jobStatus: 'progress' });
@@ -199,22 +201,54 @@ describe('probara snap download', () => {
       return (JSON.parse(run.stdout) as { build: { ulid: string } }).build.ulid;
     };
 
-    expect(await pick()).toBe(release);
+    expect(await pick()).toBe(main);
     expect(await pick('--branch', 'main')).toBe(main);
-    expect(await pick('--branch', 'release')).toBe(release);
+    expect(await pick('--branch', 'release/2')).toBe(release);
+    expect(await pick('--branch', 'release/*')).toBe(release);
     expect(await pick('--build-name', 'live', '--mode', 'monitoring')).toBe(live);
+    expect(fake.requestsTo('snapReferenceBuild').map(({ search }) => search)).toEqual([
+      '?name=default&mode=ci',
+      '?name=default&mode=ci&branch=main',
+      '?name=default&mode=ci&branch=release%2F2',
+      '?name=default&mode=ci&branch=release%2F*',
+      '?name=live&mode=monitoring',
+    ]);
+    expect(fake.requestsTo('snapListBuilds')).toEqual([]);
   });
 
-  it('exits 1 without a reference build, and 2 for --reference with what names another build', async () => {
+  it('exits 1 when nothing can be the baseline, and says what was asked and what to do', async () => {
     await sendBuild(['cart']);
-    const none = await probara(['snap', 'download', '--reference', '--branch', 'main']);
-    const latest = await probara(['snap', 'download', '--reference']);
+    const asked = async (...args: string[]) => {
+      const run = await probara(['snap', 'download', '--reference', ...args]);
+      expect(run.exitCode).toBe(1);
+      expect(run.stderr).toContain(
+        'Wait until a build there is compared and approved, or check --build-name, --branch and --mode',
+      );
+      return run.stderr;
+    };
+
+    expect(await asked()).toContain(
+      'no Snap build named "default" can be the baseline of the base branch of the project (mode ci)',
+    );
+    expect(await asked('--branch', 'release/*', '--build-name', 'web')).toContain(
+      'no Snap build named "web" can be the baseline of the branch release/* (mode ci)',
+    );
+    expect(await asked('--mode', 'monitoring')).toContain(
+      'no Snap build named "default" can be the baseline of any branch (mode monitoring)',
+    );
+  });
+
+  it('exits 1 for a branch pattern Probara refuses, with its reason', async () => {
+    const result = await probara(['snap', 'download', '--reference', '--branch', 'release/[12]']);
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain('A pattern takes no [ ] ranges');
+  });
+
+  it('exits 2 for --reference with what names another build', async () => {
     const both = await probara(['snap', 'download', '--reference', '--nonce', 'n']);
     const alone = await probara(['snap', 'download', '--mode', 'monitoring']);
 
-    expect([none, latest, both, alone].map((run) => run.exitCode)).toEqual([1, 1, 2, 2]);
-    expect(none.stderr).toContain('no reference build named "default" on the branch main');
-    expect(latest.stderr).toContain('no reference build named "default"');
+    expect([both, alone].map((run) => run.exitCode)).toEqual([2, 2]);
     expect(both.stderr).toContain('--reference takes no --build, --nonce or --commit');
     expect(alone.stderr).toContain('--branch and --mode pick a reference build: pass --reference');
   });

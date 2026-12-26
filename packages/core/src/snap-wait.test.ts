@@ -1,7 +1,14 @@
 import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import type { Logger } from './logger.js';
-import { waitForSnapBuild, type WaitSnapOptions } from './snap-wait.js';
+import { ProbaraApiError } from './client.js';
+import {
+  findSnapReferenceBuild,
+  SnapBuildNotFound,
+  waitForSnapBuild,
+  type SnapReferenceLookup,
+  type WaitSnapOptions,
+} from './snap-wait.js';
 
 const TOKEN = 'probara_live_S3CRETtoken';
 const BASE_URL = 'https://app.probara.test';
@@ -346,5 +353,59 @@ describe('waitForSnapBuild', () => {
     expect(await off.wait()).toEqual({ status: 'disabled' });
     expect(off.urls).toEqual([]);
     expect(off.lines.join('\n')).not.toContain(TOKEN);
+  });
+});
+
+describe('findSnapReferenceBuild', () => {
+  type Client = Parameters<typeof findSnapReferenceBuild>[0];
+  const refused = (status: number, code: string) =>
+    new ProbaraApiError(`HTTP ${status}`, { status, code, retryable: false });
+
+  async function asked(
+    lookup: SnapReferenceLookup,
+    env: Record<string, string> = {},
+    error?: Error,
+  ) {
+    const queries: unknown[] = [];
+    const client = {
+      getSnapReferenceBuild: (projectId: string, query: unknown) => {
+        queries.push([projectId, query]);
+        return error === undefined ? Promise.resolve(build()) : Promise.reject(error);
+      },
+    } as unknown as Client;
+    const outcome = await findSnapReferenceBuild(client, 'SHOP', lookup, env).catch(
+      (thrown: unknown) => thrown,
+    );
+    return { queries, outcome };
+  }
+
+  it('asks for the name and the mode, and for the branch only when given', async () => {
+    const plain = await asked({});
+    expect(plain.outcome).toMatchObject({ ulid: ULID });
+    expect(plain.queries).toEqual([['SHOP', { name: 'default', mode: 'ci' }]]);
+    expect((await asked({}, { PROBARA_SNAP_BUILD_NAME: 'web' })).queries).toEqual([
+      ['SHOP', { name: 'web', mode: 'ci' }],
+    ]);
+    expect(
+      (await asked({ buildName: 'live', branch: 'release/*', mode: 'monitoring' })).queries,
+    ).toEqual([['SHOP', { name: 'live', mode: 'monitoring', branch: 'release/*' }]]);
+  });
+
+  it('says which name, branch and mode have no baseline, and passes the other errors on', async () => {
+    const missing = refused(404, 'not_found');
+    const message = async (lookup: SnapReferenceLookup) =>
+      ((await asked(lookup, {}, missing)).outcome as Error).message;
+    expect((await asked({}, {}, missing)).outcome).toBeInstanceOf(SnapBuildNotFound);
+    expect(await message({})).toBe(
+      'no Snap build named "default" can be the baseline of the base branch of the project (mode ci)',
+    );
+    expect(await message({ buildName: 'web', branch: 'release/*' })).toBe(
+      'no Snap build named "web" can be the baseline of the branch release/* (mode ci)',
+    );
+    expect(await message({ mode: 'monitoring' })).toBe(
+      'no Snap build named "default" can be the baseline of any branch (mode monitoring)',
+    );
+    const invalid = refused(422, 'validation_failed');
+    expect((await asked({ branch: '[' }, {}, invalid)).outcome).toBe(invalid);
   });
 });

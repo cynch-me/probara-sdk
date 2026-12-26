@@ -211,7 +211,10 @@ export type SnapBuildPage = ListSnapBuilds['responses'][200]['content']['applica
 
 type GetSnapReferenceBuild = paths['/api/v1/projects/{projectId}/snap/reference-build']['get'];
 
-/** The build name of `GET /api/v1/projects/{projectId}/snap/reference-build`: `default` when unset. */
+/**
+ * What `GET /api/v1/projects/{projectId}/snap/reference-build` takes: the build name (`default` when unset), the branch
+ * or a pattern (the base branch of the project when unset, any branch in `monitoring` mode) and the mode (`ci`).
+ */
 export type SnapReferenceBuildQuery = NonNullable<GetSnapReferenceBuild['parameters']['query']>;
 
 /** The Snap settings of a project: the values somebody set, and the `effective` ones Probara uses. */

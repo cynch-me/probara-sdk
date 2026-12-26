@@ -1394,7 +1394,7 @@ describe('the Snap methods of the client', () => {
     });
   });
 
-  it('reads the last reference build of a name, retried', async () => {
+  it('reads the build the next one is compared with, retried', async () => {
     const build = {
       ulid: BUILD,
       number: 4,
@@ -1403,9 +1403,13 @@ describe('the Snap methods of the client', () => {
     };
     const { client, calls } = harness([apiError(503, 'internal_error'), json(200, build)]);
 
-    await expect(client.getSnapReferenceBuild('SHOP', { name: 'web' })).resolves.toEqual(build);
+    await expect(
+      client.getSnapReferenceBuild('SHOP', { name: 'web', branch: 'release/*', mode: 'ci' }),
+    ).resolves.toEqual(build);
     expect(calls.map(({ url }) => url)).toEqual(
-      Array(2).fill('https://app.probara.test/api/v1/projects/SHOP/snap/reference-build?name=web'),
+      Array(2).fill(
+        'https://app.probara.test/api/v1/projects/SHOP/snap/reference-build?name=web&branch=release%2F*&mode=ci',
+      ),
     );
   });
 

@@ -324,6 +324,23 @@ describe('the credentials of a Snap build', () => {
       });
     });
 
+    it('drops the pull request named for a deployment branch, and keeps the one of another branch', async () => {
+      const named = async (env: Record<string, string> = {}) => {
+        const { upload, to } = setup({ ...DEPLOYED, PROBARA_SNAP_PULL_REQUEST: '8', ...env });
+        await upload();
+        return to(EXCHANGE).map(({ body }) => body);
+      };
+      for (const env of [{}, { PROBARA_BRANCH: 'deployment/Preview' }]) {
+        const [body, ...others] = await named(env);
+        expect(others).toEqual([]);
+        expect(body).toMatchObject({ branch: 'deployment/Preview' });
+        expect(body).not.toHaveProperty('pullRequestNumber');
+      }
+      expect(await named({ PROBARA_BRANCH: 'feat/cart' })).toMatchObject([
+        { branch: 'feat/cart', pullRequestNumber: 8 },
+      ]);
+    });
+
     it('renews the token with the branch Probara answered first', async () => {
       const { upload, to, clock } = setup(UNBRANCHED[0]?.[1] ?? {});
       clock.uploadMs = 100_000;

@@ -1076,6 +1076,57 @@ describe('the Snap routes of the fake Probara', () => {
     ]);
   });
 
+  it('answers the build the next one is compared with: of a name, a branch or a pattern, and a mode', async () => {
+    const sent = async (
+      extra: Record<string, unknown>,
+      outcome: Partial<Parameters<FakeProbara['concludeSnapBuild']>[1]> = { type: 'reference' },
+    ) => {
+      const { build } = await created({ branch: 'main', ...extra });
+      fake.concludeSnapBuild(build.ulid, { jobStatus: 'complete', ...outcome });
+      return build.ulid;
+    };
+    const asked = async (query = '') => {
+      const path = `/api/v1/projects/PRB/snap/reference-build${query}`;
+      const answer = await fetch(`${fake.baseUrl}${path}`);
+      const body = (await answer.json()) as { ulid?: string; error?: { code: string } };
+      return body.ulid ?? [answer.status, body.error?.code];
+    };
+    const branch = (pattern: string) => `?branch=${encodeURIComponent(pattern)}`;
+
+    const main = await sent({});
+    await sent({ subset: true });
+    await sent({}, { type: 'reference', reviewStatus: 'rejected' });
+    await sent({}, { type: 'reference', jobStatus: 'progress' });
+    await sent({}, {});
+    const first = await sent({ branch: 'release/1' });
+    const nested = await sent({ branch: 'release/2/eu' });
+    const accepted = await sent({ branch: 'feat/cart' }, { reviewStatus: 'accepted' });
+    const nightly = await sent({ branch: 'nightly', mode: 'monitoring' });
+    const mobile = await sent({ name: 'mobile' });
+
+    expect(await asked()).toBe(main);
+    expect(await asked('?name=mobile')).toBe(mobile);
+    expect(await asked(branch('release/*'))).toBe(first);
+    expect(await asked(branch('release/**'))).toBe(nested);
+    expect(await asked(branch('{feat,fix}/car?'))).toBe(accepted);
+    expect(await asked('?mode=monitoring')).toBe(nightly);
+    expect(await asked('?mode=monitoring&branch=main')).toEqual([404, 'not_found']);
+    expect(await asked(branch('develop'))).toEqual([404, 'not_found']);
+    for (const refused of [
+      'release/[12]',
+      '!main',
+      'a**',
+      '{main}',
+      '{a{b,c}}',
+      '{main',
+      'main}',
+      ' ',
+    ]) {
+      expect(await asked(branch(refused)), refused).toEqual([422, 'validation_failed']);
+    }
+    expect(await asked('?mode=nightly')).toEqual([422, 'validation_failed']);
+  });
+
   it('answers a scripted failure of a Snap route', async () => {
     fake.fail('snapCreateBuild', { status: 503 }, { times: 1 });
 

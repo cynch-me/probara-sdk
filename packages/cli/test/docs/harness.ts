@@ -385,7 +385,7 @@ async function seedComparedSnapBuild(
         ...(settings.buildName === undefined ? {} : { name: settings.buildName }),
         ...(settings.nonce === undefined ? {} : { ciNonce: settings.nonce }),
         commit: env.PROBARA_COMMIT,
-        branch: 'main',
+        branch: flagOf(args, 'branch')?.replaceAll('*', '1') ?? 'main',
         files: [],
       }),
     },

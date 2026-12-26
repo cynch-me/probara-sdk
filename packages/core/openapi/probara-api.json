@@ -233,6 +233,89 @@
         }
       }
     },
+    "/api/v1/projects/{projectId}/result-statuses": {
+      "get": {
+        "operationId": "listResultStatuses",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "List the result statuses a project can use",
+        "description": "The organization’s result statuses in display order: the built-in ones first, then the custom ones. `outcome` says what a result with the status stands for. A hidden status (`visible: false`) stays in the list, because past results can have it. Any caller that can read the project’s runs can read it. Statuses are managed as the options of the `result_status` system field.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The project code, for example `SHOP`.",
+              "example": "SHOP"
+            },
+            "required": true,
+            "description": "The project code, for example `SHOP`.",
+            "name": "projectId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result statuses, in display order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultStatusListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Project not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        }
+      }
+    },
     "/api/v1/projects/{projectId}/runs": {
       "post": {
         "operationId": "createRun",
@@ -2035,6 +2118,7 @@
           "system_field",
           "system_field_readonly",
           "field_has_values",
+          "result_status_in_use",
           "not_system_field",
           "storage_quota_exceeded",
           "staging_already_committed",
@@ -3092,15 +3176,6 @@
           "closed"
         ]
       },
-      "MarkStatus": {
-        "type": "string",
-        "enum": [
-          "passed",
-          "failed",
-          "skipped",
-          "blocked"
-        ]
-      },
       "MemberUserRef": {
         "type": "object",
         "properties": {
@@ -3144,6 +3219,39 @@
           "avatarGlyph",
           "status"
         ]
+      },
+      "OutcomeCounts": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "failure": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "none": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "untested": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "retested": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "success",
+          "failure",
+          "none",
+          "untested",
+          "retested"
+        ],
+        "description": "How many cases ended in each outcome, and how many are still `untested` or `retested`."
       },
       "ParameterValue": {
         "type": "object",
@@ -3301,7 +3409,10 @@
             "maxItems": 10
           },
           "status": {
-            "$ref": "#/components/schemas/MarkStatus"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "The slug of a result status of the organization. An unknown slug is refused with 422 and nothing is written; a hidden one is recorded with a warning."
           },
           "durationMs": {
             "type": "integer",
@@ -3345,7 +3456,10 @@
                   "maxLength": 2000
                 },
                 "status": {
-                  "$ref": "#/components/schemas/MarkStatus"
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40,
+                  "description": "The slug of a result status of the organization, such as `passed` or `failed`. `GET /projects/{projectId}/result-statuses` lists them."
                 },
                 "keyword": {
                   "type": "string",
@@ -3386,7 +3500,10 @@
                         "maxLength": 2000
                       },
                       "status": {
-                        "$ref": "#/components/schemas/MarkStatus"
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 40,
+                        "description": "The slug of a result status of the organization, such as `passed` or `failed`. `GET /projects/{projectId}/result-statuses` lists them."
                       },
                       "keyword": {
                         "type": "string",
@@ -3427,7 +3544,10 @@
                               "maxLength": 2000
                             },
                             "status": {
-                              "$ref": "#/components/schemas/MarkStatus"
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 40,
+                              "description": "The slug of a result status of the organization, such as `passed` or `failed`. `GET /projects/{projectId}/result-statuses` lists them."
                             },
                             "keyword": {
                               "type": "string",
@@ -3468,7 +3588,10 @@
                                     "maxLength": 2000
                                   },
                                   "status": {
-                                    "$ref": "#/components/schemas/MarkStatus"
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 40,
+                                    "description": "The slug of a result status of the organization, such as `passed` or `failed`. `GET /projects/{projectId}/result-statuses` lists them."
                                   },
                                   "keyword": {
                                     "type": "string",
@@ -3509,7 +3632,10 @@
                                           "maxLength": 2000
                                         },
                                         "status": {
-                                          "$ref": "#/components/schemas/MarkStatus"
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 40,
+                                          "description": "The slug of a result status of the organization, such as `passed` or `failed`. `GET /projects/{projectId}/result-statuses` lists them."
                                         },
                                         "keyword": {
                                           "type": "string",
@@ -3550,7 +3676,10 @@
                                                 "maxLength": 2000
                                               },
                                               "status": {
-                                                "$ref": "#/components/schemas/MarkStatus"
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 40,
+                                                "description": "The slug of a result status of the organization, such as `passed` or `failed`. `GET /projects/{projectId}/result-statuses` lists them."
                                               },
                                               "keyword": {
                                                 "type": "string",
@@ -3591,7 +3720,10 @@
                                                       "maxLength": 2000
                                                     },
                                                     "status": {
-                                                      "$ref": "#/components/schemas/MarkStatus"
+                                                      "type": "string",
+                                                      "minLength": 1,
+                                                      "maxLength": 40,
+                                                      "description": "The slug of a result status of the organization, such as `passed` or `failed`. `GET /projects/{projectId}/result-statuses` lists them."
                                                     },
                                                     "keyword": {
                                                       "type": "string",
@@ -3632,7 +3764,10 @@
                                                             "maxLength": 2000
                                                           },
                                                           "status": {
-                                                            "$ref": "#/components/schemas/MarkStatus"
+                                                            "type": "string",
+                                                            "minLength": 1,
+                                                            "maxLength": 40,
+                                                            "description": "The slug of a result status of the organization, such as `passed` or `failed`. `GET /projects/{projectId}/result-statuses` lists them."
                                                           },
                                                           "keyword": {
                                                             "type": "string",
@@ -3673,7 +3808,10 @@
                                                                   "maxLength": 2000
                                                                 },
                                                                 "status": {
-                                                                  "$ref": "#/components/schemas/MarkStatus"
+                                                                  "type": "string",
+                                                                  "minLength": 1,
+                                                                  "maxLength": 40,
+                                                                  "description": "The slug of a result status of the organization, such as `passed` or `failed`. `GET /projects/{projectId}/result-statuses` lists them."
                                                                 },
                                                                 "keyword": {
                                                                   "type": "string",
@@ -3714,7 +3852,10 @@
                                                                         "maxLength": 2000
                                                                       },
                                                                       "status": {
-                                                                        "$ref": "#/components/schemas/MarkStatus"
+                                                                        "type": "string",
+                                                                        "minLength": 1,
+                                                                        "maxLength": 40,
+                                                                        "description": "The slug of a result status of the organization, such as `passed` or `failed`. `GET /projects/{projectId}/result-statuses` lists them."
                                                                       },
                                                                       "keyword": {
                                                                         "type": "string",
@@ -4312,6 +4453,67 @@
         ],
         "additionalProperties": false
       },
+      "ResultStatusEntry": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string",
+            "maxLength": 40,
+            "pattern": "^[a-z][a-z0-9_-]*$",
+            "description": "Identifies the status in the API. It never changes once the status exists."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name in the request locale (`Accept-Language`), or in English without one."
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "success",
+              "failure",
+              "none"
+            ],
+            "description": "What a result with this status stands for: `success`, `failure`, or `none` when it counts as neither."
+          },
+          "icon": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          },
+          "visible": {
+            "type": "boolean",
+            "description": "`false` when the status is hidden: past results keep it."
+          },
+          "builtIn": {
+            "type": "boolean",
+            "description": "Whether Probara ships the status, so nobody can change it."
+          }
+        },
+        "required": [
+          "slug",
+          "name",
+          "outcome",
+          "icon",
+          "color",
+          "visible",
+          "builtIn"
+        ]
+      },
+      "ResultStatusListResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResultStatusEntry"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
       "RunCaseKey": {
         "type": "object",
         "properties": {
@@ -4502,7 +4704,7 @@
             "minimum": 0
           },
           "status": {
-            "$ref": "#/components/schemas/TestOutcomeStatus"
+            "$ref": "#/components/schemas/RunVerdict"
           },
           "total": {
             "type": "integer",
@@ -4513,9 +4715,13 @@
             "minimum": 0
           },
           "passRate": {
-            "type": "number",
+            "type": [
+              "number",
+              "null"
+            ],
             "minimum": 0,
-            "maximum": 1
+            "maximum": 1,
+            "description": "The share of cases with outcome `success` among those with outcome `success` or `failure`. Null while no case has either."
           },
           "author": {
             "oneOf": [
@@ -4533,6 +4739,16 @@
           },
           "counts": {
             "$ref": "#/components/schemas/RunStatusCounts"
+          },
+          "statusCounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatusCount"
+            },
+            "description": "How many cases have each status, in the order of the result statuses of the organization, with `untested` and `retested` last. A status without cases is left out."
+          },
+          "outcomeCounts": {
+            "$ref": "#/components/schemas/OutcomeCounts"
           },
           "firstResultAt": {
             "type": [
@@ -4738,6 +4954,8 @@
           "passRate",
           "author",
           "counts",
+          "statusCounts",
+          "outcomeCounts",
           "firstResultAt",
           "lastResultAt",
           "totalDurationMs",
@@ -4784,6 +5002,15 @@
           "skipped",
           "untested"
         ]
+      },
+      "RunVerdict": {
+        "type": "string",
+        "enum": [
+          "untested",
+          "passed",
+          "failed"
+        ],
+        "description": "The verdict of the run: `failed` when any case has a status with outcome `failure`, `untested` while a case is pending or nothing is done, and otherwise `passed`."
       },
       "SnapBuildJobStatus": {
         "type": "string",
@@ -5659,6 +5886,39 @@
         ],
         "additionalProperties": false
       },
+      "StatusCount": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "The slug of a result status of the organization, or `untested` or `retested` while there is no result."
+          },
+          "outcome": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "success",
+              "failure",
+              "none",
+              null
+            ],
+            "description": "What the status stood for when it was recorded: `success`, `failure`, or `none` when it counts as neither. Null while the status is `untested` or `retested`."
+          },
+          "count": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "status",
+          "outcome",
+          "count"
+        ]
+      },
       "StepKeyword": {
         "type": "string",
         "enum": [
@@ -6062,7 +6322,7 @@
                 },
                 "minItems": 1,
                 "maxItems": 20,
-                "description": "Emails of organization members, 1–20, trimmed and compared ignoring case; a repeated email counts once. Every run case whose result from this report is `failed` (the last entry for the case decides) and that has no assignee is assigned to one of them, round-robin in the order given, following the order of the entries. A run case that already has an assignee keeps it; passed, skipped and blocked run cases are never touched. An email that is not an active member of the organization whose role can execute runs and who can access the project is skipped with one warning that gives only how many did not match; assignment never fails the report."
+                "description": "Emails of organization members, 1–20, trimmed and compared ignoring case; a repeated email counts once. Every run case whose result from this report has a status with outcome `failure` (the last entry for the case decides) and that has no assignee is assigned to one of them, round-robin in the order given, following the order of the entries. A run case that already has an assignee keeps it; run cases with any other outcome are never touched. An email that is not an active member of the organization whose role can execute runs and who can access the project is skipped with one warning that gives only how many did not match; assignment never fails the report."
               }
             },
             "default": {},

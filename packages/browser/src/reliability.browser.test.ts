@@ -58,6 +58,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await Probara.close();
   Reflect.deleteProperty(globalThis, SHARED_CAPTURE_KEY);
   globalThis.fetch = originalFetch;
@@ -528,6 +529,10 @@ describe('the instrumentation of @probara/browser', () => {
   });
 });
 
+/** Below the delay of the automatic retry when `Math.random` is `LATEST_RETRY`: about one second. */
+const BEFORE_THE_RETRY_MS = 900;
+const LATEST_RETRY = 0.99;
+
 describe('the transport of @probara/browser', () => {
   it('reads X-Probara-Rate-Limits and stops sending the limited categories', async () => {
     respond = () =>
@@ -541,6 +546,7 @@ describe('the transport of @probara/browser', () => {
   });
 
   it('keeps envelopes that fail to send in IndexedDB, and sends them when the browser is back online', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(LATEST_RETRY);
     respond = () => 'network-error';
     start();
     Probara.captureMessage('offline');
@@ -551,11 +557,12 @@ describe('the transport of @probara/browser', () => {
       () => {
         expect(events().map((event) => event.message)).toEqual(['offline', 'offline']);
       },
-      { timeout: 200 },
+      { timeout: BEFORE_THE_RETRY_MS },
     );
   });
 
   it('sends the envelopes kept in IndexedDB on the next init', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(LATEST_RETRY);
     respond = () => 'network-error';
     start();
     Probara.captureMessage('from the last page');
@@ -570,7 +577,7 @@ describe('the transport of @probara/browser', () => {
           'from the last page',
         ]);
       },
-      { timeout: 200 },
+      { timeout: BEFORE_THE_RETRY_MS },
     );
   });
 

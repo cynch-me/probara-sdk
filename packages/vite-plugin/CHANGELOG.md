@@ -1,5 +1,12 @@
 # @probara/vite-plugin
 
+## 0.3.3
+
+### Patch Changes
+
+- Updated dependencies [[`bd2c0bc`](https://github.com/cynch-me/probara-sdk/commit/bd2c0bc7397db16ada68a888a2b9faae37b4ba6e)]:
+  - @probara/core@0.13.0
+
 ## 0.3.2
 
 ### Patch Changes

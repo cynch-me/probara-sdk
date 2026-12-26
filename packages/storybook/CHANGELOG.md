@@ -1,5 +1,13 @@
 # @probara/storybook
 
+## 0.1.1
+
+### Patch Changes
+
+- Updated dependencies [[`bd2c0bc`](https://github.com/cynch-me/probara-sdk/commit/bd2c0bc7397db16ada68a888a2b9faae37b4ba6e)]:
+  - @probara/core@0.13.0
+  - @probara/vitest-reporter@0.7.0
+
 ## 0.1.0
 
 ### Minor Changes

@@ -6,6 +6,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { startFakeProbara, type FakeProbara } from '@probara/test-support/fake-probara';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { buildReporter } from './support/reporter-build.js';
 import {
   createWorkspace,
   probaraEnv,
@@ -81,6 +82,7 @@ describe.each(VITEST_VERSIONS)('quarantine and repeats in $name', (vitest) => {
       );
 
   beforeAll(async () => {
+    await buildReporter();
     workspace = await createWorkspace(vitest);
   }, TIMEOUT);
 

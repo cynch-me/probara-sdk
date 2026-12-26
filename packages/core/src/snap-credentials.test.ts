@@ -139,6 +139,8 @@ function setup(env: Readonly<Record<string, string | undefined>>) {
           token: `snap-token-S3CRET-${issued}`,
           expiresAt: clock.now + 600_000,
           projectCode: 'SHOP',
+          branch: 'feat/found',
+          pullRequestNumber: 12,
         },
         { date: new Date(clock.now).toUTCString() },
       );
@@ -198,6 +200,60 @@ function shot(seed: number) {
 }
 
 describe('the credentials of a Snap build', () => {
+  describe('of an event that names no branch', () => {
+    const path = join(scratch, 'deployment.json');
+    writeFileSync(
+      path,
+      JSON.stringify({
+        repository: { default_branch: 'main' },
+        deployment: { sha: HEAD, environment: 'Preview' },
+      }),
+    );
+    const DEPLOYED = {
+      ...PUSH,
+      GITHUB_EVENT_NAME: 'deployment_status',
+      GITHUB_EVENT_PATH: path,
+      GITHUB_REF: '',
+      GITHUB_REF_NAME: '',
+      GITHUB_SHA: HEAD,
+    };
+
+    it('leaves the branch to Probara, and sends the build with the branch and the pull request it answers', async () => {
+      const { upload, to, sent } = setup(DEPLOYED);
+      await upload();
+
+      expect(to(EXCHANGE)[0]?.body).toMatchObject({ commit: HEAD });
+      expect(to(EXCHANGE)[0]?.body).not.toHaveProperty('branch');
+      expect(sent()).toMatchObject({ commit: HEAD, branch: 'feat/found', pullRequestNumber: 12 });
+    });
+
+    it('sends the branch that was set', async () => {
+      for (const env of [
+        { ...DEPLOYED, PROBARA_BRANCH: 'feat/cart' },
+        {
+          ...PUSH,
+          GITHUB_REF: 'refs/tags/v1',
+          GITHUB_REF_NAME: 'v1',
+          GITHUB_REF_TYPE: 'tag',
+          PROBARA_BRANCH: 'feat/cart',
+        },
+      ]) {
+        const { upload, to } = setup(env);
+        await upload();
+        expect(to(EXCHANGE)[0]?.body).toMatchObject({ branch: 'feat/cart' });
+      }
+    });
+
+    it('sends no branch on a push, whose own one the build keeps', async () => {
+      const { upload, to, sent } = setup(PUSH);
+      await upload();
+
+      expect(to(EXCHANGE)[0]?.body).not.toHaveProperty('branch');
+      expect(sent()).toMatchObject({ branch: 'feat/cart' });
+      expect(sent()).not.toHaveProperty('pullRequestNumber');
+    });
+  });
+
   it('signs a GitHub Actions job in with its identity, and uses the project Probara answers', async () => {
     const { upload, requests, to, sent, lines } = setup(OIDC);
 
@@ -335,6 +391,7 @@ describe('the credentials of a Snap build', () => {
     [403, 'snap_pull_request_mismatch', 'PROBARA_SNAP_PULL_REQUEST'],
     [409, 'snap_project_ambiguous', 'PROBARA_PROJECT'],
     [422, 'snap_oidc_event_unsupported', 'pull_request_target'],
+    [422, 'snap_branch_unresolved', 'set PROBARA_BRANCH to the branch of the commit'],
   ])(
     'says what to do about a %i %s, without another way in nor another try',
     async (status, code, hint) => {

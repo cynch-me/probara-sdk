@@ -46,7 +46,7 @@ Read the title, description, linked issue and diff of the pull request **before*
 ```
 
 - The list goes from newest to oldest. Keep the items of the head of the pull request (`headCommit`, or `commit` when that is null): an older one is out of date.
-- Without a pull request, filter by `commit` (40 characters) or `branch`.
+- Without a pull request, filter by `commit` (the full SHA) or `branch`.
 - One commit can have several builds with other names: review the newest of each. No build: say so and stop.
 
 | The build says                          | Do                                                                                                |

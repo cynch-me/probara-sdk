@@ -297,7 +297,7 @@ describe('the options of a Snap build', () => {
     const { upload, requests } = setup({ referenceCommit: 'abc' });
     await expect(upload()).resolves.toMatchObject({
       status: 'failed',
-      error: { message: 'referenceCommit must be a full 40-character SHA' },
+      error: { message: 'referenceCommit must be a full commit SHA' },
     });
     expect(requests).toEqual([]);
   });

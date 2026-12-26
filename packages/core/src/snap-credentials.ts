@@ -26,7 +26,7 @@ import {
 } from './config.js';
 import type { Logger } from './logger.js';
 import { messageOf, secretsOf, type RuntimeOptions } from './runtime.js';
-import { isForkPullRequest } from './snap-ci.js';
+import { DEPLOYMENT_EVENTS, detectSnapCiSource, isForkPullRequest } from './snap-ci.js';
 import { SnapProblem } from './snap-contract.js';
 import { resolveSnapSource } from './snap-source.js';
 
@@ -45,6 +45,13 @@ const RENEW_AGAIN_MS = 30_000;
 const LIFETIME_MS = 10 * 60_000;
 /** Longer than the timeout of one upload, so a token never ends while a file is on its way. */
 const RENEW_BEFORE_MS = 3 * 60_000;
+/** The events whose identity names no branch, as the one of a tag: Probara takes it from the job, or from GitHub. */
+const BRANCHLESS_EVENTS: readonly string[] = [
+  ...DEPLOYMENT_EVENTS,
+  'release',
+  'create',
+  'repository_dispatch',
+];
 /** The events whose identity names the pull request itself. */
 const PULL_REQUEST_EVENTS: readonly string[] = ['pull_request', 'merge_group'];
 
@@ -63,13 +70,15 @@ const REFUSALS: Readonly<Record<string, string>> = {
   snap_project_ambiguous:
     'several projects use this repository: set PROBARA_PROJECT to the code of one',
   snap_oidc_event_unsupported:
-    'run it on push, pull_request, merge_group, schedule or workflow_dispatch of a branch: a tag, pull_request_target and workflow_run need PROBARA_API_TOKEN',
+    'pull_request_target, workflow_run and other events that name no commit of the repository need PROBARA_API_TOKEN',
   snap_tokenless_unavailable:
     'turn on the uploads without a token of fork pull requests in the Snap settings of the project, and check that the GitHub integration is connected and the repository is the Default one of the project',
   snap_github_run_not_found:
     'GitHub does not know this workflow run: only a run of the pull_request event can upload from a fork',
   snap_github_run_not_active:
     'the workflow run is no longer in progress: upload from a job of the run itself',
+  snap_branch_unresolved:
+    'the commit is the newest one of no branch, or of several: set PROBARA_BRANCH to the branch of the commit',
   snap_commit_mismatch: BUILD_OF_THE_JOB,
   snap_branch_mismatch: BUILD_OF_THE_JOB,
   snap_pull_request_mismatch: BUILD_OF_THE_JOB,
@@ -168,6 +177,8 @@ export interface SnapSession {
   /** With the project the job signed in to. */
   config: ResolvedConfig;
   apiToken: ClientOptions['apiToken'];
+  /** What the build has to send, of an event that names no branch. */
+  source?: { branch: string; pullRequestNumber: number | undefined };
 }
 
 interface SignIn {
@@ -316,6 +327,23 @@ class GitHubSignIn {
     );
   }
 
+  /** Whether the event names no branch: then the answer says the one of the build. */
+  get isBranchless(): boolean {
+    const read = envReader(this.#env);
+    return (
+      this.#login === 'github-oidc' &&
+      (BRANCHLESS_EVENTS.includes(read('GITHUB_EVENT_NAME') ?? '') ||
+        read('GITHUB_REF')?.startsWith('refs/tags/') === true)
+    );
+  }
+
+  /** The branch the job knows and its identity does not: never the name of an environment. */
+  #branch(): { branch?: string } {
+    const { branch } = this.#signIn.build;
+    const known = this.isBranchless && branch !== detectSnapCiSource(this.#env).fallbackBranch;
+    return known ? { branch } : {};
+  }
+
   #project(): { project?: string } {
     const project = projectOf(this.#signIn.options, this.#env)?.trim();
     return project === undefined ? {} : { project };
@@ -348,6 +376,7 @@ class GitHubSignIn {
       commit: builtCommit ?? commit,
       ...(builtCommit === undefined ? {} : { headCommit: commit }),
       ...(pullRequestNumber === undefined || named ? {} : { pullRequestNumber }),
+      ...this.#branch(),
       ...this.#project(),
     };
   }
@@ -446,9 +475,15 @@ export async function signInToSnap(signIn: SignIn): Promise<SnapSession> {
     return { config, apiToken: config.apiToken };
   }
   const github = new GitHubSignIn(login, signIn);
-  const { projectCode } = await github.exchange();
+  const { projectCode, branch, pullRequestNumber } = await github.exchange();
   logger.debug(`Probara Snap signs in ${WAYS[login]}, in the project ${projectCode}`);
-  return { config: { ...config, projectId: projectCode }, apiToken: () => github.token() };
+  return {
+    config: { ...config, projectId: projectCode },
+    apiToken: () => github.token(),
+    ...(github.isBranchless
+      ? { source: { branch, pullRequestNumber: pullRequestNumber ?? undefined } }
+      : {}),
+  };
 }
 
 /**

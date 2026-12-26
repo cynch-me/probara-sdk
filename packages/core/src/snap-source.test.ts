@@ -204,35 +204,38 @@ describe('resolveSnapSource', () => {
       expect(requests[0]?.signal).toBe(timeout.mock.results[0]?.value);
     });
 
-    it('is found by the commit, with its branch, for a deployment of a commit without a branch', async () => {
-      const deployment = {
-        GITHUB_EVENT_NAME: 'deployment_status',
-        GITHUB_REF_NAME: '',
-      };
-      const head = { sha: HEAD, ref: 'feat/cart', repo: { full_name: 'acme/shop' } };
-      const { source, requests } = resolving(
-        pulls(
-          { number: 7, state: 'closed', head, base: { ref: 'old' } },
-          { number: 8, state: 'open', head, base: { ref: 'release' } },
-        ),
-        deployment,
-      );
-      const found = await source;
-      expect(found).toMatchObject({
-        commit: HEAD,
-        branch: 'feat/cart',
-        pullRequestNumber: 8,
-        baseBranch: 'release',
-      });
-      expect(found).not.toHaveProperty('builtCommit');
-      expect(requests[0]?.url).toBe(
-        `https://api.github.com/repos/acme/shop/commits/${HEAD}/pulls?per_page=30`,
-      );
+    it.each(['deployment_status', 'deployment'])(
+      'is found by the commit, with its branch, for a %s of a commit without a branch',
+      async (event) => {
+        const deployment = {
+          GITHUB_EVENT_NAME: event,
+          GITHUB_REF_NAME: '',
+        };
+        const head = { sha: HEAD, ref: 'feat/cart', repo: { full_name: 'acme/shop' } };
+        const { source, requests } = resolving(
+          pulls(
+            { number: 7, state: 'closed', head, base: { ref: 'old' } },
+            { number: 8, state: 'open', head, base: { ref: 'release' } },
+          ),
+          deployment,
+        );
+        const found = await source;
+        expect(found).toMatchObject({
+          commit: HEAD,
+          branch: 'feat/cart',
+          pullRequestNumber: 8,
+          baseBranch: 'release',
+        });
+        expect(found).not.toHaveProperty('builtCommit');
+        expect(requests[0]?.url).toBe(
+          `https://api.github.com/repos/acme/shop/commits/${HEAD}/pulls?per_page=30`,
+        );
 
-      const fork = { ...head, repo: { full_name: 'octocat/shop', owner: { login: 'octocat' } } };
-      const forked = resolving(pulls({ number: 9, state: 'open', head: fork }), deployment);
-      expect(await forked.source).toMatchObject({ branch: 'octocat:feat/cart' });
-    });
+        const fork = { ...head, repo: { full_name: 'octocat/shop', owner: { login: 'octocat' } } };
+        const forked = resolving(pulls({ number: 9, state: 'open', head: fork }), deployment);
+        expect(await forked.source).toMatchObject({ branch: 'octocat:feat/cart' });
+      },
+    );
 
     it('is found for the branch a repository_dispatch names', async () => {
       const { source } = resolving(

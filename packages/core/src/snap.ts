@@ -32,6 +32,7 @@ import { snapNonceOf } from './snap-settings.js';
 import { resolveSnapSource, type SnapSource, type SnapSourceOptions } from './snap-source.js';
 import {
   integerOf,
+  isFullCommit,
   MAX_SHARD_ITEMS,
   prepareSnaps,
   SnapProblem,
@@ -202,7 +203,6 @@ export interface SnapSummary {
 }
 
 const DEFAULT_CONCURRENCY = 4;
-const FULL_COMMIT = /^[0-9a-f]{40}$/;
 const FAILURE = 'Could not send the Snap screenshots';
 
 const DEFAULT_SDK: SnapTool = { name: '@probara/core', version: VERSION };
@@ -343,7 +343,7 @@ export async function uploadSnapScreenshots(options: UploadSnapOptions): Promise
 function runSourceOf({ source }: UploadSnapOptions): SnapSourceOptions {
   if (source === undefined || source === false) return {};
   const { commit, branch } = source;
-  return { branch, ...(FULL_COMMIT.test(commit?.toLowerCase() ?? '') ? { commit } : {}) };
+  return { branch, ...(isFullCommit(commit) ? { commit } : {}) };
 }
 
 function concurrencyOf(value: number | undefined): number {
@@ -560,7 +560,7 @@ async function upload(
     return { status: 'saved', ...counts, folder };
   }
   const runSource = runSourceOf(options);
-  const source = await resolveSnapSource({
+  const named = await resolveSnapSource({
     commit: options.commit ?? runSource.commit,
     branch: options.branch ?? runSource.branch,
     baseBranch: options.baseBranch,
@@ -571,32 +571,41 @@ async function upload(
     fetch: options.fetch,
     logger,
   });
-  if (source.problems.length > 0) throw new SnapProblem(source.problems.join('; '));
-  const { commit, branch } = source;
-  if (commit === undefined || !FULL_COMMIT.test(commit)) {
-    throw new SnapProblem('the commit must be a full 40-character SHA: set PROBARA_COMMIT');
+  if (named.problems.length > 0) throw new SnapProblem(named.problems.join('; '));
+  const { commit } = named;
+  if (commit === undefined || !isFullCommit(commit)) {
+    throw new SnapProblem('the commit must be a full SHA: set PROBARA_COMMIT');
   }
-  if (branch === undefined) {
+  if (named.branch === undefined) {
     throw new SnapProblem('the branch is not known: set PROBARA_BRANCH');
   }
   if (problem !== undefined) throw new SnapProblem(problem);
   const { nonce, shard, parallel } = fork ? forkJoinOf(given, env) : given;
   // external: the token of a fork is for the head commit alone, and takes neither a merge commit nor a run.
-  const builtCommit = fork ? undefined : source.builtCommit;
+  const builtCommit = fork ? undefined : named.builtCommit;
   const session = dryRun
     ? undefined
     : await signInToSnap({
         config: connected(config),
         login,
-        build: { commit, builtCommit, branch, pullRequestNumber: source.pullRequestNumber },
+        build: {
+          commit,
+          builtCommit,
+          branch: named.branch,
+          pullRequestNumber: named.pullRequestNumber,
+        },
         options,
         logger,
         secrets,
       });
+  const { branch, pullRequestNumber } = session?.source ?? {
+    branch: named.branch,
+    pullRequestNumber: named.pullRequestNumber,
+  };
   const parentCommits =
     session === undefined
       ? undefined
-      : await historyOf({ ...source, commit, branch }, chosen, {
+      : await historyOf({ ...named, commit, branch }, chosen, {
           cwd,
           logger,
           read: () => (fork ? Promise.resolve({}) : snapProjectBranches(session, options, logger)),
@@ -607,12 +616,12 @@ async function upload(
     ...defined({
       name,
       headCommit: builtCommit === undefined ? undefined : commit,
-      commitDetails: await detailsOf(source, commit, cwd),
-      baseBranch: source.baseBranch,
-      pullRequestNumber: source.pullRequestNumber,
-      ciProvider: source.ciProvider,
-      ciRunId: source.ciRunId,
-      ciRunAttempt: source.ciRunAttempt,
+      commitDetails: await detailsOf(named, commit, cwd),
+      baseBranch: named.baseBranch,
+      pullRequestNumber,
+      ciProvider: named.ciProvider,
+      ciRunId: named.ciRunId,
+      ciRunAttempt: named.ciRunAttempt,
       // A build without a nonce is finalized by its one shard; with one, by its shard total, or by
       // an explicit finalize when its machines send no total.
       ciNonce: nonce,
@@ -622,7 +631,7 @@ async function upload(
       skipped: chosen.skipped,
       referenceBranch: chosen.referenceBranch,
       referenceCommit: chosen.referenceCommit,
-      mergeQueuePullRequestNumbers: chosen.mergeQueuePullRequests ?? source.mergeQueuePullRequests,
+      mergeQueuePullRequestNumbers: chosen.mergeQueuePullRequests ?? named.mergeQueuePullRequests,
       runUlid: fork ? undefined : options.runUlid,
       parentCommits,
     }),

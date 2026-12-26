@@ -146,15 +146,17 @@ describe('sanitizeRunSource', () => {
       });
     });
 
-    it('takes only a 7 to 40 character hex commit from GitHub Actions', () => {
+    it('takes only a 7 to 64 character hex commit from GitHub Actions', () => {
       expect(sanitize({ provider: 'github_actions', commit: 'abc1234' }).source.commit).toBe(
         'abc1234',
       );
-      for (const commit of ['abc123', 'g'.repeat(40), 'a'.repeat(41), 'release-1']) {
+      const sha256 = 'a'.repeat(64);
+      expect(sanitize({ provider: 'github_actions', commit: sha256 }).source.commit).toBe(sha256);
+      for (const commit of ['abc123', 'g'.repeat(40), 'a'.repeat(65), 'release-1']) {
         expect(sanitize({ provider: 'github_actions', commit })).toEqual({
           source: { provider: 'github_actions' },
           warnings: [
-            'Ignored a source commit that is not a 7 to 40 character hex SHA (provider github_actions)',
+            'Ignored a source commit that is not a 7 to 64 character hex SHA (provider github_actions)',
           ],
         });
       }

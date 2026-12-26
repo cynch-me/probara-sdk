@@ -348,10 +348,10 @@ describe('probara snap upload', () => {
 
     expect([noCommit.exitCode, shortCommit.exitCode, noBranch.exitCode]).toEqual([2, 2, 2]);
     expect(noCommit.stderr).toContain(
-      '[probara] The commit is not known: set PROBARA_COMMIT to the full 40-character SHA of the commit the screenshots are of',
+      '[probara] The commit is not known: set PROBARA_COMMIT to the full SHA of the commit the screenshots are of',
     );
     expect(shortCommit.stderr).toContain(
-      '[probara] The commit is not known: set PROBARA_COMMIT to the full 40-character SHA',
+      '[probara] The commit is not known: set PROBARA_COMMIT to the full SHA',
     );
     expect(noBranch.stderr).toContain(
       '[probara] The branch is not known: set PROBARA_BRANCH to the branch the screenshots are of',
@@ -653,7 +653,7 @@ describe('probara snap upload', () => {
       'misdescribed/b.png.probara.json: colorMode must be light or dark',
     );
     expect(result.stderr).toContain(
-      'misdescribed/b.png.probara.json: test must be an object with only automationKey, caseDisplayIds',
+      'misdescribed/b.png.probara.json: test must be an object with only automationKey, project, caseDisplayIds',
     );
     expect(result.stderr).toContain('misdescribed/c.png.probara.json must hold a JSON object');
     expect(fake.requests).toEqual([]);
@@ -684,7 +684,7 @@ describe('probara snap upload', () => {
       },
       { subset: true, referenceBranch: 'develop' },
     ]);
-    expect(wrong.stderr).toContain('[probara] --reference-commit must be a full 40-character SHA');
+    expect(wrong.stderr).toContain('[probara] --reference-commit must be a full commit SHA');
   });
 
   it('gives --base-name to one screenshot, and asks for {name} with several', async () => {

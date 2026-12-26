@@ -191,8 +191,8 @@ export const MAX_CI_TEXT_LENGTH = 255;
 /** CI source repository, `owner/name` (at most 140 characters). */
 export const REPOSITORY_PATTERN = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/;
 
-/** The commit of a GitHub Actions source: a 7 to 40 character hex SHA. */
-export const GITHUB_COMMIT_PATTERN = /^[0-9a-fA-F]{7,40}$/;
+/** The commit of a GitHub Actions source: a 7 to 64 character hex SHA. */
+export const GITHUB_COMMIT_PATTERN = /^[0-9a-fA-F]{7,64}$/;
 
 /** CI source `ciRunId` (1..64 characters of {@link COMMIT_PATTERN}). */
 export const MAX_CI_RUN_ID_LENGTH = 64;

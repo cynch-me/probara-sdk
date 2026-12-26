@@ -58,7 +58,7 @@ describe('resolveSnapSettings', () => {
       referenceBranch: 'release',
     });
     expect(resolveSnapSettings({ snapReferenceCommit: 'abc' }, {}).problems).toEqual([
-      'snapReferenceCommit must be a full 40-character SHA',
+      'snapReferenceCommit must be a full commit SHA',
     ]);
   });
 

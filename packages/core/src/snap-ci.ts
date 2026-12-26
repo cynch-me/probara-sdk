@@ -17,6 +17,7 @@ import {
   type Env,
   type Read,
 } from './ci.js';
+import { isFullCommit } from './snap-contract.js';
 
 /**
  * What a Probara Snap build needs from the CI on top of {@link CiInfo}: the commit and the base
@@ -200,7 +201,8 @@ export const FOREIGN_COMMIT_EVENTS: readonly string[] = [
   'repository_dispatch',
 ];
 
-const FULL_COMMIT = /^[0-9a-f]{40}$/i;
+/** The events of a deployment: GitHub names its commit and environment, not always its branch. */
+export const DEPLOYMENT_EVENTS: readonly string[] = ['deployment', 'deployment_status'];
 
 /** A JSON value read by path, each step `undefined` when it is missing. */
 function valueAt(value: unknown, ...path: readonly (string | number)[]): unknown {
@@ -304,7 +306,7 @@ export function isForkPullRequest(
 /** The branch a ref names, in full or alone: none for a tag, another ref or a commit. */
 function branchOfRef(ref: string | undefined): string | undefined {
   const branch = stripPrefix(ref, 'refs/heads/');
-  return branch === undefined || branch.startsWith('refs/') || FULL_COMMIT.test(branch)
+  return branch === undefined || branch.startsWith('refs/') || isFullCommit(branch)
     ? undefined
     : branch;
 }
@@ -343,7 +345,7 @@ function gitHubEventOf(
       branch: textAt(payload, 'check_run', 'check_suite', 'head_branch'),
     };
   }
-  if (name === 'deployment_status') {
+  if (DEPLOYMENT_EVENTS.includes(name)) {
     const production = valueAt(payload, 'deployment', 'production_environment') === true;
     const environment = textAt(payload, 'deployment', 'environment');
     return {
@@ -355,7 +357,7 @@ function gitHubEventOf(
   if (name === 'repository_dispatch') {
     // external: the client_payload Vercel sends, which GitHub leaves to the sender.
     const sha = textAt(payload, 'client_payload', 'git', 'sha');
-    if (sha === undefined || !FULL_COMMIT.test(sha)) {
+    if (sha === undefined || !isFullCommit(sha)) {
       return { defaultBranch, headCommit: read('GITHUB_SHA') };
     }
     return {

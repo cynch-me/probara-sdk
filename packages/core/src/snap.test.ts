@@ -256,7 +256,10 @@ describe('uploadSnapScreenshots', () => {
           column: 3,
           retry: 1,
           retries: 2,
-          annotations: [{ type: 'issue', description: 'SHOP-9' }, { type: 'slow' }],
+          annotations: [
+            { type: 'issue', description: 'SHOP-9', file: 'tests/cart.test.ts', line: 14 },
+            { type: 'slow' },
+          ],
           tags: ['@smoke', '@cart'],
         },
       },
@@ -280,7 +283,10 @@ describe('uploadSnapScreenshots', () => {
           column: 3,
           retry: 1,
           retries: 2,
-          annotations: [{ type: 'issue', description: 'SHOP-9' }, { type: 'slow' }],
+          annotations: [
+            { type: 'issue', description: 'SHOP-9', file: 'tests/cart.test.ts', line: 14 },
+            { type: 'slow' },
+          ],
           tags: ['@smoke', '@cart'],
         },
       },
@@ -320,7 +326,7 @@ describe('uploadSnapScreenshots', () => {
           retries: -1,
           annotations: [
             { type: ' ', description: 'blank type' },
-            { type: 'skip', description: long },
+            { type: 'skip', description: long, file: long, line: 0 },
             ...Array.from({ length: 30 }, (_, index) => ({ type: `a${index}` })),
           ],
           tags: [
@@ -1182,6 +1188,13 @@ describe('uploadSnapScreenshots', () => {
     expect([...off.loud(), ...unconfigured.loud()]).toEqual([]);
   });
 
+  it('takes the commit of a SHA-256 repository', async () => {
+    const { upload, requests } = setup({ env: { ...ENV, PROBARA_COMMIT: 'b'.repeat(64) } });
+    await upload([home]);
+
+    expect(JSON.stringify(requests)).toContain('b'.repeat(64));
+  });
+
   it('refuses a commit that is not a full SHA, a missing branch and a body that is no image, before any request', async () => {
     const short = setup({ env: { ...ENV, PROBARA_COMMIT: 'a1b2c3d' } });
     await short.upload([home]);
@@ -1194,7 +1207,7 @@ describe('uploadSnapScreenshots', () => {
 
     expect([short, unbranched, text, unreadable].flatMap(({ requests }) => requests)).toEqual([]);
     expect(short.loud()).toEqual([
-      'error: Could not send the Snap screenshots: the commit must be a full 40-character SHA: set PROBARA_COMMIT',
+      'error: Could not send the Snap screenshots: the commit must be a full SHA: set PROBARA_COMMIT',
     ]);
     expect(unbranched.loud()).toEqual([
       'error: Could not send the Snap screenshots: the branch is not known: set PROBARA_BRANCH',

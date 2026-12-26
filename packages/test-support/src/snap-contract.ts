@@ -97,11 +97,13 @@ function snapAnnotations(value: unknown): boolean {
     value.length <= 20 &&
     value.every((annotation: unknown) => {
       if (typeof annotation !== 'object' || annotation === null) return false;
-      const { type, description } = annotation as Record<string, unknown>;
+      const { type, description, file, line } = annotation as Record<string, unknown>;
       return (
         snapText(type, 128) &&
         (description === undefined ||
-          (typeof description === 'string' && description.length <= 2048))
+          (typeof description === 'string' && description.length <= 2048)) &&
+        (file === undefined || (typeof file === 'string' && file.length <= 1024)) &&
+        (line === undefined || snapInteger(line, 1))
       );
     })
   );

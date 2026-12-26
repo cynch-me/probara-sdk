@@ -25,6 +25,15 @@ const MAX_TITLE_SEGMENTS = 50;
 const MAX_TEXT_LENGTH = 1024;
 const MAX_CASE_IDS = 20;
 
+/** What a test says of itself, and where. */
+export interface SnapAnnotation {
+  type: string;
+  description?: string | undefined;
+  /** The file that declares it, and the line from 1. */
+  file?: string | undefined;
+  line?: number | undefined;
+}
+
 /** What an adapter knows of the execution a result is of. */
 export interface SnapExecution {
   /** Zero-based retry of the execution. */
@@ -43,7 +52,7 @@ export interface SnapExecution {
   column?: number | undefined;
   /** How many times the test may be retried. */
   retries?: number | undefined;
-  annotations?: readonly { type: string; description?: string | undefined }[] | undefined;
+  annotations?: readonly SnapAnnotation[] | undefined;
   tags?: readonly string[] | undefined;
 }
 
@@ -112,9 +121,12 @@ export function snapTestOf(
     ...(annotations === undefined || annotations.length === 0
       ? {}
       : {
-          annotations: annotations.map(({ type, description }) =>
-            description === undefined ? { type } : { type, description },
-          ),
+          annotations: annotations.map(({ type, description, file, line }) => ({
+            type,
+            ...(description === undefined ? {} : { description }),
+            ...(file === undefined ? {} : { file: fileOf(file, rootDir) }),
+            ...(line === undefined ? {} : { line }),
+          })),
         }),
     ...(tags === undefined || tags.length === 0 ? {} : { tags: [...tags] }),
   };

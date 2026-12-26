@@ -222,6 +222,33 @@ describe('snapsOf', () => {
   });
 });
 
+describe('the annotations of an execution', () => {
+  it('say where each one is declared, with its file relative to the root as the one of the test', () => {
+    const { screenshots } = snapsOf(
+      {
+        ...base,
+        attachments: [
+          { name: SNAP_NAME, body: '{"name":"cart"}', contentType: SNAP_CONTENT_TYPE },
+          { name: SNAP_NAME, body: 'png', contentType: SNAP_IMAGE_CONTENT_TYPE },
+        ],
+      },
+      {
+        retry: 0,
+        rootDir: '/repo',
+        annotations: [
+          { type: 'issue', description: 'SHOP-9', file: '/repo/tests/cart.test.ts', line: 14 },
+          { type: 'slow' },
+        ],
+      },
+    );
+
+    expect(screenshots[0]?.test?.annotations).toEqual([
+      { type: 'issue', description: 'SHOP-9', file: 'tests/cart.test.ts', line: 14 },
+      { type: 'slow' },
+    ]);
+  });
+});
+
 describe('the project of an execution', () => {
   const taken = (project?: string) =>
     snapsOf(

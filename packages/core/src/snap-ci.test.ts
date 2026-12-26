@@ -404,28 +404,40 @@ describe('detectSnapCiSource', () => {
       });
     });
 
-    it('reads the commit a deployment_status deployed, and the branch GitHub or the environment names', () => {
-      const env = { ...onDefault, GITHUB_EVENT_NAME: 'deployment_status', GITHUB_SHA: HEAD };
-      const deployed = (environment: string, production = false) =>
-        payload({
-          repository: { default_branch: 'main' },
-          deployment: { sha: HEAD, environment, production_environment: production },
-        });
+    it.each(['deployment_status', 'deployment'])(
+      'reads the commit of a %s, and the branch GitHub or the environment names',
+      (event) => {
+        const env = { ...onDefault, GITHUB_EVENT_NAME: event, GITHUB_SHA: HEAD };
+        const deployed = (environment: string, production = false) =>
+          payload({
+            repository: { default_branch: 'main' },
+            deployment: { sha: HEAD, environment, production_environment: production },
+          });
 
-      expect(
-        detectSnapCiSource({ ...env, GITHUB_REF_NAME: 'feat/cart' }, deployed('Preview')),
-      ).toMatchObject({ headCommit: HEAD, branch: 'feat/cart', defaultBranch: 'main' });
-      const bySha = { ...env, GITHUB_REF: '', GITHUB_REF_NAME: '' };
-      const preview = detectSnapCiSource(bySha, deployed('Preview'));
-      expect(preview).toMatchObject({ headCommit: HEAD, fallbackBranch: 'deployment/Preview' });
-      expect(preview).not.toHaveProperty('branch');
-      const production = detectSnapCiSource(bySha, deployed('Production', true));
-      expect(production).toMatchObject({
-        fallbackBranch: 'deployment/Production',
-        deploysDefault: true,
+        expect(
+          detectSnapCiSource({ ...env, GITHUB_REF_NAME: 'feat/cart' }, deployed('Preview')),
+        ).toMatchObject({ headCommit: HEAD, branch: 'feat/cart', defaultBranch: 'main' });
+        const bySha = { ...env, GITHUB_REF: '', GITHUB_REF_NAME: '' };
+        const preview = detectSnapCiSource(bySha, deployed('Preview'));
+        expect(preview).toMatchObject({ headCommit: HEAD, fallbackBranch: 'deployment/Preview' });
+        expect(preview).not.toHaveProperty('branch');
+        const production = detectSnapCiSource(bySha, deployed('Production', true));
+        expect(production).toMatchObject({
+          fallbackBranch: 'deployment/Production',
+          deploysDefault: true,
+        });
+        expect(preview).not.toHaveProperty('deploysDefault');
+        expect(detectSnapCiSource(bySha, deployed('main')).fallbackBranch).toBe('deployment/main');
+      },
+    );
+
+    it('reads the SHA-256 commit a repository_dispatch names', () => {
+      const env = { ...onDefault, GITHUB_EVENT_NAME: 'repository_dispatch' };
+      const git = { sha: 'c'.repeat(64), ref: 'feat/cart' };
+      expect(detectSnapCiSource(env, payload({ client_payload: { git } }))).toMatchObject({
+        headCommit: git.sha,
+        branch: 'feat/cart',
       });
-      expect(preview).not.toHaveProperty('deploysDefault');
-      expect(detectSnapCiSource(bySha, deployed('main')).fallbackBranch).toBe('deployment/main');
     });
 
     it('reads the commit and the branch the payload of a repository_dispatch names, else its own', () => {

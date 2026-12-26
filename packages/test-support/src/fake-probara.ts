@@ -372,7 +372,7 @@ const MAX_WARNINGS = 20;
 const DEFAULT_CASE_KEYS_PAGE = 50;
 const MAX_CASE_KEYS_PAGE = 200;
 const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
-const SNAP_COMMIT = /^[0-9a-f]{40}$/;
+const SNAP_COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const MAX_SNAP_NONCE_LENGTH = 200;
 const SNAP_BUILD_NAME = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/;
 const MAX_SNAP_ITEMS = 5000;
@@ -611,7 +611,7 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
     const { commit, branch, files, ciNonce, shard, runUlid, parentCommits } = body;
     const name = body['name'] ?? 'default';
     if (typeof commit !== 'string' || !SNAP_COMMIT.test(commit)) {
-      return refusedSnap('commit: must be a full lowercase 40-character SHA');
+      return refusedSnap('commit: must be a full lowercase SHA');
     }
     if (typeof branch !== 'string' || branch === '') return refusedSnap('branch: Required');
     if (typeof name !== 'string' || !SNAP_BUILD_NAME.test(name))
@@ -628,7 +628,7 @@ export async function startFakeProbara(options: FakeProbaraOptions = {}): Promis
         parentCommits.length > MAX_SNAP_PARENT_COMMITS ||
         !parentCommits.every((sha) => typeof sha === 'string' && SNAP_COMMIT.test(sha)))
     ) {
-      return refusedSnap('parentCommits: at most 300 full lowercase 40-character SHAs');
+      return refusedSnap('parentCommits: at most 300 full lowercase SHAs');
     }
     if (runUlid !== undefined && (typeof runUlid !== 'string' || !runs.has(runUlid))) {
       return refusedSnap('runUlid: not a run of this project');

@@ -24,7 +24,7 @@ export interface RunSource {
   branch?: string;
   commit?: string;
   buildUrl?: string;
-  /** `github_actions` or `other`. With `github_actions`, `commit` is a 7 to 40 character hex SHA. */
+  /** `github_actions` or `other`. With `github_actions`, `commit` is a 7 to 64 character hex SHA. */
   provider?: RunSourceProvider;
   /** `owner/name`. */
   repository?: string;
@@ -95,7 +95,7 @@ export function sanitizeRunSource(source: RunSource, warn: (message: string) => 
       if (GITHUB_COMMIT_PATTERN.test(commit)) sanitized.commit = commit;
       else {
         warn(
-          'Ignored a source commit that is not a 7 to 40 character hex SHA (provider github_actions)',
+          'Ignored a source commit that is not a 7 to 64 character hex SHA (provider github_actions)',
         );
       }
     } else if (commit.length <= MAX_COMMIT_LENGTH && COMMIT_PATTERN.test(commit)) {

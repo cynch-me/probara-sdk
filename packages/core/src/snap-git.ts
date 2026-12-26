@@ -13,9 +13,17 @@ import { SNAP_PARENT_COMMITS_MAX } from './generated/limits.js';
 import type { Logger } from './logger.js';
 import { messageOf } from './runtime.js';
 import type { SnapCommitDetails } from './snap-ci.js';
+import { isFullCommit } from './snap-contract.js';
 
-/** Runs git with `args` in `cwd` and resolves its stdout; rejects when git fails or is missing. */
-export type GitRunner = (args: readonly string[], cwd: string) => Promise<string>;
+/**
+ * Runs git with `args` in `cwd` and resolves its stdout; rejects when git fails, is missing or takes longer than
+ * `timeoutMs`, which a request to the remote gives.
+ */
+export type GitRunner = (
+  args: readonly string[],
+  cwd: string,
+  timeoutMs?: number,
+) => Promise<string>;
 
 export interface SnapParentCommitsInput {
   /** The git checkout. */
@@ -54,12 +62,11 @@ export interface SnapParentCommitsInput {
 const DEPTHS = [200, 500, 1000, 2000, 3500, 5000];
 /** The first of them for the ancestors of the commit the list starts at. */
 const HISTORY_DEPTH = 1000;
-/** No fetch starts once the ones before took this long: the build goes with what they gave. */
+/** All the requests to the remote take this long at most: the build goes with what they gave. */
 const DEEPENING_MS = 60_000;
 const HEAD_REF = 'refs/probara/snap/head';
 const BASE_REF = 'refs/probara/snap/base';
 const ORIGIN_HEAD = 'refs/remotes/origin/HEAD';
-const FULL_COMMIT = /^[0-9a-f]{40}$/;
 const UNSAFE_BRANCH = /[\s:^~?*[\\]|\.\.|^[-+]/;
 const LOCK_RETRIES = 3;
 const LOCK_DELAY_MS = 500;
@@ -70,14 +77,14 @@ const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
  * git from the PATH, without a shell, never prompting for credentials. Only a fetch reaches the
  * remote: a read of a partial clone does not download the objects it lacks.
  */
-export const runGit: GitRunner = (args, cwd) =>
+export const runGit: GitRunner = (args, cwd, timeoutMs = GIT_TIMEOUT_MS) =>
   new Promise((resolve, reject) => {
     execFile(
       'git',
       [...args],
       {
         cwd,
-        timeout: GIT_TIMEOUT_MS,
+        timeout: Math.min(timeoutMs, GIT_TIMEOUT_MS),
         maxBuffer: MAX_OUTPUT_BYTES,
         windowsHide: true,
         env: {
@@ -105,8 +112,8 @@ interface Context {
   git: GitRunner;
   logger: Logger;
   sleep: (ms: number) => Promise<void>;
-  /** Whether there is time to fetch more of the history. */
-  hasTime: () => boolean;
+  /** How long the requests to the remote may still take, in milliseconds. */
+  timeLeft: () => number;
   max: number;
 }
 
@@ -122,6 +129,13 @@ function isLockContention(error: unknown): boolean {
   return LOCK_CONTENTION.test(outputOf(error));
 }
 
+/** Runs a git that talks to origin, for the time that is left. */
+async function askOrigin(context: Context, args: readonly string[]): Promise<string> {
+  const left = context.timeLeft();
+  if (left <= 0) throw new Error('no time is left to ask origin');
+  return context.git(args, context.cwd, left);
+}
+
 /** Fetches `refs` from origin; retries while another git process holds a `.git/*.lock`. */
 async function fetchFromOrigin(
   context: Context,
@@ -131,7 +145,7 @@ async function fetchFromOrigin(
   const args = ['fetch', '--quiet', '--no-tags', ...options, '--end-of-options', 'origin', ...refs];
   for (let attempt = 0; ; attempt += 1) {
     try {
-      await context.git(args, context.cwd);
+      await askOrigin(context, args);
       return true;
     } catch (error) {
       if (isLockContention(error) && attempt < LOCK_RETRIES) {
@@ -157,7 +171,7 @@ async function commitOf(context: Context, ref: string): Promise<string | undefin
         context.cwd,
       )
     ).trim();
-    return FULL_COMMIT.test(sha) ? sha : undefined;
+    return isFullCommit(sha) ? sha : undefined;
   } catch {
     return undefined;
   }
@@ -229,11 +243,11 @@ async function mergeBaseOf(
       const mergeBase = (
         await context.git(['merge-base', '--end-of-options', head, base], context.cwd)
       ).trim();
-      if (FULL_COMMIT.test(mergeBase)) return mergeBase;
+      if (isFullCommit(mergeBase)) return mergeBase;
     } catch (error) {
       context.logger.debug(`git merge-base found none yet: ${outputOf(error)}`);
     }
-    if ((headRefs.length === 0 && !baseFetchable) || !context.hasTime()) break;
+    if ((headRefs.length === 0 && !baseFetchable) || context.timeLeft() <= 0) break;
   }
   throw new HistoryProblem(
     `${branch} and ${baseBranch} share no commit in the git history: check the base branch, or fetch the whole history (fetch-depth: 0 in actions/checkout)`,
@@ -258,7 +272,7 @@ async function testMergeParentOf(
     return undefined;
   }
   const [headers = ''] = raw.split('\n\n');
-  const parents = [...headers.matchAll(/^parent ([0-9a-f]{40})$/gm)].map(([, sha]) => sha);
+  const parents = [...headers.matchAll(/^parent ([0-9a-f]+)$/gm)].map(([, sha]) => sha);
   return parents.length === 2 && parents[1] === commit ? parents[0] : undefined;
 }
 
@@ -270,7 +284,10 @@ async function defaultBranchOf(context: Context): Promise<string | undefined> {
   ];
   for (const [args, pattern] of reads) {
     try {
-      const branch = pattern.exec(await context.git(args, context.cwd))?.[1];
+      const output = await (args[0] === 'ls-remote'
+        ? askOrigin(context, args)
+        : context.git(args, context.cwd));
+      const branch = pattern.exec(output)?.[1];
       if (branch !== undefined) return branch;
     } catch (error) {
       context.logger.debug(`git ${args[0] ?? ''} names no default branch: ${outputOf(error)}`);
@@ -299,7 +316,7 @@ async function localHistoryFrom(context: Context, start: string): Promise<string
     .split('\n')
     .map((line) => line.trim())
     .filter((line) => line !== '');
-  if (commits.length === 0 || !commits.every((sha) => FULL_COMMIT.test(sha))) {
+  if (commits.length === 0 || !commits.every(isFullCommit)) {
     throw new HistoryProblem(`git lists no history of the commit ${start}`);
   }
   return commits.slice(0, context.max);
@@ -322,7 +339,7 @@ async function historyFrom(
   let refs = [start, ...(UNSAFE_BRANCH.test(branch) ? [] : [branch])];
   let commits: string[] | undefined;
   for (const depth of depths) {
-    if (commits !== undefined && !context.hasTime()) break;
+    if (commits !== undefined && context.timeLeft() <= 0) break;
     let given: string | undefined;
     for (const ref of refs) {
       if (!(await fetchFromOrigin(context, [`--depth=${depth}`], [ref]))) continue;
@@ -341,7 +358,7 @@ async function findParentCommits(input: SnapParentCommitsInput, git: GitRunner):
   const now = input.now ?? Date.now;
   const began = now();
   const context: Context = {
-    hasTime: () => now() - began < DEEPENING_MS,
+    timeLeft: () => DEEPENING_MS - (now() - began),
     cwd: input.cwd,
     git,
     max: input.max ?? SNAP_PARENT_COMMITS_MAX,
@@ -349,7 +366,7 @@ async function findParentCommits(input: SnapParentCommitsInput, git: GitRunner):
     sleep: input.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
   };
   const commit = input.commit.toLowerCase();
-  if (!FULL_COMMIT.test(commit)) throw new HistoryProblem('the commit is no full 40-character SHA');
+  if (!isFullCommit(commit)) throw new HistoryProblem('the commit is no full SHA');
   let shallow: boolean;
   try {
     shallow = (await git(['rev-parse', '--is-shallow-repository'], input.cwd)).trim() === 'true';

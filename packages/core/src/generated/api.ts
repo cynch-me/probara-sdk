@@ -52,7 +52,7 @@ export interface paths {
         put?: never;
         /**
          * Create a run
-         * @description `caseUlids` is required unless `planUlid` or `plan` is supplied or `automated` is `true`. When present, `caseUlids` holds 1–5000 case ULIDs; an empty array is rejected. With `planUlid` (or `plan`) and no `caseUlids`, the run's cases are seeded from the plan's current selection. Each reference takes one form: `environmentId` or `environment`, `milestoneId` or `milestone`, `planUlid` or `plan`, `configurationUlids` or `configurations`; both forms of one reference is a 422. The name forms serve CI tools whose app token cannot look ULIDs up: `milestone` and `plan` take a display id (`M-<n>`, `PLAN-<n>`) or an exact name, `configurations` takes `{ group, name }` pairs, all among the live rows of the project; an unknown one is a 422 (`validation_failed`, `details.field` naming it, `details.code` `unknown_reference`) and nothing is written. `automated: true` allows creating the run without cases, so CI tools can create one run up front and report every shard into it (`POST /api/v1/projects/{projectId}/reports` with `run.ulid`); it never removes cases: cases from `caseUlids` or `planUlid` are still added. `automated` is request-only: it is not stored and the run response does not carry it. `source` records where a CI run came from: `branch` (1–255 characters, no control characters), `commit` (1–64 printable characters, no spaces) and `buildUrl` (an http(s) URL of at most 2048 characters), plus `provider` (`github_actions` or `other`), `repository` (`owner/name`), `commitAuthor`, `pullRequestNumber`, `workflow`, `ciRunId`, `ciRunAttempt` and `ciJob`; with `provider: github_actions` the commit is a 7–40 character hex SHA. Each is optional and trimmed. `null`, `{}` or all-null fields store no source. It is write-once: `PATCH /runs/{runUlid}` does not accept it; only a CI report may fill a run that has none. Every run response carries `source`, `null` when unset, every key present otherwise. A GitHub Actions source with `repository` and `ciRunId` names one CI run attempt (`ciRunAttempt`, 1 when omitted); a project holds at most one run per attempt, so a second is refused with 409 `conflict` (`details.runUlid` names the run that holds it). When the project lets only approved test cases into runs (`onlyApprovedInRuns` in the review settings, Scale plan, review enabled), `caseUlids` naming a case that is not approved (a ULID that is not a test case of the project counts as not approved) is refused with 422 (`details.reason` `cases_not_approved`, `details.notApprovedCaseUlids` lists them), and a plan's selection keeps only its approved cases: `notApprovedSkippedCount` in the answer says how many were left out (422 `empty_selection` when none is approved).
+         * @description `caseUlids` is required unless `planUlid` or `plan` is supplied or `automated` is `true`. When present, `caseUlids` holds 1–5000 case ULIDs; an empty array is rejected. With `planUlid` (or `plan`) and no `caseUlids`, the run's cases are seeded from the plan's current selection. Each reference takes one form: `environmentId` or `environment`, `milestoneId` or `milestone`, `planUlid` or `plan`, `configurationUlids` or `configurations`; both forms of one reference is a 422. The name forms serve CI tools whose app token cannot look ULIDs up: `milestone` and `plan` take a display id (`M-<n>`, `PLAN-<n>`) or an exact name, `configurations` takes `{ group, name }` pairs, all among the live rows of the project; an unknown one is a 422 (`validation_failed`, `details.field` naming it, `details.code` `unknown_reference`) and nothing is written. `automated: true` allows creating the run without cases, so CI tools can create one run up front and report every shard into it (`POST /api/v1/projects/{projectId}/reports` with `run.ulid`); it never removes cases: cases from `caseUlids` or `planUlid` are still added. `automated` is request-only: it is not stored and the run response does not carry it. `source` records where a CI run came from: `branch` (1–255 characters, no control characters), `commit` (1–64 printable characters, no spaces) and `buildUrl` (an http(s) URL of at most 2048 characters), plus `provider` (`github_actions` or `other`), `repository` (`owner/name`), `commitAuthor`, `pullRequestNumber`, `workflow`, `ciRunId`, `ciRunAttempt` and `ciJob`; with `provider: github_actions` the commit is a 7–64 character hex SHA. Each is optional and trimmed. `null`, `{}` or all-null fields store no source. It is write-once: `PATCH /runs/{runUlid}` does not accept it; only a CI report may fill a run that has none. Every run response carries `source`, `null` when unset, every key present otherwise. A GitHub Actions source with `repository` and `ciRunId` names one CI run attempt (`ciRunAttempt`, 1 when omitted); a project holds at most one run per attempt, so a second is refused with 409 `conflict` (`details.runUlid` names the run that holds it). When the project lets only approved test cases into runs (`onlyApprovedInRuns` in the review settings, Scale plan, review enabled), `caseUlids` naming a case that is not approved (a ULID that is not a test case of the project counts as not approved) is refused with 422 (`details.reason` `cases_not_approved`, `details.notApprovedCaseUlids` lists them), and a plan's selection keeps only its approved cases: `notApprovedSkippedCount` in the answer says how many were left out (422 `empty_selection` when none is approved).
          */
         post: operations["createRun"];
         delete?: never;
@@ -94,7 +94,7 @@ export interface paths {
         };
         /**
          * Get a Snap build
-         * @description One build with its job status (`pending` while shards upload, `progress` once finalized, `error` with an `errorCode`, `expired`), how many shards are finalized, how many screenshots it holds, the options it was created with, `baselineVerdict` (`waiting` or `rejected` when the build it was compared with is, which fails this one too), `baselineEligibility` (whether later builds can compare with it, and why not), `commentCount` (on the build and its screenshots), `ignoredCount`, `pullRequest` (its title, state, author and branches in GitHub), `pullRequestStack` (the open pull requests below and above it) and `url`, its page in the Probara app. Readable by whoever can read the project.
+         * @description One build with its job status (`pending` while shards upload, `progress` once finalized, `error` with an `errorCode`, `expired`), how many shards are finalized, how many screenshots it holds, the options it was created with, `baselineVerdict` (`waiting` or `rejected` when the build it was compared with is, which fails this one too), `baselineEligibility` (whether later builds can compare with it, and why not), `commentCount` (on the build and its screenshots), `ignoredCount`, `pullRequest` (its title, state, author and branches in GitHub), `newerBuild` (the latest build of the newest code with the same name, branch and pull request), `buildsOnCommit` (the other builds of the same commit, also in the other projects the caller can open), `pullRequestStack` (the open pull requests below and above it) and `url`, its page in the Probara app. Readable by whoever can read the project.
          */
         get: operations["getSnapBuild"];
         put?: never;
@@ -485,7 +485,7 @@ export interface components {
                 group: string;
                 name: string;
             }[];
-            /** @description Where the run came from, every field optional. `repository` is `owner/name`; with `provider: github_actions` the commit is a 7–40 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only. */
+            /** @description Where the run came from, every field optional. `repository` is `owner/name`; with `provider: github_actions` the commit is a 7–64 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only. */
             source?: {
                 /** @enum {string|null} */
                 provider?: "github_actions" | "other" | null;
@@ -565,7 +565,7 @@ export interface components {
             skipped?: boolean;
             shard?: components["schemas"]["SnapShardDeclaration"];
             runUlid?: string;
-            /** @description The merge base of the head commit and its base branch, then its ancestors, closest first. Probara picks the baseline build among them. */
+            /** @description The merge base of the head commit and its base branch, then its ancestors, closest first. Probara picks the baseline build among them. A build uploaded without a secret cannot choose its baseline: Probara ignores its parentCommits, referenceCommit, referenceBranch and baseBranch, and reads the history from GitHub. */
             parentCommits?: string[];
             files: {
                 sha256: string;
@@ -1191,6 +1191,71 @@ export interface components {
             } | null;
             createdAt: number;
             finalizedAt: number | null;
+            /** @description The latest build of the newest code with the same name, branch and pull request. Commits are ordered by their first build, so another run of an old commit is not newer. Null when this is that build, and for reference, monitoring and merge queue builds. */
+            newerBuild: {
+                ulid: string;
+                number: number;
+                jobStatus: components["schemas"]["SnapBuildJobStatus"];
+                /**
+                 * @description Set when the build is finalized: reference (pushed to an auto-approved branch without an open pull request), check (compared with a baseline), orphan (no baseline found) or skipped (a run without screenshots).
+                 * @enum {string|null}
+                 */
+                type: "reference" | "check" | "orphan" | "skipped" | null;
+                /**
+                 * @description Set when every comparison is done: no-changes or changes-detected.
+                 * @enum {string|null}
+                 */
+                conclusion: "no-changes" | "changes-detected" | null;
+                /**
+                 * @description rejected when any changed, added, removed or unreadable screenshot is rejected, accepted when every one of them is accepted, otherwise null. An ARIA snapshot with a parent takes no part.
+                 * @enum {string|null}
+                 */
+                reviewStatus: "accepted" | "rejected" | null;
+                /**
+                 * @description Why a check build does not pass even with no changes, or with every change accepted: the build it was compared with, or one before it in the chain, is waiting for review or was rejected. It changes with that review; null when nothing holds the build back.
+                 * @enum {string|null}
+                 */
+                baselineVerdict: "waiting" | "rejected" | null;
+                /** @description The build page in the Probara app. */
+                url: string;
+            } | null;
+            /** @description The other builds of the same commit and branch: the latest of each name, in this project first and then in the other projects you can open. The first with needsReview is the next one to review. */
+            buildsOnCommit: {
+                ulid: string;
+                number: number;
+                jobStatus: components["schemas"]["SnapBuildJobStatus"];
+                /**
+                 * @description Set when the build is finalized: reference (pushed to an auto-approved branch without an open pull request), check (compared with a baseline), orphan (no baseline found) or skipped (a run without screenshots).
+                 * @enum {string|null}
+                 */
+                type: "reference" | "check" | "orphan" | "skipped" | null;
+                /**
+                 * @description Set when every comparison is done: no-changes or changes-detected.
+                 * @enum {string|null}
+                 */
+                conclusion: "no-changes" | "changes-detected" | null;
+                /**
+                 * @description rejected when any changed, added, removed or unreadable screenshot is rejected, accepted when every one of them is accepted, otherwise null. An ARIA snapshot with a parent takes no part.
+                 * @enum {string|null}
+                 */
+                reviewStatus: "accepted" | "rejected" | null;
+                /**
+                 * @description Why a check build does not pass even with no changes, or with every change accepted: the build it was compared with, or one before it in the chain, is waiting for review or was rejected. It changes with that review; null when nothing holds the build back.
+                 * @enum {string|null}
+                 */
+                baselineVerdict: "waiting" | "rejected" | null;
+                /** @description The build page in the Probara app. */
+                url: string;
+                name: string;
+                mode: components["schemas"]["SnapBuildMode"];
+                project: {
+                    ulid: string;
+                    id: string;
+                    name: string;
+                };
+                /** @description Whether its changes wait for a review. */
+                needsReview: boolean;
+            }[];
             /** @description The stack of an open pull request whose base branch is the branch of another one, or the reverse; null outside a stack. It ends at a fork and where two pull requests share a base. */
             pullRequestStack: {
                 /** @description The open pull requests this one is based on, nearest first. */
@@ -1659,6 +1724,8 @@ export interface components {
                 /** @description The test that took the screenshot, as the reporter sent it. */
                 test: {
                     automationKey: string | null;
+                    /** @description The project of the test runner that ran it. */
+                    project: string | null;
                     caseDisplayIds: string[] | null;
                     titlePath: string[] | null;
                     file: string | null;
@@ -1670,6 +1737,8 @@ export interface components {
                     annotations: {
                         type: string;
                         description: string | null;
+                        file: string | null;
+                        line: number | null;
                     }[];
                     tags: string[];
                 } | null;
@@ -1760,6 +1829,8 @@ export interface components {
                 /** @description The test that took the screenshot, as the reporter sent it. */
                 test: {
                     automationKey: string | null;
+                    /** @description The project of the test runner that ran it. */
+                    project: string | null;
                     caseDisplayIds: string[] | null;
                     titlePath: string[] | null;
                     file: string | null;
@@ -1771,6 +1842,8 @@ export interface components {
                     annotations: {
                         type: string;
                         description: string | null;
+                        file: string | null;
+                        line: number | null;
                     }[];
                     tags: string[];
                 } | null;
@@ -1871,6 +1944,8 @@ export interface components {
             };
             test?: {
                 automationKey?: string;
+                /** @description The project of the test runner that ran the test, for a run with several projects. It is part of the identity of the screenshot. */
+                project?: string;
                 caseDisplayIds?: string[];
                 titlePath?: string[];
                 file?: string;
@@ -1883,6 +1958,9 @@ export interface components {
                 annotations?: {
                     type: string;
                     description?: string;
+                    /** @description The file that declares the annotation. */
+                    file?: string;
+                    line?: number;
                 }[];
                 tags?: string[];
                 runCaseUlid?: string;
@@ -1953,7 +2031,7 @@ export interface components {
                 /** @enum {string} */
                 provider: "github" | "gitlab";
                 /** @enum {string} */
-                reason: "token_rejected" | "permission_missing" | "repository_not_found" | "connection_removed" | "connection_suspended";
+                reason: "token_rejected" | "permission_missing" | "ip_not_allowed" | "repository_not_found" | "connection_removed" | "connection_suspended";
                 since: number;
             } | null;
             ignoreEnabled: boolean;
@@ -1989,7 +2067,7 @@ export interface components {
             /** @description The run to record into: `{ ulid }` of an open run of the project, or a new run. A new run whose `source` has `provider: github_actions`, a `repository` and a `ciRunId` groups parallel CI jobs: the report appends to the project's run of that repository, CI run id and attempt (`ciRunAttempt`, 1 when omitted) and creates it only when there is none, so every job of one workflow run reports into ONE run. That run stays open until a final job sends `options.close: true` (or closes it through the run close endpoint); a job reporting after it was closed or aborted is refused with 409 `ci_run_closed` and nothing is written. Another attempt (a re-run) starts its own run. */
             run: {
                 ulid: string;
-                /** @description Where the run came from, every field optional. `repository` is `owner/name`; with `provider: github_actions` the commit is a 7–40 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only. */
+                /** @description Where the run came from, every field optional. `repository` is `owner/name`; with `provider: github_actions` the commit is a 7–64 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only. */
                 source?: {
                     /** @enum {string|null} */
                     provider?: "github_actions" | "other" | null;
@@ -2024,7 +2102,7 @@ export interface components {
                     name: string;
                 }[];
                 tags?: string[] | null;
-                /** @description Where the run came from, every field optional. `repository` is `owner/name`; with `provider: github_actions` the commit is a 7–40 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only. */
+                /** @description Where the run came from, every field optional. `repository` is `owner/name`; with `provider: github_actions` the commit is a 7–64 character hex SHA. `branch`, `commitAuthor`, `workflow` and `ciJob` are 1–255 characters without control characters; `ciRunId` 1–64 printable characters without spaces; `buildUrl` http(s) only. */
                 source?: {
                     /** @enum {string|null} */
                     provider?: "github_actions" | "other" | null;

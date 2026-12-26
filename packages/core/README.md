@@ -1068,11 +1068,11 @@ the plan's monthly screenshots are used up, and nothing of the job is stored the
 Probara's build page shows what each screenshot carries: the `sdk` and `automationLibrary`
 (`{ name, version }`), the `browserVersion`, the page `url` (http or https only, checked by
 `snapPageUrl`; it is sent with its query string) and, in `test`, the `line` and `column` of the test,
-its `retry` and `retries`, its `annotations` (`{ type, description? }`) and `tags`. Core trims or
+its `retry` and `retries`, its `annotations` (`{ type, description?, file?, line? }`) and `tags`. Core trims or
 drops a value Probara would refuse, so one bad value never fails the upload.
 
 Two screenshots of a build cannot share a name, browser, viewport, color mode, `kind` and `repeat`. The build needs
-the full 40-character commit SHA and a branch; `detectSnapCiSource(env)` reads them, with:
+the full commit SHA and a branch; `detectSnapCiSource(env)` reads them, with:
 
 | Field                    | From                                                                                                                                                                                                                                                                                                                                            |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1094,7 +1094,7 @@ A GitHub Actions merge queue run (`GITHUB_EVENT_NAME=merge_group`) builds the br
 `workflow_run` or `check_run` event the branch comes from the payload, after its owner
 (`octocat:main`) when it is of a fork. A `repository_dispatch` run is of the commit and the branch of its
 `client_payload.git` (`sha`, `ref`), and has no branch without a `ref`: the one checked out is of another commit. A
-`deployment_status` run has a `fallbackBranch`, `deployment/<environment>`, for when nothing names its branch. `detectCiSource`, which names the source of a run, reads none
+`deployment` or `deployment_status` run has a `fallbackBranch`, `deployment/<environment>`, for when nothing names its branch. `detectCiSource`, which names the source of a run, reads none
 of this.
 
 `resolveSnapSource(options)` is what an upload and a wait resolve their build with: the option, else
@@ -1304,7 +1304,7 @@ the workflow run ([one run per workflow run](#github-actions-one-run-per-workflo
 | `ciRunAttempt`      | `GITHUB_RUN_ATTEMPT`, a positive integer (else left out: 1) |
 | `ciJob`             | `GITHUB_JOB`                                                |
 
-With `provider: github_actions` the commit must be a 7 to 40 character hex SHA. The `source`
+With `provider: github_actions` the commit must be a 7 to 64 character hex SHA. The `source`
 option overrides any of these fields one by one; other providers send none of them.
 
 ## Security

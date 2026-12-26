@@ -38,6 +38,11 @@ const MAX_TITLE_LENGTH = 1024;
 const MAX_CASES = 20;
 const MAX_CASE_ID_LENGTH = 64;
 const CUT_MARK_LENGTH = 8;
+/** Whether `commit` is a full SHA: SHA-1, or SHA-256 in a repository of that object format. */
+export function isFullCommit(commit: string | undefined): boolean {
+  return /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(commit ?? '');
+}
+
 /** What one job sends at most: screenshots, and files. */
 export const MAX_SHARD_ITEMS = 5000;
 
@@ -109,14 +114,19 @@ function annotationsOf(annotations: unknown): SnapScreenshotTest['annotations'] 
   for (const annotation of annotations as unknown[]) {
     if (kept.length === MAX_ANNOTATIONS) break;
     if (typeof annotation !== 'object' || annotation === null) continue;
-    const { type, description } = annotation as Record<string, unknown>;
+    const { type, description, file, line } = annotation as Record<string, unknown>;
     const name = textOf(type, MAX_ANNOTATION_TYPE_LENGTH);
     if (name === undefined) continue;
+    const at = integerOf(line, 1);
     kept.push({
       type: name,
       ...(typeof description === 'string'
         ? { description: description.slice(0, MAX_ANNOTATION_DESCRIPTION_LENGTH) }
         : {}),
+      ...(typeof file === 'string' && file !== '' && file.length <= MAX_TEST_FILE_LENGTH
+        ? { file }
+        : {}),
+      ...(at === undefined ? {} : { line: at }),
     });
   }
   return kept.length === 0 ? undefined : kept;

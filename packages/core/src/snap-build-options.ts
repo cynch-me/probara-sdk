@@ -5,6 +5,7 @@
  */
 import { envReader, positiveInteger, type Env } from './ci.js';
 import { resolveBooleanSetting, resolveTextSetting } from './config.js';
+import { isFullCommit } from './snap-contract.js';
 import { isSnapDiff, type SnapDiff } from './snap-options.js';
 
 /** The options of a Snap build, each over its variable. */
@@ -73,7 +74,6 @@ export const SNAP_BUILD_VARIABLES = {
 /** The name of one of the {@link SnapBuildOptions}. */
 type OptionName = keyof typeof SNAP_BUILD_VARIABLES;
 
-const FULL_COMMIT = /^[0-9a-f]{40}$/i;
 const DETECTORS = '{"detectors":[{"colorThreshold":0.1,"minDiffArea":"20px"}]}';
 
 /** The distinct pull request numbers of a list or a comma-separated text, else `undefined`. */
@@ -131,10 +131,9 @@ export function resolveSnapBuildOptions(
   const allowEmpty = flag('allowEmpty');
 
   const known = mode.value === 'ci' || mode.value === 'monitoring' ? mode.value : undefined;
-  const commit =
-    referenceCommit.value !== undefined && FULL_COMMIT.test(referenceCommit.value)
-      ? referenceCommit.value.toLowerCase()
-      : undefined;
+  const commit = isFullCommit(referenceCommit.value)
+    ? referenceCommit.value?.toLowerCase()
+    : undefined;
   const values = {
     mode: known,
     subset: subset.value,
@@ -155,7 +154,7 @@ export function resolveSnapBuildOptions(
       referenceBranch.problem,
       referenceCommit.problem ??
         (referenceCommit.value !== undefined && commit === undefined
-          ? `${sourceOf('referenceCommit')} must be a full 40-character SHA`
+          ? `${sourceOf('referenceCommit')} must be a full commit SHA`
           : undefined),
       queue !== undefined && pullRequests === undefined
         ? `${sourceOf('mergeQueuePullRequests')} must be the numbers of pull requests, separated by commas`

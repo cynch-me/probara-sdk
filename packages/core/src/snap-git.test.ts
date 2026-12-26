@@ -244,6 +244,45 @@ describe('snapParentCommits', { timeout: 20_000 }, () => {
     expect(refused).toHaveLength(1000);
   });
 
+  it('gives each request to origin only what is left of the minute, and starts none after it', async () => {
+    let clock = 0;
+    const given: (number | undefined)[] = [];
+    const parents = await snapParentCommits({
+      commit: long.at(-1) as string,
+      branch: 'long',
+      baseBranch: 'long',
+      logger: silent,
+      cwd: cloneOf('hanging', 'long'),
+      git: (args, cwd, timeoutMs) => {
+        if (args[0] !== 'fetch') return runGit(args, cwd);
+        given.push(timeoutMs);
+        clock += Math.min(45_000, timeoutMs ?? 120_000);
+        return Promise.reject(new Error('timed out'));
+      },
+      now: () => clock,
+    });
+
+    expect(given).toEqual([60_000, 15_000]);
+    expect(parents).toEqual([long.at(-1)]);
+  });
+
+  it('stops a git that takes longer than the time it has', async () => {
+    const began = Date.now();
+    const waits = ['-c', 'alias.wait=!sleep 5', 'wait'];
+    await expect(runGit(waits, scratch, 200)).rejects.toThrow();
+    expect(Date.now() - began).toBeLessThan(4_000);
+  });
+
+  it('reads the history of a repository whose commits are SHA-256', async () => {
+    const repo = join(scratch, 'sha256');
+    git(scratch, 'init', '--quiet', '--object-format=sha256', '--initial-branch=main', repo);
+    const all = commits(repo, 'main', 3);
+    expect(all[2]).toHaveLength(64);
+    const input = { cwd: repo, commit: all[2] as string, baseBranch: 'main', logger: silent };
+
+    expect(await snapParentCommits({ ...input, branch: 'main' })).toEqual([...all].reverse());
+  });
+
   it('starts at the commit itself on a push without a base branch (the default branch)', async () => {
     const clone = cloneOf('push', 'main');
     const parents = await snapParentCommits({

@@ -4,9 +4,11 @@
  */
 import { envReader, type Env } from './ci.js';
 import type { Logger } from './logger.js';
+import { isFullCommit } from './snap-contract.js';
 import { runGit, type GitRunner } from './snap-git.js';
 import {
   detectSnapCiSource,
+  DEPLOYMENT_EVENTS,
   FOREIGN_COMMIT_EVENTS,
   type ReadTextFile,
   type SnapCiInfo,
@@ -87,13 +89,12 @@ const OVERRIDES: readonly string[] = [
   'PROBARA_SNAP_BASE_BRANCH',
   'PROBARA_SNAP_PULL_REQUEST',
 ];
-const FULL_COMMIT = /^[0-9a-f]{40}$/i;
 const GITHUB_TIMEOUT_MS = 10_000;
 const LOOKUP_EVENTS: readonly string[] = [
   'push',
   'workflow_run',
   'check_run',
-  'deployment_status',
+  ...DEPLOYMENT_EVENTS,
   'repository_dispatch',
 ];
 
@@ -104,7 +105,7 @@ function builtCommitOf(ci: SnapCiInfo, commit: string | undefined, env: Env): st
     ci.provider === 'github-actions' &&
     FOREIGN_COMMIT_EVENTS.includes(envReader(env)('GITHUB_EVENT_NAME') ?? '');
   return built !== undefined &&
-    FULL_COMMIT.test(built) &&
+    isFullCommit(built) &&
     !foreign &&
     commit !== undefined &&
     built !== commit &&
@@ -217,7 +218,7 @@ async function findPullRequest(
     defaultBranch === undefined ||
     branch === defaultBranch ||
     (branch === undefined &&
-      !['deployment_status', 'repository_dispatch'].includes(read('GITHUB_EVENT_NAME') ?? ''))
+      ![...DEPLOYMENT_EVENTS, 'repository_dispatch'].includes(read('GITHUB_EVENT_NAME') ?? ''))
   ) {
     return undefined;
   }
@@ -256,7 +257,7 @@ export async function resolveSnapSource(
 
   const chosenCommit = text(options.commit, 'PROBARA_COMMIT');
   let commit = chosenCommit ?? ci.headCommit;
-  if (chosenCommit === undefined && (commit === undefined || !FULL_COMMIT.test(commit))) {
+  if (chosenCommit === undefined && !isFullCommit(commit)) {
     if (commit !== undefined || ci.provider !== 'github-actions') {
       const args = ['rev-parse', '--verify', '--quiet', '--end-of-options'];
       commit = (await git(...args, `${commit ?? 'HEAD'}^{commit}`)) ?? commit;

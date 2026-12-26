@@ -78,6 +78,19 @@ describe('resolveSnapBuildOptions', () => {
     expect(resolveSnapBuildOptions({}, { PROBARA_SNAP_SUBSET: '' })).toEqual({ problems: [] });
   });
 
+  it('takes a reference commit of a SHA-1 or a SHA-256 repository', () => {
+    for (const length of [40, 64]) {
+      const referenceCommit = 'A'.repeat(length);
+      expect(resolveSnapBuildOptions({ referenceCommit }, {})).toMatchObject({
+        problems: [],
+        referenceCommit: referenceCommit.toLowerCase(),
+      });
+    }
+    expect(resolveSnapBuildOptions({ referenceCommit: 'a'.repeat(50) }, {}).problems).toHaveLength(
+      1,
+    );
+  });
+
   it('names every value that cannot be used, by its option or its variable', () => {
     expect(
       resolveSnapBuildOptions(
@@ -88,7 +101,7 @@ describe('resolveSnapBuildOptions', () => {
       'mode must be ci or monitoring',
       'subset must be true or false',
       expect.stringContaining('PROBARA_SNAP_SKIPPED'),
-      'referenceCommit must be a full 40-character SHA',
+      'referenceCommit must be a full commit SHA',
       'PROBARA_SNAP_MERGE_QUEUE_PULL_REQUESTS must be the numbers of pull requests, separated by commas',
     ]);
     expect(resolveSnapBuildOptions({}, { PROBARA_SNAP_MODE: 'x' }, named).problems).toEqual([

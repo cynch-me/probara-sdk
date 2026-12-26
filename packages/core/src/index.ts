@@ -213,6 +213,7 @@ export {
   type SnapCiInfo,
   type SnapCommitDetails,
 } from './snap-ci.js';
+export { isFullCommit } from './snap-contract.js';
 export { snapCiLogin, type SnapLogin } from './snap-credentials.js';
 export { closeRun, type CloseRunOptions, type CloseRunSummary } from './close-run.js';
 export {

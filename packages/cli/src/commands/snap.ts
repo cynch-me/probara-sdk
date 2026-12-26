@@ -10,6 +10,7 @@ import {
   finalizeSnapBuildByNonce,
   resolveBooleanSetting,
   resolvePullRequestSetting,
+  isFullCommit,
   resolveSnapBuildOptions,
   resolveSnapSettings,
   resolveSnapSource,
@@ -36,9 +37,8 @@ export const BUILD_UNKNOWN =
   'The build is not known: pass --build, --nonce or --commit (nothing here names a nonce or a commit)';
 const IGNORE_VARIABLE = 'PROBARA_SNAP_IGNORE_UPLOAD_FAILURES';
 const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
-const FULL_COMMIT = /^[0-9a-f]{40}$/i;
 const COMMIT_UNKNOWN =
-  'The commit is not known: set PROBARA_COMMIT to the full 40-character SHA of the commit the screenshots are of, or pass --commit';
+  'The commit is not known: set PROBARA_COMMIT to the full SHA of the commit the screenshots are of, or pass --commit';
 const BRANCH_UNKNOWN =
   'The branch is not known: set PROBARA_BRANCH to the branch the screenshots are of, or pass --branch';
 
@@ -122,7 +122,7 @@ async function targetOf(
     for (const problem of wrong) logger.error(problem);
     return undefined;
   }
-  if (commit === undefined || !FULL_COMMIT.test(commit)) {
+  if (commit === undefined || !isFullCommit(commit)) {
     logger.error(COMMIT_UNKNOWN);
     return undefined;
   }

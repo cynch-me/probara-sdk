@@ -50,8 +50,9 @@ jobs:
 ```
 
 `PROBARA_PROJECT` is needed only when several projects use the repository. It works on `push`,
-`pull_request`, `merge_group`, `schedule` and `workflow_dispatch` of a branch; not on
-`pull_request_target`, `workflow_run` or tags, nor on GitHub Enterprise Server.
+`pull_request`, `merge_group`, `schedule` and `workflow_dispatch` of a branch, and on `deployment`, `deployment_status`,
+`release`, `create`, `repository_dispatch` and tags, whose branch and pull request Probara takes from GitHub when the job knows
+none; not on `pull_request_target` or `workflow_run`, nor on GitHub Enterprise Server.
 
 The job gets a token of 10 minutes, renewed while it uploads. It reaches only the Snap builds of its
 commit. `probara snap download` does not sign in this way: give that step an app token, an upload key
@@ -107,6 +108,7 @@ The log gives the reason and what to do. The most common ones:
 | `snap_project_ambiguous`                                   | Set `PROBARA_PROJECT`                                                                                        |
 | `snap_commit_mismatch`                                     | Nothing: the pull request has a newer commit, whose own run sends its build                                  |
 | `snap_ci_token_mismatch`                                   | Leave the commit, branch and pull request unset, and give the pull requests of a queue only on `merge_group` |
+| `snap_branch_unresolved`                                   | Set `PROBARA_BRANCH`: the commit is the newest one of no branch, or of several                               |
 | `snap_oidc_event_unsupported`                              | Run the job on one of the events above                                                                       |
 
 ## What to check out
@@ -121,13 +123,16 @@ step, and reaches a baseline older than that:
     fetch-depth: 0
 ```
 
+When the checkout has no history, Probara reads the commits from GitHub or GitLab, if the project is connected to it. In a
+pull request of a fork it always reads them itself.
+
 The base branch is the one the pull request targets. Without a pull request, it is
 `PROBARA_SNAP_BASE_BRANCH`, else the one of the Snap settings of the project, else the default branch
 of the repository.
 
 ### After a deployment
 
-A run of `deployment_status` or `repository_dispatch` knows its commit, not always its branch. Probara takes the commit
+A run of `deployment`, `deployment_status` or `repository_dispatch` knows its commit, not always its branch. Probara takes the commit
 that was deployed, or the one Vercel names in the `client_payload`. With `GITHUB_TOKEN` in the environment of the step,
 it also finds the open pull request of that commit, and its branch. Without one, a production deployment of a
 commit that the default branch holds in the checkout is of the default branch, and any other is of the branch
